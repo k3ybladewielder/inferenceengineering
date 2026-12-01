@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03. Spot Orchestration &amp; Resilience — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>03. Spot Orchestration &amp; Resilience</h1>
+<p><strong>Navigation:</strong> <a href="./README.html">← Stage 10 Overview</a> | <a href="./02-cold-start-mitigation.html">← Previous: Cold Start Mitigation</a> | <strong>Topic 03 of 05</strong> | <a href="./04-inference-unit-economics.html">Next: Inference Unit Economics →</a></p>
+<hr />
+<p>Cloud providers sell spare, unused GPU servers—called <strong>Spot</strong> or <strong>Preemptible</strong> instances—at 60% to 85% discounts, but they can take those servers back with only 30 to 120 seconds of warning. This chapter explains how to run AI inference on Spot GPUs reliably so that when a server is reclaimed, active user streams finish cleanly or continue seamlessly on another machine without dropped connections.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every cloud, networking, Kubernetes, and LLM mechanism referenced in this document is defined below in dependency order:</p>
+<h3>A. Cloud GPU Capacity, Pricing &amp; Regions</h3>
+<ul><li><strong>COGS (Cost of Goods Sold) &amp; Gross Margin:</strong> <strong>COGS</strong> is the direct infrastructure cost required to deliver AI tokens; <strong>gross margin</strong> is the profit remaining after subtracting COGS from revenue.</li><li><strong>Hyperscalers &amp; Neoclouds:</strong> Major general-purpose cloud providers (<strong>AWS</strong>, <strong>GCP</strong>, <strong>Azure</strong>) and specialized GPU-focused cloud providers.</li><li><strong>On-Demand, Reserved Instances / Savings Plans, &amp; Spot / Preemptible GPUs:</strong> <strong>On-Demand</strong> GPUs are rented at full price with no planned interruption. <strong>Reserved Instances / Savings Plans</strong> offer 30–45% discounts for 1–3 year commitments. <strong>Spot Instances / Spot VMs</strong> are spare capacity sold at 60–85% off that the provider can reclaim on short notice.</li><li><strong>Region, Availability Zone (AZ), GPU SKU, &amp; <code>InsufficientInstanceCapacity</code> (ICE):</strong> A <strong>Region</strong> is a geographic area (e.g., <code>us-east-1</code>), split into isolated datacenters called <strong>Availability Zones (AZs)</strong> (<code>us-east-1a/b/c</code>). A <strong>SKU</strong> is a specific server/GPU model (e.g., AWS <code>g6e</code>, <code>p4d</code>, <code>p5</code>; GCP <code>a2</code>, <code>a3</code>, <code>g2</code>; Azure <code>ND</code>, <code>NC</code>). <strong>ICE</strong> is the error returned when a pool has no spare Spot GPUs available.</li></ul>
+<h3>B. Interruption Signals, OS Signals &amp; Kubernetes Draining</h3>
+<ul><li><strong>IMDS / IMDSv2 (<code>169.254.169.254</code>), Metadata Server, &amp; Scheduled Events:</strong> Every cloud VM exposes a local <strong>Instance Metadata Service (IMDS)</strong> at the link-local IP <code>169.254.169.254</code> (or <code>metadata.google.internal</code> on GCP). Polling it detects reclamation notices 120 seconds early on AWS (<strong>IMDSv2</strong>), 30 seconds early on GCP (<strong>Metadata Server</strong> / <strong>ACPI G2 Soft Off</strong> power signal), or 30 seconds early on Azure (<strong>Scheduled Events</strong>).</li><li><strong>AWS Rebalance Recommendation, EventBridge, &amp; SQS:</strong> An early AWS warning sent <em>before</em> the 120-second countdown when a Spot pool is at high risk of reclamation, routed via <strong>EventBridge</strong> (event bus) into an <strong>SQS</strong> message queue.</li><li><strong>Karpenter, <code>NodePool</code>, &amp; AWS Node Termination Handler (NTH):</strong> <strong>Karpenter</strong> is a Kubernetes node autoscaler that provisions replacement GPUs and prioritizes pools by <strong><code>weight</code></strong> (e.g., Spot <code>weight: 100</code>, On-Demand fallback <code>weight: 10</code>), later <strong>consolidating</strong> workloads back onto Spot via a <strong>descheduler</strong> when Spot returns. <strong>NTH</strong> is a cluster controller/DaemonSet that listens to IMDS/SQS and initiates graceful draining.</li><li><strong><code>kubectl cordon</code> (<code>node.spec.unschedulable</code>), <code>SIGTERM</code>, <code>SIGKILL</code>, &amp; <code>terminationGracePeriodSeconds</code>:</strong> <strong>Cordoning</strong> marks a node unschedulable so no new pods land on it. <strong><code>SIGTERM</code></strong> is the polite Unix shutdown signal; <strong><code>SIGKILL</code></strong> forcefully terminates the process if it has not exited after <strong><code>terminationGracePeriodSeconds</code></strong> (must be <code>110s</code> on AWS or <code>25s</code> on GCP/Azure instead of Kubernetes's default <code>30s</code>).</li></ul>
+<h3>C. Networking, Proxies &amp; Ingress Cut-Off</h3>
+<ul><li><strong>TCP Socket, TLS, &amp; SSE (<code>text/event-stream</code>):</strong> A <strong>TCP socket</strong> is a persistent network connection (encrypted with <strong>TLS</strong>). <strong>SSE</strong> is an HTTP streaming format that pushes generated tokens one by one over a single long-lived connection.</li><li><strong>HTTP Status Codes (<code>200</code>, <code>502</code>, <code>503</code>), <code>EOF</code>, &amp; <code>Retry-After</code>:</strong> <code>200 OK</code> indicates success; <code>502 Bad Gateway</code> / <code>EOF</code> (End-of-File) indicate a broken mid-stream connection; <code>503 Service Unavailable</code> with <code>Retry-After: 0</code> tells the proxy to immediately retry an unstarted request on another server.</li><li><strong><code>readinessProbe</code>, <code>EndpointSlice</code>, <code>kube-proxy</code> (<code>iptables</code>/<code>IPVS</code>), &amp; Envoy <code>xDS</code> / <code>ALB</code>:</strong> Kubernetes checks pod health via <strong><code>readinessProbe</code></strong>. When a pod becomes <code>NotReady</code>, Kubernetes updates <strong><code>EndpointSlice</code></strong> records, which propagate to <strong><code>kube-proxy</code></strong> (kernel <code>iptables</code>/<code>IPVS</code> routing rules) and load balancers (<strong>Envoy <code>xDS</code></strong> or AWS <strong>ALB</strong>) to stop sending new traffic.</li><li><strong>Thundering-Herd Retry Storm:</strong> A failure cascade where dozens of severed clients retry full prompts simultaneously on surviving pods, saturating their KV caches.</li></ul>
+<h3>D. Token Continuation &amp; Live KV-State Migration</h3>
+<ul><li><strong>Autoregressive Decoding, <code>token_ids</code>, <code>max_tokens</code>, <code>temperature</code>, &amp; RNG <code>seed</code>:</strong> LLMs generate one token at a time based on all preceding tokens (<code>token_ids</code>), stopping at <code>max_tokens</code>, with randomness controlled by <code>temperature</code> and a Random Number Generator <strong><code>seed</code></strong>.</li><li><strong>Token-State Continuation (<code>event: drain_handoff</code>):</strong> A pattern where the <strong>AI Gateway</strong> buffers tokens already sent to the user; if a Spot pod must exit early, it sends <code>drain_handoff</code> and the gateway transparently re-prefills <code>prompt + emitted_tokens</code> on a healthy pod while keeping the client's SSE socket open.</li><li><strong>GQA (Grouped-Query Attention), <code>KV heads</code>, &amp; FP16:</strong> An attention design where multiple query heads share fewer Key/Value heads (<code>n_kv = 8</code>), shrinking the FP16 (2 bytes/number) KV cache footprint.</li><li><strong>GPUDirect RDMA, InfiniBand / RoCEv2, &amp; Disaggregated KV Transfer (NIXL / Mooncake / LMCache):</strong> <strong>RDMA</strong> (Remote Direct Memory Access) copies memory directly from one server's GPU VRAM to another's over ultra-fast <strong>InfiniBand</strong> or <strong>RoCEv2</strong> (RDMA over Converged Ethernet) networks (200 Gbps = 25 GB/s), orchestrated by KV transfer engines like <strong>NIXL</strong>, <strong>Mooncake</strong>, or <strong>LMCache</strong>.</li></ul>
+<hr />
+<h2>1. Spot / Preemptible GPU Economics &amp; Volatility</h2>
+<p>Cloud GPU infrastructure is the dominant COGS (Cost of Goods Sold) line item for any LLM inference platform. Hyperscalers and neoclouds sell spare, unreserved GPU capacity as <strong>Spot Instances (AWS)</strong>, <strong>Spot VMs (GCP)</strong>, or <strong>Spot Virtual Machines (Azure)</strong> at steep discounts in exchange for the right to reclaim the VM on short notice.</p>
+<h3>1.1 Discount Arbitrage vs. Interruption Windows</h3>
+<table><thead><tr><th>Cloud Provider</th><th>Typical GPU Discount vs. On-Demand</th><th>Interruption Notice Window</th><th>Signal Mechanism</th></tr></thead><tbody><tr><td><strong>AWS EC2 Spot</strong></td><td><strong>60% – 75%</strong> (e.g., <code>g6e</code> / <code>p4d</code> / <code>p5</code>)</td><td><strong>120 seconds</strong> hard notice (+ earlier <em>Rebalance Recommendation</em>)</td><td>IMDSv2 (<code>spot/instance-action</code>), EventBridge -&gt; SQS</td></tr><tr><td><strong>GCP Spot VMs</strong></td><td><strong>60% – 85%</strong> (e.g., <code>a2</code> / <code>a3</code> / <code>g2</code>)</td><td><strong>30 seconds</strong> hard notice</td><td>Metadata (<code>instance/preempted</code>), ACPI G2 Soft Off, <code>SIGTERM</code></td></tr><tr><td><strong>Azure Spot VMs</strong></td><td><strong>60% – 80%</strong> (e.g., <code>ND</code> / <code>NC</code> series)</td><td><strong>30 seconds</strong> hard notice</td><td>Azure Scheduled Events IMDS (<code>scheduledevents</code>)</td></tr></tbody></table>
+<p><em>Example Unit Impact:</em> If an 8× H100 node drops from <strong>$32.00/hr On-Demand</strong> to <strong>$11.50/hr Spot</strong> (64% discount), raw compute cost per 1M tokens drops by <strong>2.78x</strong>—frequently the entire difference between negative and positive gross margins.</p>
+<h3>1.2 Why Naive Spot Execution Destroys LLM Reliability</h3>
+<p>Running standard stateless microservice Spot patterns on an LLM inference engine causes four severe failure modes:</p>
+<ol><li><strong>Broken Long-Lived SSE Streams:</strong> An active chat or agentic reasoning generation runs over a single stateful HTTP <code>text/event-stream</code> (SSE) TCP connection for 10–90 seconds. A default Kubernetes <code>SIGTERM</code> + 30 s <code>SIGKILL</code> severs 30–100 concurrent user streams mid-sentence.</li><li><strong>Wasted KV Cache &amp; Prefill Compute:</strong> Killing a pod holding 60 GB of warm KV state wastes all prefill FLOPs already executed for those requests.</li><li><strong>Thundering-Herd Retry Storms:</strong> When 100 client streams fail simultaneously at HTTP <code>502/EOF</code>, clients/SDKs immediately retry full prompts onto the remaining replicas—spiking KV saturation on healthy pods and triggering cascading preemption!</li><li><strong>Slow Kubernetes Endpoint Deregistration:</strong> Even after <code>SIGTERM</code>, <code>kube-proxy</code> iptables/IPVS rules and ingress load balancers (<code>Envoy</code>, <code>ALB</code>) continue routing <em>new</em> incoming requests to the dying pod for 2–15 seconds unless explicitly cut off.</li></ol>
+<hr />
+<h2>2. Cloud Interruption Signal Detection &amp; Control-Plane Hooks</h2>
+<p>Resilient Spot serving depends on detecting the provider's reclamation notice within <strong>&lt; 2 seconds</strong> and immediately separating <strong>admission cut-off</strong> from <strong>execution termination</strong>. Conceptually, if a Spot GPU is reclaimed mid-generation, the remaining work can be resumed on a healthy GPU just like calling <code>model.generate(input_ids=torch.cat([prompt_ids, generated_ids]))</code>—either by re-prefilling the token IDs at the gateway or by copying the precomputed KV cache tensors directly over RDMA.</p>
+<h3>2.1 Instance Metadata Polling &amp; EventBridge Queues</h3>
+<p>Every cloud provider exposes preemption notices inside the node's link-local Instance Metadata Service (<code>169.254.169.254</code>):</p>
+<ul><li><strong>AWS IMDSv2:</strong> Poll <code>GET http://169.254.169.254/latest/meta-data/spot/instance-action</code> every 2 seconds (with IMDSv2 session token). Returns HTTP <code>404</code> normally; returns HTTP <code>200</code> with JSON <code>{"action": "terminate", "time": "2026-11-24T21:10:00Z"}</code> exactly 120 seconds before forced termination.</li><li><strong>AWS Rebalance Recommendation:</strong> Poll <code>spot/rebalance-recommendation</code> (or subscribe via <strong>EventBridge -&gt; SQS</strong> consumed by <strong>Karpenter</strong> or <strong>AWS Node Termination Handler (NTH)</strong> in Queue-Processor mode). This fires <em>minutes before</em> an interruption notice when AWS detects elevated spot pool reclamation risk—giving the cluster time to launch a replacement GPU node <strong>before</strong> the 120-second drain countdown even begins!</li><li><strong>GCP Metadata Server:</strong> Poll <code>GET http://metadata.google.internal/computeMetadata/v1/instance/preempted</code> (<code>Metadata-Flavor: Google</code>) with <code>wait_for_change=true</code> (hanging GET returns instantaneously when flipped from <code>FALSE</code> to <code>TRUE</code>, giving the full 30 seconds).</li><li><strong>Azure Scheduled Events:</strong> Poll <code>GET http://169.254.169.254/metadata/scheduledevents?api-version=2020-07-01</code> (<code>Metadata: true</code>) looking for <code>EventType: "Preempt"</code>.</li></ul>
+<h3>2.2 Kubernetes Control-Plane Actions on Notice</h3>
+<p>The moment <strong>Karpenter</strong> (native SQS interruption handler) or <strong>Node Termination Handler (DaemonSet)</strong> detects an interruption:</p>
+<ol><li><strong>Cordon Node (<code>kubectl cordon</code>):</strong> Marks <code>node.spec.unschedulable = true</code> so <code>kube-scheduler</code> cannot place any new pods on the dying VM.</li><li><strong>Trigger Replacement Provisioning:</strong> Karpenter immediately creates a replacement GPU node (choosing an alternative AZ or GPU SKU not currently reclaiming) so cold-start overlaps with the draining window!</li><li><strong>Notify Pod Drain Sidecar / Readiness Endpoint:</strong> Rather than immediately sending <code>SIGTERM</code> (or if <code>SIGTERM</code> is sent, ensuring the engine traps it cleanly), the node agent calls a local drain hook on the inference pod (<code>POST http://pod-ip:8080/admin/drain</code>) and sets a <strong>long <code>terminationGracePeriodSeconds</code></strong>:</li></ol>
+<ul><li>AWS (120 s notice): set <code>terminationGracePeriodSeconds: 110</code>.</li><li>GCP / Azure (30 s notice): set <code>terminationGracePeriodSeconds: 25</code>.</li></ul>
+<hr />
+<h2>3. Graceful Draining of Active SSE Connections &amp; State Migration</h2>
+<p>Once a pod enters <code>DRAINING</code> state, two strict invariants govern the countdown window: <strong>zero new requests admitted</strong>, and <strong>zero in-flight tokens lost</strong>.</p>
+<h3>3.1 Instant Ingress Cut-Off (Readiness Drop + Engine Rejection)</h3>
+<p>Relying solely on Kubernetes <code>SIGTERM</code> to remove a pod from Service <code>EndpointSlice</code> objects introduces a dangerous <strong>2–10 second race condition</strong>:</p>
+<ul><li>Kubelet runs <code>readinessProbe</code> periodically (default <code>periodSeconds: 10, failureThreshold: 3</code> $\implies$ <strong>30 seconds</strong> before Kubernetes even marks the pod <code>NotReady</code>!).</li><li>Even after <code>NotReady</code>, <code>EndpointSlice</code> updates must propagate to <code>kube-proxy</code> or Envoy xDS endpoints.</li></ul>
+<p><strong>Production Fix — Defense in Depth:</strong></p>
+<ol><li><strong>Fast Readiness Probe:</strong> Set <code>readinessProbe</code> to <code>periodSeconds: 1, failureThreshold: 1, timeoutSeconds: 1</code> hitting <code>/health/ready</code>. When <code>/admin/drain</code> is triggered (or <code>SIGTERM</code> arrives), <code>/health/ready</code> flips to <code>503 Service Unavailable</code> in <strong>&lt; 1 ms</strong>, removing the pod from Envoy/Gateway routing within ~1–2 seconds.</li><li><strong>Engine-Level Admission Gate (<code>503</code> + <code>Retry-After: 0</code>):</strong> Any request arriving at the dying pod during that 1–2 second propagation race is rejected <em>before</em> entering the waiting queue or executing prefill with HTTP <code>503</code> and header <code>X-Inference-Draining: true</code>. The AI Gateway immediately and transparently retries that unstarted request on a healthy replica with <strong>zero wasted GPU work</strong> and <strong>&lt; 5 ms retry latency</strong>.</li><li><strong>Never Close Idle Keep-Alive Slowly, Never Kill Active SSE:</strong> Ensure Envoy/Gateway distinguishes <code>503</code> pre-stream rejection (safe to retry) from mid-stream EOF.</li></ol>
+<h3>3.2 Option A: Drain-to-Completion (AWS 120s Window)</h3>
+<p>For standard interactive chat/completion workloads (remaining generation typically 100–2,000 tokens at 40–80 tokens/s = <strong>2 to 50 seconds</strong>), <strong>110 seconds is sufficient to finish ~98–99.9% of active SSE streams natively</strong>:</p>
+<ul><li>The engine freezes the <code>WAITING</code> queue (or rejects/reroutes waiting requests back to the gateway) and continues stepping the <code>RUNNING</code> continuous batch until <code>num_requests_running == 0</code>.</li><li>Because no new prefills enter the pod, GPU batch size monotonically shrinks, <strong>accelerating ITL</strong> for the remaining draining requests so they finish even faster!</li><li>As soon as <code>active_streams == 0</code>, the engine exits cleanly with status <code>0</code>, releasing the node early.</li></ul>
+<h3>3.3 Option B: Seamless Client Continuation &amp; KV-State Migration (30s Window / Long Reasoning)</h3>
+<p>On <strong>GCP/Azure (30-second notice)</strong>, or on <strong>AWS</strong> when an agentic/reasoning request still has 4,000+ tokens left to generate at $T - 10\text{ s}$ before <code>SIGKILL</code>:</p>
+<h4>Pattern 1: Gateway-Buffered Token-State Continuation (Zero Dropped Client Connections)</h4>
+<p>Because LLM autoregressive decoding is deterministic/stateless up to the exact prefix of <code>prompt + generated_tokens_so_far</code>:</p>
+<ol><li>The <strong>AI Gateway / Orchestrator Proxy</strong> (which terminates the client's public TLS/SSE TCP socket) buffers the sequence of <code>token_ids</code> (or text chunks) already streamed to the client for every active request.</li><li>At $T_{\text{deadline}}$ (e.g., 10 s before <code>SIGKILL</code> on AWS, or 5 s before <code>SIGKILL</code> on GCP), the draining pod emits a clean internal control frame (<code>event: drain_handoff</code>, including <code>last_token_id</code> and <code>finish_reason: "preempted"</code>) and closes the upstream backend connection.</li><li>The AI Gateway <strong>keeps the client's downstream SSE socket open</strong>, concatenates <code>original_prompt + tokens_emitted_so_far</code>, and dispatches a continuation request to a healthy replica (setting <code>max_tokens = original_max_tokens - emitted_count</code> and preserving <code>temperature=0</code> or RNG seed).</li><li><strong>Cost &amp; Latency:</strong> Re-prefilling a 4,000-token context on an H100 FP8 replica takes only <strong>~100–200 ms</strong>. To the end user, the stream pauses briefly for 150 ms and continues mid-sentence without a single dropped token or HTTP error!</li></ol>
+<h4>Pattern 2: Live KV-Cache Block Migration over RDMA / Shared NVMe</h4>
+<p>When contexts are massive (<strong>64K–128K tokens</strong>), recomputing prefill on the target replica takes <strong>5–15 seconds</strong>, violating continuity on a 30-second GCP notice.</p>
+<ul><li>Using disaggregated KV transfer engines (<strong>NIXL / Mooncake / LMCache over GPUDirect RDMA</strong>):</li><li>A 128K-token context on <strong>Llama-3-70B (GQA with 8 KV heads, 80 layers, FP16)</strong> occupies:</li></ul>
+<p>$$2 \times 80 \times 8 \times 128 \times 2\text{ bytes} \times 128{,}000 = 41.94\text{ GB}$$</p>
+<ul><li>Over <strong>200 Gbps InfiniBand / RoCEv2 RDMA (25 GB/s)</strong>, migrating that entire 128K KV state directly from the dying Spot GPU's VRAM to a healthy replica's VRAM takes <strong>~1.7 seconds</strong>—comfortably inside even a 30-second GCP preemption window!</li><li>Over standard <strong>10–25 Gbps Ethernet (1.2–3.0 GB/s)</strong>, moving 42 GB takes <strong>14–35 seconds</strong>—too slow for 30s preemption, making Token-State Continuation (Pattern 1) or checkpointing to fast shared NVMe/Redis earlier on <code>Rebalance Recommendation</code> preferable.</li></ul>
+<hr />
+<h2>4. Mixed On-Demand Base + Spot Burst Capacity Architecture</h2>
+<p>Production inference platforms never run 100% Spot for strict SLA tiers because cloud providers periodically experience <strong>regional Spot capacity droughts (<code>InsufficientInstanceCapacity</code>)</strong> where zero Spot GPUs are available across an entire region.</p>
+<h3>4.1 Three-Tier Capacity Pooling Strategy</h3>
+<ol><li><strong>Tier 1 — On-Demand / Reserved Base Pool (20%–40% of Peak, 100% of Diurnal Trough):</strong></li></ol>
+<ul><li>Sized to the predictable 24/7 baseline traffic floor (so baseline utilization stays &gt;75%, maximizing Reserved Instance / Savings Plan discounts of 30–45%).</li><li>Never preempted; absorbs traffic instantaneously if Spot capacity temporarily disappears.</li><li>Ideal home for <strong>ultra-long-context sessions</strong> or <strong>sticky prefix caches</strong> where migration cost is highest.</li></ul>
+<ol><li><strong>Tier 2 — Diversified Multi-AZ / Multi-SKU Spot Burst Pool (60%–80% of Peak):</strong></li></ol>
+<ul><li><strong>Cross-AZ Diversification:</strong> Spot capacity pools are isolated per <code>(Region, AvailabilityZone, InstanceType)</code>. Configuring Karpenter <code>NodePool</code> across all AZs (<code>us-east-1a/b/c/d</code>) and multiple compatible GPU families (e.g., <code>g6e.12xlarge</code> [4× L40S], <code>p4d.24xlarge</code> [8× A100], <code>p5.48xlarge</code> [8× H100], or single-GPU <code>g6e.xlarge</code> vs <code>g6e.2xlarge</code>) prevents single-pool exhaustion.</li><li><strong>Note on Cross-SKU Equivalence:</strong> Different GPU SKUs require matching serving profiles (e.g., 70B FP8 fits on 1× H200 or 2× H100 or 4× L40S). Maintain separate Deployment/KEDA targets per SKU family behind a unified AI Gateway router weighted by latency/queue depth, rather than mixing heterogeneous GPUs in one Deployment.</li></ul>
+<ol><li><strong>Tier 3 — Automatic On-Demand Spillover:</strong></li></ol>
+<ul><li>Configure dual Karpenter <code>NodePool</code> priorities (or <code>capacity-type: ["spot", "on-demand"]</code> with Spot pool <code>weight: 100</code> and On-Demand fallback <code>weight: 10</code>).</li><li>If Spot provisioning returns <code>InsufficientInstanceCapacity</code>, Karpenter automatically falls back to On-Demand within seconds so KEDA scale-out never stalls on <code>Pending</code> pods. Once Spot capacity returns, a scheduled <strong>descheduler / Karpenter consolidation</strong> loop gracefully drains On-Demand burst nodes back onto cheaper Spot nodes.</li></ul>
+<hr />
+<h2>5. Architecture &amp; Preemption Timeline Diagrams</h2>
+<h3>5.1 Mixed On-Demand Base + Spot Burst Capacity Architecture</h3>
+<div class="mermaid">
+flowchart TD
+    REQ[&quot;Incoming Inference Traffic&quot;] --&gt; GW[&quot;AI Gateway (SSE Proxy + Stream Token Buffer)&quot;]
+
+    GW --&gt;|&quot;Baseline + Stateful Long-Context&quot;| OD_POOL[&quot;Tier 1: On-Demand / Reserved Base Pool (Always Available)&quot;]
+    GW --&gt;|&quot;Elastic Burst Traffic&quot;| SPOT_POOL[&quot;Tier 2: Multi-AZ / Multi-SKU Spot Pool (60-80% Cheaper)&quot;]
+    GW --&gt;|&quot;Spot Drought Fallback&quot;| SPILL[&quot;Tier 3: On-Demand Spillover Pool (Auto-Consolidates Back)&quot;]
+
+    KEDA[&quot;KEDA + HPA (Queue / KV Saturation)&quot;] --&gt;|&quot;Scale-Out Pending Pods&quot;| KARP[&quot;Karpenter Scheduler&quot;]
+    KARP --&gt;|&quot;Weight 100 (Primary Burst)&quot;| SPOT_POOL
+    KARP --&gt;|&quot;Weight 10 (ICE Fallback)&quot;| SPILL
+
+    SQS[&quot;AWS EventBridge / SQS + IMDS Poller&quot;] --&gt;|&quot;Rebalance Notice (Proactive)&quot;| KARP
+    SQS --&gt;|&quot;120s / 30s Preemption Notice&quot;| NTH[&quot;Node Termination / Drain Controller&quot;]
+    NTH --&gt;|&quot;Cordon + /admin/drain&quot;| SPOT_POOL
+</div>
+<h3>5.2 Spot Preemption Notice -&gt; Readiness Drop -&gt; Graceful SSE Drain &amp; Continuation</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Cloud as &quot;Cloud IMDS / EventBridge&quot;
+    participant Drain as &quot;Karpenter / Drain Controller&quot;
+    participant SpotPod as &quot;Spot vLLM Pod&quot;
+    participant GW as &quot;AI Gateway (SSE Proxy)&quot;
+    participant HealthyPod as &quot;Healthy Replica (On-Demand/Spot)&quot;
+    participant Client as &quot;End User Client&quot;
+
+    Client-&gt;&gt;GW: &quot;Active SSE Stream A (short) and Stream B (long reasoning)&quot;
+    GW-&gt;&gt;SpotPod: &quot;Streaming tokens for A and B&quot;
+
+    Cloud--&gt;&gt;Drain: &quot;T=0s: Preemption Notice (120s AWS / 30s GCP)&quot;
+    par Instant Cut-Off &amp; Proactive Replacement
+        Drain-&gt;&gt;Drain: &quot;Cordon node + launch replacement GPU node immediately&quot;
+        Drain-&gt;&gt;SpotPod: &quot;POST /admin/drain (flip /health/ready to 503)&quot;
+    end
+
+    Note over SpotPod: &quot;New incoming POST requests get 503 Retry-After:0 and bounce to HealthyPod&quot;
+    SpotPod--&gt;&gt;Client: &quot;T=25s: Stream A finishes naturally via GW (zero impact)&quot;
+
+    Note over SpotPod,GW: &quot;T=105s (T-15s hard deadline): Stream B still generating&quot;
+    SpotPod--&gt;&gt;GW: &quot;Emit internal event: drain_handoff (last emitted token)&quot;
+    Drain-&gt;&gt;SpotPod: &quot;SIGTERM -&gt; Clean exit (all other streams drained)&quot;
+
+    GW-&gt;&gt;HealthyPod: &quot;Replay prompt + Stream B buffered tokens (150ms FP8 prefill)&quot;
+    HealthyPod--&gt;&gt;GW: &quot;Resume delta token stream seamlessly&quot;
+    GW--&gt;&gt;Client: &quot;Continue same SSE TCP socket (zero client disconnect)&quot;
+</div>
+<hr />
+<h2>6. Operational Edge Cases &amp; Pitfalls</h2>
+<table><thead><tr><th>Edge Case</th><th>Impact</th><th>Mitigation</th></tr></thead><tbody><tr><td><strong><code>terminationGracePeriodSeconds</code> left at default 30 s on AWS</strong></td><td>Kubelet sends <code>SIGKILL</code> 90 s early, severing active SSE streams unnecessarily.</td><td>Set <code>terminationGracePeriodSeconds: 110</code> on AWS Spot pods; <code>25</code> on GCP/Azure.</td></tr><tr><td><strong>Gateway retries mid-stream HTTP 200 SSE drop blindly</strong></td><td>Client receives duplicated start of response (<code>"Sure, here..."</code> twice).</td><td>Gateway buffers emitted token count and splices continuation <strong>from exact byte/token offset</strong> invisibly.</td></tr><tr><td><strong>Non-deterministic sampling breaks continuation tone</strong></td><td>Mid-sentence temperature switch produces minor phrasing shift.</td><td>Pass request <code>seed</code> or continue seamlessly with <code>prompt + generated_tokens</code> (imperceptible in practice).</td></tr><tr><td><strong>All replicas in one Spot AZ reclaimed simultaneously</strong></td><td>Fleet drops 50% capacity in 30 s (<code>InsufficientInstanceCapacity</code> in that AZ).</td><td>Spread across $\ge 3$ AZs + $\ge 2$ GPU instance types + maintain Tier 1 On-Demand base.</td></tr></tbody></table>
+<hr />
+<p><strong>Navigation:</strong> <a href="./README.html">← Stage 10 Overview</a> | <a href="./02-cold-start-mitigation.html">← Previous: Cold Start Mitigation</a> | <strong>Topic 03 of 05</strong> | <a href="./04-inference-unit-economics.html">Next: Inference Unit Economics →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

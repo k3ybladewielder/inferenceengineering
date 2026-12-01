@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03. Intra-Layer &amp; Inter-Layer Parallelism — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>03. Intra-Layer &amp; Inter-Layer Parallelism</h1>
+<p><a href="./02-drafting-architectures.html">Previous: Drafting Architectures</a> | <a href="./README.html">Stage 7 Index</a> | <a href="./04-specialized-parallelism-ep-and-sp.html">Next: Specialized Parallelism (EP &amp; SP)</a></p>
+<p>When a language model's weights or memory demands exceed what a single chip can hold or read quickly, the model must be split across multiple GPUs. This guide explains the two primary ways to partition Transformer layers—splitting <em>inside</em> each layer to cut latency, or splitting <em>across</em> layers to scale capacity and throughput.</p>
+<hr />
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every hardware, model, and distributed systems term used in this document is defined below in logical dependency order:</p>
+<ul><li><strong>Weights, Activations, &amp; KV Cache:</strong> <strong>Weights</strong> are the model's learned parameters; <strong>activations</strong> are the intermediate token vectors flowing between layers; the <strong>KV cache</strong> stores past Key and Value attention vectors to avoid recomputing them during generation.</li><li><strong>BF16, FP8, HBM, &amp; VRAM:</strong> <strong>BF16</strong> (2 bytes/number) and <strong>FP8</strong> (8-bit floating point, 1 byte/number) are compact numeric formats. <strong>HBM</strong> (High-Bandwidth Memory) is the GPU's ultra-fast on-package memory, also referred to as <strong>VRAM</strong> (Video RAM).</li><li><strong>Transformer Layer, Attention, MLP, SwiGLU, GeLU/SiLU, &amp; RMSNorm:</strong> Each <strong>Transformer layer</strong> contains a <strong>Self-Attention</strong> block (four linear projections: $W_Q, W_K, W_V, W_O$) and an <strong>MLP</strong> (Multi-Layer Perceptron) feedforward block ($W_1, W_2$, or gated <strong>SwiGLU</strong> with $W_{\text{gate}}, W_{\text{up}}, W_{\text{down}}$). <strong>GeLU</strong> and <strong>SiLU</strong> are element-wise nonlinear activation functions; <strong>RMSNorm</strong> (Root Mean Square Normalization) normalizes activation vectors; a <strong>residual connection</strong> adds a block's input directly to its output ($X + Y$).</li><li><strong>MHA, GQA, MQA, FlashAttention, &amp; PagedAttention:</strong> In <strong>Multi-Head Attention (MHA)</strong>, every query head ($H$) has its own Key/Value head ($H_{\text{kv}} = H$). <strong>Grouped-Query Attention (GQA)</strong> shares fewer KV heads ($H_{\text{kv}} &lt; H$) across query head groups to save KV cache memory; <strong>Multi-Query Attention (MQA)</strong> uses $H_{\text{kv}} = 1$. <strong>FlashAttention</strong> and <strong>PagedAttention</strong> are fast, memory-tiled GPU attention kernels.</li><li><strong>Prefill, Decode, Continuous Batching, Chunked Prefill, TTFT, &amp; ITL:</strong> <strong>Prefill</strong> processes the prompt in parallel (<strong>TTFT</strong> = Time-To-First-Token); <strong>Decode</strong> generates tokens sequentially (<strong>ITL</strong> = Inter-Token Latency). <strong>Continuous batching</strong> dynamically swaps finished requests out of a running batch; <strong>chunked prefill</strong> splits long prompts into fixed-size chunks so prefill does not stall decode.</li><li><strong>NCCL &amp; Collective Primitives (<code>AllReduce</code>, <code>ReduceScatter</code>, <code>AllGather</code>, <code>Send/Recv</code>):</strong> <strong>NCCL</strong> (NVIDIA Collective Communications Library) orchestrates multi-GPU communication across <strong>ranks</strong> (individual GPU IDs $0 \dots P-1$). <strong><code>AllReduce(SUM)</code></strong> sums tensors across all GPUs and returns the full sum to every GPU; <strong><code>ReduceScatter(SUM)</code></strong> sums and splits the result so each GPU keeps a unique $1/P$ slice; <strong><code>AllGather</code></strong> reassembles $1/P$ slices into the full tensor on every GPU; <strong><code>Send/Recv</code></strong> performs point-to-point (<strong>P2P</strong>) transfers between two specific GPUs.</li><li><strong>Interconnects (NVLink, NVSwitch, PCIe, InfiniBand, RoCEv2):</strong> <strong>NVLink</strong> and <strong>NVSwitch</strong> are ultra-fast, low-latency GPU-to-GPU fabrics inside a single server node. <strong>PCIe</strong> is the standard motherboard bus (much slower for frequent GPU syncs). <strong>InfiniBand</strong> and <strong>RoCEv2</strong> (RDMA over Converged Ethernet) are high-speed network fabrics linking <em>separate</em> server nodes.</li><li><strong>Tensor Parallelism (TP, Megatron-LM Column-Parallel &amp; Row-Parallel):</strong> <strong>Intra-layer parallelism</strong> that splits individual weight matrices <em>inside</em> every layer across $P$ GPUs. <strong>Column-Parallel</strong> splits a matrix vertically along its output columns; <strong>Row-Parallel</strong> splits the following matrix horizontally along its input rows so partial results can be summed with a single <code>AllReduce</code>, cutting both VRAM per GPU and single-request ITL.</li><li><strong>Sequence Parallelism (SP):</strong> An extension of TP that shards replicated activations along the sequence length $S$ during <code>RMSNorm</code> and residual-add steps by decomposing <code>AllReduce</code> into <code>ReduceScatter</code> + local norm + <code>AllGather</code>, reducing activation memory by $P\times$ with zero extra communication bytes.</li><li><strong>Pipeline Parallelism (PP), Stages ($p$), Micro-Batches ($m$), &amp; Pipeline Bubble:</strong> <strong>Inter-layer parallelism</strong> that assigns contiguous groups of layers to $p$ GPU <strong>stages</strong>, forwarding hidden states via P2P <code>Send/Recv</code>. Splitting a batch into $m$ <strong>micro-batches</strong> lets stages overlap work, while idle waiting slots during pipeline fill/drain form the <strong>pipeline bubble</strong> ($\frac{p-1}{m+p-1}$).</li><li><strong>GPipe, 1F1B, &amp; Interleaved 1F1B (Virtual Stages):</strong> <strong>GPipe</strong> executes all $m$ forward passes ($F$) before any backward pass ($B$), requiring $O(m)$ activation memory in training. <strong>1F1B</strong> (One-Forward-One-Backward) alternates $F$ and $B$ in steady state, cutting activation memory to $O(p)$. <strong>Interleaved 1F1B</strong> assigns each GPU $v$ non-contiguous layer chunks (<strong>virtual stages</strong>), shrinking the bubble by $v\times$ at the cost of $v\times$ more P2P transfers.</li></ul>
+<hr />
+<h2>1. Why Single-GPU Serving Hits Hard Limits</h2>
+<p>A dense 70B parameter model in BF16 ($2\text{ bytes/param}$) requires $70 \times 10^9 \times 2 = 140\text{ GB}$ just for static weights (before KV cache or activations), exceeding an $80\text{ GB}$ H100. A 405B model in BF16 requires $810\text{ GB}$ ($11+$ H100s). Even when a model <em>fits</em> on one GPU (e.g., 70B FP8 at $70\text{ GB}$ on an $80\text{ GB}$ H100), a single GPU's $3.35\text{ TB/s}$ HBM bandwidth caps minimum decode latency at $\frac{70\text{ GB}}{3.35\text{ TB/s}} \approx 20.9\text{ ms}$ per token just to read the weights from HBM. Splitting a model across multiple GPUs therefore solves two distinct problems: <strong>total VRAM capacity</strong> and <strong>aggregate HBM bandwidth</strong>.</p>
+<p>Splitting a Transformer across $P$ GPUs requires choosing <em>which dimension</em> to partition:</p>
+<ul><li><strong>Intra-Layer Parallelism (Tensor Parallelism, TP):</strong> Splits individual weight matrices <em>within</em> every layer across $P$ GPUs, aggregating partial results at every layer boundary via high-speed collectives (<code>AllReduce</code>). Reduces <strong>both VRAM per GPU and single-request latency (ITL)</strong>.</li><li><strong>Inter-Layer Parallelism (Pipeline Parallelism, PP):</strong> Assigns contiguous groups of Transformer layers to different GPUs, passing activations point-to-point between stages. Increases <strong>total cluster throughput and VRAM capacity</strong>, but <strong>does not reduce single-request latency</strong>.</li></ul>
+<hr />
+<h2>2. Tensor Parallelism (Megatron-LM Style)</h2>
+<h3>2.1 Column-Parallel Followed by Row-Parallel Linear Layers</h3>
+<p>Naively splitting a single matrix multiplication $Y = XW$ across $P$ GPUs requires an <code>AllReduce</code> or <code>AllGather</code> after <em>every</em> linear layer. In a standard Transformer layer (4 linear layers in Attention + 2 or 3 in MLP/SwiGLU), naive sharding would require <strong>4 to 7 collectives per layer</strong>!</p>
+<p><strong>Megatron-LM Tensor Parallelism</strong> (Shoeybi et al., 2019) pairs a <strong>Column-Parallel Linear</strong> layer directly with a <strong>Row-Parallel Linear</strong> layer so that intermediate activations remain partitioned across GPUs without communication, reducing synchronization to <strong>just 2 <code>AllReduce</code> calls per Transformer layer</strong> (one after Attention, one after MLP).</p>
+<h4>Mathematical Proof for the MLP Block</h4>
+<p>Consider a standard two-layer MLP (or gated SwiGLU MLP) in PyTorch with input tensor <code>X</code> of shape <code>[S, d]</code> (replicated identically on all $P$ GPUs), first linear weight <code>W_1</code> of shape <code>[d, d_ff]</code>, element-wise nonlinearity $\sigma(\cdot)$ (<code>F.gelu</code> or <code>F.silu</code>), and second linear weight <code>W_2</code> of shape <code>[d_ff, d]</code>:</p>
+<ol><li><strong>Column-Parallel Partitioning of $W_1$:</strong> Split $W_1$ along its <em>columns</em> (output dimension $d_{\text{ff}}$, i.e., <code>torch.chunk(W_1, P, dim=1)</code>) into $P$ slices:</li></ol>
+<p>$$W_1 = \big[\, W_1^{(0)} \;\big|\; W_1^{(1)} \;\big|\; \dots \;\big|\; W_1^{(P-1)} \,\big], \qquad W_1^{(r)} \in \mathbb{R}^{d \times (d_{\text{ff}}/P)}$$ Each GPU rank $r$ computes its local slice independently using the replicated input $X$: $$Z^{(r)} = \sigma\!\left(X W_1^{(r)}\right) \in \mathbb{R}^{S \times (d_{\text{ff}}/P)}$$ Because $\sigma(\cdot)$ is <strong>strictly element-wise</strong>, applying it to a concatenated tensor is identical to applying it to each slice separately: $\sigma([A_0 \mid A_1]) = [\sigma(A_0) \mid \sigma(A_1)]$. Thus, <strong>zero communication is required</strong> between $W_1$ and $W_2$! (For SwiGLU, both $W_{\text{gate}}$ and $W_{\text{up}}$ are column-parallel along $d_{\text{ff}}$, and the element-wise product <code>F.silu(X @ W_gate_r) * (X @ W_up_r)</code> also requires zero communication.)</p>
+<ol><li><strong>Row-Parallel Partitioning of $W_2$:</strong> Split $W_2$ along its <em>rows</em> (input dimension $d_{\text{ff}}$) to match the column slices of $Z$:</li></ol>
+<p>$$W_2 = \begin{bmatrix} W_2^{(0)} \\ W_2^{(1)} \\ \vdots \\ W_2^{(P-1)} \end{bmatrix}, \qquad W_2^{(r)} \in \mathbb{R}^{(d_{\text{ff}}/P) \times d}$$ Each GPU rank $r$ computes a partial output matrix of full shape $[S, d]$: $$Y^{(r)} = Z^{(r)} W_2^{(r)} \in \mathbb{R}^{S \times d}$$</p>
+<ol><li><strong>Exact Summation via Single <code>AllReduce</code>:</strong> By block-matrix multiplication:</li></ol>
+<p>$$Y = Z W_2 = \big[\, Z^{(0)} \;\big|\; \dots \;\big|\; Z^{(P-1)} \,\big] \begin{bmatrix} W_2^{(0)} \\ \vdots \\ W_2^{(P-1)} \end{bmatrix} = \sum_{r=0}^{P-1} Z^{(r)} W_2^{(r)} = \sum_{r=0}^{P-1} Y^{(r)}$$ A single <code>AllReduce(SUM)</code> across the $P$ GPUs sums $Y^{(r)}$ and returns the exact full tensor $Y \in \mathbb{R}^{S \times d}$ to every rank (before adding the residual connection $X + Y$, note: bias addition on $W_2$, if present, is performed <em>after</em> the <code>AllReduce</code> or on rank $0$ only so it is not multiplied by $P$).</p>
+<h3>2.2 Multi-Head &amp; Grouped-Query Attention (MHA / GQA) Partitioning</h3>
+<p>Self-attention exhibits natural column parallelism across <strong>attention heads</strong>:</p>
+<ul><li><strong>Column-Parallel Q, K, V Projections:</strong> Split $W_Q, W_K, W_V$ by attention heads so rank $r$ holds $H / P$ query heads and $H_{\text{kv}} / P$ KV heads.</li><li><strong>Zero-Communication Attention Computation:</strong> Since each attention head computes $\text{softmax}\!\left(\frac{Q_h K_h^\top}{\sqrt{d_h}}\right) V_h$ completely independently of all other heads, each GPU executes FlashAttention/PagedAttention <strong>locally on its $H/P$ heads</strong> and stores only $1/P$ of the KV cache!</li><li><strong>Row-Parallel Output Projection $W_O$:</strong> Split $W_O$ along its rows (corresponding to the concatenated heads) so rank $r$ computes $Y_{\text{attn}}^{(r)} = \text{Concat}(O_{\text{local}}) W_O^{(r)}$, followed by <strong>1 <code>AllReduce(SUM)</code></strong>.</li></ul>
+<h4>Critical Edge Case: GQA / MQA When $H_{\text{kv}} &lt; \text{TP}$</h4>
+<p>In modern LLMs (e.g., Llama-3-70B has $H_Q = 64$ query heads and $H_{\text{kv}} = 8$ KV heads; Mistral-7B has $H_{\text{kv}} = 8$):</p>
+<ul><li>If $\text{TP} = 8$, each GPU gets $64 / 8 = 8$ query heads and $8 / 8 = 1$ KV head—cleanly divisible.</li><li>If $\text{TP} = 16$ (or a model with $H_{\text{kv}} = 4$ running at $\text{TP} = 8$), $H_{\text{kv}} &lt; \text{TP}$. You <strong>cannot</strong> split a single KV head's $d_{\text{head}}$ dimension without cross-GPU softmax reduction. Instead, engines must <strong>replicate</strong> each KV head across $\text{TP} / H_{\text{kv}}$ GPUs (losing KV cache memory savings beyond $H_{\text{kv}}$ GPUs), or switch to Context/Pipeline Parallelism.</li></ul>
+<h3>2.3 Sequence-Parallel (SP) LayerNorm / RMSNorm</h3>
+<p>In standard Megatron-LM TP, the input/output of <code>AllReduce</code> (shape $[B, S, d]$) and the subsequent <code>RMSNorm</code> + residual add are <strong>replicated identically</strong> across all $P$ GPUs. During long-context prefill (e.g., $S = 128{,}000$), storing replicated activations wastes $P\times$ activation memory and duplicates <code>RMSNorm</code> compute across all GPUs.</p>
+<p><strong>Megatron Sequence Parallelism</strong> (Korthikanti et al., 2023) eliminates this redundancy without increasing communication bytes:</p>
+<ul><li>Decompose <code>AllReduce(SUM)</code> (cost: $2\frac{P-1}{P} M$ bytes) into its two constituent halves:</li></ul>
+<ol><li><strong><code>ReduceScatter(SUM)</code></strong> at the end of Row-Parallel Linear ($W_O$ or $W_2$), summing partial results and scattering <strong>along the sequence dimension $S$</strong> so each rank $r$ receives shape $[B, S/P, d]$ (cost: $\frac{P-1}{P} M$ bytes).</li><li><strong>Local Residual Add + <code>RMSNorm</code> / Dropout</strong> on each rank's $[B, S/P, d]$ shard ($P\times$ less activation memory and $P\times$ fewer norm FLOPs).</li><li><strong><code>AllGather</code></strong> right before the next Column-Parallel Linear ($W_{QKV}$ or $W_1$) to reconstruct the full $[B, S, d]$ input (cost: $\frac{P-1}{P} M$ bytes).</li></ol>
+<p>Total communication volume is <strong>mathematically identical</strong> to <code>AllReduce</code> ($1\times$ <code>ReduceScatter</code> + $1\times$ <code>AllGather</code> = $2\frac{P-1}{P}M$), while activation memory in the non-TP regions drops by $P\times$.</p>
+<h3>2.4 Why TP Accelerates Single-Request Latency</h3>
+<p>Because every rank loads only $1/P$ of the weights ($W_{\text{total}} / P$ bytes) and reads $1/P$ of the KV cache from its own HBM in parallel, ideal decode compute+HBM time drops by $P\times$: $$T_{\text{TP}}(P) = \frac{T_{\text{single}}}{P} + 2 L \cdot T_{\text{AllReduce}}\!\left(\text{bytes} = 2 \cdot B \cdot S_{\text{step}} \cdot d\right)$$ For Llama-3-70B ($L = 80$ layers), there are $2 \times 80 = 160$ <code>AllReduce</code> barriers per generated token! Because each decode <code>AllReduce</code> moves tiny payloads ($B \cdot d \cdot 2\text{ bytes} \approx 16\text{ KB}$ at $B=1, d=8192$), <strong>communication is strictly latency-bound</strong>. Consequently, TP scales efficiently <strong>only over ultra-low-latency intra-node NVLink/NVSwitch</strong> ($\sim 1\text{--}5\,\mu\text{s}$ per <code>AllReduce</code>, totaling $\sim 0.2\text{--}0.8\text{ ms}$ across 160 calls), and collapses over PCIe or cross-node InfiniBand (see Topic 5).</p>
+<hr />
+<h2>3. Pipeline Parallelism (PP)</h2>
+<h3>3.1 Layer-Wise Partitioning and the Pipeline Bubble</h3>
+<p><strong>Pipeline Parallelism</strong> splits the $L$ Transformer layers sequentially into $p$ stages—analogous to taking an 80-layer <code>nn.Sequential</code> module in PyTorch and placing layers <code>0..19</code> on <code>cuda:0</code>, <code>20..39</code> on <code>cuda:1</code>, <code>40..59</code> on <code>cuda:2</code>, and <code>60..79</code> on <code>cuda:3</code>.</p>
+<p>Instead of <code>AllReduce</code> barriers inside layers, stage $s$ sends only the <strong>hidden state tensor</strong> $H \in \mathbb{R}^{B \times S_{\text{step}} \times d}$ to stage $s+1$ via point-to-point <code>NCCL Send/Recv</code> ($p - 1$ hops total per forward pass). In PyTorch terms, if a 80-layer model is split across 4 GPUs, GPU 0 runs <code>layers[0:20](x)</code> and sends the resulting tensor <code>h</code> to GPU 1, which runs <code>layers[20:40](h)</code>, and so on. Once stage $s$ hands off $H$, it is free to immediately start computing the next micro-batch without waiting for downstream stages.</p>
+<ul><li><strong>Naive Execution (No Micro-Batching):</strong> If a single batch runs through GPU 0 $\to$ 1 $\to$ 2 $\to$ 3 sequentially, only 1 GPU is active at any instant! While GPU 1 computes layers 20–39, GPUs 0, 2, and 3 sit completely idle. Hardware utilization is $\frac{1}{p}$ ($25\%$ on 4 GPUs), and the <strong>pipeline bubble</strong> (idle time) is $\frac{p - 1}{p} = 75\%$.</li><li><strong>Micro-Batching ($m$ micro-batches):</strong> Split a global batch $B$ into $m$ smaller micro-batches of size $B / m$ (e.g., <code>torch.chunk(batch, m, dim=0)</code>). As soon as GPU 0 finishes micro-batch 1, it passes activations to GPU 1 and immediately starts micro-batch 2, keeping all stages busy concurrently in steady state.</li></ul>
+<h3>3.2 GPipe vs. 1F1B (and Interleaved 1F1B) Schedules</h3>
+<p>While <strong>inference</strong> only executes forward passes (where micro-batches flow continuously through stages without backward passes, though prefill chunks vs. decode batches still create stage imbalance bubbles), <strong>Pipeline Parallelism schedules</strong> were formalized for both training and mixed forward/backward workloads (and govern how engines analyze bubble overhead):</p>
+<ol><li><strong>GPipe Schedule (All-Forward, All-Backward):</strong></li></ol>
+<ul><li>Stage 0 runs forward passes for all $m$ micro-batches ($F_1, F_2, \dots, F_m$) before any backward pass starts, then runs all $m$ backward passes ($B_m, \dots, B_1$).</li><li><strong>Bubble Fraction:</strong> Each step spends $m$ time slots in useful forward work (or $2m$ forward+backward in training) and $p - 1$ idle slots filling/draining the pipeline:</li></ul>
+<p>$$\text{Bubble Fraction} = \frac{p - 1}{m + p - 1}$$</p>
+<ul><li><strong>Memory Weakness:</strong> In training, every stage must retain activations for <em>all $m$ in-flight micro-batches</em> simultaneously ($O(m)$ activation memory).</li></ul>
+<ol><li><strong>1F1B (One-Forward-One-Backward) Schedule:</strong></li></ol>
+<ul><li>Consists of three phases: <strong>Warmup</strong> (stage $s$ runs $p - 1 - s$ forward micro-batches), <strong>Steady State</strong> (every stage strictly alternates $1$ forward pass followed by $1$ backward pass), and <strong>Cooldown</strong> (draining remaining backward passes).</li><li><strong>Identical Bubble Fraction:</strong> Still $\frac{p - 1}{m + p - 1}$ (when $T_F \approx T_B$, total slots $= m + p - 1$ per direction), <strong>but</strong> the maximum number of in-flight micro-batches whose activations must be stored drops from $m$ down to <strong>$p$</strong> ($O(p)$ memory instead of $O(m)$, allowing much larger $m$ to shrink the bubble!).</li></ul>
+<ol><li><strong>Interleaved 1F1B (Virtual Stages):</strong></li></ol>
+<ul><li>Assign each GPU $v$ non-contiguous chunks of $L / (p \cdot v)$ layers (e.g., GPU 0 holds layers $\{0\text{--}9, 40\text{--}49\}$ instead of $\{0\text{--}19\}$).</li><li>Shrinks the pipeline bubble by $v\times$: $\text{Bubble} \approx \frac{p - 1}{v \cdot m + p - 1}$, at the cost of $v\times$ more inter-stage P2P activation transfers.</li></ul>
+<h3>3.3 Inference-Specific Bubble Analysis &amp; Why PP Does Not Reduce Single-Request Latency</h3>
+<p>In <strong>pure inference</strong> (forward-only continuous batching), you do not have backward passes—so why do pipeline bubbles still occur?</p>
+<ol><li><strong>Batch / Continuous-Batching Draining &amp; Prefill-Decode Skew:</strong> If micro-batch 1 is a heavy $4096$-token Prefill ($20\text{ ms}$ per stage) and micro-batch 2 is a lightweight $B=32$ Decode step ($2\text{ ms}$ per stage), every downstream stage stalls for $18\text{ ms}$ waiting behind the heavy prefill micro-batch! (Chunked prefill mitigates this by making every micro-batch roughly equal token count.)</li><li><strong>Low Concurrency ($m &lt; p$):</strong> When only $1$ request (or $1$ batch) is active ($m = 1$), the bubble fraction is $\frac{p - 1}{1 + p - 1} = \frac{p - 1}{p}$.</li></ol>
+<p>Crucially, <strong>Pipeline Parallelism NEVER reduces single-request latency (TTFT or ITL)</strong>:</p>
+<ul><li>A single token must traverse <strong>every layer sequentially</strong> ($0 \to 1 \to \dots \to L-1$) regardless of how many GPUs hold them.</li><li>Total single-request latency under PP is:</li></ul>
+<p>$$T_{\text{PP}}(B=1) = \sum_{s=0}^{p-1} T_{\text{stage}, s} + (p - 1) \cdot T_{\text{P2P\_hop}} \ge T_{\text{single\_GPU}}$$ It is always <em>slightly slower</em> per request than running on a hypothetical single GPU with enough VRAM, due to the $(p - 1)$ inter-GPU activation hops.</p>
+<ul><li><strong>Why Use PP in Inference?</strong> (1) To fit models that exceed single-node NVLink VRAM across <strong>multiple nodes</strong> over slower InfiniBand/Ethernet—where TP's 160 <code>AllReduce</code>s per token would destroy latency, whereas PP only sends $p - 1$ tiny P2P tensors per token! (2) To scale <strong>total system throughput</strong> (tokens/sec across $m \ge 4p$ concurrent micro-batches) at minimal communication bandwidth.</li></ul>
+<hr />
+<h2>4. Architecture &amp; Execution Diagrams</h2>
+<h3>4.1 Megatron-LM Column/Row Tensor Parallelism + Sequence Parallelism</h3>
+<div class="mermaid">
+flowchart LR
+    Input[&quot;Input Activation X [B, S, d] (Replicated or SP Shard)&quot;] --&gt; AG1[&quot;AllGather along S (if Sequence Parallel)&quot;]
+    AG1 --&gt; Fork[&quot;Broadcast / Replicated Input X [B, S, d]&quot;]
+
+    Fork --&gt; GPU0_Col[&quot;GPU 0: Col-Parallel W_1^(0) [d, d_ff/P] -&gt; SiLU&quot;]
+    Fork --&gt; GPU1_Col[&quot;GPU 1: Col-Parallel W_1^(1) [d, d_ff/P] -&gt; SiLU&quot;]
+
+    GPU0_Col --&gt;|&quot;Z^(0) [B, S, d_ff/P] (No Comm)&quot;| GPU0_Row[&quot;GPU 0: Row-Parallel W_2^(0) [d_ff/P, d]&quot;]
+    GPU1_Col --&gt;|&quot;Z^(1) [B, S, d_ff/P] (No Comm)&quot;| GPU1_Row[&quot;GPU 1: Row-Parallel W_2^(1) [d_ff/P, d]&quot;]
+
+    GPU0_Row --&gt;|&quot;Partial Y^(0) [B, S, d]&quot;| Sync[&quot;AllReduce(SUM) [Standard TP] OR ReduceScatter(SUM) [Sequence Parallel]&quot;]
+    GPU1_Row --&gt;|&quot;Partial Y^(1) [B, S, d]&quot;| Sync
+
+    Sync --&gt; Out[&quot;Exact Sum Y = Y^(0) + Y^(1) -&gt; Residual Add + RMSNorm&quot;]
+</div>
+<h3>4.2 1F1B Pipeline Parallelism (4 GPUs) vs. Intra-Layer TP Synchronization</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant G0 as &quot;Stage 0 (Layers 0..19)&quot;
+    participant G1 as &quot;Stage 1 (Layers 20..39)&quot;
+    participant G2 as &quot;Stage 2 (Layers 40..59)&quot;
+    participant G3 as &quot;Stage 3 (Layers 60..79)&quot;
+
+    Note over G0,G3: Comparison Part A - 1F1B Pipeline Schedule (Inter-Layer P2P, m=4 micro-batches)
+    G0-&gt;&gt;G1: Send F(mb1) activations
+    par Warmup Overlap
+        G0-&gt;&gt;G0: Compute F(mb2)
+        G1-&gt;&gt;G2: Compute F(mb1) and Send to Stage 2
+    end
+    par Steady State Overlap
+        G0-&gt;&gt;G1: Send F(mb3)
+        G1-&gt;&gt;G2: Send F(mb2)
+        G2-&gt;&gt;G3: Send F(mb1)
+    end
+    Note over G3: Stage 3 completes F(mb1) and starts B(mb1) in training or emits token 1 in inference
+    G3-&gt;&gt;G2: Send B(mb1) gradients (1F1B steady state alternates F and B)
+    Note over G0,G3: Bubble = (p - 1) / (m + p - 1) = 3 / 7
+
+    Note over G0,G3: Comparison Part B - Inside Each TP Layer (Intra-Layer AllReduce)
+    G0-&gt;&gt;G1: TP Rank 0..3: Parallel Col/Row Attention -&gt; AllReduce(SUM) #1
+    G1-&gt;&gt;G2: Wait barrier across all TP ranks before RMSNorm
+    G2-&gt;&gt;G3: Parallel Col/Row MLP -&gt; AllReduce(SUM) #2
+    Note over G0,G3: 160 AllReduce barriers per token for L=80 layers
+</div>
+<hr />
+<h2>5. TP vs. PP Summary Matrix</h2>
+<table><thead><tr><th>Property</th><th>Tensor Parallelism (TP)</th><th>Pipeline Parallelism (PP)</th></tr></thead><tbody><tr><td><strong>Partitioning Axis</strong></td><td>Weight matrix rows/columns &amp; attention heads <em>inside</em> every layer</td><td>Contiguous groups of <em>entire layers</em> across stages</td></tr><tr><td><strong>KV Cache Sharding</strong></td><td>$1/P$ per GPU (until $P &gt; H_{\text{kv}}$)</td><td>$1/p$ of layers per GPU (always exact)</td></tr><tr><td><strong>Collective Primitive</strong></td><td><code>AllReduce</code> (or <code>ReduceScatter</code> + <code>AllGather</code> with SP)</td><td>Point-to-point <code>Send</code> / <code>Recv</code> between adjacent stages</td></tr><tr><td><strong>Syncs per Token ($L=80$)</strong></td><td>$2L = 160$ blocking collective barriers</td><td>$p - 1$ sequential stage hops (e.g., $3$ for $p=4$)</td></tr><tr><td><strong>Single-Request Latency (ITL)</strong></td><td><strong>Improves</strong> ($\sim 1/P$ compute/HBM time)</td><td><strong>Degrades slightly</strong> (adds $p-1$ P2P hops; zero speedup)</td></tr><tr><td><strong>Throughput Scaling</strong></td><td>High at small $P$, limited by <code>AllReduce</code> overhead</td><td>High when $m \gg p$ (amortizes pipeline bubble)</td></tr><tr><td><strong>Required Interconnect</strong></td><td><strong>NVLink / NVSwitch</strong> (ultra-low latency, high BW)</td><td>Can tolerate <strong>InfiniBand / RoCEv2</strong> across nodes</td></tr></tbody></table>
+<hr />
+<p><a href="./02-drafting-architectures.html">Previous: Drafting Architectures</a> | <a href="./README.html">Stage 7 Index</a> | <a href="./04-specialized-parallelism-ep-and-sp.html">Next: Specialized Parallelism (EP &amp; SP)</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

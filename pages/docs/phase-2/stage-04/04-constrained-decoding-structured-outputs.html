@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Constrained Decoding &amp; Structured Outputs — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>04 — Constrained Decoding &amp; Structured Outputs</h1>
+<p><a href="./03-engine-architectures.html">Previous: 03 — Engine Architectures</a> | <a href="./README.html">Stage 4 Overview</a> | <a href="./05-logit-masking-and-jump-forward-decoding.html">Next: 05 — Logit Masking &amp; Jump-Forward Decoding</a></p>
+<hr />
+<p>Prompting a language model to "output only valid JSON" always leaves a small chance of syntax errors that break downstream software pipelines. This module explains how serving engines embed formal grammar recognizers directly into token generation to guarantee 100% valid structured outputs.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every formal-language, tokenization, and constrained-decoding term used in this module is defined below in dependency order:</p>
+<ul><li><strong>Vocabulary ($V$) &amp; Token ($t \in V$):</strong> The <strong>vocabulary</strong> is the fixed dictionary of all text pieces (<strong>tokens</strong>, typically $|V| \approx 32{,}000\text{–}152{,}000$) a model can output.</li><li><strong>BPE (Byte-Pair Encoding), SentencePiece, &amp; Byte-Fallback UTF-8:</strong> <strong>BPE</strong> and <strong>SentencePiece</strong> are subword tokenization methods that merge frequent character sequences into single multi-character tokens ($s_t = c_1 \dots c_m$). <strong>Byte-fallback BPE</strong> represents rare or multi-byte <strong>UTF-8</strong> characters (e.g., <code>é</code> = <code>0xC3 0xA9</code>) as individual raw byte tokens (<code>0x00..0xFF</code>).</li><li><strong>TTFT, KV Cache, &amp; <code>&lt;EOS&gt;</code> (<code>EOS_TOKEN_ID</code>):</strong> <strong>TTFT</strong> (<em>Time To First Token</em>) is the wait until the first output token; the <strong>KV Cache</strong> stores attention history; <strong><code>&lt;EOS&gt;</code></strong> (<em>End-of-Sequence</em>) is the stop token ending generation.</li><li><strong>Structured Contracts (Pydantic, JSON Schema, <code>$ref</code>, SQL, XML, DSL, AST):</strong> <strong>Pydantic</strong> and <strong>JSON Schema</strong> define exact data types and fields (with <strong><code>$ref</code></strong> enabling recursive nested objects). <strong>SQL</strong>, <strong>XML</strong>, and <strong>DSLs</strong> (<em>Domain-Specific Languages</em>) are formal syntax languages; an <strong>AST</strong> (<em>Abstract Syntax Tree</em>) is the hierarchical tree structure of parsed code/data.</li><li><strong>Constrained Decoding &amp; Logit Masking ($-\infty$):</strong> <strong>Constrained decoding</strong> restricts which tokens $V_{\text{valid}} \subseteq V$ the model is allowed to pick at each step by setting invalid tokens' raw scores (<strong>logits</strong>) to $-\infty$ before sampling.</li><li><strong>Chomsky Hierarchy (Type 3 Regular vs. Type 2 Context-Free):</strong> A formal classification of languages by the memory required to recognize them. <strong>Type 3 (Regular)</strong> needs only finite memory; <strong>Type 2 (Context-Free)</strong> allows unbounded nested recursion.</li><li><strong>Regex, Thompson's Construction, NFA, Subset Construction, &amp; DFA ($M = (Q, \Sigma, \delta, q_0, F)$):</strong> A <strong>Regex</strong> (<em>Regular Expression</em>) defines a regular pattern. <strong>Thompson's Construction</strong> converts a Regex into an <strong>NFA</strong> (<em>Nondeterministic Finite Automaton</em>), and <strong>Subset Construction</strong> converts that into a <strong>DFA</strong> (<em>Deterministic Finite Automaton</em>): a finite state machine with states $Q$, alphabet $\Sigma$, deterministic transition function $\delta: Q \times \Sigma \to Q$, start state $q_0$, and accepting states $F$ (where <code>&lt;EOS&gt;</code> is allowed).</li><li><strong>Pumping Lemma:</strong> A mathematical theorem proving that finite-state DFAs cannot track unbounded nesting depth (such as arbitrary <code>{{{...}}}</code> JSON objects).</li><li><strong>CFG, EBNF, Production Rules, Non-Terminals, &amp; Left-Recursion:</strong> A <strong>CFG</strong> (<em>Context-Free Grammar</em>, often written in <strong>EBNF</strong>, <em>Extended Backus-Naur Form</em>) is a tuple $G = (V_{\text{nt}}, \Sigma, R, S)$ of <strong>non-terminal</strong> placeholders ($V_{\text{nt}}$), terminal characters ($\Sigma$), <strong>production rules</strong> ($A \to \alpha$), and start symbol ($S$). <strong>Left-recursion</strong> is a rule whose leftmost symbol is itself ($A \to A b$).</li><li><strong>PDA (Pushdown Automaton) &amp; Persistent Stack:</strong> A <strong>PDA</strong> is a finite state machine augmented with an unbounded <strong>stack</strong> of active grammar rules to handle recursion. A <strong>persistent (copy-on-push) stack</strong> shares parent stack frames across branching hypotheses without full copies.</li><li><strong>Lexing vs. Parsing &amp; Earley Parser:</strong> <strong>Lexing</strong> groups raw bytes into terminal tokens via DFAs; <strong>parsing</strong> checks structural CFG rules. An <strong>Earley parser</strong> is a general CFG chart parser tracking <code>(rule, dot_pos, origin)</code> items in $O(n^3)$ worst-case ($O(n)$ on unambiguous grammars).</li><li><strong>Token-Boundary Alignment Problem:</strong> The hazard where a single multi-character BPE token spans across multiple byte-level grammar states (or crosses a rule boundary), requiring full multi-byte validation $\delta^*(q, s_t)$ rather than checking only the first character.</li><li><strong>Vocabulary Prefix Trie &amp; Pruning:</strong> A tree organizing all $|V|$ token byte strings by shared prefix so rejecting an invalid byte prefix immediately prunes entire subtrees of thousands of tokens.</li><li><strong>Bitmask (<code>uint32</code>) &amp; H2D Copy:</strong> A compact array of 1-bit validity flags (<code>1</code> = allowed, <code>0</code> = masked) packed into 32-bit unsigned integers (<code>uint32</code>) and copied from CPU Host to GPU Device (<strong>H2D</strong>).</li><li><strong>Outlines, XGrammar (Context-Independent vs. Context-Dependent Tokens), &amp; <code>llguidance</code> (LRU Cache):</strong> <strong>Outlines</strong> precomputes full DFA bitmasks; <strong>XGrammar</strong> precomputes masks for ~99% <strong>context-independent</strong> tokens (staying inside the current PDA rule) and simulates the stack only for &lt;1% <strong>context-dependent</strong> tokens (crossing rule boundaries); <strong><code>llguidance</code></strong> walks the token trie on demand with an Earley parser and caches bitmasks in an <strong>LRU</strong> (<em>Least-Recently-Used</em>) cache.</li></ul>
+<hr />
+<h2>1. Why Prompt Engineering Fails for Deterministic Contracts</h2>
+<p>In agentic pipelines, function calling, and structured data extraction, an LLM must emit machine-parseable syntax (JSON conforming to a Pydantic schema, SQL, XML, or a custom DSL). Relying solely on prompting ("Return ONLY valid JSON") fails mathematically at scale:</p>
+<ul><li>Even if a single output has only a $\epsilon = 0.5\%$ probability of a structural error (a stray markdown fence ```<code> </code>`<code>json </code>```, a trailing comma, an unescaped quote, or a hallucinated enum key), over a 20-step multi-agent workflow the probability of at least one parse failure is:</li></ul>
+<p>$$P(\text{failure}) = 1 - (1 - 0.005)^{20} \approx 9.54\%$$</p>
+<ul><li>Retry loops multiply TTFT, waste KV Cache compute, and degrade user experience.</li></ul>
+<p><strong>Constrained Decoding (Grammar-Guided Generation)</strong> eliminates structural errors completely by embedding a <strong>formal language recognizer</strong> (DFA or PDA/Earley parser) inside the token-sampling loop. Before sampling each token, the recognizer computes the exact subset of vocabulary tokens $V_{\text{valid}} \subseteq V$ that keep the output prefix in a valid partial derivation of the target grammar, guaranteeing <strong>100% syntactic validity by construction</strong>.</p>
+<hr />
+<h2>2. Formal Language Hierarchy: Regex/DFA vs. CFG/PDA</h2>
+<p>From formal language theory (the Chomsky Hierarchy), two language classes govern structured LLM generation:</p>
+<h3>2.1 Regular Languages (Type 3): Regex $\to$ NFA $\to$ DFA</h3>
+<p>A <strong>Regular Expression (Regex)</strong> defines a regular language, convertible via Thompson's Construction into a Nondeterministic Finite Automaton (NFA) and via Subset Construction into a <strong>Deterministic Finite Automaton (DFA)</strong> $M = (Q, \Sigma, \delta, q_0, F)$:</p>
+<ul><li>$Q$: Finite set of states.</li><li>$\Sigma$: Input alphabet (ASCII/UTF-8 bytes or Unicode characters).</li><li>$\delta: Q \times \Sigma \to Q$: Deterministic transition function ($O(1)$ array/hash lookup per character).</li><li>$q_0 \in Q$: Initial state; $F \subseteq Q$: Accepting states (where <code>&lt;EOS&gt;</code> is permitted).</li></ul>
+<p><strong>Strengths:</strong></p>
+<ul><li>Bounded finite state $Q$ enables <strong>$O(1)$ per-token runtime advancement</strong> and <strong>full ahead-of-time mask precomputation</strong> (<code>state_id -&gt; allowed_token_ids</code>).</li><li>Sufficient for enums, dates, phone numbers, identifiers, and <strong>non-recursive (or depth-bounded) JSON Schemas</strong>.</li></ul>
+<p><strong>Fundamental Limitation (Pumping Lemma):</strong> A DFA has fixed finite memory—at runtime it tracks only a single integer <code>state_id</code> from a fixed set of $|Q|$ states. To match arbitrary-depth balanced delimiters such as nested JSON objects <code>{"a": {"b": ...}}</code>, nested arrays <code>[[[1]]]</code>, arithmetic expressions <code>((1+2)*3)</code>, or recursive ASTs (<code>$ref</code> in JSON Schema), a recognizer would need a distinct state for every possible nesting depth (<code>depth_1</code>, <code>depth_2</code>, ..., <code>depth_N</code>). Because $|Q|$ is finite, a DFA <strong>cannot</strong> track unbounded nesting depth; doing so requires an explicit counter or stack.</p>
+<h3>2.2 Context-Free Languages (Type 2): CFG / EBNF $\to$ PDA / Earley Parser</h3>
+<p>A <strong>Context-Free Grammar (CFG)</strong>—typically expressed in <strong>Extended Backus-Naur Form (EBNF)</strong>—is a 4-tuple $G = (V_{\text{nt}}, \Sigma, R, S)$ where production rules $A \to \alpha$ allow self-embedding recursion ($A \Rightarrow^* \dots A \dots$).</p>
+<p>Recognizing arbitrary CFGs requires a <strong>Pushdown Automaton (PDA)</strong> (a finite state machine augmented with an explicit <strong>stack</strong> of grammar symbols) or general CFG chart/parsing algorithms:</p>
+<ul><li><strong>Earley Parser (e.g., Lark, <code>llguidance</code>):</strong> Maintains a dynamic set of Earley items <code>(rule, dot_pos, origin)</code> at each input position. Handles <strong>all</strong> CFGs—including ambiguous grammars and left-recursion—in $O(n^3)$ worst-case and $O(n)$ for unambiguous deterministic grammars.</li><li><strong>Persistent Stack PDA (e.g., XGrammar):</strong> Maintains an explicit call stack of active non-terminals with copy-on-push persistent stack nodes so branching token hypotheses share stack prefixes without copying the entire stack.</li></ul>
+<table><thead><tr><th>Property</th><th>Regex / DFA</th><th>CFG (EBNF) / PDA / Earley</th></tr></thead><tbody><tr><td><strong>Expressive Power</strong></td><td>Regular languages (flat / bounded-depth JSON)</td><td>Arbitrary recursive nesting (full JSON, SQL, Python, XML)</td></tr><tr><td><strong>State Representation</strong></td><td>Single integer <code>state_id</code> $\in Q$</td><td>Unbounded stack / Earley chart state</td></tr><tr><td><strong>Per-Character Step Cost</strong></td><td>$O(1)$ table lookup</td><td>$O(1)$ amortized (LL/LR/PDA) to $O(</td><td>R</td><td>)$ (Earley)</td></tr><tr><td><strong>Full Mask Precomputation</strong></td><td>Feasible for moderate $</td><td>Q</td><td>$ ($</td><td>Q</td><td>\times</td><td>V</td><td>$)</td><td>Impossible in general (infinite reachable stack states)</td></tr></tbody></table>
+<hr />
+<h2>3. Compiling JSON / Pydantic Schemas into Grammars</h2>
+<p>When a user supplies a Pydantic model or OpenAPI JSON Schema, the constrained-decoding compiler translates schema constraints into production rules (either an EBNF CFG or an unrolled Regex).</p>
+<h3>3.1 Concrete Schema-to-EBNF Translation Example</h3>
+<p>Consider this Pydantic model:</p>
+<pre><code>from typing import Literal
+from pydantic import BaseModel
+
+class UserAction(BaseModel):
+    user_id: int
+    role: Literal[&quot;admin&quot;, &quot;viewer&quot;]
+    tags: list[str]</code></pre>
+<p>Its corresponding JSON Schema enforces:</p>
+<ul><li><code>type: "object"</code> with exact required key order (canonical ordering eliminates combinatorial $k!$ key-permutation state blowup!),</li><li><code>user_id</code>: integer matching <code>-?(0|[1-9][0-9]*)</code>,</li><li><code>role</code>: closed enum <code>"admin"</code> or <code>"viewer"</code>,</li><li><code>tags</code>: recursive JSON array of escaped JSON strings.</li></ul>
+<p>The compiler emits an EBNF CFG:</p>
+<pre><code>root      ::= &quot;{&quot; ws &quot;\&quot;user_id\&quot;&quot; ws &quot;:&quot; ws integer &quot;,&quot; ws
+              &quot;\&quot;role\&quot;&quot; ws &quot;:&quot; ws role_enum &quot;,&quot; ws
+              &quot;\&quot;tags\&quot;&quot; ws &quot;:&quot; ws string_array ws &quot;}&quot;
+role_enum ::= &quot;\&quot;admin\&quot;&quot; | &quot;\&quot;viewer\&quot;&quot;
+integer   ::= &quot;-&quot;? (&quot;0&quot; | [1-9] [0-9]*)
+string_array ::= &quot;[&quot; ws (string (ws &quot;,&quot; ws string)*)? ws &quot;]&quot;
+string    ::= &quot;\&quot;&quot; ([^&quot;\\] | &quot;\\&quot; ([&quot;\\/bfnrt] | &quot;u&quot; [0-9a-fA-F]{4}))* &quot;\&quot;&quot;
+ws        ::= [ \t\n\r]*</code></pre>
+<p><strong>Engineering Optimization — Fixed Key Ordering:</strong> Because JSON objects formally allow keys in any order, supporting arbitrary permutations of $K$ keys creates $K!$ states in a DFA (for $K=10$, $10! = 3{,}628{,}800$ states!). Production compilers (Outlines, XGrammar, OpenAI Structured Outputs) enforce the schema's declared property order (with optional presence flags for non-required fields), keeping state growth $O(K)$ linear instead of $O(K!)$.</p>
+<hr />
+<h2>4. The Token-Boundary Alignment Problem (The Core Systems Hazard)</h2>
+<p>A naïve developer implementing constrained decoding asks: <em>"At grammar state $q$, which characters are valid? Allow all tokens starting with those characters."</em> <strong>This is fatally broken.</strong></p>
+<h3>4.1 Why Character Grammars and BPE Tokens Mismatch</h3>
+<p>Formal grammars define transitions over <strong>single characters or UTF-8 bytes</strong> ($c \in \Sigma_{\text{char}}$), whereas LLMs generate <strong>variable-length subword tokens</strong> $t \in V$ ($|V| \approx 32{,}000\text{–}152{,}000$) produced by Byte-Pair Encoding (BPE) or SentencePiece. In PyTorch, the <code>LM Head</code> scores integer token IDs <code>0..|V|-1</code>, and each token ID $t$ decodes (<code>tokenizer.decode([t])</code>) to a multi-character string $s_t = c_1 c_2 \dots c_m$ ($m \ge 1$).</p>
+<p>Three concrete failure modes occur when tokens cross grammar state boundaries:</p>
+<ol><li><strong>Multi-Character Structural Tokens Spanning Multiple States:</strong></li></ol>
+<p>Suppose the JSON output so far is <code>{"role</code> and the grammar next expects <code>"</code>, then <code>:</code>, then whitespace, then <code>"</code>. In Llama-3 / GPT-4o BPE vocabularies, <code>": "</code> is a <strong>single token</strong> (<code>m = 3</code> characters).</p>
+<ul><li>If you only checked single-character transitions, <code>"</code> is valid, so <code>"</code> alone would pass—but <code>": "</code> advances across <strong>three grammar states</strong> at once (<code>expect_quote</code> $\to$ <code>expect_colon</code> $\to$ <code>expect_ws</code> $\to$ <code>expect_value</code>).</li><li>Conversely, a token like <code>": null</code> starts with valid <code>": </code>, yet violates the schema because <code>role</code> must be <code>"admin"</code> or <code>"viewer"</code>, not <code>null</code>! You must validate the <strong>entire string $s_t$</strong> sequentially through the automaton: $\delta^*(q, s_t) = \delta(\dots\delta(\delta(q, c_1), c_2)\dots, c_m)$.</li></ul>
+<ol><li><strong>Literal Boundary Splits:</strong></li></ol>
+<p>If the schema expects <code>"admin"</code>, the model might choose to emit <code>"</code> + <code>admin</code> + <code>"</code> (3 tokens), OR <code>"</code> + <code>adm</code> + <code>in"</code> (where <code>in"</code> crosses the string-literal end and closing quote!), OR <code>"</code> + <code>admin",</code> (crossing into the comma separating the next field!). Every single one of these tokenizations must remain valid so the model isn't forced onto unnatural, low-probability token splits that corrupt output quality.</p>
+<ol><li><strong>Partial UTF-8 Byte Sequences (Byte-Fallback BPE):</strong></li></ol>
+<p>Multi-byte UTF-8 characters (e.g., <code>é</code> = <code>0xC3 0xA9</code>, or emojis = 4 bytes) can be split across 2–4 byte-level tokens (<code>&lt;0xC3&gt;</code>, <code>&lt;0xA9&gt;</code>). A character-level regex fails if fed <code>&lt;0xC3&gt;</code> alone; modern engines (XGrammar, <code>llguidance</code>, Outlines) compile automata over <strong>raw UTF-8 bytes</strong> (<code>0x00..0xFF</code>), ensuring intermediate UTF-8 continuation states are cleanly represented inside the DFA/PDA.</p>
+<hr />
+<h2>5. Precomputing Token Index Tables &amp; Engine Implementations</h2>
+<p>Checking all $|V| = 128{,}256$ token strings sequentially against a parser at every single decode step would take $5\text{–}50\text{ ms}$ on CPU—completely destroying GPU decode latency! Modern constrained-decoding engines solve this using <strong>vocabulary tries</strong> and <strong>precomputed state-to-token index tables</strong>.</p>
+<h3>5.1 Outlines (FSM / DFA Full Index Precomputation)</h3>
+<p>Introduced by Willard &amp; Louf (2023), <strong>Outlines</strong> converts a Regex (or bounded JSON schema) into a minimal DFA $M = (Q, \Sigma_{\text{byte}}, \delta, q_0, F)$ and precomputes the <strong>Token Transition Index</strong> once per schema:</p>
+<pre><code># Conceptual Outlines Index Construction (Accelerated via Vocabulary Prefix Trie)
+# state_to_allowed_tokens[q] -&gt; List[int] (or uint32 bitmask)
+# transition_map[(q, token_id)] -&gt; next_state q&#x27;
+
+for q in dfa.states:
+    allowed = []
+    for token_id, token_bytes in vocab.items():
+        curr_q = q
+        valid = True
+        for b in token_bytes:
+            if (curr_q, b) not in dfa.transitions:
+                valid = False
+                break
+            curr_q = dfa.transitions[(curr_q, b)]
+        if valid and curr_q in dfa.states_reaching_accept:
+            allowed.append(token_id)
+            transition_map[(q, token_id)] = curr_q
+    if q in dfa.accepting_states:
+        allowed.append(EOS_TOKEN_ID)
+    state_to_allowed_tokens[q] = pack_bitmask(allowed)</code></pre>
+<ul><li><strong>Trie Acceleration:</strong> Walking each of $|V| = 128\text{k}$ tokens independently repeats shared prefixes (e.g., <code>"a"</code>, <code>"ab"</code>, <code>"abc"</code>). Outlines organizes $V$ into a <strong>byte-level Prefix Trie</strong> so shared prefixes are traversed only once per state $q$—the moment a prefix byte like <code>"a"</code> fails a transition, the entire subtree beneath it is pruned in one step, cutting index compilation time by $5\text{–}10\times$.</li><li><strong>Runtime Cost:</strong> <strong>$O(1)$ per step!</strong> At decode step $t$, the CPU looks up <code>state_to_allowed_tokens[q_curr]</code> (a pre-packed 16 KB bitmask), copies it to GPU, and after sampling $t^*$, updates <code>q_curr = transition_map[(q_curr, t*)]</code>.</li><li><strong>Limitation:</strong> Does not natively handle unbounded recursion (full CFGs), and for massive schemas ($|Q| &gt; 10^4$), precomputing $|Q| \times |V|$ consumes hundreds of milliseconds to seconds of compilation latency and large RAM.</li></ul>
+<h3>5.2 XGrammar (Context-Independent vs. Context-Dependent Split for CFGs)</h3>
+<p><strong>XGrammar</strong> (Dong et al., 2024—default engine in vLLM and SGLang) generalizes fast precomputation to <strong>arbitrary Context-Free Grammars (PDAs)</strong> without paying $O(|V|)$ runtime parsing cost:</p>
+<ol><li><strong>Key Insight — Vocabulary Partitioning:</strong></li></ol>
+<p>For any PDA grammar state $s$ (defined by the current top-of-stack rule position, ignoring deeper stack frames), XGrammar classifies every token $t \in V$ into two disjoint sets:</p>
+<ul><li><strong>Context-Independent Tokens (~99% of $V$):</strong> Whether $t$ is valid depends <strong>only</strong> on the local rule state $s$ (never pops past the current stack frame). Example: inside the <code>string</code> rule, <code>"hello"</code> or <code>"123"</code> stays purely inside <code>string</code> without touching the closing <code>"</code>!</li><li><strong>Context-Dependent Tokens (&lt;1% of $V$, typically a few hundred tokens):</strong> Tokens whose string crosses out of the current rule (e.g., <code>"</code> or <code>", "</code> which pop the <code>string</code> rule and inspect the parent PDA stack to decide if <code>,</code> or <code>}</code> or <code>]</code> is valid next!).</li></ul>
+<ol><li><strong>Adaptive Token Mask Cache:</strong></li></ol>
+<ul><li>At grammar compile time, XGrammar precomputes a compact <strong>Adaptive Token Mask</strong> over the ~99% context-independent tokens for each local PDA rule state $s$.</li><li>At decode step $t$, XGrammar fetches the precomputed mask in $O(1)$ and <strong>only simulates the PDA stack for the ~100–500 context-dependent tokens</strong> (using a persistent zero-copy stack with fast rollback), ORs their validity bits into the bitmask, and emits the complete 16 KB bitmask in <strong>$&lt; 40\,\mu\text{s}$</strong> per request!</li></ul>
+<h3>5.3 <code>llguidance</code> (Earley Parser + Lexer DFA + Token Trie Pruning)</h3>
+<p><strong><code>llguidance</code></strong> (Microsoft Guidance) targets ultra-fast compilation (~$1\text{–}5\text{ ms}$ schema startup) and full CFG/regex support:</p>
+<ul><li>Separates <strong>Lexing</strong> (tokens/terminals via byte-level DFAs) from <strong>Parsing</strong> (structural CFG rules via an optimized <strong>Earley parser</strong>).</li><li>Instead of precomputing a giant $|Q| \times |V|$ matrix upfront, <code>llguidance</code> walks the <strong>Vocabulary Byte Trie</strong> on demand at runtime, querying the lexer DFA/Earley state at each trie node:</li><li>The moment a byte prefix (e.g., <code>"{</code> when an integer is expected) fails the Earley/DFA check, <strong>the entire trie subtree beneath that prefix</strong> (thousands of tokens!) is pruned immediately without ever inspecting its leaves!</li><li>Caches computed bitmasks by <code>(parser_state_hash)</code> in an LRU cache across requests and steps, achieving $&lt; 50\,\mu\text{s}$ per-token mask generation with negligible compile-time latency.</li></ul>
+<hr />
+<h2>6. Compilation &amp; Execution Diagrams</h2>
+<h3>6.1 Compilation Pipeline: Schema $\to$ Automaton $\to$ Vocabulary Bitmask</h3>
+<div class="mermaid">
+flowchart TD
+    Schema[&quot;JSON Schema / Pydantic Model\n(or Raw EBNF / Regex)&quot;] --&gt; Compile{&quot;Language Class?&quot;}
+    Compile --&gt;|&quot;Regular / Bounded Depth&quot;| Regex[&quot;Unrolled Regex\n(Fixed Key Order)&quot;]
+    Compile --&gt;|&quot;Arbitrary Recursion ($ref)&quot;| CFG[&quot;Context-Free Grammar\n(EBNF Productions)&quot;]
+
+    Regex --&gt; DFA[&quot;Byte-Level DFA\n(Thompson + Subset + Minimize)&quot;]
+    CFG --&gt; PDA[&quot;PDA / Earley Parser\n+ Lexer Byte DFAs&quot;]
+
+    Trie[&quot;Model Vocabulary Byte Trie\n(|V| = 128k BPE Tokens)&quot;] --&gt; Walk
+
+    DFA --&gt; Walk[&quot;Trie-Guided Automaton Walk\n(Prune Invalid Prefixes Early)&quot;]
+    PDA --&gt; Walk
+
+    Walk --&gt; Cache[&quot;Precomputed / Adaptive Index\nstate -&gt; Allowed Token Bitmask (16 KB)\n+ (state, token_id) -&gt; next_state&quot;]
+</div>
+<h3>6.2 Runtime Sequence: Incremental Parser Advancement Across BPE Boundaries</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant App as Caller / Schema
+    participant Comp as Grammar Compiler
+    participant Parser as Runtime Parser State
+    participant GPU as GPU Sampler
+
+    App-&gt;&gt;Comp: Compile UserAction JSON Schema
+    Comp--&gt;&gt;Parser: Grammar Index (DFA/PDA + Adaptive Masks)
+    Note over Parser: Initial state q0 (expects opening brace)
+
+    Note over Parser,GPU: Decode Step 1 (Cross-Boundary BPE Token)
+    Parser-&gt;&gt;GPU: Lookup bitmask[q0] -&gt; Copy 16 KB uint32 mask (H2D)
+    GPU-&gt;&gt;GPU: Apply -inf logit mask &amp; sample multi-char token t1
+    GPU--&gt;&gt;Parser: Return sampled token_id t1 (user_id key + colon + quote)
+    Parser-&gt;&gt;Parser: Walk bytes of t1 through DFA/PDA (q0 -&gt; q_key -&gt; q_colon -&gt; q_int)
+
+    Note over Parser,GPU: Decode Step 2 (Value State q_int)
+    Parser-&gt;&gt;GPU: Lookup bitmask[q_int] (digits &amp; minus allowed, letters masked)
+    GPU-&gt;&gt;GPU: Sample token t2 (42 followed by comma)
+    GPU--&gt;&gt;Parser: Return sampled token_id t2
+    Parser-&gt;&gt;Parser: Walk bytes of t2 -&gt; advance past integer &amp; comma to q_role_key
+</div>
+<hr />
+<h2>Navigation</h2>
+<ul><li><strong>Previous:</strong> <a href="./03-engine-architectures.html">03 — Engine Architectures</a></li><li><a href="./README.html">Stage 4 Overview</a></li><li><strong>Next:</strong> <a href="./05-logit-masking-and-jump-forward-decoding.html">05 — Logit Masking &amp; Jump-Forward Decoding</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Session-Aware &amp; Prefix Routing — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>03 — Session-Aware &amp; Prefix Routing</h1>
+<p><a href="./02-semantic-caching.html">← Previous: 02 — Semantic Caching</a> | <a href="./README.html">Stage 11 Overview</a> | <a href="./04-traffic-control-and-reliability.html">Next: 04 — Traffic Control &amp; Reliability →</a></p>
+<hr />
+<p>Standard web load balancers spread requests evenly across servers, which accidentally destroys GPU prefix caches and forces every replica to recompute identical prompt prefixes. This document explains how inference-aware routers preserve Key-Value cache locality across replicas while preventing hot-prefix overload.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<ul><li><strong>KV Cache (Key-Value Cache):</strong> Intermediate attention Key and Value tensors computed for prompt tokens and stored in GPU <strong>HBM</strong> (High-Bandwidth Memory) or CPU <strong>DRAM</strong> so subsequent steps or turns do not recompute them.</li><li><strong>Prefill, Decode, &amp; FLOPs:</strong> <strong>Prefill</strong> processes all input prompt tokens in parallel ($\approx 2 \cdot P \cdot L$ floating-point operations, or <strong>FLOPs</strong>, for a $P$-parameter model and $L$-token prompt). <strong>Decode</strong> generates output tokens sequentially one at a time.</li><li><strong>Tensor Parallelism (TP), FP8, &amp; Tensor Cores:</strong> <strong>Tensor Parallelism</strong> splits model layers across multiple GPUs (e.g., <code>TP=4</code>). <strong>FP8</strong> is an 8-bit floating-point format executed on specialized GPU matrix units (<strong>Tensor Cores</strong>) rated in <strong>TFLOP/s</strong> ($10^{12}$ FLOP/s) or <strong>PFLOPs</strong> ($10^{15}$ FLOPs).</li><li><strong>GQA (Grouped-Query Attention):</strong> An attention design where multiple query heads share fewer Key/Value heads (e.g., 8 KV heads), shrinking per-token KV cache memory.</li><li><strong>Prefix Caching (<code>RadixAttention</code> / <code>APC</code> / <code>KV Cache Reuse</code>):</strong> Engine-level reuse of stored KV blocks across requests sharing a leading token prefix. <strong>SGLang <code>RadixAttention</code></strong> indexes prefixes in a <strong>radix tree</strong> (compressed prefix trie), while <strong>vLLM <code>APC</code> (Automatic Prefix Caching)</strong> indexes fixed-size token blocks by hash.</li><li><strong>TTFT &amp; ITL:</strong> <strong>TTFT (Time to First Token)</strong> is the wait until token 1 is emitted; <strong>ITL (Inter-Token Latency)</strong> is the time between consecutive output tokens.</li><li><strong>Round-Robin, Least-Connections, &amp; LRU Eviction:</strong> Standard proxies (<code>kube-proxy</code>, NGINX, Envoy) cycle requests sequentially (<strong>Round-Robin</strong>) or pick the fewest open sockets (<strong>Least-Connections</strong>). <strong>LRU (Least Recently Used) eviction</strong> discards the oldest unused KV blocks when HBM fills up.</li><li><strong>Consistent Hashing (<code>xxHash64</code>, <code>BLAKE3</code>, <code>Jump</code>, <code>HRW</code>, <code>Maglev</code>):</strong> Deterministic mapping from a routing key (<code>session_id</code> or fast prefix hash via <code>xxHash64</code>/<code>BLAKE3</code>) to a replica so scaling by 1 node moves only $\sim 1/N$ of keys. <strong>Jump Consistent Hash</strong> is a zero-memory $O(\ln N)$ bucket mapper (tail-scaling only), whereas <strong>Rendezvous Hashing (HRW)</strong> and <strong>Virtual-Node Hash Rings / Maglev</strong> handle arbitrary crashed nodes cleanly.</li><li><strong>Hot-Prefix Overload &amp; Bounded-Load Consistent Hashing:</strong> <strong>Hot-prefix overload</strong> occurs when one popular prompt (Zipfian skew) overwhelms its single assigned GPU. <strong>Bounded-load consistent hashing</strong> enforces a per-replica load ceiling (<code>Cap</code>) using imbalance factor $\epsilon$, spilling excess traffic along a deterministic probe sequence to warm secondary replicas.</li><li><strong>KV Preemption &amp; Head-of-Line Blocking:</strong> <strong>KV preemption</strong> occurs when an overloaded GPU evicts or pauses active decode requests to free HBM. <strong>Head-of-line blocking</strong> occurs when requests queue behind heavy prefill work, spiking tail latency (<strong>P95/P99</strong>).</li><li><strong>Inference-Native Routers (SGLang Router, vLLM Production Stack / LMCache, NVIDIA Dynamo):</strong> Routers that track live prefix placement and replica queue depth via <strong>Prometheus</strong>, <strong>ZMQ</strong> (ZeroMQ), or <strong>NATS</strong> messaging to balance cache affinity against queue wait time.</li><li><strong>Disaggregated Serving, RDMA, NIXL, &amp; NVMe:</strong> Separating <strong>Prefill</strong> GPUs from <strong>Decode</strong> GPUs and transferring computed KV blocks over <strong>RDMA</strong> (Remote Direct Memory Access) / <strong>NIXL</strong> zero-copy networking, or offloading cold KV blocks to CPU DRAM / <strong>NVMe</strong> SSDs.</li></ul>
+<hr />
+<h2>1. Why Naive Load Balancing Destroys Prefix Caching &amp; RadixAttention</h2>
+<p>Modern LLM serving engines—such as <strong>SGLang</strong> (<code>RadixAttention</code>), <strong>vLLM</strong> (<code>Automatic Prefix Caching / APC</code>), and <strong>TensorRT-LLM</strong> (<code>KV Cache Reuse</code>)—preserve computed Key-Value (KV) tensors across requests in GPU HBM (and CPU DRAM tiers) indexed by prefix token blocks or a radix tree. When an incoming request shares a prefix of $L_{\text{hit}}$ tokens with a resident KV cache entry, the engine skips prefilling those $L_{\text{hit}}$ tokens entirely.</p>
+<h3>1.1 The Physics of Prefix Reuse</h3>
+<p>Consider a multi-turn coding agent or enterprise RAG pipeline sending a <strong>$16,384$-token shared prefix</strong> (system instructions + tool definitions + repository context) followed by a $256$-token new user message on a <strong>Llama-3-70B FP8</strong> deployment ($TP=4$ on $4\times$ H100):</p>
+<ul><li><strong>Prefill Compute Cost:</strong> Dense transformer prefill requires $\approx 2 \cdot P \cdot L$ FLOPs:</li></ul>
+<p>$$2 \times 70 \times 10^9 \times 16,384 \approx 2.29 \times 10^{15}\text{ FLOPs (2.29 PFLOPs)}$$ At $\sim 1,200\text{ TFLOP/s}$ effective aggregate FP8 Tensor Core throughput across $4\times$ H100 (accounting for attention memory traffic and collective sync), a <strong>cold cache miss</strong> incurs <strong>$\approx 1,900\text{ ms}$</strong> of pure prefill compute before emitting token 1!</p>
+<ul><li><strong>Warm Prefix Cache Hit:</strong> Prefilling only the $256$ new suffix tokens requires $2 \times 70 \times 10^9 \times 256 \approx 35.8\text{ TFLOPs}$ (plus reading the cached KV blocks during attention), dropping <strong>TTFT from $\sim 1,900\text{ ms}$ to $\sim 35\text{–}60\text{ ms}$</strong>—a <strong>$30\times\text{–}50\times$ TTFT reduction</strong> and a <strong>$98.4\%$ reduction in prefill GPU FLOPs</strong>!</li></ul>
+<h3>1.2 The Round-Robin / Least-Connections Catastrophe</h3>
+<p>Traditional Kubernetes Services (<code>kube-proxy</code>), NGINX, and Envoy default to <strong>Round-Robin</strong> or <strong>Least-Connections</strong> load balancing across a fleet of $N$ identical GPU replicas. Because each GPU replica maintains its own isolated HBM KV cache (like separate Python processes with independent in-memory dictionaries), spraying sequential turns across random replicas forces every replica to recompute the shared system prompt from zero:</p>
+<ol><li><strong>Single-Session Hit Rate Collapse:</strong> If an agent runs an 8-turn loop under Round-Robin across $N=16$ replicas, Turn 1 hits Replica 0, Turn 2 hits Replica 1, Turn 3 hits Replica 2... <strong>Every single turn lands on a cold replica with $0\%$ prefix cache hit rate!</strong> Even after 16 turns wrap around, Turn 1's KV blocks on Replica 0 have likely been evicted by LRU pressure from other tenants' traffic.</li><li><strong>Fleet-Wide KV HBM Duplication ($N\times$ Waste):</strong> For popular shared system prompts (e.g., 500 concurrent users sharing the same 10k-token coding assistant prompt), Round-Robin sprays requests across all $N=16$ replicas. Every replica must materialize and retain its own redundant copy of that 10k-token KV cache in HBM!</li></ol>
+<ul><li>For Llama-3-70B (GQA with $8$ KV heads, $80$ layers, $d_{\text{head}}=128$, FP8 = $1\text{ byte}$):</li></ul>
+<p>$$\text{KV/token} = 2 \times 80 \times 8 \times 128 \times 1\text{ B} = 163,840\text{ bytes} \approx 160\text{ KB/token}$$ A 16k-token prefix consumes <strong>$2.56\text{ GB}$ of HBM</strong>. Replicating it redundantly across $16$ replicas wastes <strong>$40.96\text{ GB}$ of precious HBM</strong> instead of pinning it once on $1\text{–}2$ replicas and using the remaining HBM across the fleet for distinct user contexts!</p>
+<hr />
+<h2>2. Consistent Hashing on Prefix Hashes &amp; Session IDs</h2>
+<p>To restore KV cache locality, the gateway must route requests sharing a prefix or conversation deterministically to the <strong>same replica</strong> while minimizing key churn when replicas scale up or crash.</p>
+<h3>2.1 Choosing the Routing Key: <code>session_id</code> vs. <code>prefix_hash</code></h3>
+<table><thead><tr><th>Routing Key Strategy</th><th>Construction</th><th>Strengths</th><th>Blind Spots</th></tr></thead><tbody><tr><td><strong><code>session_id</code> / <code>conversation_id</code></strong></td><td>Explicit HTTP header (<code>x-session-id</code>) or thread ID.</td><td>Trivial $O(1)$ string hash; isolates multi-turn user state cleanly.</td><td>Misses <strong>cross-user</strong> prefix reuse (1,000 users sharing one 12k-token system prompt + RAG doc still scatter across $N$ replicas!).</td></tr><tr><td><strong>Canonical Prefix Chunk Hash</strong></td><td>Tokenize or byte-slice the first $K$ chars/tokens (e.g., <code>system</code> prompt + <code>tools</code> + initial <code>documents</code>, or block-aligned 512-token chunks) and hash via <code>xxHash64</code> / <code>BLAKE3</code>.</td><td>Captures <strong>both</strong> single-user multi-turn reuse <em>and</em> cross-user shared-prefix reuse automatically with zero client headers.</td><td>Needs hierarchical longest-prefix matching if prompts diverge after token $K$ (e.g., Turn 2 adds 500 tokens after the system prompt).</td></tr><tr><td><strong>Hierarchical Prefix Hashes</strong></td><td>Compute rolling block hashes <code>[h_0, h_1, ..., h_m]</code> over fixed $B$-token chunks (e.g., $B=64$ tokens).</td><td>Mirrors vLLM's exact APC block-hash table; matches arbitrary prefix depths (<code>system</code> + <code>doc</code> + <code>turn_1</code> + <code>turn_2</code>).</td><td>Slightly higher router state/CPU overhead than single <code>session_id</code> hashing.</td></tr></tbody></table>
+<h3>2.2 Hash Ring vs. Jump Consistent Hash vs. Bounded-Load Hashing</h3>
+<p>Standard <code>hash(key) % N</code> fails during autoscaling (adding 1 replica from $N=8 \to 9$ remaps $\sim 89\%$ of keys, causing a <strong>fleet-wide cache storm</strong>). Production gateways use specialized consistent hashing algorithms:</p>
+<ol><li><strong>Jump Consistent Hash (Lamping &amp; Veach, 2014):</strong></li></ol>
+<p>A stateless, <strong>zero-memory</strong> algorithm mapping a 64-bit key to a bucket in <code>[0, num_buckets - 1]</code> in <strong>$O(\ln N)$ time</strong> with exact uniform balance and minimal key movement ($1/N$ keys move when adding a bucket):</p>
+<pre><code>   def jump_consistent_hash(key: int, num_buckets: int) -&gt; int:
+       b = -1
+       j = 0
+       while j &lt; num_buckets:
+           b = j
+           key = ((key * 2862933555777941757) + 1) &amp; 0xFFFFFFFFFFFFFFFF
+           j = int((b + 1) * (1 &lt;&lt; 31) / ((key &gt;&gt; 33) + 1))
+       return b</code></pre>
+<p><em>Limitation:</em> Only supports shrinking/growing from the tail (<code>bucket N-1</code>). If Replica #3 crashes out of <code>[0..15]</code>, <strong>Rendezvous Hashing (HRW)</strong> or a <strong>Virtual-Node Hash Ring / Maglev Table</strong> is preferred so arbitrary dead replicas can be removed without shifting remaining IDs.</p>
+<ol><li><strong>Bounded-Load Consistent Hashing (Mirrokni et al., Google):</strong></li></ol>
+<p>Pure consistent hashing suffers from the <strong>Hot-Prefix Overload Problem</strong>: if one viral agent system prompt generates $40\%$ of cluster traffic, its single assigned GPU melts down with 200 queued requests while the other $15$ GPUs sit at $5\%$ utilization! <strong>Bounded-Load Hashing</strong> enforces a strict load ceiling per replica using imbalance parameter $\epsilon \in [0.1, 0.5]$ (e.g., $c = 1 + \epsilon = 1.25$): $$\text{Cap} = \left\lceil (1 + \epsilon) \cdot \frac{\sum_{i=1}^{N} L_i + 1}{N} \right\rceil$$ where $L_i$ is replica $i$'s current active load (in-flight requests or pending prefill tokens). If the primary consistent-hashed replica $r_0$ satisfies $L_{r_0} &lt; \text{Cap}$, route to $r_0$ (preserving warm KV cache). If $L_{r_0} \ge \text{Cap}$, deterministically walk the hash probe sequence $(r_1, r_2, \dots)$ until finding the first replica below $\text{Cap}$—creating a <strong>secondary warm replica</strong> rather than randomly scattering load!</p>
+<hr />
+<h2>3. Prefix-Aware + Load-Aware Composite Routing</h2>
+<p>Bounded-load consistent hashing uses a binary capacity threshold (<code>&lt; Cap</code>). Modern inference-native routers—<strong>SGLang Router</strong>, <strong>vLLM Production Stack (LMCache Router)</strong>, and <strong>NVIDIA Dynamo</strong>—replace blind hashing with <strong>KV-aware + Load-aware composite routing</strong>, tracking <em>where</em> prefixes actually live in real time.</p>
+<h3>3.1 Comparing Naive Round-Robin vs. Prefix-Aware Bounded-Load Routing</h3>
+<div class="mermaid">
+flowchart TD
+    Req[&quot;Incoming Request (16k Shared Prefix + 256 New Tokens)&quot;] --&gt; Strat{&quot;Routing Architecture&quot;}
+
+    Strat --&gt;|&quot;Naive Round-Robin&quot;| RR[&quot;Cycle: R0 -&gt; R1 -&gt; R2 -&gt; R3&quot;]
+    RR --&gt; RR0[&quot;R0: Cold Miss (16k Prefill)&quot;]
+    RR --&gt; RR1[&quot;R1: Cold Miss (16k Prefill)&quot;]
+    RR --&gt; RR2[&quot;R2: Cold Miss (16k Prefill)&quot;]
+    RR0 --&gt; ResRR[&quot;Result: ~0% Hit Rate, 4x Redundant KV in HBM, ~1900 ms TTFT&quot;]
+    RR1 --&gt; ResRR
+    RR2 --&gt; ResRR
+
+    Strat --&gt;|&quot;Prefix-Aware Bounded-Load&quot;| Trie[&quot;1. Lookup Prefix in Router RadixTree / Block Map&quot;]
+    Trie --&gt; Match[&quot;2. Rank Replicas by Matched Prefix Length (L_hit)&quot;]
+    Match --&gt; LoadCheck{&quot;3. Primary Replica Load &lt; Bounded Cap / Cost Threshold?&quot;}
+    LoadCheck --&gt;|&quot;Yes (Healthy Queue &amp; KV Free)&quot;| Primary[&quot;Route to Sticky Replica (Warm KV Hit)&quot;]
+    Primary --&gt; ResWarm[&quot;Result: 98% Prefill Skipped, ~45 ms TTFT&quot;]
+    LoadCheck --&gt;|&quot;No (Hot Prefix Overload)&quot;| Spill[&quot;Route to Next Lowest-Cost Idle Replica (Rebuild &amp; Track)&quot;]
+    Spill --&gt; ResSpill[&quot;Result: Prevents Tail-Latency Explosion, Expands Hot Prefix to 2 Replicas&quot;]
+</div>
+<h3>3.2 Production Architectures</h3>
+<h4>A. SGLang Router (Approximate RadixTree + Cache-Threshold Switching)</h4>
+<p>The SGLang Cache-Aware Router maintains a <strong>lightweight approximate RadixTree</strong> in the gateway's memory (with periodic LRU pruning matching worker HBM capacity) rather than polling full KV tables over the network on every request:</p>
+<ol><li>For prompt $p$, match $p$'s token/char prefix against each worker's approximate tree to get <code>matched_len[w]</code>.</li><li>Check cluster load balance: compute $\text{imbalance} = \max_w(\text{queue}_w) - \min_w(\text{queue}_w)$ (or ratio $\max/\min$).</li><li><strong>Cache-Affinity Mode (Balanced Cluster):</strong> Select the worker $w^* = \arg\max_w \text{matched\_len}[w]$ to maximize RadixAttention reuse.</li><li><strong>Load-Balancing Mode (Imbalanced / Hot Prefix):</strong> When <code>imbalance &gt; balance_abs_threshold</code> and <code>max / min &gt; balance_rel_threshold</code>, switch to the <strong>shortest-queue worker</strong> $w_{\min}$ to protect tail latency, and insert $p$ into $w_{\min}$'s approximate tree so subsequent bursts naturally balance across both $w^*$ and $w_{\min}$.</li></ol>
+<h4>B. vLLM Production Stack / LMCache Controller</h4>
+<p>Replicas expose real-time engine metrics via Prometheus/ZMQ (<code>vllm:num_requests_running</code>, <code>vllm:num_requests_waiting</code>, <code>vllm:gpu_cache_usage_perc</code>, plus prefix-cache block events). The router combines:</p>
+<ul><li><strong>Prefix-Hash Affinity:</strong> Longest-prefix block match over <code>block_size=16</code> token chunks.</li><li><strong>KV Pressure Penalty:</strong> Avoids routing a long prompt to a replica whose <code>gpu_cache_usage_perc &gt; 90%</code>, because landing there would immediately trigger <strong>KV block preemption or eviction</strong> of active decode requests!</li></ul>
+<h4>C. NVIDIA Dynamo KV-Aware Planner (Explicit Time-Cost Model)</h4>
+<p>Rather than heuristic thresholds, Dynamo models the exact <strong>time-to-first-token cost</strong> of routing prompt $p$ (total length $L_{\text{total}}$) to replica $r$ using real-time <strong>KV block creation/eviction events</strong> published by workers over NATS/ZMQ:</p>
+<p>$$\text{Score}(r, p) = w_{\text{overlap}} \cdot \underbrace{\big(L_{\text{total}} - L_{\text{matched}}(r, p)\big)}_{\text{Tokens Requiring Prefill}} + w_{\text{load}} \cdot \underbrace{\text{PendingPrefillTokens}(r)}_{\text{Queue Wait Work}} + w_{\text{decode}} \cdot \underbrace{\text{ActiveDecodeLoad}(r)}_{\text{KV &amp; Bandwidth Pressure}}$$</p>
+<p>Notice the physical beauty of this formulation: <strong>if replica $r_0$ holds 16,000 cached prefix tokens ($L_{\text{matched}} = 16,000$) but has 40,000 tokens queued ahead of it</strong>, an idle replica $r_1$ ($L_{\text{matched}} = 0$, $\text{PendingPrefillTokens} = 0$) wins whenever: $$t_{\text{prefill}}(16,000) &lt; t_{\text{queue\_wait}}(40,000)$$ That is, the router spills over <strong>precisely at the physical crossover point</strong> where recomputing the KV cache from scratch on an idle GPU is faster than waiting in line for the warm GPU!</p>
+<hr />
+<h2>4. Multi-Turn Sticky Routing &amp; Bounded-Load Spillover Timeline</h2>
+<div class="mermaid">
+sequenceDiagram
+    participant Agent as &quot;Coding Agent&quot;
+    participant LB as &quot;Prefix-Aware Router&quot;
+    participant R0 as &quot;Replica 0 (Primary)&quot;
+    participant R1 as &quot;Replica 1 (Secondary)&quot;
+
+    Note over Agent,R1: &quot;Turn 1: Cold Start -&gt; Sticky Assignment&quot;
+    Agent-&gt;&gt;LB: &quot;Turn 1 (16k System Prompt + Query 1)&quot;
+    LB-&gt;&gt;LB: &quot;Prefix hash -&gt; R0 (load=2 &lt; Cap=8)&quot;
+    LB-&gt;&gt;R0: &quot;Dispatch Turn 1&quot;
+    R0--&gt;&gt;LB: &quot;Prefill 16k + Decode (TTFT 1.9 s) -&gt; KV cached in R0 HBM&quot;
+    LB--&gt;&gt;Agent: &quot;Stream Turn 1 response&quot;
+
+    Note over Agent,R1: &quot;Turn 2: Sticky Hit on Warm KV Cache&quot;
+    Agent-&gt;&gt;LB: &quot;Turn 2 (16k + Turn 1 + Query 2)&quot;
+    LB-&gt;&gt;LB: &quot;Prefix match -&gt; R0 (L_hit=16.5k, load=3 &lt; Cap=8)&quot;
+    LB-&gt;&gt;R0: &quot;Dispatch Turn 2&quot;
+    R0--&gt;&gt;LB: &quot;RadixAttention Hit! Prefill 120 tokens only (TTFT 42 ms)&quot;
+    LB--&gt;&gt;Agent: &quot;Stream Turn 2 response&quot;
+
+    Note over Agent,R1: &quot;Turn 3: Hot-Prefix Burst Exceeds Bounded Load on R0&quot;
+    Agent-&gt;&gt;LB: &quot;Turn 3 (16k + Turns 1-2 + Query 3)&quot;
+    LB-&gt;&gt;LB: &quot;Prefix match -&gt; R0, BUT R0 load=12 &gt;= Cap=8 (Queue Spike!)&quot;
+    LB-&gt;&gt;LB: &quot;Walk probe / score -&gt; Select idle R1 (load=1 &lt; Cap=8)&quot;
+    LB-&gt;&gt;R1: &quot;Spillover Turn 3 to R1&quot;
+    R1--&gt;&gt;LB: &quot;Rebuild KV on R1 (TTFT 1.95 s vs &gt;5 s queued on R0)&quot;
+    LB-&gt;&gt;LB: &quot;Update Router RadixTree: prefix now warm on both R0 and R1&quot;
+    LB--&gt;&gt;Agent: &quot;Stream Turn 3 response (Tail latency protected)&quot;
+</div>
+<hr />
+<h2>5. Cache-Hit-Rate vs. Tail-Latency Trade-Offs</h2>
+<p>Tuning the affinity-versus-load-balance knob (bounded-load $\epsilon$, SGLang's <code>balance_rel_threshold</code>, or Dynamo's $w_{\text{overlap}}/w_{\text{load}}$ ratio) governs a classic U-shaped tail-latency curve:</p>
+<table><thead><tr><th>Regime</th><th>Policy Configuration</th><th>Prefix Hit Rate</th><th>Fleet Prefill Capacity</th><th>P99 TTFT &amp; ITL Behavior</th></tr></thead><tbody><tr><td><strong>Pure Load-Balance</strong> ($\epsilon \to 0$)</td><td>Least-Queue / Round-Robin</td><td>$\sim \frac{1}{N} \approx 5\text{–}10\%$</td><td><strong>Severely degraded</strong> (every GPU wastes cycles re-prefilling identical tokens)</td><td>Low variance at tiny RPS, <strong>catastrophic saturation cliff</strong> at moderate RPS as prefill queues explode.</td></tr><tr><td><strong>Pure Sticky / Unbounded</strong> ($\epsilon \to \infty$)</td><td>Strict Consistent Hash</td><td>$\sim 90\text{–}98\%$</td><td>Maximum FLOP reuse on uniform traffic</td><td><strong>Severe head-of-line blocking &amp; P99 spikes</strong> under Zipfian/hot-prefix traffic; one GPU OOMs/preempts while peers sit idle.</td></tr><tr><td><strong>Bounded-Load / Cost-Aware Sweet Spot</strong> ($\epsilon \approx 0.2\text{–}0.35$)</td><td>Affinity within load cap; cost-based spillover</td><td>$\sim 75\text{–}90\%$</td><td>Near-optimal (hot prefixes naturally replicate across $2\text{–}k$ GPUs proportional to demand!)</td><td><strong>Lowest P95/P99 TTFT and ITL</strong> across both uniform and skewed workloads.</td></tr></tbody></table>
+<h3>Key Subtlety: Self-Scaling Hot Prefixes</h3>
+<p>In bounded-load or cost-aware routing, hot prefixes <strong>automatically replicate proportionally to their request rate</strong> without manual configuration:</p>
+<ul><li>A cold/rare prefix stays pinned on <strong>1 replica</strong> (zero wasted HBM).</li><li>A moderately popular prefix exceeding 1 GPU's $\text{Cap}$ spills deterministically to <strong>probe #2</strong>, warming a second replica and doubling its effective throughput while still achieving a ~90% cache hit rate across those 2 replicas.</li><li>A massive global system prompt naturally warms <strong>only as many replicas as its RPS demands</strong>, leaving the rest of the cluster free for long-tail prompts.</li></ul>
+<h3>Disaggregated Prefill/Decode Interaction (Link to Stage 9)</h3>
+<p>In disaggregated clusters where <strong>Prefill</strong> pools and <strong>Decode</strong> pools are separated:</p>
+<ul><li><strong>Prefix-aware routing applies primarily to the Prefill pool</strong> (to skip redundant prefill FLOPs via warm Radix/APC blocks or CPU/NVMe KV stores like Mooncake/LMCache).</li><li>Once the Prefill node finishes, only the newly generated KV delta (or full KV blocks) is transferred via <strong>RDMA/NIXL</strong> to a <strong>Decode node</strong> chosen purely by <strong>free KV HBM capacity and active batch decode utilization</strong>—decoupling prefix affinity from decode memory pressure!</li></ul>
+<hr />
+<p><a href="./02-semantic-caching.html">← Previous: 02 — Semantic Caching</a> | <a href="./README.html">Stage 11 Overview</a> | <a href="./04-traffic-control-and-reliability.html">Next: 04 — Traffic Control &amp; Reliability →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

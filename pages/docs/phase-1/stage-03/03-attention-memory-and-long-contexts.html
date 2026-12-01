@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03. Attention Memory &amp; Long Contexts — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>03. Attention Memory &amp; Long Contexts</h1>
+<p><a href="./02-kv-cache-mathematics.html">← 02. KV Cache Mathematics</a> | <a href="./README.html">Stage 3 Overview</a> | <a href="./04-mixture-of-experts-architectures.html">Next: 04. Mixture-of-Experts Architectures →</a></p>
+<p>Handling prompts of tens or hundreds of thousands of tokens hits two distinct memory walls: the temporary score tables created inside Attention during prompt processing, and the ever-growing history buffer during token generation. This document explains the exact math behind both bottlenecks and the algorithms—tiling, online softmax, position scaling, and sliding windows—that keep long-context inference feasible.</p>
+<hr />
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Each concept below is ordered so later definitions build only on earlier ones:</p>
+<ul><li><strong>Token, Sequence Length ($N$ or $S$), and Batch Size ($B$):</strong> A <strong>token</strong> is the basic unit of text; $N$ (or $S$) is the number of tokens in a sequence; $B$ is the number of sequences processed together.</li><li><strong>Self-Attention ($Q, K, V$, $d_{\text{head}}$), Causal Mask ($M_{\text{causal}}$), and Softmax:</strong> Each attention head multiplies Query ($Q$) and Key ($K$) matrices to get raw scores $S = QK^T / \sqrt{d_{\text{head}}}$, applies a <strong>causal mask</strong> $M_{\text{causal}}$ (setting future positions $j &gt; i$ to $-\infty$), applies <strong>softmax</strong> (converting scores into positive weights summing to $1$), and multiplies by Value ($V$) to produce output $O = PV$.</li><li><strong>Asymptotic Notation ($O(\cdot)$, $\Theta(\cdot)$) &amp; Quadratic ($O(N^2)$) Complexity:</strong> $O(N^2)$ means memory or compute grows with the square of sequence length $N$ (doubling $N$ quadruples cost); $\Theta(\cdot)$ denotes tight upper and lower growth bounds.</li><li><strong>HBM (High Bandwidth Memory, e.g., HBM3), VRAM, and OOM:</strong> <strong>HBM</strong> is the GPU's main off-chip memory (<strong>VRAM</strong>, e.g., 80 GB on an H100). Exceeding it causes an <strong>OOM (Out-of-Memory)</strong> crash.</li><li><strong>SRAM (On-Chip Shared Memory) &amp; SM (Streaming Multiprocessor):</strong> Tiny, ultra-fast memory built directly inside each GPU compute block (<strong>SM</strong>, e.g., ~228 KB per SM on H100).</li><li><strong>GPU Kernel, GEMM, and Kernel Fusion:</strong> A <strong>kernel</strong> is a function launched on the GPU. <strong>GEMM</strong> is General Matrix-Matrix Multiplication. <strong>Kernel fusion</strong> merges multiple consecutive steps into one kernel so intermediate results stay in SRAM instead of traveling back and forth to HBM.</li><li><strong>Tiling &amp; FlashAttention:</strong> <strong>Tiling</strong> splits $Q, K, V$ into small blocks ($B_r, B_c$) that fit inside SRAM. <strong>FlashAttention</strong> uses tiling to compute exact attention using only $O(N)$ HBM memory instead of $O(N^2)$.</li><li><strong>Online Softmax:</strong> A streaming method that computes exact softmax in one pass over $K, V$ blocks by tracking a running row maximum $m_i$ and rescaling earlier partial sums with $\alpha = \exp(m_i^{(j-1)} - m_i^{(j)})$.</li><li><strong>RoPE (Rotary Position Embedding), Frequency ($\theta_i$), Wavelength ($\lambda_i$), and Perplexity:</strong> <strong>RoPE</strong> encodes token position $m$ by rotating pairs of vector dimensions by angle $m\theta_i$, where $\theta_i$ is the rotation <strong>frequency</strong> and $\lambda_i = 2\pi / \theta_i$ is its <strong>wavelength</strong> (tokens per full $2\pi$ rotation). <strong>Perplexity</strong> measures model prediction error on text (lower is better; a sudden spike means quality has collapsed).</li><li><strong>RoPE Scaling ($L_{\text{train}}$, $s = L_{\text{target}} / L_{\text{train}}$): Linear PI, NTK-Aware, and YaRN:</strong> Methods to extend a model beyond its training length $L_{\text{train}}$ by factor $s$:</li><li><strong>Linear Position Interpolation (PI):</strong> Divides positions by $s$ to squeeze them into $[0, L_{\text{train}}]$.</li><li><strong>NTK-Aware Scaling:</strong> Increases the RoPE base $\theta_{\text{base}}$ so fast-rotating (local) dimensions stay intact while slow-rotating (long-range) dimensions stretch.</li><li><strong>YaRN (Yet another RoPE extensioN):</strong> Blends scaling across frequency bands by wavelength ("NTK-by-parts") and adjusts attention <strong>temperature</strong> $t$ to keep scores sharp over long contexts.</li><li><strong>Prefill, Decode, TTFT, KV Cache, and Activations:</strong> <strong>Prefill</strong> processes all $N$ prompt tokens in parallel (setting <strong>TTFT</strong>, Time to First Token); <strong>Decode</strong> generates 1 token per step while reading the <strong>KV Cache</strong> (saved $K, V$ vectors for past tokens). <strong>Activations</strong> are temporary per-layer tensors (such as <strong>SwiGLU MLP</strong> $d_{\text{ffn}}$ buffers) discarded after each layer.</li><li><strong>Preemption, KV Eviction, and CPU Offloading:</strong> Engine fallback actions when concurrent KV Caches exceed VRAM: pausing requests (<strong>preemption</strong>), discarding their cached KV blocks (<strong>eviction</strong>), or copying them to slower CPU RAM (<strong>offloading</strong>).</li><li><strong>Sliding Window Attention (SWA), Ring Buffer, and Receptive Field:</strong> <strong>SWA</strong> restricts each token to attend only to the most recent $W$ tokens using a fixed-size circular <strong>ring buffer</strong>. Across $L$ stacked layers, information still propagates across a <strong>receptive field</strong> of $L \times W$ tokens.</li><li><strong>Attention Sinks (StreamingLLM) &amp; <code>&lt;bos&gt;</code> Token:</strong> Because softmax weights must sum to $1$, heads dump unused probability mass onto the first few tokens (like <code>&lt;bos&gt;</code>, the beginning-of-sequence token), termed <strong>attention sinks</strong>. Pinning $k_{\text{sink}}$ initial tokens alongside the sliding window prevents quality collapse in long streams.</li></ul>
+<hr />
+<h2>1. Quadratic $O(N^2)$ Attention Complexity vs. Memory Linearization</h2>
+<p>During Prefill (or training), Self-Attention takes matrices $Q, K, V \in \mathbb{R}^{N \times d_{\text{head}}}$ per head (for sequence length $N$) and computes:</p>
+<p>$$S = \frac{Q K^T}{\sqrt{d_{\text{head}}}} \in \mathbb{R}^{N \times N}, \qquad P = \text{softmax}(S + M_{\text{causal}}) \in \mathbb{R}^{N \times N}, \qquad O = P V \in \mathbb{R}^{N \times d_{\text{head}}}$$</p>
+<p>In standard PyTorch (<code>scores = (Q @ K.transpose(-2, -1)) / math.sqrt(d_h); P = torch.softmax(scores + mask, dim=-1); O = P @ V</code>), each line launches a separate GPU kernel that reads inputs from <strong>HBM</strong> (off-chip VRAM) and writes the full intermediate tensor back to HBM. This creates <strong>two distinct quadratic bottlenecks</strong> as sequence length $N$ grows:</p>
+<ol><li><strong>Quadratic Compute ($O(N^2 d)$ FLOPs):</strong></li></ol>
+<ul><li>$Q K^T$ requires $2 N^2 d_{\text{head}}$ FLOPs per head.</li><li>$P V$ requires $2 N^2 d_{\text{head}}$ FLOPs per head.</li><li>With causal masking (skipping the upper triangle where $j &gt; i$), exact attention FLOPs across $B$ sequences and $n_q$ heads are:</li></ul>
+<p>$$\text{FLOPs}_{\text{causal\_attn}} \approx 2 \cdot B \cdot n_q \cdot N^2 \cdot d_{\text{head}}$$</p>
+<ul><li>Even with $O(N)$ memory algorithms, exact attention <strong>compute remains $O(N^2)$</strong> (which is why Prefill TTFT scales quadratically once $N$ becomes very large, e.g., $128\text{k}\to 1\text{M}$).</li></ul>
+<ol><li><strong>Quadratic HBM Memory Materialization ($O(N^2)$ Bytes):</strong></li></ol>
+<ul><li>Standard ("naive") attention executes three separate kernels, forcing the GPU to allocate and write two massive <code>[B, n_q, N, N]</code> score matrices in HBM even though the final output $O$ is only <code>[B, n_q, N, d_head]</code>:</li></ul>
+<ol><li>GEMM writes $S \in \mathbb{R}^{B \times n_q \times N \times N}$ to HBM.</li><li>Softmax reads $S$ from HBM and writes $P \in \mathbb{R}^{B \times n_q \times N \times N}$ to HBM.</li><li>GEMM reads $P$ and $V$ from HBM and writes $O$ to HBM.</li></ol>
+<ul><li>Look at the HBM memory footprint of materializing $S$ and $P$ for <strong>a single layer</strong> of Llama-3 8B ($n_q = 32$, BF16 = 2 bytes, $B = 1$):</li></ul>
+<p>$$\text{Bytes}(S) = 1 \times 32 \times N^2 \times 2 = 64 N^2\text{ bytes}$$</p>
+<ul><li>At $N = 8{,}192$: $64 \times 8192^2 = 4.00\text{ GiB}$ ($4.29\text{ GB}$) just for $S$ (plus $4.00\text{ GiB}$ for $P$ = <strong>$8.0\text{ GiB}$</strong>)!</li><li>At $N = 32{,}768$: $64 \times 32768^2 = 64.00\text{ GiB}$ ($68.72\text{ GB}$) for $S$ alone (<strong>instant OOM on an 80 GB H100</strong>)!</li><li>At $N = 131{,}072$: $64 \times 131072^2 = \mathbf{1{,}024\text{ GiB}\ (1.10\text{ TB})}$ per layer!</li></ul>
+<h3>1.1 Memory Linearization ($O(N)$) via Tiling and Online Softmax</h3>
+<p><strong>FlashAttention</strong> (Dao et al., 2022/2023) eliminates the $O(N^2)$ HBM allocation completely, reducing HBM attention memory to <strong>$O(N)$</strong> while computing the <strong>exact</strong> mathematical attention output (zero approximation).</p>
+<p>It accomplishes this by fusing $QK^T$, masking, softmax, and $PV$ into a <strong>single GPU kernel</strong> that partitions $Q$ into row blocks of size $B_r$ and $K, V$ into column blocks of size $B_c$ inside fast on-chip <strong>SRAM (Shared Memory, ~228 KB/SM on H100)</strong>—never writing $S$ or $P$ to HBM.</p>
+<p>Why couldn't we just tile <code>torch.softmax</code> naively? Because standard softmax requires two passes over an entire row of length $N$: first to find the global row maximum $m = \max_j(s_j)$ (for numerical stability so <code>exp</code> never overflows) and the global denominator $\ell = \sum_j e^{s_j - m}$, and second to divide every $e^{s_j - m}$ by $\ell$ before multiplying by $V_j$. <strong>Online Softmax</strong> (Milakov &amp; Gimelshein, 2018) solves this by turning softmax into a streaming one-pass recurrence over $K, V$ blocks $j = 1, \dots, T_c$: whenever a new tile produces a larger maximum $m_i^{(j)}$, we simply multiply our previously accumulated sum $\ell_i^{(j-1)}$ and output $O_i^{(j-1)}$ by the exact correction factor $\alpha = \exp(m_i^{(j-1)} - m_i^{(j)})$ to rescale them into the new maximum's frame.</p>
+<p>For a given $Q$-tile $Q_i \in \mathbb{R}^{B_r \times d_h}$, initialize running state in registers/SRAM: $$m_i^{(0)} = -\infty, \qquad \ell_i^{(0)} = 0, \qquad O_i^{(0)} = 0$$</p>
+<p>For each $K_j, V_j \in \mathbb{R}^{B_c \times d_h}$ block loaded into SRAM:</p>
+<ol><li>Compute local score tile in SRAM/Tensor Cores: $S_{i,j} = Q_i K_j^T / \sqrt{d_h}$ (apply causal mask).</li><li>Compute block-local row maximum: $\tilde{m}_{i,j} = \text{rowmax}(S_{i,j})$.</li><li>Update global running maximum: $m_i^{(j)} = \max\!\left(m_i^{(j-1)},\; \tilde{m}_{i,j}\right)$.</li><li>Compute unnormalized local exponentials: $\tilde{P}_{i,j} = \exp\!\left(S_{i,j} - m_i^{(j)}\right)$ and local row sum $\tilde{\ell}_{i,j} = \text{rowsum}(\tilde{P}_{i,j})$.</li><li>Rescale previous denominator and accumulator using correction factor $\alpha = \exp\!\left(m_i^{(j-1)} - m_i^{(j)}\right)$:</li></ol>
+<p>$$\ell_i^{(j)} = \alpha \cdot \ell_i^{(j-1)} + \tilde{\ell}_{i,j}$$ $$O_i^{(j)} = \text{diag}(\alpha) \cdot O_i^{(j-1)} + \tilde{P}_{i,j} V_j$$</p>
+<p>After the final $K_{T_c}, V_{T_c}$ block, normalize once and write $O_i = \text{diag}(\ell_i^{(T_c)})^{-1} O_i^{(T_c)}$ back to HBM.</p>
+<p><strong>Resulting Complexity:</strong></p>
+<ul><li><strong>HBM Memory Footprint:</strong> $O(N \cdot d_{\text{head}})$ for $Q, K, V, O$ plus $O(N)$ for log-sum-exp statistics if needed—completely independent of $N^2$!</li><li><strong>HBM IO Traffic:</strong> Drops from $\Theta(N d + N^2)$ reads/writes down to $\Theta\!\left(\frac{N^2 d^2}{M_{\text{SRAM}}}\right)$ reads (since $K, V$ tiles are streamed through SRAM without round-tripping $S, P$ through HBM), delivering $3\times\text{--}9\times$ wall-clock speedups alongside $O(N)$ memory.</li></ul>
+<div class="mermaid">
+flowchart LR
+    subgraph Naive[&quot;Naive Attention: O(N^2) HBM&quot;]
+        N1[&quot;HBM: Read Q, K&quot;] --&gt; N2[&quot;Compute S = Q K^T&quot;]
+        N2 --&gt; N3[&quot;HBM WRITE S (N x N)&quot;]
+        N3 --&gt; N4[&quot;HBM READ S -&gt; Softmax -&gt; HBM WRITE P (N x N)&quot;]
+        N4 --&gt; N5[&quot;HBM READ P, V -&gt; O = P V -&gt; HBM WRITE O&quot;]
+    end
+
+    subgraph Tiled[&quot;FlashAttention Tiled Online Softmax: O(N) HBM&quot;]
+        T1[&quot;HBM: Load Q_i block to SRAM&quot;] --&gt; T2[&quot;Loop j: Stream K_j, V_j blocks to SRAM&quot;]
+        T2 --&gt; T3[&quot;SRAM: S_ij = Q_i K_j^T&quot;]
+        T3 --&gt; T4[&quot;SRAM: Update running max m_i, sum l_i, rescale O_i&quot;]
+        T4 --&gt;|&quot;Next K_j, V_j tile&quot;| T2
+        T4 --&gt;|&quot;All tiles done&quot;| T5[&quot;HBM WRITE final normalized O_i (N x d)&quot;]
+    end
+</div>
+<hr />
+<h2>2. RoPE Scaling for Long-Context Extrapolation</h2>
+<p>Modern LLMs (Llama, Mistral, Qwen, DeepSeek) encode token positions via <strong>Rotary Position Embeddings (RoPE)</strong> rather than learned absolute position tables. For a 2D subspace $(x_{2i}, x_{2i+1})$ at token position $m$, RoPE rotates the vector by angle $m \theta_i$:</p>
+<p>$$R_{\Theta, m}^{(i)} \begin{pmatrix} x_{2i} \\ x_{2i+1} \end{pmatrix} = \begin{pmatrix} \cos(m \theta_i) &amp; -\sin(m \theta_i) \\ \sin(m \theta_i) &amp; \cos(m \theta_i) \end{pmatrix} \begin{pmatrix} x_{2i} \\ x_{2i+1} \end{pmatrix}, \qquad \theta_i = \theta_{\text{base}}^{-2i / d_{\text{head}}}$$</p>
+<p>where $i \in \{0, 1, \dots, d_{\text{head}}/2 - 1\}$ and $\theta_{\text{base}}$ is typically $10{,}000$ (Llama-2) or $500{,}000$ (Llama-3) or $1{,}000{,}000$ (Qwen2.5).</p>
+<h3>Why Extrapolation Fails Beyond $L_{\text{train}}$</h3>
+<p>Think of each 2D pair $(x_{2i}, x_{2i+1})$ in RoPE as a clock hand spinning at angular speed $\theta_i$. Low-index dimensions ($i = 0, 1, \dots$) spin rapidly like a second hand, completing many full $2\pi$ rotations within a short prompt so the model can tell adjacent tokens apart.</p>
+<ul><li>High-index dimensions ($i \approx d_{\text{head}}/2$) have very small frequencies $\theta_i$ (long wavelengths $\lambda_i = 2\pi / \theta_i \gg L_{\text{train}}$)—they spin like an hour hand. During pretraining up to $L_{\text{train}}$ (e.g., $4{,}096$), those dimensions only rotated through a narrow arc $[0, L_{\text{train}} \theta_i]$—they never experienced full $2\pi$ cycles.</li><li>Evaluating at $m &gt; L_{\text{train}}$ pushes those slow-moving dimensions into unseen phase angles, causing attention dot products to diverge and perplexity to explode immediately past $L_{\text{train}}$.</li></ul>
+<p>Three mathematical scaling methods extend context length by factor $s = L_{\text{target}} / L_{\text{train}}$:</p>
+<table><thead><tr><th>Method</th><th>Mathematical Transformation</th><th>Physical Intuition &amp; Trade-offs</th></tr></thead><tbody><tr><td><strong>Linear Position Interpolation (PI)</strong></td><td>$m' = \frac{m}{s} \iff \theta'_i = \frac{\theta_i}{s}$</td><td>Compresses all positions uniformly into $[0, L_{\text{train}}]$. Fixes low-frequency extrapolation, <strong>but</strong> shrinks phase separation of high-frequency dimensions ($i \approx 0$), crowding adjacent tokens and degrading local fine-grained attention unless heavily fine-tuned.</td></tr><tr><td><strong>NTK-Aware Scaling</strong></td><td>$\theta'_{\text{base}} = \theta_{\text{base}} \cdot s^{\frac{d}{d - 2}}$</td><td>Increases the RoPE base instead of scaling $m$ linearly. High-frequency components ($i=0, \theta'_0 = 1$) remain <strong>untouched</strong>, preserving local token order, while low-frequency components ($i \approx d/2$) scale down by $\approx s^{-1}$, avoiding extrapolation.</td></tr><tr><td><strong>YaRN (Yet another RoPE extensioN)</strong></td><td>Frequency-band interpolation $\gamma(r_i)$ + Attention Temperature $t$</td><td>Recognizes that NTK still slightly over-compresses mid frequencies. Splits dimensions by wavelength ratio $r_i = L_{\text{train}} / \lambda_i$ ("NTK-by-parts"): leaves high frequencies unscaled ($\gamma=1$), linearly interpolates low frequencies ($\gamma=0$), and smoothly blends mid frequencies. Adds logit temperature scaling $\sqrt{1/t} = 0.1 \ln(s) + 1$ before softmax to counteract entropy dispersion over longer contexts.</td></tr></tbody></table>
+<p><em>(In Llama-3.1, Meta uses a variant of YaRN/NTK-by-parts with $\theta_{\text{base}} = 500{,}000$, $s = 8$ to extend $8\text{k} \to 128\text{k}$ cleanly; DeepSeek-V3 applies YaRN on its decoupled RoPE keys $k_t^R$ with $m_{\text{scale}}$ logit temperature adjustment.)</em></p>
+<hr />
+<h2>3. Why KV Cache Dominates Activation Memory During Long-Context Decode</h2>
+<p>During <strong>Prefill</strong> of $N$ tokens, transient activations ($X, \text{MLP intermediates } 3 \times N \times d_{\text{ffn}}$) are large because $M = N$, though FlashAttention keeps attention intermediates at $O(N)$.</p>
+<p>During <strong>Decode</strong>, however, the model processes only $M = B$ tokens per step ($1$ token per sequence). Compare the two memory consumers in VRAM during Decode for <strong>Llama-3 8B ($B = 8, S = 65{,}536$, BF16)</strong>:</p>
+<ol><li><strong>Instantaneous Layer Activation Memory:</strong></li></ol>
+<ul><li>Input/output hidden state: $8 \times 1 \times 4096 \times 2\text{ B} = 64\text{ KiB}$.</li><li>Largest transient tensor (SwiGLU intermediate $d_{\text{ffn}} = 14336$): $8 \times 1 \times 14336 \times 2\text{ B} = 224\text{ KiB}$.</li><li>Total instantaneous decode activation buffer: <strong>$&lt; 5\text{ MiB}$</strong> (reused layer-by-layer).</li></ul>
+<ol><li><strong>Persistent KV Cache Memory:</strong></li></ol>
+<ul><li>$8 \times 65{,}536 \times 128\text{ KiB/tok} = \mathbf{64.00\text{ GiB}\ (68.72\text{ GB})}$!</li></ul>
+<p>The KV Cache is over <strong>13,000x larger</strong> than the instantaneous activation tensors during long-context decode, growing strictly linearly as <strong>$O(B \cdot S)$</strong>. Even on a single request ($B=1$), every turn of a multi-turn agentic or coding session appends thousands of tool outputs and code files to the KV Cache until HBM saturates.</p>
+<div class="mermaid">
+sequenceDiagram
+    participant User as Multi-Turn Agent Client
+    participant Engine as Inference Engine
+    participant VRAM as GPU HBM3 Pool (60 GiB KV Budget)
+
+    Note over VRAM: Llama-3 8B GQA = 128 KiB/token (8192 tok = 1.0 GiB)
+    User-&gt;&gt;Engine: Turn 1: System Prompt + Codebase (16k tokens)
+    Engine-&gt;&gt;VRAM: Allocate 16k KV blocks (2.0 GiB used / 58.0 GiB free)
+    Engine--&gt;&gt;User: Assistant Turn 1 (2k tokens -&gt; 18k total, 2.25 GiB)
+
+    User-&gt;&gt;Engine: Turn 2: Tool Output + Repo Diff (46k new tokens -&gt; 64k total)
+    Engine-&gt;&gt;VRAM: Allocate 46k KV blocks (8.0 GiB used / 52.0 GiB free)
+    Engine--&gt;&gt;User: Assistant Turn 2 (4k tokens -&gt; 68k total, 8.5 GiB)
+
+    Note over Engine,VRAM: Concurrent Load Spike: 7 similar 68k sessions arrive
+    Engine-&gt;&gt;VRAM: Attempt to hold B = 8 sessions x 68k tokens
+    VRAM--&gt;&gt;Engine: Allocated 68.0 GiB &gt; 60.0 GiB KV Budget -&gt; VRAM EXHAUSTED!
+    Engine-&gt;&gt;Engine: Trigger Preemption / KV Eviction / Offloading to CPU RAM
+</div>
+<hr />
+<h2>4. Bounding Long-Context Growth: Sliding Window Attention &amp; Attention Sinks</h2>
+<p>To prevent unbounded $O(B \cdot S)$ KV Cache growth in streaming or ultra-long-context workloads, two complementary mechanisms are used:</p>
+<h3>4.1 Sliding Window Attention (SWA)</h3>
+<ul><li><strong>Mechanism:</strong> Used in Mistral 7B ($W = 4096$), Gemma-2/3 (alternating local SWA and global layers), and Longformer. Each token at position $t$ attends <strong>only</strong> to the most recent $W$ tokens $[t - W + 1, t]$.</li><li><strong>Memory Bound:</strong> Because tokens older than $t - W$ are never queried again by subsequent layers or steps, the KV Cache per SWA layer is implemented as a fixed-size <strong>ring buffer</strong> of length $W$:</li></ul>
+<p>$$\text{KV Cache per SWA Layer} = O(B \cdot W) \quad (\text{constant with respect to } S \text{ for } S &gt; W)$$</p>
+<ul><li><strong>Stacked Receptive Field:</strong> Across $L$ stacked Transformer layers, information still propagates backward at a rate of $W$ tokens per layer, yielding a theoretical effective receptive field of <strong>$L \times W$</strong> tokens (e.g., $32 \times 4096 = 131{,}072$ tokens for Mistral 7B), though fidelity decays for exact verbatim retrieval beyond $W$.</li><li><strong>Hybrid Global + SWA Pattern:</strong> Models like Gemma-2/3 and Command-A alternate e.g. 5 local SWA layers ($W = 512\text{--}4096$) with 1 global full-context layer, slashing total KV Cache footprint by $4\times\text{--}6\times$ while retaining exact needle-in-a-haystack retrieval.</li></ul>
+<h3>4.2 Attention Sinks (StreamingLLM)</h3>
+<p>A naive sliding-window eviction policy on a model trained with full causal attention fails catastrophically as soon as token $0$ (typically <code>&lt;bos&gt;</code> or the first few tokens) is evicted from the window: perplexity spikes from $\sim 5$ to $&gt; 1000$.</p>
+<p><strong>Why Attention Sinks Occur (Xiao et al., 2023):</strong> Softmax requires attention weights over keys $1 \dots t$ to sum strictly to $1.0$: $\sum_{j=1}^t P_{t,j} = 1$. Whenever a head has no relevant semantic match in the current context (a "no-op" head), it must still dump its probability mass somewhere. Because the initial tokens ($j \in \{0, 1, 2, 3\}$) are visible to <strong>every</strong> subsequent token in causal pretraining, the model learns to push massive bias scores onto those initial tokens to act as a probability garbage collector—often receiving $&gt;50\%\text{--}90\%$ of total softmax attention weight despite carrying minimal semantic content.</p>
+<ul><li><strong>Failure Mode of Naive Eviction:</strong> If token $0$ is evicted once $t &gt; W$, the denominator $\sum e^{s_j}$ drops sharply, redistributing the "no-op" mass across random content tokens inside the window and corrupting every layer's residual stream.</li><li><strong>The Attention Sink Solution:</strong> Keep the first $k_{\text{sink}}$ initial tokens (typically $k_{\text{sink}} = 4$) pinned permanently in the KV Cache, plus the most recent sliding window of $W$ tokens (assigning relative RoPE positions $[0, 1, \dots, k_{\text{sink}}+W-1]$ to the cached entries rather than their absolute stream positions, so RoPE never extrapolates):</li></ul>
+<p>$$\text{Cached KV Indices at step } t = \{0, 1, \dots, k_{\text{sink}}-1\} \;\cup\; \{t - W + 1, \dots, t\}$$ This holds memory strictly constant at $O(B \cdot (k_{\text{sink}} + W))$ while maintaining stable perplexity across $4\text{M}+$ streaming tokens.</p>
+<hr />
+<p><strong>Navigation:</strong> <a href="./02-kv-cache-mathematics.html">← 02. KV Cache Mathematics</a> | <a href="./README.html">Stage 3 Overview</a> | <a href="./04-mixture-of-experts-architectures.html">Next: 04. Mixture-of-Experts Architectures →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

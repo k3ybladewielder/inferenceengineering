@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Scientific Benchmarking Methodology — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>03 — Scientific Benchmarking Methodology</h1>
+<p><a href="./02-hybrid-cloud-edge-architectures.html">← Hybrid Cloud-Edge Architectures</a> · <a href="./README.html">Stage 12 Overview</a> · <a href="../../README.html">Main Docs</a> · <a href="../../syllabus.html">Syllabus</a> · <a href="./04-pareto-frontier-analysis.html">Next: Pareto Frontier Analysis →</a></p>
+<hr />
+<p>Measuring how fast an inference server runs under real production traffic is surprisingly easy to get wrong: simple test scripts often hide queuing delays, omit bursty arrivals, or accidentally measure one-time startup overhead. This guide establishes the statistical, hardware, and workload-isolation practices needed to produce trustworthy, reproducible LLM benchmarks.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every technical term, GPU mechanism, and statistical concept used in this document is defined below in dependency order:</p>
+<ul><li><strong>Batch Size ($B$), Concurrency ($C$), &amp; Continuous Batching:</strong> <strong>Batch size ($B$)</strong> is the number of requests processed together in a single GPU forward pass; <strong>concurrency ($C$)</strong> is the number of active requests in flight at once. <strong>Continuous batching</strong> (used in serving engines like <code>vLLM</code>, <code>SGLang</code>, and <code>TensorRT-LLM</code>) adds new requests and removes finished ones at every single decode step rather than waiting for an entire batch to complete.</li><li><strong>KV Cache, PagedAttention, &amp; Chunked Prefill:</strong> The <strong>KV Cache</strong> stores attention Key/Value tensors for active tokens in GPU High Bandwidth Memory (<strong>HBM</strong>). <strong>PagedAttention</strong> manages KV cache in fixed-size non-contiguous memory blocks ("pages"), preventing memory fragmentation and allowing <strong>eviction/recomputation</strong> when memory fills up. <strong>Chunked Prefill</strong> splits long prompt prefills into smaller token chunks interleaved with active decode steps so long prompts do not stall ongoing streams.</li><li><strong>MFU &amp; NCCL AllReduce:</strong> <strong>Model FLOPs Utilization (MFU)</strong> is the fraction of a GPU's theoretical peak floating-point math speed actually achieved. <strong>NCCL AllReduce</strong> is NVIDIA's collective communication primitive that synchronizes partial tensor results across multiple GPUs.</li><li><strong>JIT Compilation, Triton <code>@triton.autotune</code>, PTX/SASS, <code>torch.compile</code>, &amp; FlashInfer:</strong> <strong>JIT (Just-In-Time) compilation</strong> compiles GPU kernels (from Python/Triton into virtual <strong>PTX</strong> and native <strong>SASS</strong> machine code) the first time a new tensor shape appears. <strong><code>@triton.autotune</code></strong> benchmarks dozens of tile configurations (<code>BLOCK_M/N/K</code>, <code>num_warps</code>, <code>num_stages</code>) on the first run, causing multi-second stalls unless exercised during warmup.</li><li><strong><code>CUDACachingAllocator</code> &amp; <code>cudaMalloc</code>:</strong> <strong><code>cudaMalloc</code></strong> is the slow NVIDIA driver call that allocates physical GPU memory; PyTorch's <strong><code>CUDACachingAllocator</code></strong> keeps freed memory slabs in an internal pool so steady-state iterations reuse pointers without OS/driver locks.</li><li><strong>CUDA Graphs (<code>cudaGraphCreate</code> / <code>cudaStreamBeginCapture</code>):</strong> A CUDA feature that records a sequence of GPU kernel launches once and replays them as a single unit, eliminating the $5\text{–}15\ \mu\text{s}$ CPU launch overhead per kernel.</li><li><strong>DVFS, P-States, &amp; Persistence Mode:</strong> <strong>DVFS (Dynamic Voltage and Frequency Scaling)</strong> automatically raises or lowers GPU clock speeds based on load and temperature (moving between <strong>P-states</strong>, or power/performance states). <strong>Persistence mode (<code>nvidia-smi -pm 1</code>)</strong> and clock locking (<code>-lgc</code>, <code>-lmc</code>) freeze GPU core and HBM frequencies to eliminate thermal/boost drift, while <strong><code>nvidia-smi dmon</code></strong> monitors throttling bits.</li><li><strong>Prefix Caching (APC / RadixAttention) &amp; Nonce:</strong> <strong>Automatic Prefix Caching (APC)</strong> (or <strong>RadixAttention</strong> in SGLang) reuses cached KV blocks across requests that share identical prompt prefixes (e.g., system prompts). A <strong>nonce</strong> (e.g., a unique random <strong>UUID</strong>) is a one-time string prepended to a prompt to intentionally break prefix-cache hits when testing cold prefill.</li><li><strong>Closed-Loop vs. Open-Loop Benchmarking &amp; Coordinated Omission:</strong> In a <strong>closed-loop</strong> test, a fixed pool of $N$ workers waits for each response to finish before sending the next request. In an <strong>open-loop</strong> test, requests are launched on a fixed wall-clock schedule regardless of whether prior requests are still running. <strong>Coordinated Omission</strong> (coined by Gil Tene) is the statistical bias where closed-loop workers pause during a server stall, failing to send new requests and thus hiding the real-world queue backlog and tail latency.</li><li><strong><code>t_scheduled</code>, <code>t_actual_send</code>, &amp; <code>client_dispatch_skew</code>:</strong> <strong><code>t_scheduled</code></strong> is the pre-computed wall-clock time a request <em>should</em> be sent in an open-loop test; <strong><code>t_actual_send</code></strong> is when the client actually sent it. Their difference, <strong><code>client_dispatch_skew</code></strong>, must stay tiny ($&lt;5\text{ ms}$) so client event-loop lag does not disguise itself as server latency.</li><li><strong>Poisson Process ($\lambda$), Exponential Distribution, &amp; Coefficient of Variation ($CV$):</strong> A <strong>homogeneous Poisson process</strong> models independent random arrivals at average rate $\lambda$ requests/second, where inter-arrival gaps $\Delta t_k$ follow an <strong>Exponential distribution</strong> ($\text{Exponential}(\lambda)$). The <strong>Coefficient of Variation ($CV = \sigma / \mu$)</strong> measures burstiness: $CV = 0$ is rigid constant spacing, $CV = 1.0$ is pure Poisson randomness, and $CV &gt; 1$ is bursty traffic.</li><li><strong>M/M/1 vs. M/D/1 Queues, Pollaczek–Khinchine, Gamma/Weibull, &amp; MMPP:</strong> In queuing theory, <strong>M/D/1</strong> models constant-rate arrivals ($CV = 0$) whereas <strong>M/M/1</strong> models random Poisson arrivals ($CV = 1$), which the <strong>Pollaczek–Khinchine</strong> formula shows have roughly $2\times$ higher queuing variance. <strong>Gamma / Weibull</strong> distributions (with shape $k &lt; 1$) and <strong>MMPP (Markov-Modulated Poisson Process)</strong>—which alternates between calm ($\lambda_{\text{low}}$) and burst ($\lambda_{\text{high}}$) rates—model heavy-tailed production bursts ($CV &gt; 1$).</li><li><strong>NUMA, <code>taskset</code>, &amp; Swap (<code>swapoff -a</code>):</strong> <strong>NUMA (Non-Uniform Memory Access)</strong> is a multi-socket CPU memory layout; <strong><code>taskset</code></strong> pins the benchmark client to separate CPU cores/NUMA nodes so client JSON/SSE parsing does not steal CPU cycles from the inference server. <strong><code>swapoff -a</code></strong> disables disk-backed virtual memory (<strong>swap</strong>) so OS paging never stalls measurements.</li><li><strong>EOS &amp; <code>ignore_eos</code>:</strong> <strong>EOS (End-of-Sequence)</strong> is the special stop token a model emits when finished generating. Setting <strong><code>ignore_eos=True</code></strong> forces the engine to generate an exact target token count so minor quantization differences do not skew total throughput.</li><li><strong>Empirical Workload Datasets (<code>ShareGPT</code>, <code>LMSYS-Chat-1M</code>, <code>LongBench</code>, <code>RULER</code>, <code>Needle-in-a-Haystack</code>, <code>SWE-bench</code>, <code>BurstGPT</code>):</strong> Standard real-world prompt/output length distributions covering general chat (<code>ShareGPT</code>/<code>LMSYS-Chat-1M</code>), long-context retrieval (<code>LongBench</code>/<code>RULER</code>/<code>Needle-in-a-Haystack</code>), and bursty coding/agentic traces (<code>SWE-bench</code>/<code>BurstGPT</code>).</li><li><strong>Percentiles (<code>P50</code>, <code>P95</code>, <code>P99</code>, <code>P99.9</code>), eCDF, &amp; Bootstrap CI:</strong> <strong>P99</strong> is the latency value below which 99% of requests fall (exposing tail spikes hidden by averages). An <strong>eCDF (Empirical Cumulative Distribution Function)</strong> plots the full latency distribution, and a <strong>Bootstrap CI (Confidence Interval)</strong> estimates statistical uncertainty around each percentile via resampling.</li><li><strong>TTFT, ITL, TPOT, &amp; E2E Latency:</strong> <strong>TTFT (Time to First Token)</strong> is total time until the first token arrives; <strong>ITL (Inter-Token Latency)</strong> is the gap between every individual consecutive token (exposing single-step stalls); <strong>TPOT (Time Per Output Token)</strong> is the average decode time per token across a request; and <strong>E2E (End-to-End) Latency</strong> is total time from scheduled send to final token.</li></ul>
+<hr />
+<h2>1. Why Naive Synchronous Sequential Loops Produce Useless Benchmarks</h2>
+<p>The most common mistake in LLM evaluation is writing a blocking sequential benchmark script:</p>
+<pre><code># ANTI-PATTERN: Sequential closed-loop benchmark (concurrency = 1)
+for prompt in prompts:
+    t0 = time.perf_counter()
+    resp = client.chat.completions.create(model=&quot;llama-3-70b&quot;, messages=prompt)
+    latencies.append(time.perf_counter() - t0)</code></pre>
+<p>This naive loop invalidates almost every systems conclusion:</p>
+<ol><li><strong>Locks Batch Size to $B = 1$:</strong> Modern serving engines (<code>vLLM</code>, <code>SGLang</code>, <code>TensorRT-LLM</code>) rely on continuous batching and Chunked Prefill to amortize HBM weight reads across dozens of concurrent requests. At $B = 1$, a $70\text{B}$ model runs at $\sim 1\text{–}3\%$ Model FLOPs Utilization (MFU), hiding scheduler overhead, KV block allocation pressure, and prefill-decode interference.</li><li><strong>Masks Queuing &amp; Preemption:</strong> With concurrency $C = 1$, the waiting queue is permanently empty ($Q = 0$). You never observe PagedAttention block exhaustion, KV cache eviction/recomputation, or NCCL AllReduce contention under multi-request load.</li><li><strong>Measures Unwarmed Cold Artifacts:</strong> Including the first 1–5 requests mixes one-time Triton JIT compilation, CUDA context creation, and allocator warm-up into steady-state percentiles.</li></ol>
+<hr />
+<h2>2. Proper GPU Warmup &amp; State Stabilization</h2>
+<p>Before a single timed request is recorded, the serving engine must reach <strong>thermal, memory, and compilation steady state</strong>:</p>
+<ol><li><strong>JIT &amp; Triton Kernel Autotuning:</strong> Frameworks using <code>torch.compile</code>, Triton, or FlashInfer compile PTX/SASS lazily when encountering unseen sequence-length buckets or head dimensions. Triton autotuning (<code>@triton.autotune</code>) benchmarks dozens of <code>(BLOCK_M, BLOCK_N, BLOCK_K, num_warps, num_stages)</code> configs on the <strong>first invocation</strong>, stalling a single forward pass by $500\text{ ms–}15\text{ s}$. Warmup must exercise representative prompt lengths and batch sizes covering the target workload distribution.</li><li><strong>CUDA Caching Allocator Stabilization:</strong> PyTorch's <code>CUDACachingAllocator</code> requests physical memory slabs from the NVIDIA driver via <code>cudaMalloc</code> only on demand and caches freed blocks in internal pools. Initial iterations pay OS/driver page-table mapping locks; warmup pre-populates the pool so steady-state iterations perform lock-free pointer reuse.</li><li><strong>CUDA Graph Capture:</strong> Engines like vLLM and SGLang capture static decode graphs (<code>cudaGraphCreate</code> / <code>cudaStreamBeginCapture</code>) across discrete batch-size buckets (e.g., $B \in \{1, 2, 4, 8, 16, 32, 64, 128, 256, 512\}$) to eliminate CPU kernel-launch overhead ($\sim 5\text{–}15\ \mu\text{s}$ per kernel $\times$ hundreds of kernels per step). If warmup does not reach the peak batch size expected during the benchmark, graph capture (or un-graphed eager fallback) occurs mid-run and corrupts tail latency.</li><li><strong>DVFS Clock &amp; Thermal Ramp:</strong> Cold GPUs sit at idle P-states ($210\text{ MHz}$) and boost aggressively until reaching thermal equilibrium ($65\text{–}83^\circ\text{C}$). Running $30\text{–}60\text{ s}$ of sustained warmup stabilizes GPU core/memory clocks and fan curves.</li><li><strong>Prefix Cache Hygiene After Warmup:</strong> Warmup requests often populate Automatic Prefix Caching (APC) or RadixAttention trees! If your benchmark evaluates <strong>cold prefill</strong>, you must either flush the prefix cache after warmup (or disable APC) or ensure timed requests carry unique cryptographic prefixes not seen during warmup.</li></ol>
+<hr />
+<h2>3. Open-Loop vs. Closed-Loop Traffic &amp; Coordinated Omission</h2>
+<p>Even experienced engineers fall into a subtler trap: <strong>multi-worker closed-loop benchmarking</strong>. In Python <code>asyncio</code>, a naive <code>for _ in range(N): await send_request()</code> loop waits for the server to finish before sending the next request, which artificially hides queuing delays whenever the server slows down:</p>
+<h3>3.1 Closed-Loop Benchmarking and Coordinated Omission</h3>
+<p>In a <strong>closed-loop</strong> load generator, $N$ fixed worker threads/coroutines each run: <code>send request -&gt; wait for full response -&gt; (optional think time) -&gt; send next request</code>.</p>
+<p>This suffers from <strong>Coordinated Omission</strong> (a statistical distortion coined by Gil Tene):</p>
+<ul><li>Suppose an open-production system receives $\lambda = 20\text{ req/s}$ ($1$ request every $50\text{ ms}$).</li><li>At $t = 10.00\text{ s}$, the inference server experiences a $2{,}000\text{ ms}$ stall (e.g., a $64\text{K}$-token prefill monopolizing compute, Python GC pause, or KV preemption storm).</li><li><strong>In real production (Open World):</strong> External users do <em>not</em> pause during the server stall. Over those $2.0\text{ s}$, $20 \times 2.0 = \mathbf{40}$ new requests arrive and stack up in the queue! Request #1 waits $2000\text{ ms}$; Request #2 (arriving at $10.05\text{ s}$) waits $1950\text{ ms}$; Request #3 waits $1900\text{ ms}$; and all 40 requests suffer severe queuing delay that ripples even <em>after</em> the stall clears.</li><li><strong>In a Closed-Loop Benchmark ($N = 8$ workers):</strong> All 8 workers freeze inside <code>await response</code> at $t = 10.00\text{ s}$ and <strong>stop sending new requests</strong> during the $2\text{ s}$ stall! Only 8 requests record the stall instead of 40+, and zero queue backlog builds up. The benchmark <strong>omits</strong> the exact requests whose queuing delay defines P95/P99 latency in production!</li></ul>
+<h3>3.2 Open-Loop Poisson &amp; Bursty Arrival Processes</h3>
+<p>An <strong>open-loop</strong> load generator decouples <strong>request arrival times</strong> from <strong>server completion times</strong>. An independent scheduler pre-computes exact target send timestamps $\{t_0, t_1, t_2, \dots\}$ and spawns asynchronous tasks at those exact wall-clock instants regardless of how many prior requests are still in flight.</p>
+<h4>Homogeneous Poisson Process ($\lambda$ req/s)</h4>
+<p>For memoryless random independent arrivals at mean rate $\lambda$ requests/second, inter-arrival times $\Delta t_k = t_k - t_{k-1}$ follow an <strong>Exponential distribution</strong>: $$\Delta t_k \sim \text{Exponential}(\lambda) \implies \Delta t_k = -\frac{\ln(1 - U_k)}{\lambda}, \quad U_k \sim \text{Uniform}(0, 1)$$</p>
+<ul><li>Mean inter-arrival time: $\mathbb{E}[\Delta t] = 1/\lambda$, standard deviation $\sigma = 1/\lambda$, <strong>Coefficient of Variation</strong> $CV = \sigma / \mu = 1.0$.</li><li>Fixed constant-rate pacing (<code>sleep(1 / lambda)</code>) has $CV = 0$ and artificially smooths micro-bursts, underestimating queuing variance by roughly $2\times$ (per Pollaczek–Khinchine M/D/1 vs. M/M/1 queue theory!).</li></ul>
+<h4>Modeling Production Burstiness ($CV &gt; 1$)</h4>
+<p>Real LLM API traffic is heavier-tailed and burstier than pure Poisson ($CV \approx 1.5\text{–}4.0$ due to agentic fan-outs and batch jobs):</p>
+<ul><li><strong>Gamma / Weibull Inter-Arrivals:</strong> Parameterize shape $k &lt; 1$ to achieve controlled $CV = 1/\sqrt{k} &gt; 1$ while keeping the exact same mean rate $\lambda$.</li><li><strong>Markov-Modulated Poisson Process (MMPP):</strong> Alternates between a baseline rate $\lambda_{\text{low}}$ and burst regimes $\lambda_{\text{high}}$ (e.g., $3\times$ mean rate for $10\text{ s}$ windows) to test autoscaling triggers and KV cache watermark hysteresis.</li><li><strong>Timestamped Trace Replay:</strong> Replay normalized arrival deltas from real traces (e.g., Azure LLM Inference Trace, BurstGPT).</li></ul>
+<pre><code># Open-loop Poisson arrival scheduler (deterministic RNG seed)
+rng = np.random.default_rng(seed=42)
+inter_arrivals = rng.exponential(scale=1.0 / rate_rps, size=num_requests)
+scheduled_offsets = np.cumsum(inter_arrivals)
+t_start = time.perf_counter()
+
+async def dispatch_at(offset: float, req_payload: dict):
+    delay = (t_start + offset) - time.perf_counter()
+    if delay &gt; 0:
+        await asyncio.sleep(delay)
+    t_scheduled = t_start + offset  # Anchor latency to SCHEDULED time!
+    await send_streaming_request(req_payload, t_scheduled)</code></pre>
+<blockquote>[!IMPORTANT]<br /><strong>Anchor Latency to <code>t_scheduled</code>, Not <code>t_actual_send</code>:</strong> If the Python/Go client event loop lags slightly under extreme concurrency, computing <code>TTFT = t_first_token - t_actual_send</code> re-introduces client-side coordinated omission. Always record latency against <code>t_scheduled = t_start + offset</code> (while simultaneously logging <code>client_dispatch_skew = t_actual_send - t_scheduled</code> and asserting $\text{P99 skew} &lt; 5\text{ ms}$ so client saturation never masquerades as server latency).</blockquote>
+<hr />
+<h2>4. Realistic Dataset Distributions vs. Synthetic Tensors</h2>
+<p>Benchmarking solely with fixed <code>(input_len=512, output_len=128)</code> pairs misrepresents real engine behavior:</p>
+<ul><li><strong>Synchronized Batch Exits:</strong> Uniform output lengths cause entire batches to finish simultaneously, alternating artificially between pure prefill spikes and empty decode queues.</li><li><strong>Hidden PagedAttention Fragmentation &amp; Preemption:</strong> Variable long outputs ($2\text{K–}8\text{K}$) mixed with short outputs ($20\text{–}100$) test dynamic KV block reclamation and chunked prefill token-budget slicing.</li><li><strong>Control of <code>ignore_eos</code>:</strong> If comparing FP16 vs. INT4/FP8 quantized models on natural EOS stopping, minor logit shifts can alter average output length by $\pm 15\%$ (one model might write 180 tokens while the other writes 210 tokens), skewing E2E latency and total throughput. Set <code>ignore_eos=True</code> with target output lengths drawn from an empirical distribution when isolating <strong>pure systems throughput</strong>, and test natural EOS separately when measuring <strong>task-level token efficiency</strong>.</li></ul>
+<p><strong>Standard Empirical Workload Profiles:</strong></p>
+<ol><li><strong>ShareGPT / LMSYS-Chat-1M:</strong> General conversational distribution; heavily right-skewed prompts (median $\sim 150\text{–}300$ tokens, tail $&gt;4\text{K}$) and variable outputs (median $\sim 200$, tail $&gt;1.5\text{K}$).</li><li><strong>LongBench / RULER / Needle-in-a-Haystack:</strong> Long-context RAG and summarization ($8\text{K–}128\text{K}$ input tokens, short $64\text{–}512$ outputs) stressing $O(N^2)$ attention prefill FLOPs, chunked prefill ITL interference, and KV memory capacity.</li><li><strong>Agentic / Coding Traces (SWE-bench / BurstGPT):</strong> High prefix-cache overlap ($80\%+$ shared system + repo context) paired with bursty short tool-call outputs ($30\text{–}150$ tokens).</li></ol>
+<hr />
+<h2>5. Noise Isolation Checklist</h2>
+<p>Before attributing a $5\%$ speedup to a kernel or flag, eliminate hardware and software confounding variables:</p>
+<ul><li><strong>Prefix Cache Isolation:</strong> When benchmarking <strong>cold prefill TTFT</strong>, explicitly disable prefix caching (<code>--no-enable-prefix-caching</code> in vLLM, <code>--disable-radix-cache</code> in SGLang) OR prepend a unique random 16-token nonce (<code>req_id</code> UUID) at index 0 of every prompt (breaking chained block hashes from block 0 onward). Conversely, when benchmarking <strong>warm cache</strong> workloads, report exact <code>prefix_cache_hit_rate</code> alongside TTFT.</li><li><strong>Lock GPU Clocks &amp; Persistence Mode:</strong> Eliminate dynamic voltage and frequency scaling (DVFS) drift across runs:</li></ul>
+<pre><code>  sudo nvidia-smi -pm 1                 # Enable persistence mode
+  sudo nvidia-smi -lgc 1980,1980        # Lock SM clocks to stable sustainable frequency
+  sudo nvidia-smi -lmc 2619,2619        # Lock HBM memory clocks (SKU-specific)</code></pre>
+<ul><li><strong>Thermal &amp; Power Throttling Audit:</strong> Continuously poll <code>nvidia-smi dmon -s pct -d 1</code> (power, clocks, temperature, throttle reason bits). Any sample showing <code>HW Thermal Slowdown</code> or <code>SW Power Cap</code> invalidates comparative throughput runs.</li><li><strong>CPU / NUMA &amp; Client Isolation:</strong> Run the benchmark load generator on isolated CPU cores (<code>taskset</code>) on a separate NUMA node (or separate host over 25/100GbE) from the GPU inference server's Python scheduler and NCCL worker threads so client JSON/SSE parsing never steals scheduler CPU cycles.</li><li><strong>OS Background Noise:</strong> Disable cron jobs, log rotation, container auto-updates, and OS swap (<code>swapoff -a</code>) during measurement windows.</li></ul>
+<hr />
+<h2>6. Rigorous Latency &amp; Percentile Definitions</h2>
+<p>Averages ($\mu$) conceal tail-latency catastrophes. Production benchmarks report <strong>P50 (median), P95, P99 (and P99.9 where $N \ge 5{,}000$)</strong> along with <strong>empirical CDFs (eCDFs)</strong> over a sufficiently large sample ($N \ge 1{,}000$ requests after warmup).</p>
+<p>Let a request arrive at scheduled time $t_{\text{sched}}$, receive its first non-empty token chunk at $t_1$, subsequent tokens at $t_2, \dots, t_{M}$ ($M = N_{\text{out}}$), and finish at $t_M$:</p>
+<ol><li><strong>TTFT (Time to First Token):</strong></li></ol>
+<p>$$\text{TTFT} = t_1 - t_{\text{sched}}$$ Encompasses client serialization + network ingress + <strong>scheduler queue wait</strong> + prompt prefill + first-token sampling + SSE return. Always distinguish <em>end-to-end client TTFT</em> from <em>engine-internal TTFT</em> (which excludes network &amp; API gateway overhead).</p>
+<ol><li><strong>ITL (Inter-Token Latency):</strong></li></ol>
+<p>$$\text{ITL}_i = t_i - t_{i-1}, \quad \forall i \in \{2, \dots, M\}$$ Captures <strong>every individual step jitter</strong>. If a long chunked prefill stalls active decode requests for $180\text{ ms}$ once per $100$ tokens, <strong>TPOT averages that stall away</strong>, whereas <strong>P99 ITL</strong> exposes the exact $180\text{ ms}$ freeze that users experience as stuttering text!</p>
+<ol><li><strong>TPOT (Time Per Output Token):</strong></li></ol>
+<p>$$\text{TPOT} = \frac{t_M - t_1}{M - 1} = \frac{1}{M-1}\sum_{i=2}^{M} \text{ITL}_i$$ Measures average per-request decode cadence. Useful for SLA throughput sizing ($\text{User Token Rate} = 1/\text{TPOT}$), but strictly blind to intra-request micro-stalls. <em>(Edge case: requests with $M \le 1$ output token have undefined TPOT/ITL and must be filtered explicitly with counts logged, never silently coerced to zero.)</em></p>
+<ol><li><strong>E2E Request Latency:</strong></li></ol>
+<p>$$L_{\text{E2E}} = t_M - t_{\text{sched}} = \text{TTFT} + \sum_{i=2}^{M} \text{ITL}_i$$</p>
+<hr />
+<h2>7. Scientifically Valid Open-Loop Benchmark Harness Flowchart</h2>
+<div class="mermaid">
+flowchart TD
+    Config[&quot;Pinned Config (Seed, Rate Lambda, Dataset, SLA)&quot;] --&gt; Isolate[&quot;Noise Isolation (Lock GPU Clocks, Disable Swap, Taskset Client)&quot;]
+    Isolate --&gt; Warmup[&quot;Warmup Phase (JIT/Triton + CUDA Allocator + CUDA Graphs + Thermal Ramp)&quot;]
+    Warmup --&gt; CacheReset{&quot;Cold Prefill Test?&quot;}
+    CacheReset --&gt;|&quot;Yes&quot;| Flush[&quot;Disable Prefix Cache or Prepend Unique Nonce&quot;]
+    CacheReset --&gt;|&quot;No&quot;| KeepCache[&quot;Keep Warm Prefix State + Log Hit Rate&quot;]
+    Flush --&gt; Poisson[&quot;Open-Loop Scheduler (t_k = cumsum(Exp(1/Lambda)))&quot;]
+    KeepCache --&gt; Poisson
+    Poisson --&gt; AsyncPool[&quot;Async HTTP/gRPC Client Pool (Track client_dispatch_skew)&quot;]
+    AsyncPool --&gt; Telemetry[&quot;Per-Request &amp; Per-Token Timestamps -&gt; Immutable JSONL&quot;]
+    Telemetry --&gt; Agg[&quot;Statistical Aggregator (P50 / P95 / P99 TTFT, ITL, TPOT, E2E + Bootstrap CI)&quot;]
+</div>
+<hr />
+<h2>8. Closed-Loop Coordinated Omission vs. Open-Loop Poisson Sequence</h2>
+<div class="mermaid">
+sequenceDiagram
+    participant Gen as &quot;Load Generator&quot;
+    participant Queue as &quot;Server Request Queue&quot;
+    participant GPU as &quot;Inference Engine (GPU)&quot;
+
+    Note over Gen,GPU: Flawed Closed-Loop (N=2 workers) during 1000ms GPU Stall
+    Gen-&gt;&gt;Queue: &quot;Req 1 and Req 2 sent at t=0ms&quot;
+    Queue-&gt;&gt;GPU: &quot;Execute Req 1 and Req 2&quot;
+    Note over GPU: &quot;Server stalls 1000ms (JIT / Long Prefill / GC)&quot;
+    Note over Gen: &quot;Workers blocked waiting - ZERO new requests generated!&quot;
+    GPU--&gt;&gt;Gen: &quot;Req 1 and Req 2 finish at t=1050ms&quot;
+    Gen-&gt;&gt;Queue: &quot;Req 3 and Req 4 sent at t=1050ms (Queue empty, fake low P99)&quot;
+
+    Note over Gen,GPU: Scientifically Valid Open-Loop Poisson (Lambda = 20 req/s)
+    Gen-&gt;&gt;Queue: &quot;t=0ms: Req 1 | t=42ms: Req 2&quot;
+    Note over GPU: &quot;Server stalls 1000ms&quot;
+    Gen-&gt;&gt;Queue: &quot;t=95ms..t=980ms: Req 3..Req 21 keep arriving on schedule!&quot;
+    Note over Queue: &quot;Queue depth grows to 20+ pending requests&quot;
+    GPU--&gt;&gt;Gen: &quot;Stall clears at t=1000ms -&gt; drains queued requests&quot;
+    Note over Gen: &quot;Req 3..Req 21 record true queuing delay (P99 TTFT &gt; 900ms captured)&quot;
+</div>
+<hr />
+<h2>Navigation</h2>
+<ul><li><strong>Previous:</strong> <a href="./02-hybrid-cloud-edge-architectures.html">← 02 — Hybrid Cloud-Edge Architectures</a></li><li><strong>Up:</strong> <a href="./README.html">Stage 12 Overview</a> · <a href="../../README.html">Main Docs</a> · <a href="../../syllabus.html">Syllabus</a></li><li><strong>Next:</strong> <a href="./04-pareto-frontier-analysis.html">04 — Pareto Frontier Analysis →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

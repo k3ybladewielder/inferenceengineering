@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02. Cold Start Mitigation — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>02. Cold Start Mitigation</h1>
+<p><strong>Navigation:</strong> <a href="./README.html">← Stage 10 Overview</a> | <a href="./01-inference-metric-driven-autoscaling.html">← Previous: Inference-Metric-Driven Autoscaling</a> | <strong>Topic 02 of 05</strong> | <a href="./03-spot-orchestration-and-resilience.html">Next: Spot Orchestration &amp; Resilience →</a></p>
+<hr />
+<p>When traffic spikes, an autoscaler creates new AI server containers, but those servers cannot handle user requests until their software environment, multi-gigabyte model files, and GPU optimizations finish loading. This startup delay—called a <strong>cold start</strong>—can take 3 to 8 minutes by default, which is far too slow for real-time applications; this chapter explains how to compress cold starts down to 10–25 seconds.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every technical term, hardware mechanism, and software tool referenced in this document is defined below in dependency order:</p>
+<h3>A. Cold Start, Hardware &amp; GPU Runtime Basics</h3>
+<ul><li><strong>Cold Start / Time-to-Ready:</strong> The total elapsed time from requesting a new inference pod until it passes its <code>/health/ready</code> check and can serve its first token.</li><li><strong>BF16 (Brain Float 16):</strong> A 16-bit (2-byte) floating-point number format widely used for LLM weights because it preserves a wide numerical range. A 70B-parameter model in BF16 occupies ~140 GB.</li><li><strong>VM (Virtual Machine), BIOS, &amp; PCIe BAR1:</strong> A cloud server instance (<strong>VM</strong>), its low-level boot firmware (<strong>BIOS</strong>), and <strong>PCIe BAR1 (Base Address Register 1)</strong>—the memory-mapped address window through which the CPU and other PCIe devices can address GPU VRAM.</li><li><strong>NVMe (Non-Volatile Memory Express) &amp; RAID-0 (<code>mdadm</code>):</strong> High-speed SSD storage connected directly over PCIe. <strong>RAID-0</strong> (configured via Linux <code>mdadm</code>) stripes data across multiple NVMe drives in parallel so their read speeds add together (e.g., 8 drives yielding &gt;40 GB/s).</li><li><strong>NIC (Network Interface Card):</strong> The hardware network adapter connecting a server to the network (typically 100–400 Gbps in GPU nodes).</li><li><strong>DaemonSet &amp; <code>nvidia-device-plugin</code>:</strong> A Kubernetes <strong>DaemonSet</strong> automatically runs one copy of a pod on every cluster node. The <strong><code>nvidia-device-plugin</code></strong> DaemonSet discovers physical GPUs and registers them with <code>kubelet</code> as allocatable <code>nvidia.com/gpu</code> resources.</li><li><strong>CUDA Runtime (<code>cuInit()</code>, <code>cudaMalloc</code>, <code>cudaMemcpyAsync</code>), cuDNN, &amp; NCCL:</strong> Low-level NVIDIA libraries: <code>cuInit()</code> initializes the GPU driver, <code>cudaMalloc</code> allocates GPU VRAM, <code>cudaMemcpyAsync</code> copies data asynchronously, <strong>cuDNN</strong> accelerates neural-network primitives, and <strong>NCCL</strong> coordinates multi-GPU communication (e.g., <strong>all-gather</strong> handshakes over <strong>NVLink</strong>) for <strong>Tensor Parallel (TP)</strong> sharding across GPUs.</li></ul>
+<h3>B. Container Images, Lazy Pulling &amp; Linux Filesystems</h3>
+<ul><li><strong>OCI Container Image (<code>.tar.gz</code>), <code>containerd</code>, <code>runc</code>, &amp; <code>execve()</code>:</strong> Standard container images (<strong>OCI</strong>) package files as <strong>gzip-compressed tarballs (<code>.tar.gz</code>)</strong>. <code>containerd</code> pulls and unpacks them, <code>runc</code> starts the container, and <code>execve()</code> is the Linux system call that launches the Python process.</li><li><strong>Gzip / Zlib / LZ77 Sliding Window &amp; HTTP <code>Range</code> Requests:</strong> Standard <code>gzip</code>/<code>zlib</code> compression uses a continuous <strong>LZ77 sliding dictionary</strong> from byte 0 to the end, forcing sequential decompression from the start before reading any later byte. <strong>HTTP <code>Range</code> requests</strong> allow downloading specific byte slices of a remote file without downloading the whole file.</li><li><strong>SHA-256 Digest &amp; Cosign / Notary:</strong> A cryptographic hash (<strong>SHA-256</strong>) uniquely identifying a container layer, used by signing tools (<strong>Cosign</strong>, <strong>Notary</strong>) to verify image authenticity.</li><li><strong><code>dlopen()</code>, <code>site-packages</code>, <code>stat</code> Syscalls, &amp; IOPS:</strong> <code>dlopen()</code> loads compiled C/CUDA shared libraries (<code>.so</code> files like <code>libtorch_cuda.so</code>) into Python; <code>site-packages</code> holds Python libraries; <code>stat</code> syscalls inspect file metadata; <strong>IOPS</strong> measures disk Input/Output Operations Per Second.</li><li><strong>FUSE, <code>overlayfs</code>, VFS, &amp; Page Fault:</strong> <strong>VFS</strong> is the Linux kernel's Virtual File System layer. <strong>FUSE (Filesystem in Userspace)</strong> routes file reads (<code>/dev/fuse</code>) to a user-space daemon instead of kernel code. <strong><code>overlayfs</code></strong> stacks read-only image layers under a writable container layer. A <strong>page fault</strong> occurs when a program accesses a memory/file page not yet loaded in RAM, triggering the OS to fetch it.</li><li><strong>eStargz (<code>stargz-snapshotter</code>, <code>stargzify</code>, <code>ctr-remote image optimize</code>):</strong> Extended Seekable Tar.gz—rebuilds container layers so each file/4 MB chunk is an independent gzip stream with a <strong>TOC (Table of Contents) JSON index</strong> at the end, enabling lazy HTTP <code>Range</code> pulls via FUSE (at the cost of changing the layer's SHA-256 digest).</li><li><strong>AWS SOCI (<code>soci-snapshotter</code>, OCI Referrers, <code>inflate()</code>):</strong> Seekable OCI—creates an external <strong>SOCI Index</strong> (stored as an OCI Referrers artifact) recording <strong>zlib checkpoints</strong> every 1–4 MB so <code>inflate()</code> can resume decompression mid-stream without modifying the original <code>.tar.gz</code> or breaking SHA-256 signatures.</li><li><strong>Nydus (RAFS v6), OverlayBD, EROFS, <code>fscache</code> / <code>cachefilesd</code>, &amp; SquashFS (<code>.sqsh</code>):</strong> Advanced image formats (<strong>Nydus</strong>, <strong>OverlayBD</strong>) and Linux kernel read-only filesystems (<strong>EROFS</strong>, <strong>SquashFS</strong>). Paired with kernel caching (<code>fscache</code>/<code>cachefilesd</code>), EROFS and SquashFS serve image blocks at native kernel speed with <strong>zero FUSE user-space context switches</strong>.</li></ul>
+<h3>C. Host Memory, Model Weight Streaming &amp; GPUDirect Storage</h3>
+<ul><li><strong><code>.safetensors</code>, <code>torch.load</code>, <code>pickle</code>, &amp; <code>mmap</code>:</strong> <code>.safetensors</code> is a fast, secure tensor file format with a JSON header mapping tensor byte offsets; <code>torch.load</code> relies on Python's slower <code>pickle</code> serialization; <code>mmap</code> maps a disk file directly into a process's virtual address space.</li><li><strong>POSIX Filesystem, BIO Buffer, OS Page Cache, <code>kswapd</code>, &amp; cgroup OOM-Kill:</strong> Standard Linux file I/O copies data through kernel block (<strong>BIO</strong>) buffers and the <strong>OS Page Cache</strong> (RAM used by Linux to cache disk files). If a 140 GB model fills host RAM, the kernel's <strong><code>kswapd</code></strong> daemon thrashes reclaiming pages, or Linux <strong>cgroup OOM-Kill</strong> terminates the pod because <code>ContainerMemoryUsage</code> includes page cache.</li><li><strong>Ephemeral Storage, <code>hostPath</code>, &amp; LRU Cache:</strong> <strong>Ephemeral storage</strong> is temporary local disk space erased when a pod dies. A <strong><code>hostPath</code></strong> volume mounts a persistent node directory (such as a local NVMe cache managed by an <strong>LRU — Least Recently Used</strong> eviction policy) directly into the pod.</li><li><strong>Pinned Host Memory (<code>cudaHostAlloc</code>), DMA, H2D, &amp; <code>O_DIRECT</code>:</strong> <strong>Pinned memory</strong> is page-locked CPU RAM that the OS cannot swap to disk, required for <strong>DMA (Direct Memory Access)</strong>—hardware transfers from RAM/devices straight to GPU VRAM (<strong>H2D</strong>, Host-to-Device) without CPU copying. <strong><code>O_DIRECT</code></strong> is a file-open flag that bypasses the OS Page Cache completely.</li><li><strong>GPUDirect Storage (GDS / <code>cuFile</code>, <code>nvidia-fs</code>, <code>libcufile</code>):</strong> A direct DMA path from NVMe storage to GPU VRAM bypassing CPU and host RAM, enabled by the <code>nvidia-fs</code> kernel driver and <code>cuFileRead()</code> / <code>cuFileBufRegister()</code>. Also works over <strong>NVMe-oF/RDMA</strong> (NVMe over Fabrics).</li><li><strong>PRP/SGL &amp; TLP:</strong> NVMe scatter-gather memory lists (<strong>PRP/SGL</strong>) and PCIe <strong>Transaction Layer Packets (TLPs)</strong> carrying data across the bus.</li><li><strong>PCIe Switch, Root Complex, ACS, &amp; IOMMU (<code>iommu=pt</code>):</strong> A <strong>PCIe switch</strong> connects GPUs and NVMe drives locally on a motherboard; the <strong>Root Complex</strong> is the CPU's PCIe bridge. <strong>ACS (Access Control Services)</strong> forces peer-to-peer traffic through the Root Complex; disabling ACS and setting the <strong>IOMMU</strong> (I/O Memory Management Unit) to passthrough (<code>iommu=pt</code>) keeps NVMe-to-GPU DMA at full local switch speed.</li><li><strong>Object Storage (S3 / GCS / MinIO), AWS CRT, Run:ai Model Streamer, &amp; CoreWeave Tensorizer:</strong> Cloud blob stores (<strong>S3/GCS/MinIO</strong>). <strong>Run:ai Model Streamer</strong> uses multi-threaded <strong>AWS CRT</strong> C++ workers to stream S3 byte ranges into a tiny fixed pinned-memory ring buffer and straight to GPU VRAM. <strong>CoreWeave Tensorizer</strong> converts weights into an aligned <strong><code>.tensors</code></strong> binary format that streams directly into GPU buffers (optionally compressed with <strong>LZ4/Zstd</strong> and decompressed on-GPU via <strong><code>nvCOMP</code></strong>).</li></ul>
+<h3>D. Warmup Caching &amp; Standby Pools</h3>
+<ul><li><strong>JIT Compilation, Triton, <code>torch.compile</code> / <code>torch_inductor</code>, PTX, <code>sm_90</code>, &amp; TensorRT-LLM <code>.engine</code>:</strong> <strong>JIT (Just-In-Time)</strong> compilers (<code>Triton</code>, <code>torch.compile</code>/<code>torch_inductor</code>) translate Python/graph code into NVIDIA <strong>PTX</strong> GPU assembly for a target GPU architecture (e.g., <code>sm_90</code> for H100) on first run. <strong>TensorRT-LLM <code>.engine</code></strong> files are compiled ahead-of-time. Bounding <strong><code>--cuda-graph-sizes</code></strong> limits how many batch-size CUDA graphs are captured at startup.</li><li><strong>Balloon / Pause Pods (<code>PriorityClass</code>, <code>/pause</code>):</strong> Ultra-low-priority dummy pods that hold a GPU idle (<code>0%</code> compute) on a warm, weight-cached node; when a real high-priority inference pod arrives, <code>kube-scheduler</code> evicts the balloon pod in &lt;1 second.</li><li><strong><code>cuda-checkpoint</code>, CRIU, &amp; vLLM <code>sleep(level=1/2)</code>:</strong> Tools that snapshot or suspend a live GPU inference process—offloading CUDA state/weights to host RAM or freeing VRAM—and restore it in 2–4 seconds without re-initializing Python or CUDA.</li></ul>
+<hr />
+<h2>1. Breaking Down the LLM Pod Cold-Start Timeline</h2>
+<p>An autoscaling policy with a 10-second reaction loop is functionally useless if a newly scheduled GPU replica requires 5 minutes to serve its first token. Unlike stateless Go/Rust binaries (50 MB container, &lt; 500 ms startup), an LLM inference pod carries two massive artifacts—a <strong>10–25 GB CUDA/PyTorch container image</strong> and <strong>15–400 GB of model weights</strong>—plus stateful GPU runtime compilation.</p>
+<p>For an unoptimized <strong>Llama-3.1-70B-Instruct (BF16, ~140 GB weights)</strong> running on a 2x H100 PCIe/SXM node, the sequential cold-start breakdown looks like this:</p>
+<table><thead><tr><th>Phase</th><th>Operations Performed</th><th>Unoptimized Latency</th><th>Primary Bottleneck</th></tr></thead><tbody><tr><td><strong>1. Node Provisioning</strong></td><td>Cloud VM API boot, PCIe GPU enumeration, Linux boot, <code>nvidia-device-plugin</code> &amp; kubelet registration</td><td><strong>45 – 120 s</strong></td><td>Cloud control plane, BIOS/PCIe BAR mapping, DaemonSet startup</td></tr><tr><td><strong>2. Container Image Pull</strong></td><td>Pulling 15–20 GB OCI <code>.tar.gz</code> layers (<code>cuda</code>, <code>cudnn</code>, <code>nccl</code>, <code>torch</code>, <code>vllm</code>) + single-threaded gzip decompression &amp; disk untar</td><td><strong>40 – 120 s</strong></td><td>Sequential gzip format forces full download before <code>execve()</code>; disk IOPS</td></tr><tr><td><strong>3. Python / CUDA Init</strong></td><td>Python interpreter start, <code>dlopen()</code> of <code>libtorch_cuda.so</code> / <code>libcudnn.so</code> (thousands of symbols), <code>cuInit()</code>, NCCL ring/NVLink bootstrap</td><td><strong>5 – 15 s</strong></td><td>Metadata/stat syscalls across <code>site-packages</code>, NCCL all-gather handshake</td></tr><tr><td><strong>4. Model Weight Download</strong></td><td>Downloading 140 GB of <code>.safetensors</code> files from S3 / Hugging Face Hub to pod ephemeral storage / page cache</td><td><strong>70 – 140 s</strong></td><td>Single/low-concurrency HTTP streams, NAT gateway / S3 throttling, disk write amplification</td></tr><tr><td><strong>5. CPU-to-GPU Load</strong></td><td><code>safetensors</code> open -&gt; OS page cache read -&gt; CPU RAM tensor shard slicing -&gt; pinned memory copy -&gt; PCIe H2D DMA (<code>cudaMemcpy</code>)</td><td><strong>15 – 45 s</strong></td><td>Page-cache thrashing (140 GB weights can OOM a 128 GB host!), redundant memory copies, PCIe H2D contention</td></tr><tr><td><strong>6. Warmup &amp; Graph Capture</strong></td><td>Allocating PagedAttention KV slab, Triton / <code>torch.compile</code> JIT kernel compilation, capturing CUDA Graphs across batch sizes <code>[1..512]</code></td><td><strong>15 – 45 s</strong></td><td>JIT compiler CPU latency + synchronous CUDA Graph replay verification</td></tr><tr><td><strong>Total Cold Start</strong></td><td><strong>End-to-End Time-to-Ready</strong></td><td><strong>190 – 485 s (3.2 – 8.1 min)</strong></td><td><strong>Pure sequential I/O + redundant copies</strong></td></tr></tbody></table>
+<p>To make KEDA autoscaling and Spot recovery viable under real-time SLOs, cold start must be compressed from <strong>~300 seconds down to 10–25 seconds</strong> by attacking every single stage concurrently.</p>
+<hr />
+<h2>2. Optimized Container Images: Lazy Pulling &amp; Read-Only Filesystems</h2>
+<p>In a typical PyTorch notebook, <code>import torch</code> and <code>AutoModelForCausalLM.from_pretrained(...)</code> feel like simple function calls, but inside a freshly provisioned Kubernetes GPU node, every container layer and every gigabyte of model weights must physically traverse the network, disk, and PCIe bus before the first token can be served.</p>
+<h3>2.1 Why Standard OCI <code>.tar.gz</code> Images Stall Container Startup</h3>
+<p>Standard OCI container images store filesystem layers as <strong>gzip-compressed tarballs (<code>.tar.gz</code>)</strong>. Because standard <code>gzip</code> uses a continuous LZ77 sliding compression window across the entire stream, <strong>random access is impossible</strong>: to read byte offset <code>5,000,000,000</code> (e.g., <code>vllm/_C.abi3.so</code>), <code>containerd</code> must download and sequentially decompress every preceding byte from offset <code>0</code>.</p>
+<p>Yet empirical profiling of a typical 16 GB vLLM container (<code>nvidia/cuda:12.4-devel</code> + PyTorch + vLLM) shows that <strong>only ~1.5 to 2.5 GB (~10–15%) of files are actually read during container startup and serving</strong> (the rest are static headers, <code>.a</code> static libraries, unused CUDA samples, documentation, and localization files). Downloading and unpacking 16 GB to use 2 GB wastes 85% of network and disk time.</p>
+<h3>2.2 eStargz (Extended Seekable Tar.gz)</h3>
+<p><strong>eStargz</strong> (used by <code>containerd</code> <code>stargz-snapshotter</code>) restructures the layer tarball at build time:</p>
+<ol><li>Each file (or chunk inside large files, typically <strong>4 MB chunks</strong>) is compressed as an <strong>independent gzip stream</strong> concatenated back-to-back (which remains 100% backward-compatible with standard <code>gunzip</code> and legacy OCI runtimes!).</li><li>A <strong>TOC (Table of Contents) JSON index</strong> is appended as the final entry, mapping every file path and chunk offset to its exact byte range in the compressed blob.</li><li>At pod startup, <code>stargz-snapshotter</code> downloads <em>only</em> the small TOC footer via an HTTP <code>Range</code> request, mounts the layer via FUSE (<code>overlayfs</code> over FUSE), and immediately invokes <code>runc</code> / <code>execve()</code>.</li><li>Whenever Python <code>import torch</code> issues <code>open()</code>/<code>read()</code> on a <code>.so</code> file, FUSE intercepts the page fault, fetches that exact 4 MB chunk over HTTP <code>Range</code>, decompresses it in memory, and optionally performs background prefetching using recorded workload access traces (<code>ctr-remote image optimize</code>).</li></ol>
+<p><strong>Trade-off:</strong> eStargz requires rebuilding/re-converting images (<code>stargzify</code>), which changes the OCI layer SHA-256 digests and breaks signature chains unless re-signed.</p>
+<h3>2.3 AWS SOCI (Seekable OCI)</h3>
+<p><strong>SOCI</strong> solves eStargz's digest-mutation problem by <strong>decoupling the seek index from the container image</strong>:</p>
+<ol><li>The original <code>.tar.gz</code> image remains completely untouched (preserving original SHA-256 digests and Cosign/Notary signatures).</li><li>An out-of-band builder (<code>soci create</code>) scans the <code>.tar.gz</code> layer and emits a <strong>SOCI Index (OCI Referrers artifact)</strong> containing <strong>zlib checkpoints</strong> at fixed span intervals (e.g., every 1–4 MB). Each checkpoint stores the exact 32 KB LZ77 sliding dictionary state needed to resume <code>inflate()</code> mid-stream without reading from byte 0.</li><li>The <code>soci-snapshotter</code> downloads the tiny SOCI index (~few MB), mounts the remote layer via FUSE, and decodes only the spans touched by <code>python3 -m vllm.entrypoints.openai.api_server</code>.</li></ol>
+<ul><li><strong>Measured Impact:</strong> Container startup time for a 15 GB PyTorch/vLLM image drops from <strong>60–110 s</strong> down to <strong>4–9 s</strong>.</li></ul>
+<h3>2.4 SquashFS, EROFS &amp; Nydus (Eliminating FUSE Overhead)</h3>
+<p>FUSE-based lazy pulling introduces a user-space context switch (<code>kernel VFS -&gt; /dev/fuse -&gt; userspace daemon -&gt; kernel</code>) on uncached 4 KB page reads. For <code>dlopen()</code> loading hundreds of <code>.so</code> files, this adds subtle CPU jitter:</p>
+<ul><li><strong>Nydus (RAFS v6) / OverlayBD:</strong> Stores image blobs in chunked, content-addressed blocks (supporting cross-image deduplication across versions of <code>libtorch</code>) and mounts via <strong>Linux Kernel EROFS</strong> (Enhanced Read-Only File System) over <code>fscache</code> / <code>cachefilesd</code> (Linux 5.19+). Once a block is paged in, reads execute at <strong>native kernel page-cache speed with zero FUSE context switches</strong>.</li><li><strong>SquashFS Overlays on Node Boot:</strong> Pre-packing the runtime environment into a single <code>.sqsh</code> file cached on local NVMe and loop-mounted (<code>mount -t squashfs</code>) reduces runtime extraction to <strong>&lt; 100 ms</strong> with zero network dependency.</li></ul>
+<hr />
+<h2>3. Bypassing the Host Page Cache: Direct-to-VRAM Parallel Streaming</h2>
+<p>Optimizing the container image still leaves the elephant in the room: <strong>loading 70–140 GB of model weights</strong>.</p>
+<h3>3.1 The Traditional 4-Copy Host Page-Cache Bottleneck</h3>
+<p>When a pod runs <code>huggingface-cli download</code> or <code>safetensors.safe_open()</code> over a standard POSIX filesystem:</p>
+<ol><li><strong>Copy 1 (Network/Disk -&gt; Kernel Socket/BIO Buffer):</strong> Bytes arrive from NIC or NVMe into kernel space.</li><li><strong>Copy 2 (Kernel -&gt; Userspace -&gt; Kernel Page Cache):</strong> <code>python</code> writes weights to disk (<code>/tmp</code> or EBS), duplicating them into the Linux <strong>OS Page Cache</strong>. On a node with 128 GB host RAM loading a 140 GB model, the page cache fills 100% of host RAM, triggering aggressive <code>kswapd</code> page reclaim or even <strong>cgroup OOM-Kills</strong> (<code>ContainerMemoryUsage</code> counts page cache charged to the pod cgroup, even though your Python process itself only holds a small reference!).</li><li><strong>Copy 3 (Page Cache -&gt; Pinned Staging Buffer):</strong> PyTorch <code>safetensors</code> reads tensors into CPU memory, slices Tensor Parallel (TP) shards, and copies into CUDA pinned host memory (<code>cudaHostAlloc</code>).</li><li><strong>Copy 4 (Pinned Host RAM -&gt; GPU HBM):</strong> PCIe DMA engine executes <code>cudaMemcpyAsync</code> into GPU VRAM.</li></ol>
+<p>This sequential, host-RAM-polluting pipeline caps effective loading speed at <strong>0.5–2.0 GB/s</strong> even on nodes equipped with 100–400 Gbps NICs and Gen4/Gen5 NVMe arrays.</p>
+<h3>3.2 NVIDIA GPUDirect Storage (GDS / <code>cuFile</code>)</h3>
+<p><strong>GPUDirect Storage (GDS)</strong> establishes a direct DMA path between <strong>NVMe storage (local PCIe SSDs or NVMe-oF/RDMA storage)</strong> and <strong>GPU VRAM</strong>, completely bypassing the CPU and Host DRAM page cache.</p>
+<p><strong>Hardware &amp; Kernel Mechanics:</strong></p>
+<ul><li>Requires the <code>nvidia-fs</code> Linux kernel module and <code>libcufile</code> (<code>cuFileRead()</code>).</li><li>The target GPU allocation (<code>cudaMalloc</code>) is registered via <code>cuFileBufRegister()</code>, pinning its physical pages and exposing them via the GPU's PCIe <strong>BAR1 aperture</strong> (or peer-to-peer DMA addresses).</li><li>When <code>cuFileRead()</code> is called on a file opened with <code>O_DIRECT</code> (requiring 4 KB-aligned file offsets and transfer sizes):</li></ul>
+<ol><li>The NVMe driver programs the NVMe controller's <strong>PRP/SGL scatter-gather list</strong> directly with the GPU's physical BAR1 bus addresses.</li><li>The NVMe drive pushes TLP (Transaction Layer Packets) directly across the PCIe switch (P2P) or CPU PCIe Root Complex straight into GPU HBM.</li><li><strong>Zero host DRAM is consumed</strong>, and CPU utilization during a 30 GB/s load stays under 5%.</li></ol>
+<ul><li><strong>Topology Caveat (ACS &amp; Root Complex):</strong> If the NVMe drive and GPU sit under the <strong>same PCIe switch</strong> (common in 8x H100 HGX baseboards with PCIe switches) and PCIe <strong>ACS (Access Control Services)</strong> is disabled (<code>setpci</code> or BIOS setting), traffic stays strictly on the local PCIe switch at full <strong>P2P Gen5 speed (~50–64 GB/s per x16 link)</strong>. If forced through the CPU Root Complex with strict IOMMU enabled, throughput can degrade by 30–50% (<code>iommu=pt</code> is recommended).</li></ul>
+<h3>3.3 Run:ai Model Streamer &amp; CoreWeave Tensorizer</h3>
+<p>When weights reside in <strong>Object Storage (S3 / GCS / MinIO)</strong> rather than local NVMe, GDS cannot talk HTTP/TLS directly to S3. <strong>Run:ai Model Streamer</strong> and <strong>Tensorizer</strong> solve this by streaming directly from S3 to GPU VRAM with zero disk writes:</p>
+<h4>Run:ai Model Streamer</h4>
+<ul><li>Written in high-performance C++ with multi-threaded AWS CRT / S3 Range-GET workers (e.g., 16–64 parallel HTTP connections per node).</li><li>Allocates a <strong>fixed-size ring of CUDA pinned host buffers</strong> (e.g., 2 GB total—never 140 GB!) or GDS bounce buffers.</li><li>As S3 byte ranges for <code>.safetensors</code> files arrive out-of-order into pinned ring slots, worker threads parse the safetensors JSON header once, extract exact TP-sharded tensor slices on the fly, and enqueue <code>cudaMemcpyAsync</code> on a dedicated non-blocking CUDA copy stream while simultaneously freeing the ring slot for the next S3 chunk.</li><li><strong>Result:</strong> Full saturation of a 100–200 Gbps cloud NIC (<strong>10–22 GB/s sustained</strong>) with <strong>zero local disk usage</strong> and <strong>&lt; 2 GB host RAM footprint</strong>.</li></ul>
+<h4>CoreWeave Tensorizer</h4>
+<ul><li>Pre-converts Hugging Face <code>.safetensors</code>/PyTorch checkpoints offline into a custom <strong><code>.tensors</code> flat binary format</strong> aligned to GPU memory page boundaries, storing tensor metadata (dtype, shape, byte offset) in a tiny compact header.</li><li><strong>Key Advantage:</strong> No Python <code>pickle</code>, no per-tensor JSON parsing overhead, and supports <strong>direct byte-stream deserialization into pre-allocated <code>torch.empty(..., device='cuda')</code> buffers</strong> (or compressed LZ4/Zstd chunks decompressed directly on GPU via <code>nvCOMP</code>).</li><li><strong>Throughput:</strong> Saturates <strong>25+ GB/s</strong> from high-throughput S3/NVMe endpoints—loading a 70 GB FP8 model in <strong>~3 seconds</strong>.</li></ul>
+<table><thead><tr><th>Loading Mechanism</th><th>Disk Write Required?</th><th>Host Page Cache Impact</th><th>Max Realistic Throughput (100GbE / Gen4 NVMe)</th><th>70 GB Model Load Time</th></tr></thead><tbody><tr><td><strong>Naive HF Download + <code>torch.load</code></strong></td><td>Yes (70+ GB)</td><td>Severe (70–140 GB RAM)</td><td>~0.8 – 1.5 GB/s</td><td><strong>45 – 90 s</strong></td></tr><tr><td><strong>Local <code>safetensors</code> <code>mmap</code></strong></td><td>Yes (pre-downloaded)</td><td>High (faulted pages stay in RAM)</td><td>~3 – 6 GB/s (H2D bound)</td><td><strong>12 – 23 s</strong></td></tr><tr><td><strong>Run:ai Model Streamer (S3 -&gt; GPU)</strong></td><td><strong>No</strong></td><td><strong>Zero</strong> (~2 GB fixed pinned ring)</td><td><strong>10 – 20 GB/s</strong> (NIC bound)</td><td><strong>3.5 – 7 s</strong></td></tr><tr><td><strong>Tensorizer (NVMe/HTTP -&gt; GPU)</strong></td><td>Optional</td><td><strong>Zero</strong> (direct buffer stream)</td><td><strong>12 – 25 GB/s</strong></td><td><strong>2.8 – 6 s</strong></td></tr><tr><td><strong>GPUDirect Storage (<code>cuFile</code> + RAID-0 NVMe)</strong></td><td>Pre-cached on NVMe</td><td><strong>Zero</strong> (DMA bypasses CPU/RAM)</td><td><strong>25 – 50 GB/s</strong></td><td><strong>1.5 – 3 s</strong></td></tr></tbody></table>
+<hr />
+<h2>4. Local NVMe DaemonSet Caches, JIT Caching &amp; Standby Pools</h2>
+<h3>4.1 Local Ephemeral NVMe DaemonSet Cache</h3>
+<p>High-end GPU instances come bundled with massive local NVMe scratch disks (e.g., AWS <code>p5.48xlarge</code> ships with <strong>8 × 3.84 TB NVMe SSDs</strong>; in RAID-0 via <code>mdadm</code>, this delivers <strong>30+ TB at &gt; 40 GB/s read throughput</strong>). Pulling 140 GB from S3 every time a pod restarts or scales out wastes S3 GET costs, cross-AZ/NAT bandwidth, and 10+ seconds per boot.</p>
+<p><strong>Architecture:</strong></p>
+<ol><li>Deploy a privileged <strong>Node-Level Cache DaemonSet</strong> (<code>model-cache-sync</code>) on every GPU node.</li><li>On node boot, the DaemonSet formats/mounts the local NVMe RAID-0 array at <code>/mnt/nvme-models</code> and maintains an <strong>LRU content-addressed cache</strong> (<code>sha256</code> or <code>model_id@revision</code>).</li><li>Inference pods mount <code>/mnt/nvme-models</code> via <code>hostPath</code> (<code>readOnly: true</code>).</li><li>When KEDA schedules a new pod onto an existing node (or a warm node), weights are already resident on local NVMe and streamed into VRAM via <code>cuFile</code>/GDS or <code>O_DIRECT</code> in <strong>1.5–4 seconds</strong>. If a cache miss occurs, the pod streams from S3 via Run:ai Model Streamer while optionally writing through asynchronously to NVMe for future pods.</li></ol>
+<h3>4.2 Eliminating Warmup &amp; JIT Stalls (CUDA Graphs + Triton Cache)</h3>
+<p>Even after weights hit VRAM, uncached engine warmup can add <strong>15–45 seconds</strong>:</p>
+<ul><li><strong>Triton / <code>torch.compile</code> Cache Persistence:</strong> Mount or bake <code>~/.triton/cache</code> and <code>/root/.cache/torch_inductor</code> (keyed by GPU architecture, e.g., <code>sm_90</code> for H100, and CUDA/Triton version) inside the container image or NVMe cache. Eliminates 10–30 s of PTX compilation on first inference.</li><li><strong>TensorRT-LLM Plan Caching:</strong> Ahead-of-time compiled <code>.engine</code> files include fused kernels tuned for exact TP/PP topology and GPU SKU—skipping JIT entirely.</li><li><strong>Bounding CUDA Graph Capture:</strong> By default, vLLM captures CUDA graphs for ~35–50 discrete batch sizes (<code>[1, 2, 4, 8, 16, ..., 512]</code>), consuming 10–20 s and ~1–2 GB of VRAM. Constraining <code>--cuda-graph-sizes</code> (or <code>compilation_config.cudagraph_capture_sizes</code>) to operational increments (e.g., <code>[1, 2, 4, 8, 16, 32, 64, 128]</code>) cuts capture time by &gt;60% with negligible padding overhead.</li></ul>
+<h3>4.3 Pre-Warmed Standby Pools (Balloon Pods &amp; Memory Checkpointing)</h3>
+<p>When even 25 seconds of node provisioning is too slow (e.g., strict 500 ms P99 TTFT SLAs under sudden 10x bursts):</p>
+<ol><li><strong>Kubernetes Balloon / Pause Pods (<code>PriorityClass</code> Preemption):</strong></li></ol>
+<ul><li>Run ultra-low-priority (<code>priorityClassName: gpu-standby-balloon</code>, priority <code>-10</code>) dummy pods holding <code>nvidia.com/gpu: 1</code> (running <code>/pause</code>, consuming 0% GPU compute) alongside the NVMe DaemonSet keeping model weights cached on disk.</li><li>When traffic spikes and KEDA creates a high-priority inference pod (<code>priority: 1000</code>), <code>kube-scheduler</code> <strong>instantly evicts</strong> the balloon pod (&lt; 1 s) and binds the inference pod onto an <strong>already booted, driver-ready, NVMe-warm node</strong>! Meanwhile, Karpenter asynchronously provisions a replacement node for the evicted balloon pod.</li><li><em>Cost trade-off:</em> You pay for the standby GPU capacity, so balloon pools are sized strictly to absorb <strong>one scale-out wave</strong> (e.g., 1–2 standby nodes) rather than peak traffic.</li></ul>
+<ol><li><strong>GPU Memory Sleep / Checkpoint-Restore (<code>cuda-checkpoint</code> + CRIU):</strong></li></ol>
+<ul><li>Recent engines (vLLM <code>sleep(level=1/2)</code>) and NVIDIA's <code>cuda-checkpoint</code> utility allow suspending a fully initialized inference pod—offloading CUDA driver state and weights from VRAM into Host DRAM (Level 1) or discarding weights while keeping Python/CUDA/NCCL/CUDA-Graphs alive (Level 2)—freeing the GPU for batch/training jobs, then <strong>restoring the live GPU process in 2–4 seconds</strong> without Python/CUDA/NCCL re-init.</li></ul>
+<hr />
+<h2>5. Cold-Start Optimization Comparison &amp; Streaming Timeline</h2>
+<h3>5.1 Traditional Sequential Cold Start vs. Optimized Streaming Cold Start</h3>
+<div class="mermaid">
+flowchart LR
+    subgraph TRAD[&quot;Traditional Cold Start (190 - 485s)&quot;]
+        T1[&quot;1. Cloud VM Boot + Driver (60s)&quot;] --&gt; T2[&quot;2. Pull &amp; Untar 16GB Image (80s)&quot;]
+        T2 --&gt; T3[&quot;3. Python + CUDA Init (10s)&quot;]
+        T3 --&gt; T4[&quot;4. S3 Download 140GB to Disk (90s)&quot;]
+        T4 --&gt; T5[&quot;5. Page Cache -&gt; Pinned -&gt; GPU (30s)&quot;]
+        T5 --&gt; T6[&quot;6. JIT + CUDA Graph Capture (30s)&quot;]
+    end
+
+    subgraph OPT[&quot;Optimized Streaming Cold Start (12 - 22s)&quot;]
+        O1[&quot;0. Balloon Node Ready + NVMe Warm (0s)&quot;] --&gt; O2[&quot;1. SOCI / EROFS Lazy Pull (4s)&quot;]
+        O2 --&gt; O3[&quot;2. Python + Pre-warmed NCCL (5s)&quot;]
+        O3 --&gt; O4[&quot;3. GDS / Tensorizer Stream to VRAM (3s)&quot;]
+        O4 --&gt; O5[&quot;4. Cached Triton + Tuned CUDA Graphs (4s)&quot;]
+    end
+</div>
+<h3>5.2 Parallel S3 / NVMe -&gt; GPU VRAM Checkpoint Streaming Sequence</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Kube as &quot;Kubelet + SOCI&quot;
+    participant Pod as &quot;vLLM Engine Process&quot;
+    participant NVMe as &quot;Local NVMe / S3 Range Workers&quot;
+    participant Ring as &quot;Pinned Ring Buffer or GDS&quot;
+    participant GPU as &quot;GPU HBM (TP Rank 0 and 1)&quot;
+
+    Kube-&gt;&gt;Pod: &quot;Mount SOCI Layer via EROFS/FUSE + start python (&lt;4s)&quot;
+    Pod-&gt;&gt;Pod: &quot;cuInit() + NCCL Init + Reserve PagedAttention Slab&quot;
+    Pod-&gt;&gt;NVMe: &quot;Open safetensors/tensors index (parse TP shard byte offsets)&quot;
+
+    par Parallel Chunk Fetch (32 Threads / O_DIRECT)
+        NVMe-&gt;&gt;Ring: &quot;Fetch Chunk N (TP0/TP1 weight slices, zero disk write)&quot;
+        Ring-&gt;&gt;GPU: &quot;cudaMemcpyAsync / cuFileRead DMA directly into GPU VRAM&quot;
+        NVMe-&gt;&gt;Ring: &quot;Fetch Chunk N+1 concurrently into next ring slot&quot;
+    end
+
+    Note over Pod,GPU: &quot;Network/NVMe I/O overlaps 100% with PCIe H2D DMA (15-40 GB/s)&quot;
+    Pod-&gt;&gt;GPU: &quot;Load cached Triton PTX + capture tuned CUDA Graphs (4s)&quot;
+    Pod--&gt;&gt;Kube: &quot;HTTP /health/ready -&gt; 200 OK (Total Pod Startup ~12-18s)&quot;
+</div>
+<hr />
+<h2>6. Key Engineering Takeaways</h2>
+<ul><li><strong>Never build fat images without lazy pulling:</strong> Convert inference containers with <strong>AWS SOCI</strong> (digest-preserving) or <strong>Nydus/EROFS</strong> so <code>kubelet</code> fetches only the ~15% of files needed to start Python and CUDA.</li><li><strong>Never write model weights to container ephemeral storage:</strong> Writing 140 GB through the Linux OS page cache causes cgroup OOMs, disk IOPS bottlenecks, and doubled latency. Use <strong>Run:ai Model Streamer</strong> or <strong>Tensorizer</strong> from S3, or <strong>GPUDirect Storage (<code>cuFile</code>)</strong> from local RAID-0 NVMe.</li><li><strong>Cache both weights and compiled kernels:</strong> Pair a <strong>node-level NVMe DaemonSet</strong> with persistent <strong>Triton/Inductor caches</strong> and bounded <code>--cuda-graph-sizes</code>.</li><li><strong>Match cold-start time to SLO tolerance:</strong> Use <strong>Balloon Pods</strong> when sub-15s scale-out is mandatory; rely on optimized streaming (~15–25 s) for elastic Spot burst pools.</li></ul>
+<hr />
+<p><strong>Navigation:</strong> <a href="./README.html">← Stage 10 Overview</a> | <a href="./01-inference-metric-driven-autoscaling.html">← Previous: Inference-Metric-Driven Autoscaling</a> | <strong>Topic 02 of 05</strong> | <a href="./03-spot-orchestration-and-resilience.html">Next: Spot Orchestration &amp; Resilience →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

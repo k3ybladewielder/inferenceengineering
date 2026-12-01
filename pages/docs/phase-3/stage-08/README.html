@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stage 8: Kernel-Level Optimization — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>Stage 8: Kernel-Level Optimization</h1>
+<p><a href="../../README.html">Back to Project Overview</a> | <a href="../../syllabus.html">Complete Syllabus</a></p>
+<p><strong>Phase 3: Kernels, Advanced Parallelism &amp; Distributed Systems</strong></p>
+<hr />
+<h2>Stage Overview</h2>
+<p>High-level serving engines (vLLM, SGLang, TensorRT-LLM) only realize the theoretical limits of GPU silicon when the underlying compute and memory kernels eliminate wasted HBM traffic, hardware pipeline bubbles, and CPU dispatch latency. In LLM inference, <strong>decode</strong> is overwhelmingly limited by HBM memory bandwidth and kernel-launch overhead, whereas <strong>prefill</strong> is limited by Tensor Core throughput and attention's $O(N^2)$ scaling.</p>
+<p>Stage 8 descends from serving-engine abstractions directly to the <strong>GPU Streaming Multiprocessor (SM)</strong>, <strong>Warp Scheduler</strong>, <strong>Shared Memory (SRAM)</strong>, and <strong>CUDA Driver/Runtime</strong> boundary. It establishes the theoretical and empirical foundations required to author custom fused kernels in Triton, engineer bank-conflict-free memory pipelines, eliminate launch overhead via CUDA Graphs, understand exact tiled attention from FlashAttention-1 through Hopper FlashAttention-3, and diagnose hardware bottlenecks quantitatively using NVIDIA Nsight Compute and hierarchical Roofline modeling.</p>
+<h3>End-to-End Optimization Loop</h3>
+<div class="mermaid">
+flowchart TD
+    A[&quot;1. Author Tile Kernel in Triton (SPMD, Pointers, Masks, Autotune)&quot;] --&gt; B[&quot;2. Optimize Memory Hierarchy (128B Coalescing, XOR SRAM, cp.async)&quot;]
+    B --&gt; C[&quot;3. Eliminate Traffic &amp; Launch Overhead (Vertical/Horizontal Fusion, CUDA Graphs)&quot;]
+    C --&gt; D[&quot;4. Tiled Exact Attention (Online Softmax, FA-2 Split-Q, FA-3 TMA/WGMMA)&quot;]
+    D --&gt; E[&quot;5. Profile &amp; Validate (ncu SOL, Warp Stalls, Hierarchical Roofline)&quot;]
+    E --&gt;|&quot;Memory-Bound or High Stalls&quot;| B
+    E --&gt;|&quot;Launch-Bound Gaps&quot;| C
+    E --&gt;|&quot;Near Roofline Ceiling&quot;| F[&quot;Production Inference Kernel&quot;]
+</div>
+<hr />
+<h2>Topic Index</h2>
+<table><thead><tr><th>#</th><th>Topic</th><th>Core Technical Concepts</th></tr></thead><tbody><tr><td><strong>01</strong></td><td><a href="./01-triton-programming-model.html"><strong>Triton Programming Model</strong></a></td><td>Block-level SPMD execution, <code>tl.program_id</code>, 2D/3D stride pointer arithmetic, boundary masks &amp; neutral padding (<code>other</code>), compiler-managed TTGIR SRAM layouts &amp; coalescing, <code>@triton.autotune</code> (<code>BLOCK_SIZE</code>, <code>num_warps</code>, <code>num_stages</code>), annotated fused RMSNorm kernel</td></tr><tr><td><strong>02</strong></td><td><a href="./02-kernel-memory-optimization.html"><strong>Kernel Memory Optimization</strong></a></td><td>128B cache lines &amp; 32B sectors, coalesced vs. strided HBM access, explicit SRAM tiling, 32-bank Shared Memory physics &amp; XOR swizzling, 128-bit vectorized loads (<code>ld.global.v4.b32</code>), register pressure &amp; HBM local-memory spilling, <code>cp.async</code> &amp; TMA multi-stage software pipelining</td></tr><tr><td><strong>03</strong></td><td><a href="./03-operator-fusion-and-cuda-graphs.html"><strong>Operator Fusion &amp; CUDA Graphs</strong></a></td><td>HBM byte-traffic reduction via kernel fusion (<code>Residual + RMSNorm + FP8/INT8 Quant</code>, <code>SwiGLU</code>), horizontal vs. vertical fusion, CPU launch overhead physics (~5–20 µs/kernel), <code>cudaStreamBeginCapture</code> / <code>torch.cuda.CUDAGraph</code>, static-shape constraints, batch bucketing &amp; padding</td></tr><tr><td><strong>04</strong></td><td><a href="./04-exact-attention-algorithms-flashattention.html"><strong>Exact Attention Algorithms</strong></a></td><td>Why standard attention materializes $O(N^2)$ HBM intermediates, single-pass Online Softmax ($m, \ell, \alpha$), FlashAttention-1 vs. FlashAttention-2 outer-$Q$ tiling, FlashAttention-3 Hopper warp-specialization (TMA Producers, WGMMA Consumers, Ping-Pong softmax overlap), FP8 Hadamard incoherent processing</td></tr><tr><td><strong>05</strong></td><td><a href="./05-profiling-and-roofline-analysis.html"><strong>Profiling &amp; Roofline Analysis</strong></a></td><td><code>ncu --set full</code> kernel replay mechanics, SpeedOfLight (<code>Memory Throughput %</code> vs. <code>Compute (SM) Throughput %</code>), Warp Stall Reasons (<code>long_scoreboard</code>, <code>math_pipe_throttle</code>, <code>barrier</code>, <code>short_scoreboard</code>), occupancy vs. latency hiding &amp; wave quantization, empirical H100 Roofline plotting</td></tr></tbody></table>
+<hr />
+<h2>Navigation</h2>
+<ul><li><strong>Up:</strong> <a href="../../README.html">Phase 3 Overview &amp; Project Documentation</a> | <a href="../../syllabus.html#stage-8-kernel-level-optimization">Complete Syllabus (Stage 8)</a></li><li><strong>Previous Stage:</strong> <a href="../stage-07/README.html">← Stage 7: Speculative Decoding &amp; Advanced Parallelism</a></li><li><strong>Start Reading:</strong> <a href="./01-triton-programming-model.html">01 — Triton Programming Model</a></li><li><strong>Next Stage:</strong> <a href="../stage-09/README.html">Stage 9: Distributed &amp; Disaggregated Inference →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

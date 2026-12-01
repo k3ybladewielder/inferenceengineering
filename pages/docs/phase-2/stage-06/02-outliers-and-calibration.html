@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — Outliers &amp; Calibration — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>02 — Outliers &amp; Calibration</h1>
+<p><a href="./01-numerical-representation.html">← 01 — Numerical Representation</a> · <a href="./README.html">Stage 6 Index</a> · <strong>Next:</strong> <a href="./03-hardware-execution-w4a16-vs-w8a8.html">03 — Hardware Execution (W4A16 vs. W8A8) →</a></p>
+<hr />
+<p>Simply rounding a large language model's numbers to 8 bits or 4 bits often ruins its accuracy because a tiny fraction of internal signals spike far above the rest. Calibration algorithms solve this offline using a small sample of text to rescale or adjust weights before deployment, preserving accuracy without slowing down GPU execution.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every technical term, numerical format, hardware concept, and calibration algorithm used in this document is defined below in dependency order:</p>
+<ol><li><strong>Transformer &amp; Linear Layer Foundations:</strong></li></ol>
+<ul><li><strong>Weights ($W$), Activations ($X$), &amp; Hidden States:</strong> Weights are the learned parameters of a linear layer $Y = XW$ ($W \in \mathbb{R}^{K \times N}$); activations (or hidden states) are the intermediate tensors ($X \in \mathbb{R}^{M \times K}$) flowing between layers for $M$ tokens across $K$ input channels and $N$ output neurons.</li><li><strong>Residual Stream, <code>LayerNorm</code>, &amp; <code>RMSNorm</code>:</strong> The residual stream is the running vector sum passed across Transformer blocks; <code>LayerNorm</code> and <code>RMSNorm</code> are normalization layers that rescale activations to stabilize magnitudes.</li><li><strong><code>QKV</code>, <code>Out_proj</code> (<code>O_proj</code>), <code>V_proj</code>, <code>Gate/Up</code>, <code>Down_proj</code>, <code>SwiGLU</code>, &amp; <code>SiLU</code>:</strong> Standard projections inside each Transformer block. <code>QKV</code> creates Query, Key, and Value vectors; <code>V_proj</code> and <code>O_proj</code> project Value and attention outputs; <code>Gate/Up</code> and <code>Down_proj</code> form the feed-forward MLP using the <code>SwiGLU</code> gated activation (<code>SiLU</code> nonlinearity).</li><li><strong>Perplexity (PPL) &amp; Out-of-Distribution (OOD) Domains:</strong> Perplexity measures language modeling uncertainty (lower is better). OOD domains are text types (such as code, math, or non-English text) not heavily represented in the calibration sample.</li></ul>
+<ol><li><strong>Quantization &amp; Outlier Concepts:</strong></li></ol>
+<ul><li><strong><code>RTN</code> (Round-to-Nearest):</strong> Naive quantization that rounds every number to its nearest representable grid value without calibration adjustments.</li><li><strong><code>FP16</code>, <code>BF16</code>, <code>INT8</code>, <code>INT4</code>, <code>UINT4</code>, <code>FP8</code>, &amp; <code>MXFP8</code>:</strong> 16-bit (<code>FP16</code>, <code>BF16</code>), 8-bit (<code>INT8</code>, <code>FP8</code>, <code>MXFP8</code> with 32-element block scales), and 4-bit (<code>INT4</code> signed, <code>UINT4</code> unsigned) formats.</li><li><strong><code>W8A8</code>, <code>W4A16</code>, <code>W3A16</code>, &amp; <code>W2A16</code>:</strong> Bit-width shorthand where <code>W</code> is weight bits and <code>A</code> is activation bits (e.g., <code>W4A16</code> = 4-bit weights, 16-bit activations).</li><li><strong>Scale ($s$, $\Delta$), Per-Token, Per-Channel, &amp; Group-Wise ($g=128$) Scaling:</strong> Step sizes shared per token row, per output column, or per $g$-element contiguous slice along $K$.</li><li><strong>Activation Outliers &amp; <code>LLM.int8()</code>:</strong> Activation outliers are fixed feature channels ($\le 0.1\%$ of $K$) whose magnitudes reach $20\times$–$100\times$ normal values across every token. <code>LLM.int8()</code> isolated those outlier columns in <code>FP16</code> while keeping normal columns in <code>INT8</code>.</li><li><strong>Attention Sink:</strong> Early/anchor tokens that accumulate disproportionately large attention or activation magnitudes.</li><li><strong>Calibration Dataset (Pile, C4, WikiText-2):</strong> A small set of 128–512 representative text sequences run through the model forward pass to gather activation statistics without backpropagation.</li></ul>
+<ol><li><strong>GPU Hardware &amp; Kernel Execution:</strong></li></ol>
+<ul><li><strong>GEMM, Reduction Dimension ($K$), &amp; BLAS <code>GEMM</code>:</strong> General Matrix Multiply ($Y = XW$) summing along the shared inner dimension $K$; BLAS <code>GEMM</code> is a standard high-performance dense matrix-multiply routine.</li><li><strong>Tensor Core (<code>IMMA</code>), GPU Warps, &amp; FLOPs:</strong> <code>IMMA</code> is the integer Tensor Core matrix-multiply unit; a warp is 32 GPU threads executing in lockstep; FLOPs count floating-point arithmetic operations.</li><li><strong>HBM Bandwidth, Coalesced Reads, &amp; Kernel Fusion / Epilogue:</strong> HBM is off-chip GPU memory. Coalesced reads occur when adjacent threads read contiguous memory addresses (scattered gathers stall HBM). Kernel fusion merges elementwise math into the end (epilogue) of a preceding GPU kernel to avoid extra memory passes.</li><li><strong>Marlin Kernel &amp; <code>g_idx</code>:</strong> A fast fused <code>W4A16</code> GPU kernel; <code>g_idx</code> is a group-index lookup table used when weight columns are reordered.</li></ul>
+<ol><li><strong>Calibration Algorithms &amp; Mathematical Tools:</strong></li></ol>
+<ul><li><strong><code>SmoothQuant</code> ($\alpha$, $\text{diag}(s)$):</strong> A <code>W8A8</code> algorithm that migrates quantization difficulty from activations to weights via $Y = (X\text{diag}(s)^{-1})(\text{diag}(s)W)$, folding $s^{-1}$ into the preceding normalization layer.</li><li><strong><code>AWQ</code> (Activation-Aware Weight Quantization) &amp; Frobenius Norm ($\|\cdot\|_F$):</strong> A <code>W4A16</code> algorithm that protects the top 0.1%–1% salient weight channels (selected by mean activation magnitude $\mathbf{s}_X$) by scaling them up before quantization, using a 20-point grid search on $\alpha$ to minimize the Frobenius norm (matrix $\ell_2$ reconstruction error).</li><li><strong><code>GPTQ</code> &amp; <code>OBQ</code> (Optimal Brain Quantization):</strong> Second-order quantization methods that actively adjust remaining unquantized weights to compensate for the rounding error of already-quantized weights.</li><li><strong>Hessian ($H = 2XX^\top$), Inverse Hessian ($H^{-1}$), &amp; Lagrange Multipliers:</strong> $H$ is the second-order curvature matrix of layer-wise squared output error; $H^{-1}$ encodes cross-channel correlations used to solve constrained quadratic error minimization (via Lagrange multipliers) for optimal weight updates.</li><li><strong>Cholesky Decomposition &amp; Dampening ($\lambda I$, $\text{Tr}(H)$):</strong> Cholesky decomposition factors a positive-definite matrix into triangular factors ($L L^\top$) for numerical stability; dampening adds $\lambda I$ (proportional to the trace $\text{Tr}(H)$, the sum of diagonal entries) so eigenvalues stay positive.</li><li><strong><code>actorder</code> (<code>desc_act</code>):</strong> A GPTQ option that quantizes columns in descending order of $\text{diag}(H)$ (highest activation energy first) so remaining columns can compensate them.</li></ul>
+<hr />
+<h2>1. The Activation Outliers Phenomenon in Large Transformers</h2>
+<p>If Transformer weights and activations were clean, isotropic Gaussian tensors, naive round-to-nearest (<code>RTN</code>) quantization to <code>INT8</code> or <code>FP8</code> would preserve accuracy effortlessly. In reality, once autoregressive Transformers scale beyond <strong>~6.7 billion parameters</strong>, a sharp phase transition occurs in their internal hidden states—first characterized systematically by Dettmers et al. (<code>LLM.int8()</code>, 2022).</p>
+<h3>1.1 Anatomy of Emergent Feature Outliers</h3>
+<ol><li><strong>Extreme Magnitude Disparity ($20\times\text{--}100\times$):</strong> While the vast majority (&gt;99.9%) of activation values in $X \in \mathbb{R}^{M \times K}$ fall within $[-3.0, +3.0]$, a tiny subset of <strong>fixed hidden-dimension channels</strong> (typically $\le 0.1\%$ of $K$, e.g., 4 to 20 specific indices out of $K = 4096$ or $8192$) consistently exhibit magnitudes of <strong>$20$ to $100+$</strong>.</li><li><strong>Channel-Systematic, Not Token-Random:</strong> These outliers are <strong>not</strong> isolated spikes on single tokens. Once a model crosses the ~6.7B emergence threshold, the <strong>exact same channel indices $j \in \mathcal{O}$</strong> fire with high magnitude across <strong>every token in the sequence</strong> and across <strong>most Transformer layers</strong> (driven by residual stream accumulation through <code>LayerNorm</code>/<code>RMSNorm</code> and attention sink / variance-encoding mechanisms).</li><li><strong>Asymmetry Between Weights and Activations:</strong></li></ol>
+<ul><li><strong>Weights $W$</strong> are regular, smooth, and well-behaved across channels (rarely exceeding $\pm 0.5$ to $\pm 2.0$), making <code>INT8</code> or <code>FP8</code> weight quantization straightforward.</li><li><strong>Activations $X$</strong> exhibit severe <strong>inter-channel variance</strong> (up to $100\times$ across columns $k$), while remaining relatively uniform within any given channel $k$ across tokens $m$.</li></ul>
+<h3>1.2 Why Outliers Break Standard Activation Quantization</h3>
+<p>Consider <strong>per-token dynamic <code>INT8</code> quantization</strong> on a single token row $x_m \in \mathbb{R}^{K}$ where channel $j^* = 1024$ has value $x_{m, 1024} = 64.0$ and all other 4095 channels lie in $[-1.0, +1.0]$:</p>
+<p>$$s_x[m] = \frac{\max_k |x_{m, k}|}{127} = \frac{64.0}{127} \approx 0.504$$</p>
+<p>Every normal channel with $|x_{m, k}| &lt; 0.252$ rounds identically to <strong><code>0</code></strong>, and the remaining normal values in $[-1.0, +1.0]$ are compressed into just <strong>5 integer levels</strong> (<code>{-2, -1, 0, +1, +2}</code>)—an effective precision of <strong>~2.3 bits</strong>!</p>
+<pre><code>Channel Index k:      0       1       2   ...   1024 (Outlier)  ...  4095
+True Activation x: [ 0.21,  -0.48,   0.11, ... ,   64.00,       ..., -0.35 ]
+Per-Token Scale s:  64.0 / 127 = 0.5039
+Quantized INT8 q:  [   0,     -1,      0,  ... ,    127,        ...,   -1  ]
+Dequantized x_hat: [ 0.00,  -0.50,   0.00, ... ,   64.00,       ..., -0.50 ] -&gt; Normal features obliterated!</code></pre>
+<ul><li><strong>Why per-channel activation scaling ($s_x[k]$) cannot be used directly in GEMM:</strong> In PyTorch notation, per-token scaling computes <code>X.abs().max(dim=-1, keepdim=True)</code> (shape <code>[M, 1]</code>), which factors cleanly outside <code>X @ W</code>. By contrast, scaling along the feature dimension $k$ (<code>X.abs().max(dim=0)</code>, shape <code>[1, K]</code>) sits along the <strong>reduction dimension</strong> of $Y_{mn} = \sum_{k=1}^K X_{mk} W_{kn}$. A scale $s_x[k]$ depending on $k$ cannot be factored outside the Tensor Core <code>IMMA</code>/<code>FP8</code> dot product without dequantizing inside the inner loop (unless using fine-grained hardware block scaling like <code>MXFP8</code> at $k=32$).</li><li><strong>Why <code>LLM.int8()</code> mixed-precision decomposition is too slow:</strong> Splitting $X$ and $W$ into <code>FP16</code> outlier columns ($\mathcal{O}$) and <code>INT8</code> normal columns ($[K] \setminus \mathcal{O}$) requires gathering non-contiguous columns from memory, running two separate GEMMs, and adding their results—overhead that makes <code>LLM.int8()</code> <strong>slower than pure <code>FP16</code></strong> on modern GPUs.</li></ul>
+<p>To keep <strong>pure, dense, fast integer/FP8/INT4 GEMMs</strong>, calibration algorithms transform the weights and scales offline using a small calibration dataset (typically 128–512 sequences from Pile/C4/WikiText-2) so that standard, contiguous matrix multiplications preserve accuracy.</p>
+<hr />
+<h2>2. SmoothQuant: Migrating Difficulty from Activations to Weights</h2>
+<p>Introduced by Xiao et al. (2023), <strong>SmoothQuant</strong> solves the <code>W8A8</code> activation outlier bottleneck with <strong>zero runtime mixed-precision overhead</strong> by observing that activations are hard to quantize across channels while weights are easy to quantize across those same channels.</p>
+<h3>2.1 Mathematical Equivalence via Diagonal Scaling Migration</h3>
+<p>For any linear projection $Y = X W$ ($X \in \mathbb{R}^{M \times K}, W \in \mathbb{R}^{K \times N}$), we can insert an identity matrix $I = \text{diag}(s)^{-1} \text{diag}(s)$ for any positive per-channel smoothing vector $s \in \mathbb{R}_{&gt;0}^{K}$ without changing the exact mathematical output:</p>
+<p>$$Y = X W = \left( X \, \text{diag}(s)^{-1} \right) \cdot \left( \text{diag}(s) \, W \right) = \widehat{X} \, \widehat{W}$$</p>
+<p>In PyTorch terms, this divides column <code>j</code> of <code>X</code> by <code>s[j]</code> (<code>X / s[None, :]</code>) and multiplies row <code>j</code> of <code>W</code> by <code>s[j]</code> (<code>W * s[:, None]</code>). Dividing column $j$ of $X$ by $s_j$ shrinks the outlier activation channel $j$ down into the normal range, while multiplying row $j$ of $W$ by $s_j$ increases the magnitude of the corresponding input-channel weight row—<strong>migrating the quantization difficulty from $X$ into $W$</strong> before either tensor is rounded.</p>
+<h3>2.2 Balancing Factor $\alpha$</h3>
+<p>How large should $s_j$ be?</p>
+<ul><li>If $s_j$ is too small, $\widehat{X}_{:, j}$ still has outliers.</li><li>If $s_j$ is too large, $\widehat{W}_{j, :}$ develops weight outliers that degrade per-tensor/per-channel weight quantization.</li></ul>
+<p>SmoothQuant defines the optimal migration strength using a hyperparameter $\alpha \in [0, 1]$ calibrated from per-channel activation maxima over a calibration set:</p>
+<p>$$s_j = \frac{\left( \max(|X_{:, j}|) \right)^{\alpha}}{\left( \max(|W_{j, :}|) \right)^{1 - \alpha}}$$</p>
+<ul><li><strong>$\alpha = 0.5$</strong> (default for OPT, BLOOM, LLaMA-1/2): Splits dynamic range difficulty evenly so $\max(|\widehat{X}_{:, j}|)$ and $\max(|\widehat{W}_{j, :}|)$ have balanced scale.</li><li><strong>$\alpha \in [0.75, 0.85]$</strong> (e.g., GLM-130B or models with extreme activation spikes): Shifts more dynamic range into weights, which tolerate higher variance better when quantized per-channel.</li></ul>
+<h3>2.3 Offline Weight Folding &amp; Runtime Fusion</h3>
+<p>Where does $\text{diag}(s)^{-1}$ execute during inference?</p>
+<ol><li><strong>Attention <code>QKV</code> and MLP <code>Gate/Up</code> projections:</strong> These layers are immediately preceded by <code>LayerNorm</code> or <code>RMSNorm</code>:</li></ol>
+<p>$$\text{Norm}(x) = \frac{x - \mu}{\sigma} \odot \gamma + \beta$$ We fuse $\text{diag}(s)^{-1}$ directly into the normalization affine parameters offline: $$\gamma' = \gamma \oslash s, \qquad \beta' = \beta \oslash s$$ Result: <strong>literally zero extra FLOPs or memory reads at runtime!</strong></p>
+<ol><li><strong>Attention <code>Out_proj</code> and MLP <code>Down_proj</code>:</strong> No normalization layer sits between <code>V</code> $\to$ <code>O_proj</code> or <code>SwiGLU</code> $\to$ <code>Down_proj</code>. Here, either:</li></ol>
+<ul><li>$s^{-1}$ is fused into the preceding <code>V_proj</code> / <code>Up_proj</code> output weights (for linear paths like <code>V</code> $\to$ <code>O_proj</code> across heads), OR</li><li>For non-linear activations (<code>SwiGLU</code>), a lightweight elementwise multiplication by $s^{-1}$ is fused into the SiLU/quantization epilogue kernel before <code>Down_proj</code>.</li></ul>
+<h3>2.4 Failure Modes of SmoothQuant</h3>
+<ul><li><strong>Sub-4-bit collapse:</strong> Migrating an $80\times$ activation outlier into weights forces weight rows up by $\sim 9\times\text{--}30\times$. In <code>INT8</code> (255 levels), weights absorb this easily; in <code>INT4</code> (15 levels), scaling up one row ruins precision for the rest of the tensor unless group-wise scaling is used.</li><li><strong>Calibration-set peak sensitivity:</strong> Because $s_j$ uses $\max(|X_{:, j}|)$, a misrepresentative calibration set (e.g., short dummy prompts missing code or multilingual tokens) underestimates $s_j$ for certain channels, causing runtime clipping.</li></ul>
+<hr />
+<h2>3. AWQ: Activation-Aware Weight Quantization</h2>
+<p>Whereas SmoothQuant targets <code>W8A8</code> (quantizing both weights and activations), <strong>AWQ</strong> (Lin et al., 2023) targets <strong><code>W4A16</code></strong> (4-bit weights, 16-bit activations).</p>
+<h3>3.1 Core Insight: Weight Salience Lives in the Activations</h3>
+<p>In <code>W4A16</code>, activations stay in <code>FP16</code>/<code>BF16</code>, so activation outliers do <strong>not</strong> suffer quantization clipping. Yet uniform <code>RTN</code> <code>INT4</code> quantization of weights still degrades perplexity heavily. Why?</p>
+<p>Consider one term of the dot product $y = \sum_{j=1}^K x_j w_j$. A weight rounding error $\Delta w_j = \hat{w}_j - w_j$ is amplified linearly by the <strong>input activation magnitude</strong> $|x_j|$:</p>
+<p>$$|\hat{y} - y| = \left| \sum_{j=1}^K x_j (\hat{w}_j - w_j) \right|$$</p>
+<p>If channel $j^<em>$ has $|x_{j^</em>}| = 40.0$ while normal channels have $|x_j| = 0.4$, a small rounding error in $w_{j^<em>}$ causes <strong>$100\times$ larger output perturbation</strong> than the same error in $w_j$! Empirically, protecting just the <strong>top 0.1%–1% salient weight channels</strong> (selected by average activation magnitude $\frac{1}{M}\sum_m |X_{m, j}|$, </em>not* weight magnitude $|W_{j,:}|$) recovers nearly full <code>FP16</code> accuracy.</p>
+<h3>3.2 Protecting Salient Weights Without Mixed Precision</h3>
+<p>Keeping 1% of weight columns in <code>FP16</code> and 99% in <code>INT4</code> creates irregular sparse-dense hardware layouts that stall GPU warps. AWQ eliminates mixed precision using <strong>equivalent per-channel scaling</strong> $s_j \ge 1$ on weights, derived via error analysis:</p>
+<p>Let a weight group $w$ have group scale $\Delta = \frac{\max(|w|)}{2^{b-1}-1}$ (symmetric) or range/15 (asymmetric), and quantization error $\text{Err}(Q(w)) = \Delta \cdot \text{RoundErr}(w/\Delta)$, where $|\text{RoundErr}(\cdot)| \le 0.5$. Now scale salient channel $j$ up by $s_j &gt; 1$ before quantizing, and divide activation $x_j$ by $s_j$:</p>
+<p>$$Q(w_j \cdot s_j) \cdot \frac{x_j}{s_j} = \Delta' \cdot \left( \frac{w_j s_j}{\Delta'} + \text{RoundErr}\!\left(\frac{w_j s_j}{\Delta'}\right) \right) \cdot \frac{x_j}{s_j}$$</p>
+<p>Assuming $w_j s_j$ does not become the dominant maximum of the entire group (or increases $\Delta' \approx \Delta$ moderately while reducing the relative step on channel $j$):</p>
+<p>$$\text{Output Error on Channel } j = \left( \frac{\Delta'}{\Delta} \cdot \frac{1}{s_j} \right) \cdot \Delta \cdot \text{RoundErr}(\cdot) \cdot x_j$$</p>
+<p>As long as $\Delta' / \Delta &lt; s_j$, scaling up salient channel $j$ shrinks its output reconstruction error by up to <strong>$1/s_j$</strong>! However, making $s_j$ arbitrarily large inflates the group scale $\Delta'$ and harms all <em>non-salient</em> channels in the same group.</p>
+<h3>3.3 Grid-Search Calibration Objective</h3>
+<p>AWQ solves this trade-off cleanly without backpropagation or Hessian inversion. For each layer/block:</p>
+<ol><li>Compute per-channel mean activation magnitude vector $\mathbf{s}_X \in \mathbb{R}^K$, where $s_{X, j} = \frac{1}{M}\sum_{m=1}^{M} |X_{m, j}|$.</li><li>Parameterize candidate scale vector as $\mathbf{s} = \mathbf{s}_X^{\alpha}$ with $\alpha \in [0, 1]$ searched over a fast 20-point grid ($\alpha \in \{0.00, 0.05, \dots, 1.00\}$):</li></ol>
+<p>$$\alpha^* = \arg\min_{\alpha \in [0, 1]} \left\| Q\!\left(W \cdot \text{diag}(\mathbf{s}_X^\alpha)\right) \left(\text{diag}(\mathbf{s}_X^\alpha)^{-1} X\right) - W X \right\|_F$$</p>
+<ol><li>Fold $\text{diag}(\mathbf{s}^*)^{-1}$ into the preceding <code>LayerNorm</code>/<code>RMSNorm</code> or preceding linear layer (or store as an <code>FP16</code> pre-scale vector if adjacent to a non-linear activation).</li></ol>
+<p><strong>Why AWQ Generalizes Exceptionally Well:</strong> Because AWQ relies only on the <strong>first-order average magnitude</strong> $\mathbf{s}_X$ and searches a single scalar $\alpha$ per layer, it cannot overfit weights to the calibration text—making AWQ remarkably robust on out-of-distribution domains (code, multilingual, reasoning) even with just 128 calibration sequences.</p>
+<hr />
+<h2>4. GPTQ: Second-Order Optimal Brain Quantization</h2>
+<p>While AWQ optimizes a diagonal channel scale before rounding, <strong>GPTQ</strong> (Frantar et al., 2023) modifies the <strong>quantized integer values themselves</strong>, using second-order curvature to compensate quantization error in one weight by adjusting <em>subsequent unquantized weights</em> in the same row.</p>
+<h3>4.1 Layer-Wise Reconstruction &amp; Hessian Derivation</h3>
+<p>Consider a single linear layer $W \in \mathbb{R}^{K \times N}$ (in row-major notation per output neuron $w \in \mathbb{R}^K$, we quantize each output row independently; here $X \in \mathbb{R}^{K \times M}$ denotes stacked calibration inputs). Rather than minimizing weight error $\|W - \widehat{W}\|_F^2$ in isolation, GPTQ minimizes the <strong>actual layer output error</strong> on the calibration inputs:</p>
+<p>$$\min_{\widehat{W}} \| W X - \widehat{W} X \|_2^2 = \sum_{n=1}^{N} \| w_n^\top X - \hat{w}_n^\top X \|_2^2$$</p>
+<p>Taking a second-order Taylor expansion of the loss $L(w) = \| w^\top X - \hat{w}^\top X \|_2^2$ around the unquantized optimal $w$ (where gradient $\nabla L(w) = 0$ because $\delta w = 0$ is already a minimum):</p>
+<p>$$\delta L \approx \frac{1}{2} \delta w^\top H \, \delta w, \qquad \text{where } H = 2 X X^\top \in \mathbb{R}^{K \times K}$$</p>
+<p>Here $H$ is the Hessian (curvature) matrix of the squared reconstruction loss—essentially the unnormalized input feature covariance matrix. Crucially, <strong>$H = 2 X X^\top$ depends only on the layer inputs $X$ and is shared identically across all $N$ output channels</strong> of that linear layer, so it only needs to be inverted once per layer rather than $N$ times!</p>
+<h3>4.2 Optimal Brain Quantization (OBQ) Update Formula</h3>
+<p>Suppose we quantize weight index $q$ from $w_q$ to $\text{quant}(w_q)$, introducing constraint $\delta w_q = \text{quant}(w_q) - w_q$. Solving the constrained quadratic minimization $\min_{\delta w} \frac{1}{2}\delta w^\top H \delta w \text{ s.t. } e_q^\top \delta w = \text{quant}(w_q) - w_q$ via Lagrange multipliers yields the exact minimum loss increase and optimal compensating update $\delta_F$ for all remaining unquantized weights:</p>
+<p>$$\Delta L_q = \frac{\left(\text{quant}(w_q) - w_q\right)^2}{2 [H^{-1}]_{qq}}, \qquad \delta_F = - \frac{w_q - \text{quant}(w_q)}{[H^{-1}]_{qq}} \cdot H^{-1}_{:, q}$$</p>
+<p>In words: if quantizing $w_q$ rounds it <em>up</em> by $+0.02$, GPTQ adjusts the remaining unquantized weights $w_{j &gt; q}$ along column $q$ of $H^{-1}$ so that correlated input features cancel out the $+0.02 \cdot x_q$ perturbation in the final output $Y$!</p>
+<h3>4.3 Three Breakthroughs That Scaled OBQ to 175B Models</h3>
+<p>Classic OBQ took hours for a small ResNet because it greedily picked a <em>different</em> optimal weight order $q$ for every single row $n$, forcing $O(N \cdot K^3)$ separate Hessian inversions ($O(d_{\text{row}} \cdot d_{\text{col}}^3)$). GPTQ makes this $O(K^3 + N K^2)$ (minutes/hours for 70B–175B models) through three insights:</p>
+<ol><li><strong>Arbitrary Fixed Column Order:</strong> For large $K$ (4096+), greedy per-row ordering yields negligible accuracy gain over quantizing columns in a <strong>single shared order</strong> across all $N$ rows simultaneously. Because all rows share the exact same $H^{-1}$ sequence, updates vectorize across all $N$ rows at once!</li><li><strong>Lazy Batch-Updates ($B = 128$):</strong> Updating the entire remaining matrix $W_{:, q+1:}$ on every single column $q$ is severely HBM-bandwidth-bound. GPTQ partitions columns into blocks of $B = 128$:</li></ol>
+<ul><li>Inside block $[i, i+B)$, apply error compensation immediately to columns within the block using the Cholesky factor of $H^{-1}$.</li><li>Accumulate the normalized errors $E = (W_{\text{block}} - Q_{\text{block}}) / \text{diag}(H^{-1}_{\text{block}})$ and update <strong>all remaining columns</strong> $W_{:, i+B:}$ with a <strong>single dense matrix multiply (BLAS <code>GEMM</code>)</strong> at the end of the 128-column block:</li></ul>
+<p>$$W_{:, i+B:} \leftarrow W_{:, i+B:} - E \cdot H^{-1}_{i:i+B, \, i+B:}$$</p>
+<ol><li><strong>Cholesky Decomposition with Dampening:</strong> Repeated rank-1 Gaussian elimination of $H^{-1}$ accumulates floating-point rounding drift that can flip eigenvalues negative and explode weight updates. GPTQ stabilizes $H$ by adding <strong>dampening</strong> proportional to average diagonal energy (typically $p = 0.01$):</li></ol>
+<p>$$H_{\text{damp}} = H + \lambda I, \qquad \lambda = p \cdot \frac{\text{Tr}(H)}{K}$$ and precomputing the upper-triangular Cholesky factor $L = \text{cholesky}(H_{\text{damp}}^{-1})^\top$ in a single pass, completely avoiding iterative matrix inversions.</p>
+<h3>4.4 <code>actorder</code> (<code>desc_act</code>) Trade-Off</h3>
+<p>Enabling <code>desc_act=True</code> sorts columns in <strong>descending order of $\text{diag}(H)$</strong> (largest input activation energy quantized first, while all remaining columns are still available to compensate!). This consistently improves <code>INT4</code> perplexity, especially on <code>g=128</code> or per-channel models, <strong>but creates a major runtime penalty</strong>: because group-wise scale indices now follow permuted column order rather than contiguous $K$-order, naive <code>W4A16</code> kernels must perform non-coalesced activation gathers (<code>X[:, perm]</code>), slowing decode by 15%–40% unless repacked carefully (e.g., Marlin's <code>g_idx</code> shuffle support).</p>
+<hr />
+<h2>5. Head-to-Head Comparison: SmoothQuant vs. AWQ vs. GPTQ</h2>
+<table><thead><tr><th>Dimension</th><th><strong>SmoothQuant</strong></th><th><strong>AWQ</strong></th><th><strong>GPTQ</strong></th></tr></thead><tbody><tr><td><strong>Target Regime</strong></td><td><strong><code>W8A8</code></strong> (<code>INT8</code>/<code>FP8</code> prefill &amp; large-batch)</td><td><strong><code>W4A16</code></strong> (<code>INT4</code>/<code>UINT4</code> memory-bound decode)</td><td><strong><code>W4A16</code></strong> / <code>W3A16</code> / <code>W2A16</code></td></tr><tr><td><strong>Core Mechanism</strong></td><td>Diagonal scale migration $s = \frac{\max(\</td><td>X\</td><td>)^\alpha}{\max(\</td><td>W\</td><td>)^{1-\alpha}}$</td><td>Activation-salience protection $\mathbf{s} = \mathbf{s}_X^\alpha$ + grid search</td><td>Second-order Hessian error compensation $\delta_F \propto H^{-1}_{:,q}$</td></tr><tr><td><strong>Modifies Quantized Grid Values?</strong></td><td>No (scales $X$ and $W$ equivalently, then RTN)</td><td>No (scales $X$ and $W$ equivalently, then RTN)</td><td><strong>Yes</strong> (actively shifts unquantized weights)</td></tr><tr><td><strong>Calibration Statistic</strong></td><td>Channel maxima $\max(\</td><td>X_j\</td><td>)$</td><td>Channel mean abs $\text{mean}(\</td><td>X_j\</td><td>)$</td><td>Second-order input covariance $H = 2XX^\top$</td></tr><tr><td><strong>Calibration Compute Cost</strong></td><td>Seconds–Minutes (forward pass only)</td><td>Minutes (forward pass + 20-pt $\alpha$ grid)</td><td>Tens of minutes–Hours (Cholesky + block updates)</td></tr><tr><td><strong>Overfitting Risk to Calibration Set</strong></td><td>Low (sensitive mainly to peak outliers)</td><td><strong>Very Low</strong> (only 1 scalar $\alpha$/layer)</td><td><strong>Moderate</strong> (can overfit $H$ on small/biased calibration sets)</td></tr><tr><td><strong>Runtime Kernel Impact</strong></td><td>Zero overhead if folded into Norm; requires W8A8 GEMM</td><td>Zero overhead if folded; uses standard Marlin/AWQ W4A16</td><td>Standard Marlin W4A16 (<code>desc_act=False</code>); gather penalty if <code>desc_act=True</code></td></tr></tbody></table>
+<hr />
+<h2>6. Calibration Pipelines &amp; Execution Trace</h2>
+<h3>6.1 Calibration Pipeline Comparison</h3>
+<div class="mermaid">
+flowchart TD
+    CAL[&quot;Calibration Dataset (128-512 Sequences, e.g., Pile / WikiText-2 / Code)&quot;] --&gt; FWD[&quot;Layer-by-Layer Forward Pass&quot;]
+
+    FWD --&gt; SQ[&quot;SmoothQuant Path (Target: W8A8)&quot;]
+    FWD --&gt; AWQ[&quot;AWQ Path (Target: W4A16)&quot;]
+    FWD --&gt; GPTQ[&quot;GPTQ Path (Target: W4A16 / W3A16)&quot;]
+
+    SQ --&gt; SQ1[&quot;Record Channel Peak max(|X_j|)&quot;]
+    SQ1 --&gt; SQ2[&quot;Compute s_j = max(|X_j|)^alpha / max(|W_j|)^(1-alpha)&quot;]
+    SQ2 --&gt; SQ3[&quot;Fold diag(s)^-1 into Prev Norm &amp; diag(s) into W&quot;]
+    SQ3 --&gt; SQ4[&quot;RTN Quantize W &amp; Calibrate X Scales (INT8 / FP8)&quot;]
+
+    AWQ --&gt; AWQ1[&quot;Record Channel Mean Salience s_X = mean(|X_j|)&quot;]
+    AWQ1 --&gt; AWQ2[&quot;Grid Search alpha in [0,1] Minimizing ||Q(W*s)*X/s - WX||&quot;]
+    AWQ2 --&gt; AWQ3[&quot;Fold diag(s)^-1 into Prev Layer &amp; Scale W_salient Up&quot;]
+    AWQ3 --&gt; AWQ4[&quot;Group-Wise RTN Quantize to UINT4 (g=128)&quot;]
+
+    GPTQ --&gt; GPTQ1[&quot;Accumulate Hessian H = 2 * X * X^T&quot;]
+    GPTQ1 --&gt; GPTQ2[&quot;Dampen H + lambda*I &amp; Compute Cholesky of H^-1&quot;]
+    GPTQ2 --&gt; GPTQ3[&quot;Block Loop (B=128): Quantize Col q, Compensate via H^-1&quot;]
+    GPTQ3 --&gt; GPTQ4[&quot;Lazy GEMM Update Remaining Unquantized Columns&quot;]
+</div>
+<h3>6.2 Calibration Dataset Pass: Hessian / Activation Statistics &amp; Weight Update</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant DS as &quot;Calibration Dataset&quot;
+    participant Mod as &quot;Transformer Block (Layer L)&quot;
+    participant Stat as &quot;Calibration Collector&quot;
+    participant Solver as &quot;AWQ / GPTQ Solver&quot;
+    participant Quant as &quot;Quantized Checkpoint&quot;
+
+    loop Over N calibration batches (e.g., 128 x 2048 tokens)
+        DS-&gt;&gt;Mod: Feed token batch X_in
+        Mod-&gt;&gt;Stat: Hook inputs X entering Linear(W)
+        Stat-&gt;&gt;Stat: Accumulate s_X += sum(|X|) and H += 2 * X * X^T
+        Mod-&gt;&gt;Mod: Execute original FP16 forward to produce next-layer X_out
+    end
+
+    Stat-&gt;&gt;Solver: Pass accumulated s_X, H, and FP16 weights W
+
+    alt AWQ Calibration
+        Solver-&gt;&gt;Solver: Sweep alpha in [0.0..1.0], evaluate ||Q(W*s)*X/s - WX||_F
+        Solver-&gt;&gt;Mod: Fold optimal diag(s^*)^-1 into preceding RMSNorm gamma
+        Solver-&gt;&gt;Quant: Pack UINT4 weights + FP16 group scales (g=128)
+    else GPTQ Calibration
+        Solver-&gt;&gt;Solver: Add dampening lambda*I to H and compute Cholesky(H^-1)
+        loop Over column blocks of size B=128
+            Solver-&gt;&gt;Solver: Quantize col q and apply error delta_F inside block
+            Solver-&gt;&gt;Solver: Apply lazy BLAS GEMM update to remaining columns W[:, i+B:]
+        end
+        Solver-&gt;&gt;Quant: Pack INT4 weights + FP16 group scales (g=128)
+    end
+
+    Quant-&gt;&gt;Mod: Propagate quantized layer outputs as inputs to Layer L+1
+</div>
+<p><em>(Note the crucial final step: sequential layer-by-layer calibration feeds the <strong>quantized</strong> output of Layer $L$ as the input $X$ to Layer $L+1$, allowing Layer $L+1$ to adapt to upstream quantization noise!)</em></p>
+<hr />
+<p><a href="./01-numerical-representation.html">← 01 — Numerical Representation</a> · <a href="./README.html">Stage 6 Index</a> · <strong>Next:</strong> <a href="./03-hardware-execution-w4a16-vs-w8a8.html">03 — Hardware Execution (W4A16 vs. W8A8) →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

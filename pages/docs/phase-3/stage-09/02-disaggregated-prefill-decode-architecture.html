@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — Disaggregated Architecture (Prefill/Decode Disaggregation) — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>02 — Disaggregated Architecture (Prefill/Decode Disaggregation)</h1>
+<blockquote><strong>Navigation:</strong> <a href="./01-high-speed-network-fabrics.html">Prev: 01 — High-Speed Network Fabrics</a> | <a href="./README.html">Stage 9 Index</a> | <strong>Next:</strong> <a href="./03-kv-state-transport.html">03 — KV State Transport</a></blockquote>
+<p>Serving large language models efficiently is hard because processing a user's prompt and generating the reply place completely opposite demands on GPU hardware. This document explains why running both steps on the same GPUs causes latency spikes and hardware waste, and how separating them into dedicated pools solves the problem.</p>
+<hr />
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every inference concept, hardware metric, and distributed-systems term used in this document is defined below in dependency order:</p>
+<h3>1. LLM Serving &amp; Request Lifecycle</h3>
+<ul><li><strong>Token, Prompt ($L_{\text{in}}$), Output ($L_{\text{out}}$), <code>EOS</code>, &amp; <code>max_tokens</code>:</strong> A <em>token</em> is a small piece of text. A user sends a prompt of length $L_{\text{in}}$ tokens, and the model generates $L_{\text{out}}$ output tokens until it emits a special stop token (<strong><code>EOS</code></strong>, End of Sequence) or hits the <strong><code>max_tokens</code></strong> limit.</li><li><strong>Prefill vs. Decode (Autoregressive) &amp; Co-Location:</strong> <em>Prefill</em> processes all $L_{\text{in}}$ prompt tokens in parallel to produce the first output token ($t_1$). <em>Decode</em> then generates one output token per step, feeding each new token back as input for the next step (<em>autoregressive</em>). <strong>Co-location</strong> means running both Prefill and Decode on the exact same GPUs.</li><li><strong>KV Cache (Key-Value Cache):</strong> Intermediate attention vectors (<em>Keys</em> and <em>Values</em>) computed for every processed token and saved in GPU memory so Decode does not recompute the prompt on every step.</li><li><strong>LM Head &amp; Logits:</strong> At the end of a forward pass, the <strong>LM Head</strong> projects the final hidden vector into vocabulary scores called <strong>logits</strong>, from which the next token is sampled.</li><li><strong>Continuous Batching &amp; Head-of-Line Blocking:</strong> Early serving engines (<strong>vLLM</strong>, <strong>TensorRT-LLM</strong>, <strong>TGI</strong>) used static batches, where short requests waited for long requests to finish (<em>head-of-line blocking</em>). <strong>Continuous Batching</strong> (iteration-level scheduling) adds newly arrived requests and removes finished ones at every single token step.</li><li><strong>Chunked Prefill (<code>max_num_batched_tokens</code>):</strong> A scheduling technique (e.g., <em>Sarathi-Serve</em>) that splits a long prompt into smaller chunks capped by <code>max_num_batched_tokens</code> and mixes one chunk into each Decode step to bound single-step stalls.</li></ul>
+<h3>2. Compute Roofline, Hardware SKUs, &amp; Latency SLOs</h3>
+<ul><li><strong>GEMM, GEMV, Arithmetic Intensity, &amp; Roofline Profile:</strong> <strong>GEMM</strong> (General Matrix-Matrix Multiply, used in Prefill) performs many math operations per byte read from memory (<strong>high arithmetic intensity</strong>, $\text{FLOPs}/\text{Byte}$), making it limited by <strong>Tensor Core</strong> compute speed (<code>TFLOP/s</code>). <strong>GEMV</strong> (Matrix-Vector / Skinny GEMM, used in Decode) performs very few operations per byte loaded (<strong>low arithmetic intensity</strong>), making it limited by <strong>HBM (High Bandwidth Memory)</strong> transfer speed (<code>TB/s</code>) and capacity (<code>GB</code>). A <strong>Roofline profile</strong> plots this transition between memory-bound and compute-bound execution.</li><li><strong>FP8 / FP4, HBM3 / HBM3e, GDDR6, VRAM, &amp; KV OOM:</strong> <strong>FP8</strong> and <strong>FP4</strong> are compact 8-bit and 4-bit floating-point formats that shrink memory usage and boost Tensor Core throughput. <strong>VRAM</strong> (Video RAM) is GPU memory—implemented as ultra-fast stacked <strong>HBM3/HBM3e</strong> on <code>H100</code>/<code>H200</code>/<code>B200</code>/<code>MI300X</code> GPUs, or cheaper <strong>GDDR6</strong> on <code>L40S</code> GPUs. <strong>KV OOM</strong> (Out of Memory) occurs when active KV caches exhaust available VRAM.</li><li><strong>TTFT, ITL, TPOT, SLO, Goodput, &amp; MFU:</strong> <strong>TTFT (Time to First Token)</strong> is prompt-to-first-token latency; <strong>ITL (Inter-Token Latency)</strong> and <strong>TPOT (Time Per Output Token)</strong> measure the delay between consecutive output tokens. An <strong>SLO (Service Level Objective)</strong> is a target latency bound (e.g., P99 ITL $\le 30\text{ ms}$). <strong>Goodput</strong> is the maximum requests per second (<strong>RPS</strong>) that satisfy <em>both</em> TTFT and ITL SLOs. <strong>MFU (Model FLOPs Utilization)</strong> is the fraction of peak theoretical GPU FLOP/s achieved.</li><li><strong>Parallelism: TP, PP, DP, &amp; <code>AllReduce</code>:</strong> <strong>Tensor Parallelism (TP)</strong> splits each layer's weight matrices across GPUs, requiring <code>AllReduce</code> synchronization barriers every layer. <strong>Pipeline Parallelism (PP)</strong> places different layers on different GPUs. <strong>Data Parallelism (DP)</strong> runs independent model replicas on separate GPUs.</li><li><strong>RAG (Retrieval-Augmented Generation):</strong> A workload pattern that injects long retrieved documents into prompts, creating very high $L_{\text{in}}$ relative to $L_{\text{out}}$.</li></ul>
+<h3>3. Disaggregation, KV Storage, &amp; Distributed Control</h3>
+<ul><li><strong>Prefill/Decode (P/D) Disaggregation:</strong> Splitting an inference cluster into a compute-optimized <strong>Prefill Pool</strong> and a memory-bandwidth/capacity-optimized <strong>Decode Pool</strong>, connected by a high-speed network fabric. Landmark systems include <strong>DistServe</strong>, <strong>Splitwise</strong>, <strong>Mooncake</strong>, and <strong>NVIDIA Dynamo + NIXL</strong>.</li><li><strong>NIXL, UCX, GPUDirect RDMA, GPUDirect Storage (GDS), POSIX, <code>rkey</code>, &amp; <code>remote_va</code>:</strong> <strong>NIXL</strong> (NVIDIA Inference Transfer Library) is an asynchronous data-movement API unifying <strong>UCX</strong> (an HPC transport framework), <strong>GPUDirect RDMA</strong> (direct GPU-to-GPU network transfers bypassing host RAM), <strong>NVLink</strong> (high-speed intra-node GPU interconnect), <strong>GPUDirect Storage</strong> (direct NVMe SSD-to-GPU transfers), and <strong>POSIX</strong> file I/O. An RDMA <strong><code>rkey</code></strong> (remote key) and <strong><code>remote_va</code></strong> (remote virtual address) authorize a remote GPU/NIC to write directly into pre-allocated memory.</li><li><strong>PagedAttention, Prefix Cache, Radix Tree, &amp; LRU:</strong> <strong>PagedAttention</strong> divides the KV cache into fixed-size non-contiguous blocks (e.g., 16 or 64 tokens). A <strong>Prefix Cache</strong> stores and reuses KV blocks for repeated prompt prefixes (e.g., system prompts), indexed via a <strong>Radix Tree</strong> (a prefix trie) and evicted using <strong>LRU (Least Recently Used)</strong> ordering.</li><li><strong>HTTP/gRPC, SSE, RPC, Admission Control, TTL Lease, &amp; XID:</strong> Clients connect via <strong>HTTP/gRPC</strong> and receive streaming tokens via <strong>SSE (Server-Sent Events)</strong>. Internal nodes coordinate via lightweight <strong>RPCs (Remote Procedure Calls)</strong>. <strong>Admission Control</strong> reserves destination KV blocks before Prefill begins; a <strong>TTL (Time-To-Live) lease</strong> automatically reclaims orphaned blocks if a Prefill worker crashes (e.g., via a fatal NVIDIA <strong>XID</strong> GPU hardware error).</li></ul>
+<hr />
+<h2>1. The Co-Location Pathology: Physics of TTFT vs. ITL Interference</h2>
+<p>In traditional LLM serving engines (early vLLM, TensorRT-LLM, TGI), <strong>Prefill</strong> and <strong>Decode</strong> execute <strong>co-located</strong> on the exact same GPU instances. While Continuous Batching eliminates head-of-line request blocking at the batch level—allowing newly arrived requests to join at every token step rather than waiting for an entire batch to finish—co-locating two fundamentally opposite physical regimes on shared silicon creates severe SLO violations, poor hardware utilization, and rigid parallelism compromises. <strong>Prefill/Decode (P/D) Disaggregation</strong> physically separates the inference cluster into two specialized pools—a <strong>Prefill Pool</strong> and a <strong>Decode Pool</strong>—connected over a high-speed KV Cache transport fabric.</p>
+<p>In PyTorch terms, every LLM request consists of two sequential computational phases with opposite Roofline profiles:</p>
+<table><thead><tr><th>Phase</th><th>Dominant Operation</th><th>Arithmetic Intensity ($\text{FLOPs}/\text{Byte}$)</th><th>Hardware Bottleneck</th><th>Primary SLO Metric</th></tr></thead><tbody><tr><td><strong>Prefill</strong></td><td>Large Matrix-Matrix Multiply (GEMM) over $L_{\text{in}}$ tokens</td><td>High ($\propto L_{\text{in}}$, often $&gt; 200\text{ FLOP/B}$)</td><td><strong>Tensor Core Compute (<code>TFLOP/s</code>)</strong></td><td><strong>TTFT</strong> (Time to First Token)</td></tr><tr><td><strong>Decode</strong></td><td>Matrix-Vector / Skinny GEMM (GEMV) + KV Cache streaming</td><td>Low ($\approx B$ for weights, $\approx 1$ for KV cache)</td><td><strong>HBM Bandwidth (<code>TB/s</code>) &amp; Capacity (<code>GB</code>)</strong></td><td><strong>ITL / TPOT</strong> (Inter-Token Latency)</td></tr></tbody></table>
+<p>During <strong>Prefill</strong>, you multiply an input activation matrix of shape <code>[L_in, H]</code> (for a 4,096-token prompt) against a weight matrix <code>[H, D]</code>. Once the GPU loads a weight tile from HBM into on-chip SRAM, it reuses those weights across all 4,096 tokens—yielding high arithmetic intensity (hundreds of FLOPs per byte loaded) and saturating the Tensor Cores. During <strong>Decode</strong>, you process only 1 new token per active sequence: <code>[B, H] @ [H, D]</code>. Even at batch size $B=64$, the GPU must load the entire model's weights from HBM to do just 64 multiply-adds per weight, plus stream the entire KV cache of all 64 sequences from HBM just to compute a single attention step. That makes Decode strictly <strong>HBM-bandwidth-bound</strong>.</p>
+<h3>Why Co-Location Breaks Under Production Traffic</h3>
+<h4>1. Prefill Bursts Stall Ongoing Decodes (ITL Spikes)</h4>
+<p>In an iteration-level scheduler without disaggregation, whenever a new prompt of length $L_{\text{in}} = 4,096$ arrives, the engine must either:</p>
+<ul><li><strong>Prefill-Prioritizing Scheduling (vLLM default):</strong> Pause all 64 ongoing decode requests for one iteration to run the 4,096-token prefill forward pass. On an 8x H100 node running Llama-3.1-70B FP8, a pure decode step at $B=64$ takes <strong>~22 ms</strong>, whereas a 4,096-token prefill forward pass takes <strong>~140 ms</strong>. Every single one of those 64 active streaming users experiences a <strong>140 ms generation freeze</strong>—shattering a 30 ms P99 ITL SLO.</li><li><strong>Chunked Prefill (Sarathi-Serve):</strong> Splits the 4,096-token prompt into smaller chunks (e.g., <code>max_num_batched_tokens = 512</code>) piggybacked onto decode steps. While this bounds the worst-case single-step stall, piggybacking a 512-token prefill chunk onto a 64-token decode batch <em>still</em> shifts the iteration from memory-bound GEMV (~22 ms) to compute-heavy GEMM (~45–55 ms) for 8 consecutive steps! Thus, <strong>chunked prefill trades catastrophic ITL spikes for chronic ITL inflation and degraded TTFT</strong> (since the prompt now waits across 8 decode cycles).</li></ul>
+<h4>2. Asymmetric Parallelism &amp; Silicon Mismatch</h4>
+<p>Co-location forces a single static parallelism strategy $(TP, PP)$ and a single GPU SKU for both phases, even though they want opposite configurations:</p>
+<ul><li><strong>Tensor Parallelism (TP) Mismatch:</strong> Prefill wants <strong>high TP</strong> (e.g., $TP = 8$ inside an NVLink domain) to split prompt GEMMs across maximum Tensor Cores and minimize single-request TTFT. Conversely, Decode at moderate batch sizes suffers diminishing returns from high TP because 160 <code>AllReduce</code> barriers per token add interconnect latency and duplicate kernel launch overhead—Decode often achieves higher <strong>tokens/s per dollar</strong> with lower TP ($TP = 2$ or $TP = 4$) + higher Data Parallelism or Pipeline Parallelism.</li><li><strong>Hardware SKU Mismatch:</strong></li><li><strong>Prefill Pool:</strong> Needs extreme FP8/FP4 Tensor Core density (<code>H100 SXM</code> at 1,979 FP8 TFLOP/s, <code>B200</code> at 9,000 FP8 TFLOP/s) and requires very little KV VRAM because prompt KV state is transient—only kept long enough to transfer to Decode!</li><li><strong>Decode Pool:</strong> Needs massive <strong>HBM capacity</strong> and <strong>HBM bandwidth per dollar</strong> to hold huge concurrent KV caches ($B \in [64, 512]$) without hitting KV OOM (<code>H200</code> with 141 GB HBM3e @ 4.8 TB/s, <code>L40S</code> with 48 GB GDDR6 at ~1/3 the hourly cost of H100 for smaller/quantized models, or <code>MI300X</code> with 192 GB HBM3 @ 5.3 TB/s).</li></ul>
+<h4>3. Coupled Scaling Failure</h4>
+<p>When prompt lengths suddenly double (e.g., a RAG document upload burst), a co-located cluster cannot scale Prefill FLOP/s independently without also paying for idle Decode memory/instances, and vice versa when long output generation bursts occur.</p>
+<hr />
+<h2>2. Physical Disaggregation &amp; Landmark Architectures</h2>
+<p>Disaggregating Prefill and Decode decouples the serving graph into specialized pools coordinated by a lightweight control plane (for routing and memory reservations) and a high-throughput RDMA KV transport plane (for moving computed KV tensors directly between GPU HBMs).</p>
+<table><thead><tr><th>Architecture</th><th>Core Innovation</th><th>KV Transport &amp; Storage Tiering</th><th>Scheduling &amp; Parallelism Strategy</th></tr></thead><tbody><tr><td><strong>DistServe</strong> <em>(OSDI '24)</em></td><td>First formalization of P/D disaggregation optimizing <strong>Goodput</strong> (max RPS satisfying both TTFT &amp; ITL SLOs).</td><td>Direct GPU-to-GPU KV transfer over NVLink (intra-node) or InfiniBand RDMA (inter-node).</td><td>Independently searches optimal $(TP_P, PP_P)$ for Prefill and $(TP_D, PP_D)$ for Decode; places P and D to avoid inter-node KV saturation.</td></tr><tr><td><strong>Splitwise</strong> <em>(ISCA '24)</em></td><td>Heterogeneous cluster orchestration mixing <strong>Prompt (H100)</strong>, <strong>Token (A100/L40S)</strong>, and <strong>Mixed</strong> overflow pools.</td><td><strong>Layer-by-layer pipelined KV transfer</strong> overlapping prefill MLP/next-layer compute with RDMA transmission.</td><td>Dynamically routes overflow traffic to a small mixed pool when P/D demand shifts sharply.</td></tr><tr><td><strong>Mooncake</strong> <em>(Kimi / FAST '25)</em></td><td><strong>KVCache-centric architecture</strong>: treats a cluster-wide distributed KV cache pool as the primary scheduling substrate.</td><td><strong>Mooncake Transfer Engine (TE)</strong> across multi-NIC RDMA, CPU DRAM, and NVMe SSDs (<code>Mooncake Store</code>).</td><td><strong>Conductor</strong> scheduler checks global KV prefix reuse first, routes prefill only for cache misses, and performs <strong>early rejection</strong> before prefill if Decode SLO cannot be met.</td></tr><tr><td><strong>NVIDIA Dynamo + NIXL</strong></td><td>Production modular inference OS combining <strong>Smart Router</strong>, <strong>Planner</strong>, and <strong>NIXL</strong> transport library.</td><td><strong>NIXL</strong> abstracts UCX, GPUDirect RDMA, NVLink, GPUDirect Storage, and POSIX under one async API.</td><td><strong>KV-aware Radix Router</strong> directs requests to Prefill/Decode nodes with warmest prefix overlap; Planner dynamically switches node roles between P and D.</td></tr></tbody></table>
+<h3>Heterogeneous Hardware Assignment Pattern</h3>
+<p>In production disaggregated deployments for a 70B–405B FP8 model:</p>
+<ul><li><strong>Prefill Pool:</strong> <code>8x H100 SXM</code> or <code>8x B200</code> nodes configured at <code>TP=8</code>, small KV cache reservation (only ~15–20% of VRAM needed for in-flight prefill chunks + hot system-prompt prefixes), maximum Tensor Core MFU (~55–70%).</li><li><strong>Decode Pool:</strong> <code>8x H200 SXM</code> (141 GB HBM3e/GPU) configured at <code>TP=4</code> (two independent Decode instances per node) or <code>L40S</code> nodes for quantized 8B–70B models, allocating ~70–75% of VRAM to PagedAttention KV Cache blocks to support massive batch sizes ($B = 128\text{–}512$) and high prefix retention.</li></ul>
+<hr />
+<h2>3. Disaggregated Cluster Topology &amp; Request Lifecycle</h2>
+<div class="mermaid">
+flowchart TD
+    Client[&quot;Client Application (HTTP / gRPC SSE)&quot;] --&gt; Gateway[&quot;API Gateway and Smart Router&quot;]
+    
+    subgraph ControlPlane[&quot;Control Plane and Global Prefix Index&quot;]
+        Gateway &lt;--&gt;|&quot;Lookup Block Hashes (Radix Tree)&quot;| PrefixIdx[&quot;Global KV Prefix Cache Index&quot;]
+        Planner[&quot;Dynamic Pool Planner (Telemetry and Autoscaling)&quot;] -.-&gt;|&quot;Metrics and Role Control&quot;| Gateway
+    end
+
+    Gateway --&gt;|&quot;1. Dispatch Prompt + Prefix Miss Range&quot;| PPool
+    Gateway --&gt;|&quot;2. Pre-Reserve KV Blocks (Admission Control)&quot;| DPool
+
+    subgraph PPool[&quot;Prefill Pool (Compute-Optimized: H100 / B200, High TP)&quot;]
+        P1[&quot;Prefill Instance 1 (TP=8, High TFLOP/s)&quot;]
+        P2[&quot;Prefill Instance 2 (TP=8, High TFLOP/s)&quot;]
+    end
+
+    subgraph Fabric[&quot;KV State Transport Plane (InfiniBand NDR/XDR or RoCEv2 + NIXL)&quot;]
+        RDMA[&quot;GPUDirect RDMA / Layer-Wise KV Stream&quot;]
+        MKStore[&quot;Distributed KV Offload Tier (CPU DRAM / NVMe Mooncake Store)&quot;]
+    end
+
+    PPool --&gt;|&quot;3. Stream Computed KV Blocks + First Token t1&quot;| RDMA
+    RDMA --&gt;|&quot;4. Zero-Copy Write into Pre-Allocated HBM&quot;| DPool
+    PPool &lt;--&gt;|&quot;Optional Prefix Read / Async Offload&quot;| MKStore
+    MKStore &lt;--&gt;|&quot;Pull Cached Prefix Blocks&quot;| DPool
+
+    subgraph DPool[&quot;Decode Pool (Memory-BW / Capacity-Optimized: H200 / L40S)&quot;]
+        D1[&quot;Decode Instance 1 (High HBM Capacity, Batch B)&quot;]
+        D2[&quot;Decode Instance 2 (High HBM Capacity, Batch B)&quot;]
+    end
+
+    DPool --&gt;|&quot;5. Stream Tokens t2...tK via SSE&quot;| Gateway
+    Gateway --&gt;|&quot;6. Streaming Response&quot;| Client
+</div>
+<h3>Step-by-Step End-to-End Request Lifecycle</h3>
+<p>Understanding the <strong>exact token-index boundary</strong> between Prefill and Decode prevents subtle off-by-one bugs and duplicated computation:</p>
+<ol><li><strong>Admission &amp; Prefix Cache Lookup (Smart Router):</strong></li></ol>
+<ul><li>Client sends prompt tokens $X = [x_1, x_2, \dots, x_{L_{\text{in}}}]$.</li><li>Router hashes prompt chunks (e.g., 16-token or 64-token blocks) and queries the <strong>Global KV Prefix Index</strong> (Radix Tree). Suppose tokens $[x_1 \dots x_k]$ already exist in Decode Instance $D_2$'s VRAM (or Mooncake Store).</li><li>Router selects:</li><li><strong>Decode Instance ($D_2$):</strong> Based on prefix hit affinity, free KV block count $\ge \lceil (L_{\text{in}} + L_{\text{max\_out}}) / \text{block\_size} \rceil$, and current batch headroom under ITL SLO.</li><li><strong>Prefill Instance ($P_1$):</strong> Based on lowest pending prefill token queue ($Q_P$) and local prefix hit.</li></ul>
+<ol><li><strong>Pre-Allocation / KV Reservation:</strong></li></ol>
+<ul><li>Router (or $P_1$) sends a lightweight metadata RPC to $D_2$ reserving the exact destination KV block slots for tokens $[x_{k+1} \dots x_{L_{\text{in}}}]$ (plus initial decode slots) and receives $D_2$'s RDMA target descriptors (<code>remote_va</code>, <code>rkey</code>).</li><li><em>Why reserve before prefill?</em> If $D_2$ is out of KV memory, rejecting or re-routing <strong>before</strong> $P_1$ burns Tensor Core FLOPs prevents wasted compute (Mooncake's early rejection principle).</li></ul>
+<ol><li><strong>Prefill Execution &amp; First-Token Generation ($t_1$):</strong></li></ol>
+<ul><li>$P_1$ runs the forward pass across uncached suffix tokens $[x_{k+1} \dots x_{L_{\text{in}}}]$, producing KV tensors $K_l, V_l$ for every layer $l \in [0, L-1]$.</li><li>At the final layer for position $L_{\text{in}}$, $P_1$ projects logits through the LM Head (<code>[d_model, vocab_size]</code>) and samples the <strong>first output token $t_1$</strong>.</li><li><em>Critical Note:</em> $t_1$'s own KV vectors have <strong>not</strong> been computed yet (because $t_1$ was just sampled from the <em>output</em> of position $L_{\text{in}}$, not fed as an <em>input</em> token)! $P_1$ immediately sends $t_1$ back to the Client/Router (completing <strong>TTFT</strong>) and ensures KV for $[x_1 \dots x_{L_{\text{in}}}]$ is transferred to $D_2$.</li></ul>
+<ol><li><strong>KV State Transfer (<code>P1 -&gt; D2</code>):</strong></li></ol>
+<ul><li>Over GPUDirect RDMA (often pipelined layer-by-layer during step 3), $P_1$ writes the KV blocks for $[x_{k+1} \dots x_{L_{\text{in}}}]$ directly into $D_2$'s reserved GPU HBM pages, followed by an RDMA completion signal / immediate data notification containing <code>request_id</code> and sampled token ID $t_1$.</li></ul>
+<ol><li><strong>Decode Admission &amp; Autoregressive Loop:</strong></li></ol>
+<ul><li>$D_2$ wakes up the request in its Continuous Batching scheduler at the next iteration boundary.</li><li>On $D_2$'s <strong>first decode step</strong>, $D_2$ feeds token $t_1$ as input at position $L_{\text{in}} + 1$, attends over the transferred KV cache $[x_1 \dots x_{L_{\text{in}}}]$, stores $t_1$'s newly computed KV pair, and samples token <strong>$t_2$</strong>.</li><li>Subsequent steps produce $t_3, \dots, t_K$ at steady ITL cadence until <code>EOS</code> or <code>max_tokens</code>.</li></ul>
+<ol><li><strong>Completion &amp; KV Retention:</strong></li></ol>
+<ul><li>Upon completion, $D_2$ retains the prompt's KV blocks in its local <strong>LRU Prefix Cache</strong> (and optionally async-offloads them to Mooncake CPU/NVMe Store) before recycling blocks for future requests.</li></ul>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Client as &quot;Client&quot;
+    participant Router as &quot;Smart Router&quot;
+    participant Prefill as &quot;Prefill Instance (P1)&quot;
+    participant RDMA as &quot;NIXL / RDMA Transport&quot;
+    participant Decode as &quot;Decode Instance (D2)&quot;
+
+    Client-&gt;&gt;Router: POST /v1/chat/completions (Prompt X[1..L_in])
+    Router-&gt;&gt;Router: Hash prompt blocks and query Global Prefix Index
+    Router-&gt;&gt;Decode: Reserve KV blocks for suffix + output (returns rkey, block VAs)
+    Decode--&gt;&gt;Router: Reservation ACK (lease_id, dest_descriptors)
+    Router-&gt;&gt;Prefill: Schedule Prefill(X[k+1..L_in], request_id, dest_descriptors)
+    
+    loop For layers l = 0 to L-1 (Pipelined Overlap)
+        Prefill-&gt;&gt;Prefill: Compute Attention K_l, V_l and MLP for layer l
+        Prefill-&gt;&gt;RDMA: Async GPUDirect RDMA_WRITE(Layer l KV -&gt; Decode HBM)
+    end
+
+    Prefill-&gt;&gt;Prefill: LM Head + Sample first token t1 at pos L_in
+    Prefill--&gt;&gt;Router: Emit t1 immediately (TTFT boundary)
+    Router--&gt;&gt;Client: SSE chunk: token t1
+    RDMA-&gt;&gt;Decode: RDMA_WRITE_WITH_IMM (final layer complete + t1 metadata)
+    
+    Decode-&gt;&gt;Decode: Admit request to Continuous Batching Decode Loop
+    loop Decode steps i = 2 to K (Target ITL &lt;= 30 ms)
+        Decode-&gt;&gt;Decode: Forward pass on t_(i-1) attending over KV[1..L_in+i-2] -&gt; sample t_i
+        Decode--&gt;&gt;Router: Stream token t_i
+        Router--&gt;&gt;Client: SSE chunk: token t_i
+    end
+    Decode-&gt;&gt;Decode: Request EOS -&gt; move KV blocks to Prefix LRU / Free List
+</div>
+<hr />
+<h2>4. Failure Modes &amp; Production Edge Cases</h2>
+<p>Disaggregating state across two node pools introduces distributed systems failure modes absent in single-node serving:</p>
+<h3>1. Decode KV OOM &amp; Backpressure Deadlock</h3>
+<ul><li><strong>Symptom:</strong> Prefill finishes computing KV tensors and blocks waiting for a Decode instance to accept the transfer; meanwhile Decode instances are 100% full of active sequences waiting to finish generating, causing Prefill GPU VRAM to fill with stranded KV caches.</li><li><strong>Mitigation:</strong></li><li><strong>Pre-Allocation with Timeout Leases:</strong> Never start Prefill until Decode confirms block reservation.</li><li><strong>KV Preemption / CPU Offload Fallback:</strong> If Decode hits 98% KV capacity due to unexpectedly long output generations, Decode evicts lowest-priority prefix cache blocks or pauses/swaps a low-priority decode request to CPU DRAM over PCIe rather than stalling incoming RDMA transfers.</li><li><strong>Early Rejection:</strong> Reject excess arrivals at the Router with HTTP <code>429 / 503</code> when projected Decode memory saturation exceeds a safety threshold (e.g., 90%).</li></ul>
+<h3>2. Orphaned Reservations (Prefill Crash After Reservation)</h3>
+<ul><li><strong>Symptom:</strong> Decode reserves 2,000 KV blocks for a 32k-token request, then the Prefill worker OOMs or experiences an XID GPU reset before completing the RDMA transfer. Those 2,000 blocks leak permanently on Decode.</li><li><strong>Mitigation:</strong> Every KV reservation carries a strict <strong>TTL lease</strong> (e.g., <code>max(5s, 2 * estimated_prefill_time)</code>). If the RDMA completion notification does not arrive before the lease expires, Decode's block manager automatically reclaims the reserved blocks.</li></ul>
+<h3>3. RDMA Transfer Timeout / QP Error Mid-Stream</h3>
+<ul><li><strong>Symptom:</strong> A link flap, PFC pause timeout, or Decode node preemption breaks an active RDMA Queue Pair while layer 42 of 80 is in flight.</li><li><strong>Mitigation:</strong></li><li><strong>Prefill-Side Retry to Peer Decode:</strong> If Prefill still holds the computed KV blocks in a short-lived local staging ring, the Router selects a healthy backup Decode instance $D_3$ and re-executes the KV transfer without recomputing Prefill.</li><li><strong>Stateless Prefill Recompute:</strong> If Prefill already evicted the blocks, the Router transparently retries the request on another <code>(Prefill, Decode)</code> pair (prior to emitting $t_1$ to the client).</li></ul>
+<h3>4. Prefix Cache Coherence &amp; Asymmetric Caching</h3>
+<ul><li><strong>Symptom:</strong> Decode $D_2$ holds a warm prefix <code>[x_1 .. x_k]</code> in VRAM, but Prefill $P_1$ does <strong>not</strong> have it. To compute attention for <code>[x_{k+1} .. x_{L_in}]</code>, $P_1$ needs the KV cache of <code>[x_1 .. x_k]</code>!</li><li><strong>Mitigation (3 Architectural Patterns):</strong></li></ul>
+<ol><li><strong>Pull Prefix from Decode/Mooncake to Prefill:</strong> $P_1$ <code>RDMA_READ</code>s the cached prefix KV blocks from $D_2$ (or Mooncake Store) before running attention on the suffix (only efficient when $k \gg L_{\text{in}} - k$ and network BW is high).</li><li><strong>Shared Distributed KV Store:</strong> Both $P$ and $D$ pull/push prefix blocks to a central DRAM/NVMe RDMA store (Mooncake).</li><li><strong>Prefix-Only Prefill Recompute vs. Selective Routing:</strong> If $k$ is small relative to network transfer cost, recomputing $k$ on $P_1$ at 1,979 TFLOP/s may be faster than fetching over the network; for massive prefixes ($k &gt; 8,192$), the Router uses <strong>Prefix-Aware Sticky Routing</strong> or pulls from Mooncake Store.</li></ol>
+<hr />
+<blockquote><strong>Navigation:</strong> <a href="./01-high-speed-network-fabrics.html">Prev: 01 — High-Speed Network Fabrics</a> | <a href="./README.html">Stage 9 Index</a> | <strong>Next:</strong> <a href="./03-kv-state-transport.html">03 — KV State Transport</a></blockquote>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

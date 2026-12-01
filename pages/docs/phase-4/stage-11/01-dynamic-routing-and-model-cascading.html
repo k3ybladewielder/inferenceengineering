@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — Dynamic Routing &amp; Model Cascading — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>01 — Dynamic Routing &amp; Model Cascading</h1>
+<p><a href="./README.html">← Stage 11 Overview</a> | <a href="./02-semantic-caching.html">Next: 02 — Semantic Caching →</a></p>
+<hr />
+<p>Multi-tier inference fleets route simple requests to small, inexpensive models while reserving large frontier models for complex reasoning. This document explains the hardware economics, upfront routing classifiers, post-generation verification cascades, and evaluation metrics used to build production AI gateways.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<ul><li><strong>LLM (Large Language Model) &amp; Token:</strong> A neural network trained to understand and generate text or code. Text is broken into <strong>tokens</strong>—subword units of roughly 3–4 characters (~0.75 words) that serve as the atomic unit of model input and output.</li><li><strong>Prefill &amp; Autoregressive Decode:</strong> LLM inference runs in two phases. <strong>Prefill</strong> processes all input prompt tokens in parallel to build initial internal representations. <strong>Autoregressive Decode</strong> then generates output tokens one at a time in a sequential loop, feeding each newly produced token back as input for the next step.</li><li><strong>HBM (High-Bandwidth Memory) &amp; SRAM (Static Random-Access Memory):</strong> <strong>HBM</strong> is high-capacity stacked memory on the GPU package that holds model weights and conversation state. <strong>SRAM</strong> is tiny, ultra-fast on-chip memory inside GPU compute cores where active arithmetic executes.</li><li><strong>FLOP, GEMV, &amp; Arithmetic Intensity:</strong> A <strong>FLOP</strong> is one floating-point arithmetic operation. <strong>GEMV (General Matrix-Vector Multiplication)</strong> multiplies a large weight matrix by a single token vector during decode. <strong>Arithmetic intensity</strong> is the ratio of math operations performed per byte read from memory ($\text{FLOP/byte}$); low arithmetic intensity makes single-request decode <strong>memory-bandwidth-bound</strong> (limited by HBM transfer speed rather than compute speed).</li><li><strong>KV Cache (Key-Value Cache):</strong> Stored intermediate attention vectors (Keys and Values) from previously processed tokens so the engine does not recompute them on every decode step.</li><li><strong>Precision &amp; Quantization (FP8, INT4):</strong> <strong>Precision</strong> is the bit-width used to store numbers. <strong>Quantization</strong> compresses weights from 16-bit/32-bit formats into <strong>FP8</strong> (8-bit floating point) or <strong>INT4</strong> (4-bit integer) to shrink HBM usage and memory traffic.</li><li><strong>Tensor Parallelism (TP) &amp; NVLink:</strong> <strong>Tensor Parallelism</strong> splits individual model layers across multiple GPUs (e.g., <code>TP=8</code>) connected via <strong>NVLink</strong>, a high-speed direct GPU-to-GPU interconnect, so they compute each token together.</li><li><strong>TTFT &amp; E2E Latency:</strong> <strong>TTFT (Time to First Token)</strong> is the wait time from request arrival until the first output token is emitted. <strong>E2E (End-to-End) Latency</strong> is the total time until the final output token completes.</li><li><strong>AI Gateway:</strong> A centralized proxy sitting between client applications and LLM backends that handles routing, caching, rate limiting, failover, and telemetry.</li><li><strong>Dynamic Routing vs. Model Cascading:</strong> <strong>Dynamic Routing</strong> inspects a prompt <em>before</em> calling any LLM and dispatches it once to the smallest model tier expected to succeed. <strong>Model Cascading</strong> optimistically runs a small, fast model first, checks its output with a verifier, and <strong>escalates</strong> to a frontier model only if verification fails.</li><li><strong>AST (Abstract Syntax Tree) &amp; Cyclomatic Complexity:</strong> An <strong>AST</strong> is a tree representation of source code's syntactic structure produced by a parser (such as <code>tree-sitter</code>). <strong>Cyclomatic complexity</strong> counts independent branching paths (<code>if</code>, <code>match</code>, <code>try</code>) in code.</li><li><strong>RoPE &amp; Attention Dilution:</strong> <strong>RoPE (Rotary Position Embedding)</strong> encodes token positions by rotating attention vectors and can degrade if extrapolated beyond trained context lengths. <strong>Attention dilution</strong> occurs when relevant constraints get drowned out inside very long prompts.</li><li><strong>Logits, Softmax, &amp; Log-Probabilities (<code>logprobs</code>):</strong> <strong>Logits</strong> are raw, unnormalized output scores from a model's final layer. <strong>Softmax</strong> converts logits into probabilities summing to $1$. A <strong>log-probability</strong> ($\log P$) expresses token confidence on a logarithmic scale.</li><li><strong>Perplexity (PPL) &amp; Shannon Entropy ($H$):</strong> <strong>Perplexity</strong> measures how surprised a reference language model is by a prompt (high PPL means rare jargon or unusual syntax). <strong>Shannon entropy</strong> measures uncertainty (in bits) across possible next tokens; high entropy signals <strong>epistemic uncertainty</strong> about how to begin answering.</li><li><strong>Bidirectional Encoder Classifiers (DeBERTa, ModernBERT):</strong> Unlike autoregressive LLMs, bidirectional encoders read the entire prompt at once to classify it. <strong>DeBERTa</strong> uses disentangled content-to-position attention, while <strong>ModernBERT</strong> combines RoPE, <strong>FlashAttention</strong> (memory-efficient exact attention), and <strong>sequence unpadding</strong> (packing variable-length prompts without wasted <code>[PAD]</code> compute) to support 8,192-token contexts in milliseconds.</li><li><strong>ONNX Runtime, AVX-512 VNNI, &amp; TensorRT:</strong> <strong>ONNX Runtime</strong> is a cross-platform inference engine for models exported to the ONNX format, accelerated on CPUs via <strong>AVX-512 VNNI</strong> vector instructions for INT8 math. <strong>TensorRT</strong> is NVIDIA's high-throughput GPU inference compiler and runtime.</li><li><strong>Temperature Scaling:</strong> A calibration step dividing raw classifier logits by a tuned scalar $T$ before softmax/sigmoid so predicted probabilities match actual empirical pass rates.</li><li><strong>RouteLLM, Matrix Factorization (MF), Bradley-Terry, SW Ranking, &amp; LoRA:</strong> <strong>RouteLLM</strong> trains routers on pairwise human preference data (e.g., Chatbot Arena / LMSYS-1M). <strong>Matrix Factorization (MF)</strong> represents each model as a latent vector and projects prompt embeddings into the same space to compute a <strong>Bradley-Terry</strong> head-to-head win probability. <strong>Similarity-Weighted (SW) Ranking</strong> uses k-nearest-neighbor cosine similarity over historical prompts, while <strong>LoRA (Low-Rank Adaptation)</strong> fine-tunes a small causal LLM router efficiently.</li><li><strong>Verifier Signals (Symbolic, Self-Consistency, PRM):</strong> <strong>Symbolic verifiers</strong> run deterministic checks (JSON Schema, Pydantic, SQL <code>EXPLAIN</code>, Python AST/tests). <strong>Self-consistency</strong> samples $K$ answers and checks majority agreement. A <strong>Reward Model / Process Reward Model (PRM)</strong> is a trained neural scorer that evaluates <code>(prompt, draft_response)</code> quality.</li><li><strong>SSE (Server-Sent Events) &amp; <code>RST_STREAM</code>:</strong> <strong>SSE</strong> is an HTTP streaming format that pushes generated tokens incrementally as <code>data:</code> events. <strong><code>RST_STREAM</code></strong> is an HTTP/2 frame that immediately cancels an in-flight backend stream.</li><li><strong>Quality–Cost Pareto Frontier, CPT, PGR, &amp; APGR:</strong> The <strong>Pareto frontier</strong> traces optimal trade-offs where quality cannot rise without increasing cost. <strong>CPT (Cost-Performance Threshold)</strong> is the minimum cost/frontier share needed to reach a target quality (e.g., 90% of frontier). <strong>PGR (Performance Gap Recovered)</strong> measures how much of the quality gap between weak and strong models a router recovers, and <strong>APGR (Average Performance Gain Ratio)</strong> summarizes the normalized area under the PGR curve over random routing.</li><li><strong>Distribution Shift &amp; Shadow Traffic:</strong> <strong>Distribution shift</strong> occurs when live traffic diverges from classifier training data. <strong>Shadow traffic</strong> asynchronously mirrors a small sample of live requests to a frontier model (or offline judge) to monitor quality drift without adding user latency.</li></ul>
+<hr />
+<h2>1. First-Principles Economics &amp; Physics of Multi-Model Routing</h2>
+<p>In production LLM fleets, prompt difficulty follows a heavy-tailed distribution: <strong>60%–80%</strong> of incoming requests (classification, extraction, summarization, boilerplate code completion, simple FAQ retrieval) do not require the reasoning capacity of a frontier model, yet routing all traffic to a frontier endpoint wastes both money and silicon bandwidth.</p>
+<p>From Stage 3, autoregressive <strong>decode</strong> is <strong>memory-bandwidth-bound</strong> (<code>GEMV</code>, arithmetic intensity $\approx 1\text{–}2\text{ FLOP/byte}$ per batch item). Every generated token requires streaming nearly all active model weights from HBM into SRAM:</p>
+<p>$$t_{\text{decode\_step}} \approx \frac{\text{Bytes}_{\text{active\_weights}} + \text{Bytes}_{\text{KV\_cache}}}{\text{BW}_{\text{HBM\_effective}}}$$</p>
+<p>Consider the concrete physical gap between two tiers serving at batch size $B=1$:</p>
+<table><thead><tr><th>Tier</th><th>Model Example</th><th>Precision</th><th>Active Weights Read / Token</th><th>Compute / Token (Decode)</th><th>Hardware Footprint</th><th>Relative Cost / 1M Tokens</th></tr></thead><tbody><tr><td><strong>Small Local Tier</strong></td><td>Llama-3.1-8B</td><td>INT4 / FP8</td><td>$\sim 4.5\text{ GB}$ (INT4) / $8.5\text{ GB}$ (FP8)</td><td>$1.6 \times 10^{10}$ FLOPs</td><td>$1\times$ L4 / L40S / consumer GPU</td><td><strong>$\$0.03\text{–}\$0.08$</strong> ($1\times$)</td></tr><tr><td><strong>Frontier Dense Tier</strong></td><td>Llama-3.1-405B</td><td>FP8</td><td>$\sim 405\text{ GB}$</td><td>$8.1 \times 10^{11}$ FLOPs</td><td>$8\times$ H100 (TP=8, NVLink)</td><td><strong>$\$1.50\text{–}\$5.00$</strong> ($50\times\text{–}100\times$)</td></tr></tbody></table>
+<p>Even with Tensor Parallelism ($TP=8$) and high-bandwidth HBM3e ($4.8\text{ TB/s}$ per H200), serving the 405B tier consumes <strong>$50\times\text{–}90\times$ more HBM bytes moved and GPU-seconds per token</strong> than an 8B quantized model. Consequently, the core goal of <strong>Dynamic Routing</strong> and <strong>Model Cascading</strong> is to maximize quality-adjusted throughput per dollar by matching each query's intrinsic difficulty to the smallest model capable of satisfying the accuracy threshold.</p>
+<hr />
+<h2>2. Upfront Dynamic Routing vs. Speculative Model Cascading</h2>
+<p>There are two fundamentally distinct architectural paradigms for multi-tier dispatch. In PyTorch terms, an upfront router acts like a fast <code>if/else</code> gate running a tiny 20M-parameter CPU classifier before deciding which model checkpoint to call, whereas a speculative cascade runs the small 8B model first and inspects its output <code>logprobs</code> or a reward verifier before deciding whether to discard the draft and invoke the 405B model:</p>
+<ol><li><strong>Upfront Dynamic Routing (Pre-Inference Classification):</strong> Inspect the prompt <em>before</em> calling any LLM using a cheap heuristic, entropy estimator, or trained classifier ($&lt;5\text{ ms}$), and dispatch once to either the small model $M_s$ or the frontier model $M_f$.</li><li><strong>Speculative Model Cascading (Post-Inference Verification):</strong> Optimistically send the prompt to the cheap/fast model $M_s$ first, evaluate a confidence or verifier signal on $M_s$'s output, and <strong>escalate</strong> to $M_f$ only if $M_s$ exhibits low confidence or fails verification.</li></ol>
+<div class="mermaid">
+flowchart TD
+    Req[&quot;Incoming Prompt P&quot;] --&gt; Mode{&quot;Gateway Strategy&quot;}
+
+    Mode --&gt;|&quot;Upfront Router&quot;| Cls[&quot;Lightweight Classifier / Entropy / AST (&lt;5 ms)&quot;]
+    Cls --&gt;|&quot;Difficulty Score &lt; Tau&quot;| SmallR[&quot;Small 8B Model (Fast / Cheap)&quot;]
+    Cls --&gt;|&quot;Difficulty Score &gt;= Tau&quot;| FrontierR[&quot;Frontier Model (405B / Reasoning)&quot;]
+    SmallR --&gt; OutR[&quot;Return Streamed Response&quot;]
+    FrontierR --&gt; OutR
+
+    Mode --&gt;|&quot;Speculative Cascade&quot;| SmallC[&quot;1. Run Small 8B Model First&quot;]
+    SmallC --&gt; Ver{&quot;2. Output Verifier (Logprobs / Reward / Schema)&quot;}
+    Ver --&gt;|&quot;High Confidence / Valid&quot;| OutC[&quot;Return Small Model Response&quot;]
+    Ver --&gt;|&quot;Low Confidence / Failed Check&quot;| Esc[&quot;3. Discard Draft &amp; Escalate to Frontier&quot;]
+    Esc --&gt; OutC
+</div>
+<h3>Analytical Cost &amp; Latency Comparison</h3>
+<p>Let $c_s, c_f$ denote the per-request cost of the small and frontier models ($c_f \gg c_s$), $T_s, T_f$ denote their end-to-end latencies, and $c_{\text{cls}}, T_{\text{cls}}$ denote the upfront classifier's cost and latency ($c_{\text{cls}} \approx 0$, $T_{\text{cls}} \approx 2\text{–}8\text{ ms}$).</p>
+<ul><li><strong>Upfront Router:</strong> Let $r_f$ be the fraction of requests routed to $M_f$:</li></ul>
+<p>$$E[C]_{\text{router}} = c_{\text{cls}} + (1 - r_f)\,c_s + r_f\,c_f$$ $$E[T]_{\text{router}} = T_{\text{cls}} + (1 - r_f)\,T_s + r_f\,T_f$$ Zero wasted LLM calls: a request never pays for both $M_s$ and $M_f$. Streaming to the client can start immediately after $T_{\text{cls}} + \text{TTFT}_s$ or $T_{\text{cls}} + \text{TTFT}_f$.</p>
+<ul><li><strong>Speculative Cascade:</strong> Let $r_{\text{esc}}$ be the escalation rate (fraction of requests rejected by the verifier) and $c_{\text{ver}}, T_{\text{ver}}$ be verifier overhead:</li></ul>
+<p>$$E[C]_{\text{cascade}} = c_s + c_{\text{ver}} + r_{\text{esc}}\,c_f$$ $$E[T]_{\text{cascade}} = T_s + T_{\text{ver}} + r_{\text{esc}}\,T_f$$ Notice the <strong>double-execution penalty</strong> on escalated queries: an escalated query pays <strong>$c_s + c_f$</strong> in cost and <strong>$T_s + T_f$</strong> in latency. Furthermore, <strong>cascading breaks immediate token streaming</strong> unless the verifier runs over a short prefix or buffers the full small-model response before releasing tokens to the user.</p>
+<hr />
+<h2>3. Prompt Complexity Classification Techniques</h2>
+<p>An upfront router must predict whether $M_s$ will match $M_f$'s quality using <em>only the prompt</em> $p$ within a strict latency budget ($&lt;5\text{–}10\text{ ms}$). Production gateways layer four complementary mechanisms from fastest to highest semantic fidelity.</p>
+<h3>3.1 Structural &amp; AST Heuristics (Sub-Millisecond Pre-Filters)</h3>
+<p>Deterministic parsers run in $50\text{–}500\text{ }\mu\text{s}$ in Rust or C++ and isolate obvious structural complexity before touching neural encoders:</p>
+<ul><li><strong>Context &amp; Constraint Density:</strong> Prompts exceeding a length threshold (e.g., $L_{\text{in}} &gt; 16\text{k}$ tokens for needle-in-a-haystack multi-document synthesis) or containing $&gt;3$ nested tool/function JSON schemas frequently degrade on heavily quantized 8B models due to attention dilution and RoPE extrapolation sensitivity.</li><li><strong>Code AST &amp; Cyclomatic Complexity:</strong> Parsing fenced code blocks with <code>tree-sitter</code> to count AST node depth, branching (<code>if</code>/<code>match</code>/<code>try</code>), concurrency primitives, or multi-file diffs. A 5-line docstring request goes to 8B; a 300-line Rust lifetime error or SQL query with 4 CTEs and window functions escalates to frontier.</li><li><strong>Domain &amp; Safety Triggers:</strong> Regex/keyword matches for formal math proofs, medical/legal compliance instructions, or explicit multi-step constraint keywords (<code>"prove"</code>, <code>"step-by-step"</code>, <code>"strictly conform to"</code>).</li></ul>
+<h3>3.2 Token-Level Entropy &amp; Perplexity Scoring</h3>
+<p>Information-theoretic scoring measures how <strong>predictable</strong> or <strong>in-distribution</strong> a prompt is under a tiny reference language model (e.g., a 125M–1B causal LM or even the small model's own prefill pass):</p>
+<ol><li><strong>Prompt Perplexity ($\text{PPL}$):</strong> Given a tiny scoring LM $\theta$ (e.g., Qwen2.5-0.5B or GPT-2 small running in $&lt;3\text{ ms}$ prefill), compute the negative log-likelihood across the $N$ prompt tokens:</li></ol>
+<p>$$\text{PPL}(p) = \exp\left( -\frac{1}{N} \sum_{t=1}^{N} \log P_\theta(x_t \mid x_{&lt;t}) \right)$$ High perplexity indicates rare domain jargon, obfuscated syntax, adversarial phrasing, or non-standard logic where small models lack parametric knowledge.</p>
+<ol><li><strong>Next-Token Shannon Entropy ($H$):</strong> At the final prompt position (or averaged over the first $k$ probe tokens), compute the Shannon entropy of the softmax vocabulary distribution $\mathcal{V}$:</li></ol>
+<p>$$H(x_{N+1} \mid p) = -\sum_{v \in \mathcal{V}} P_\theta(v \mid p)\,\log_2 P_\theta(v \mid p)$$ When $P_\theta$ is flat across many candidate continuations (high entropy, e.g., $H &gt; 4.5\text{ bits}$), the model exhibits high <strong>epistemic uncertainty</strong> about how to begin answering.</p>
+<blockquote><strong>Failure Mode — Raw Character/Byte Entropy vs. Semantic Difficulty:</strong> Never confuse raw string Shannon entropy with reasoning complexity. A base64-encoded string or UUID (<code>"9f8a1c4e-..."</code>) has near-maximal character entropy ($\sim 5.8\text{ bits/char}$) while requiring zero reasoning; conversely, a deceptive logic riddle (<code>"A bat and a ball cost $1.10..."</code>) uses trivial vocabulary with low token perplexity yet defeats small models. Thus, LM perplexity/entropy must be paired with semantic encoders.</blockquote>
+<h3>3.3 Trained Lightweight Encoder Classifiers (BERT / ModernBERT / DeBERTa)</h3>
+<p>The workhorse of production AI gateways is a fine-tuned bidirectional encoder trained to predict $P(M_{\text{small}} \text{ succeeds} \mid p)$ or a multi-class tier label (<code>tier_0_8b</code>, <code>tier_1_70b</code>, <code>tier_2_frontier</code>).</p>
+<ul><li><strong>Model Choices &amp; Architectural Mechanics:</strong></li><li><strong>DeBERTa-v3-small / base (44M–86M params):</strong> Uses disentangled content-to-position attention, providing strong accuracy on subtle reasoning cues up to 512 tokens.</li><li><strong>ModernBERT-base / large (149M–395M params):</strong> Replaces absolute positional embeddings with <strong>RoPE</strong>, uses alternating local/global attention, <strong>FlashAttention</strong>, and sequence <strong>unpadding</strong> (concatenating variable-length prompts into a single 1D batch without wasted <code>[PAD]</code> token compute, analogous to ragged tensors), supporting <strong>8,192-token contexts</strong> natively in single-digit milliseconds.</li><li><strong>Deployment Latency Optimization:</strong> Exporting to <strong>INT8 ONNX Runtime</strong> (CPU with AVX-512 VNNI) or <strong>FP16 TensorRT</strong> (co-located on a lightweight T4/L4 or sidecar GPU) executes a 512-token forward pass in <strong>$2\text{–}6\text{ ms}$</strong>.</li><li><strong>Probability Calibration:</strong> Raw classifier logits are uncalibrated. Gateways apply <strong>Temperature Scaling</strong> ($p = \sigma(z / T)$) fitted on a held-out validation set so that setting a routing threshold $\tau = 0.85$ reliably guarantees $\ge 85\%$ expected pass-rate on the small model.</li></ul>
+<pre><code># Conceptual INT8 ONNX Router Classifier with Temperature Calibration
+import numpy as np
+import onnxruntime as ort
+
+class ComplexityRouter:
+    def __init__(self, onnx_path: str, tokenizer, temperature: float = 1.35, threshold: float = 0.62):
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 4
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        self.session = ort.InferenceSession(onnx_path, opts, providers=[&quot;CPUExecutionProvider&quot;])
+        self.tokenizer = tokenizer
+        self.temperature = temperature
+        self.threshold = threshold  # Tuned on Cost-Quality Pareto curve
+
+    def route(self, prompt: str) -&gt; tuple[str, float]:
+        enc = self.tokenizer(prompt, truncation=True, max_length=2048, return_tensors=&quot;np&quot;)
+        # Logits shape: [1, 2] -&gt; [logit_small_ok, logit_needs_frontier]
+        logits = self.session.run(None, {
+            &quot;input_ids&quot;: enc[&quot;input_ids&quot;].astype(np.int64),
+            &quot;attention_mask&quot;: enc[&quot;attention_mask&quot;].astype(np.int64),
+        })[0][0]
+        scaled = logits / self.temperature
+        exp_s = np.exp(scaled - np.max(scaled))
+        prob_frontier = float(exp_s[1] / np.sum(exp_s))
+        tier = &quot;frontier-405b&quot; if prob_frontier &gt;= self.threshold else &quot;local-8b-fp8&quot;
+        return tier, prob_frontier</code></pre>
+<h3>3.4 RouteLLM: Matrix Factorization &amp; Preference-Based Routing</h3>
+<p>Traditional binary classifiers assume fixed pairs of <code>(small_model, large_model)</code> and require re-labeling whenever a new model launches. <strong>RouteLLM</strong> (Ong et al., 2024) frames routing as <strong>latent preference prediction</strong> trained directly on pairwise human evaluation datasets (e.g., Chatbot Arena / LMSYS-1M).</p>
+<p>Given a prompt $p$, a strong model $M_s$ (e.g., GPT-4 / 405B), and a weak model $M_w$ (e.g., Llama-3-8B), the router models the <strong>Bradley-Terry win probability</strong> $P(\text{win}_{M_s \succ M_w} \mid p)$:</p>
+<ol><li><strong>Matrix Factorization (MF) Router:</strong></li></ol>
+<p>Each model $m$ is represented by a low-rank latent capability vector $v_m \in \mathbb{R}^{d_m}$, and the prompt embedding $e_p = \text{Embed}(p) \in \mathbb{R}^{d_p}$ is projected via a learned linear map $W_p e_p + b_p$ into the same latent space: $$\delta(m, p) = v_m^\top \tanh(W_p e_p + b_p)$$ The pairwise preference probability between strong and weak models is: $$P(\text{win}_{M_s \succ M_w} \mid p) = \sigma\big(\delta(M_s, p) - \delta(M_w, p)\big) = \frac{1}{1 + \exp\big(-(\delta(M_s, p) - \delta(M_w, p))\big)}$$ <strong>Key Systems Advantage:</strong> Because every model is parameterized by a single vector $v_m$, adding a newly released model to the pool only requires learning its $d_m$-dimensional vector (a few hundred preference pairs) rather than retraining a deep classifier. Moreover, a single scalar threshold $\alpha \in [0, 1]$ on $P(\text{win}_{M_s \succ M_w} \mid p) &gt; \alpha$ dynamically dials the exact frontier traffic percentage ($0\% \to 100\%$) without retraining.</p>
+<ol><li><strong>Similarity-Weighted (SW) Ranking:</strong></li></ol>
+<p>A non-parametric k-NN alternative that computes cosine similarity between $e_p$ and historical Arena prompts $e_i$, weighting historical pairwise win/loss outcomes by $\exp(-\beta (1 - \cos(e_p, e_i)))$ to fit a local Bradley-Terry score on the fly.</p>
+<ol><li><strong>Causal LLM Router:</strong></li></ol>
+<p>Fine-tuning a small instruction model (e.g., Llama-3-8B LoRA) to output a difficulty token (<code>1</code>–<code>5</code>) before routing; higher accuracy on subtle instruction-following traps, at a higher routing latency cost ($\sim 15\text{–}30\text{ ms}$) compared to MF ($\sim 3\text{–}5\text{ ms}$).</p>
+<hr />
+<h2>4. Model Cascading Mechanics &amp; Verifier Signals</h2>
+<p>When errors are expensive or prompts are hard to classify <em>a priori</em> (e.g., multi-hop QA, code generation, tool use), <strong>Model Cascading</strong> shifts the decision from <em>pre-prompt prediction</em> to <em>post-generation verification</em>.</p>
+<h3>4.1 Verifier Signal Taxonomy</h3>
+<table><thead><tr><th>Verifier Type</th><th>Mechanism</th><th>Latency Overhead</th><th>Best-Suited Workload</th><th>Failure Mode</th></tr></thead><tbody><tr><td><strong>Token Probability / Entropy</strong></td><td>Reject if mean log-prob $&lt; \tau_1$, min-$k\%$ token log-prob $&lt; \tau_2$, or normalized sequence entropy $&gt; \tau_3$.</td><td>$\sim 0\text{ ms}$ (emitted inline by serving engine)</td><td>General QA, factual recall, translation</td><td><strong>Overconfident hallucinations:</strong> quantized 8B models frequently emit wrong facts with $p &gt; 0.95$.</td></tr><tr><td><strong>Deterministic / Symbolic Verifier</strong></td><td>JSON Schema / Pydantic parser, SQL <code>EXPLAIN</code> syntax check, Python AST/unit-test runner, or regex invariants.</td><td>$0.5\text{–}20\text{ ms}$</td><td>Structured extraction, SQL/code gen, agent tool calls</td><td>Cannot catch semantically wrong logic that happens to be syntactically valid.</td></tr><tr><td><strong>Self-Consistency (Agreement)</strong></td><td>Sample $K$ outputs from $M_s$ at $T=0.7$; escalate if majority agreement $&lt; K/2 + 1$.</td><td>$0\text{ ms}$ extra wall-clock if batched ($K=3\text{–}5$), $K\times$ tokens</td><td>Math, reasoning, classification</td><td>$K\times$ small-model compute cost; unanimous wrong answers still pass.</td></tr><tr><td><strong>Trained Scalar Verifier / PRM</strong></td><td>Lightweight Reward Model or Process Reward Model scoring <code>(prompt, draft_response)</code> jointly.</td><td>$8\text{–}25\text{ ms}$</td><td>Open-ended instruction following, RAG faithfulness</td><td>Adds tail latency to <em>every</em> non-escalated request.</td></tr></tbody></table>
+<h3>4.2 Streaming Tension in Cascades</h3>
+<p>In interactive chat applications, users expect <strong>TTFT $&lt; 500\text{ ms}$</strong>. A naive cascade that waits for $M_s$ to finish generating 400 tokens before running a verifier destroys TTFT ($T_s \approx 2\text{–}4\text{ s}$ even on cache/non-escalated paths!). Production gateways resolve this with three patterns:</p>
+<ol><li><strong>Non-Streaming / Batch Background Pipelines:</strong> Async agents, ETL extraction, evaluation, and classification jobs have no TTFT constraint—full-response verification is ideal.</li><li><strong>Prefix-Window Verification (Early-Exit Cascade):</strong> Buffer only the first $W$ tokens (e.g., $W=16\text{–}32$ tokens, $\sim 150\text{ ms}$ on 8B), inspect the mean entropy/logprobs of the opening reasoning step, and either flush the buffer and stream the rest of $M_s$ or immediately abort $M_s$ (<code>RST_STREAM</code> / request cancellation) and escalate to $M_f$.</li><li><strong>Router + Cascade Hybrid:</strong> Use an upfront classifier for obvious <code>easy</code> (bypass verifier, stream immediately) and obvious <code>hard</code> (direct to frontier) buckets, and apply full-response cascading <em>only</em> to the uncertain middle band (e.g., classifier probability $0.40 \le p \le 0.65$).</li></ol>
+<h3>4.3 End-to-End Execution Timeline (Upfront Classification + Confidence Escalation)</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as &quot;Client Application&quot;
+    participant GW as &quot;AI Gateway&quot;
+    participant Cls as &quot;ModernBERT Classifier&quot;
+    participant Small as &quot;8B Quantized Replica&quot;
+    participant Big as &quot;Frontier 405B Replica&quot;
+
+    Client-&gt;&gt;GW: &quot;POST /v1/chat/completions (stream=true)&quot;
+    GW-&gt;&gt;Cls: &quot;Classify prompt (timeout 10ms)&quot;
+    Cls--&gt;&gt;GW: &quot;p_frontier=0.48 (borderline band, 4.2 ms)&quot;
+
+    GW-&gt;&gt;Small: &quot;Dispatch prompt (logprobs=true)&quot;
+    Note over GW,Small: &quot;Buffer initial window or full draft for verification&quot;
+    Small--&gt;&gt;GW: &quot;Draft tokens + token logprobs (320 ms)&quot;
+
+    alt &quot;High confidence (min_k_logprob &gt;= -1.2 and schema valid)&quot;
+        GW--&gt;&gt;Client: &quot;Stream Small Model SSE response&quot;
+        Note over Client,GW: &quot;Cost = 1x small, Latency = 325 ms&quot;
+    else &quot;Low confidence (entropy spike or verifier fail)&quot;
+        GW-&gt;&gt;Small: &quot;Cancel remaining generation if mid-stream&quot;
+        GW-&gt;&gt;Big: &quot;Escalate original prompt to Frontier 405B&quot;
+        Big--&gt;&gt;GW: &quot;Stream Frontier SSE chunks&quot;
+        GW--&gt;&gt;Client: &quot;Forward Frontier SSE response&quot;
+        Note over Client,GW: &quot;Cost = small + frontier, Escalation preserves accuracy&quot;
+    end
+</div>
+<hr />
+<h2>5. Latency vs. Cost vs. Quality Trade-Off Analysis</h2>
+<p>Evaluating a router strictly on accuracy or cost in isolation is misleading. Systems engineers evaluate routing policies along the <strong>Quality–Cost Pareto Frontier</strong> using standardized metrics:</p>
+<ol><li><strong>Cost-Performance Threshold (CPT / CPT-90):</strong> The minimum average inference cost (or fraction of frontier calls $r_f$) required to achieve <strong>90%</strong> (or 95%/99%) of the frontier model's benchmark score (e.g., MT-Bench, MMLU-Pro, HumanEval, or production judge win-rate).</li><li><strong>Performance Gap Recovered (PGR):</strong> Normalizes quality relative to the weak and strong baselines:</li></ol>
+<p>$$\text{PGR}(r_f) = \frac{Q_{\text{router}}(r_f) - Q_{\text{weak}}}{Q_{\text{strong}} - Q_{\text{weak}}} \in [0, 1]$$ A random router achieves $\text{PGR}(r_f) = r_f$ (diagonal line). A well-calibrated ModernBERT or RouteLLM MF router routinely achieves <strong>$\text{PGR} \ge 0.85\text{–}0.92$ at $r_f = 0.25\text{–}0.35$</strong>, recovering ~90% of frontier quality while cutting frontier GPU consumption by <strong>65%–75%</strong>.</p>
+<ol><li><strong>Average Performance Gain Ratio (APGR):</strong> Area between the router's PGR curve and the random-routing baseline normalized by the oracle ceiling.</li></ol>
+<h3>Illustrative Pareto Trade-Off Curve (Cost vs. Quality Recovery)</h3>
+<div class="mermaid">
+xychart-beta
+    title &quot;Quality Recovered (PGR %) vs. Frontier Traffic Share (%)&quot;
+    x-axis &quot;Frontier Traffic Routed (%)&quot; [0, 10, 20, 30, 50, 70, 100]
+    y-axis &quot;Frontier Quality Recovered (%)&quot; 0 --&gt; 100
+    line &quot;Random Router&quot; [0, 10, 20, 30, 50, 70, 100]
+    line &quot;Entropy Heuristic&quot; [0, 28, 48, 63, 81, 91, 100]
+    line &quot;Trained ModernBERT / MF Router&quot; [0, 46, 74, 88, 95, 98, 100]
+</div>
+<h3>Operational Failure Modes in Production Routing</h3>
+<ul><li><strong>Distribution Shift &amp; Silent Decay:</strong> If the classifier was trained on clean ChatGPT-style queries and production traffic shifts to noisy OCR transcripts or multi-turn agent tool outputs, classifier calibration breaks down—routing hard agent states to 8B. <strong>Mitigation:</strong> Continuously sample 1%–2% of <code>small</code>-routed traffic as <strong>shadow traffic</strong> to the frontier model (or LLM-as-a-judge offline) to track live PGR drift.</li><li><strong>System-Prompt Dilution:</strong> Many applications prepend a 4,000-token system prompt containing rules and few-shot examples. If the router embeds the <em>entire</em> string, all queries look 98% identical in embedding space! <strong>Mitigation:</strong> Strip or hash the static <code>system</code> prompt separately and feed only the dynamic <code>user</code> query (plus a compressed tool-count/context-length feature vector) into the semantic router classifier.</li><li><strong>Tail-Latency Amplification in Cascades:</strong> Under high load, if the 8B tier queues up, cascading adds <code>queue_8B + decode_8B</code> directly onto the frontier tier's TTFT, pushing P99 E2E latency above client timeouts. <strong>Mitigation:</strong> Dynamically bypass the cascade and route straight to the target tier (or shed load) whenever the small tier's queue depth exceeds an SLA threshold.</li></ul>
+<hr />
+<p><a href="./README.html">← Stage 11 Overview</a> | <a href="./02-semantic-caching.html">Next: 02 — Semantic Caching →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

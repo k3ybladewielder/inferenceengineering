@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — GPU Memory Hierarchy — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>02 — GPU Memory Hierarchy</h1>
+<p><a href="./README.html">Stage 2 Index</a> | <a href="../../syllabus.html">Complete Syllabus</a> | Previous: <a href="./01-cuda-execution-hierarchy.html">01 — CUDA Execution Hierarchy</a> | Next: <a href="./03-compute-units-cuda-vs-tensor-cores.html">03 — Compute Units: CUDA Cores vs. Tensor Cores</a></p>
+<hr />
+<p>This document maps out every storage tier inside an NVIDIA GPU, from ultra-fast per-thread registers to off-chip High Bandwidth Memory, and explains how data layout and access patterns govern real-world bandwidth. Mastering these tiers is critical because LLM inference performance is frequently limited by how fast bytes move rather than how fast arithmetic units compute.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every technical term, acronym, hardware component, and inference concept used in this guide is defined below in dependency order:</p>
+<ul><li><strong>GPU, SM (Streaming Multiprocessor), Thread, Warp, &amp; CTA (Thread Block):</strong> A <strong>GPU</strong> contains dozens of independent processing complexes called <strong>SMs</strong> (e.g., 132 SMs on an H100). A <strong>Thread</strong> is a single execution stream; a <strong>Warp</strong> is a hardware group of 32 threads executing together; a <strong>CTA (Cooperative Thread Array)</strong>, or Thread Block, is a group of warps running on one SM.</li><li><strong>TFLOPS, TB/s, &amp; FMA:</strong> <strong>TFLOPS</strong> stands for trillions of floating-point operations per second; <strong>TB/s</strong> stands for terabytes per second. <strong>FMA (Fused Multiply-Add)</strong> is a single instruction computing $a \times b + c$.</li><li><strong>CUDA Core, Tensor Core, &amp; GEMM:</strong> <strong>CUDA Cores</strong> are scalar math pipelines on an SM; <strong>Tensor Cores</strong> are specialized hardware units that multiply entire matrix tiles in one instruction. <strong>GEMM</strong> (General Matrix Multiply) is dense matrix-matrix multiplication.</li><li><strong>Numeric Types (<code>float</code>, <code>float2</code>, <code>float4</code>, <code>double</code>, FP16):</strong> <strong><code>float</code></strong> is 32-bit floating-point (4 bytes); <strong><code>float2</code></strong> and <strong><code>float4</code></strong> are 64-bit (8-byte) and 128-bit (16-byte) packed vectors of floats; <strong><code>double</code></strong> is 64-bit floating-point (8 bytes); <strong>FP16</strong> is 16-bit half-precision floating-point (2 bytes).</li><li><strong>On-Chip SRAM vs. Off-Die DRAM / HBM (HBM2e, HBM3, HBM3e):</strong> <strong>SRAM</strong> (Static Random-Access Memory) is fast memory built directly onto the GPU compute die. <strong>DRAM</strong> (Dynamic Random-Access Memory) is denser, slower off-die memory. <strong>HBM</strong> (High Bandwidth Memory—generations <strong>HBM2e</strong>, <strong>HBM3</strong>, <strong>HBM3e</strong>) stacks multiple DRAM dies vertically on a <strong>silicon interposer</strong> (a high-density silicon bridge) beside the GPU die, connected by microscopic vertical wires called <strong>TSVs (Through-Silicon Vias)</strong>.</li><li><strong>Register File (RF) &amp; Operand Collector:</strong> The <strong>Register File</strong> is the per-SM pool of 32-bit registers (<code>R0..R254</code>, with <code>RZ</code> hardwired to zero), the fastest on-chip storage. An <strong>Operand Collector</strong> is a hardware staging buffer that gathers source register values across cycles when an instruction's operands sit in the same physical register bank.</li><li><strong>Local Memory &amp; Register Spilling:</strong> <strong>Local Memory</strong> is private per-thread overflow storage that physically resides in <strong>off-chip HBM</strong> (cached in L1/L2), <em>not</em> on-chip SRAM. When a kernel exceeds its register budget (set by <code>__launch_bounds__</code> or <code>-maxrregcount</code>) or uses dynamically indexed local arrays, the compiler <strong>spills</strong> registers to Local Memory (<code>LDL</code> / <code>STL</code> instructions).</li><li><strong>Shared Memory (SMEM), L1 Data Cache, L2 Cache, &amp; Unified Carveout:</strong> Each SM has a unified SRAM pool dynamically partitioned (via <code>cudaFuncAttributePreferredSharedMemoryCarveout</code>) between programmer-managed <strong>Shared Memory (<code>__shared__</code>, accessed via <code>LDS</code>/<code>STS</code>)</strong> and hardware-managed <strong>L1 Data Cache</strong>. <strong>L2 Cache</strong> is a larger on-chip cache shared across all SMs via a crossbar, supporting <strong>L2 Persistence</strong> (<code>cudaAccessPolicyWindow</code> / <code>cudaAccessPropertyPersisting</code>) to pin hot data. <strong>DSMEM (Distributed Shared Memory)</strong> allows CTAs in a Hopper Thread Block Cluster to access each other's SMEM.</li><li><strong>Global Memory &amp; UVA (Unified Virtual Addressing):</strong> <strong>Global Memory</strong> is the GPU's main HBM pool shared by all SMs. <strong>UVA</strong> provides a single unified virtual address space across host CPU memory and GPU device memory.</li><li><strong>SRAM Bank, Bank Conflict, Broadcast, &amp; Multicast:</strong> Shared Memory is divided into <strong>32 independent 4-byte SRAM banks</strong>. A <strong>Bank Conflict</strong> occurs when two or more threads in a warp access <em>different</em> 4-byte words that map to the <em>same</em> bank, forcing hardware to serialize the request into $N$ replay phases (causing <code>stall_short_scoreboard</code>). If multiple threads read the <em>exact same</em> 4-byte word, hardware performs a conflict-free <strong>Broadcast</strong> (all 32 threads) or <strong>Multicast</strong> (a subset of threads).</li><li><strong>Padding, XOR Swizzling, CUTLASS, TMA, <code>cp.async</code>, &amp; <code>ldmatrix</code>:</strong> Techniques to avoid bank conflicts when transposing or tiling data. <strong>Padding</strong> adds dummy columns; <strong>XOR Swizzling</strong> (<code>Swizzle&lt;B, M, S&gt;</code>, used in NVIDIA's <strong>CUTLASS</strong> linear algebra library) permutes bank mappings using bitwise XOR while keeping power-of-2 shapes required by <strong>TMA</strong> (Hopper's Tensor Memory Accelerator DMA engine), <strong><code>cp.async</code></strong> (Ampere's asynchronous global-to-SMEM copy), and <strong><code>ldmatrix</code></strong> (bank-conflict-free matrix load from SMEM to registers).</li><li><strong>Pseudo-Channels &amp; DRAM Row Activation (<code>tRCD</code>, <code>tCAS</code>, <code>tRP</code>):</strong> Each HBM stack exposes a wide bus split into independent <strong>pseudo-channels</strong>. Reading DRAM requires activating a row (<code>tRCD</code>), reading the column (<code>tCAS</code>), and precharging (<code>tRP</code>), taking hundreds of GPU cycles.</li><li><strong>LSU (Load/Store Unit), Memory Coalescing, 128B Cache Line, &amp; 32B Sector:</strong> The <strong>LSU</strong> executes global loads (<code>LDG</code>) and stores (<code>STG</code>). <strong>Coalescing</strong> merges 32 per-thread addresses in a warp into the minimum number of memory transactions. L1/L2 caches use <strong>128-byte cache lines</strong> divided into four <strong>32-byte sectors</strong>; on a miss (or <code>.cg</code> L1-bypass load), only the touched 32B sectors are fetched.</li><li><strong>LLM Inference &amp; Profiling Terms:</strong> <strong>KV Cache</strong> stores Key/Value tensors from previous tokens; <strong>MoE</strong> (Mixture-of-Experts) uses a router to select sub-networks; <strong>RMSNorm</strong>, <strong>RoPE</strong>, and <strong>Quantized Dequantization</strong> are common elementwise/normalization ops; <strong>FlashAttention</strong> and <strong>PagedAttention</strong> keep attention score matrices ($S = QK^T$) in SRAM/registers to avoid HBM round-trips. <strong><code>ptxas --verbose</code></strong> and <strong>Nsight Compute (<code>ncu</code>)</strong> (<code>l1tex__t_sectors_pipe_lsu_mem_local_op_ld.sum</code>) diagnose spills and sector efficiency.</li></ul>
+<hr />
+<h2>1. Memory Tier Overview: Capacity, Bandwidth, and Latency</h2>
+<p>In PyTorch, calling <code>tensor.cuda()</code> allocates memory in <strong>HBM (Global Memory)</strong>—for example, the 80 GB of capacity advertised on an H100. However, a GPU's arithmetic units cannot operate directly on HBM. Every element of <code>A</code> and <code>B</code> in <code>torch.matmul(A, B)</code> must travel from off-chip HBM, through the shared L2 cache, into the SM's on-chip SRAM or Register File, and back out again.</p>
+<p>This makes a GPU fundamentally a <strong>bandwidth-starved throughput engine</strong>. While an NVIDIA H100 SXM5 delivers $989\text{ TFLOPS}$ (FP16) and an H200 delivers $4.8\text{ TB/s}$ of HBM3e bandwidth, moving a single tensor element from HBM to a Tensor Core costs roughly <strong>$100\times$ more energy and $100\times$ more latency</strong> than performing an FMA on data already sitting in registers or Shared Memory. Optimizing LLM inference therefore revolves around keeping data in the fastest, closest memory tiers (Registers and SMEM) and minimizing round-trips to HBM.</p>
+<table><thead><tr><th>Memory Tier</th><th>Scope</th><th>Location</th><th>Typical Capacity (A100 / H100 / B200)</th><th>Bandwidth (Per-SM or Aggregate)</th><th>Access Latency</th></tr></thead><tbody><tr><td><strong>Register File (RF)</strong></td><td>Thread-private</td><td>On-SM SRAM</td><td><strong>256 KB / SM</strong> ($65,536 \times 32\text{-bit}$)</td><td>$\sim 128+$ TB/s aggregate ($\sim 1+$ TB/s/SM)</td><td>$\sim 0$–$2$ cycles (operand collector)</td></tr><tr><td><strong>Shared Memory (SRAM)</strong></td><td>Block / Cluster (<code>DSMEM</code>)</td><td>On-SM Unified SRAM</td><td>Up to <strong>164 KB</strong> (A100) / <strong>228 KB</strong> (H100, B200) / SM</td><td><strong>128 B/cycle/SM</strong> ($\sim 30+$ TB/s aggregate)</td><td>$\sim 20$–$30$ cycles</td></tr><tr><td><strong>L1 Data Cache</strong></td><td>SM-local</td><td>On-SM Unified SRAM</td><td>Remainder of <strong>192 KB</strong> (A100) / <strong>256 KB</strong> (H100, B200)</td><td>Shared with SMEM (128 B/cycle/SM)</td><td>$\sim 30$–$40$ cycles</td></tr><tr><td><strong>L2 Cache</strong></td><td>Device-wide (all SMs)</td><td>Shared On-Die Crossbar</td><td><strong>40 MB</strong> (A100) / <strong>50 MB</strong> (H100) / <strong>126 MB</strong> (B200)</td><td>$\sim 12$ TB/s (H100)</td><td>$\sim 150$–$250$ cycles</td></tr><tr><td><strong>Global Memory (HBM3 / HBM3e)</strong></td><td>Device-wide + Host (UVA)</td><td>Off-die 3D-stacked DRAM</td><td><strong>80 GB</strong> (A100/H100) / <strong>141 GB</strong> (H200) / <strong>192 GB</strong> (B200)</td><td><strong>2.0</strong> (A100) / <strong>3.35</strong> (H100) / <strong>4.8</strong> (H200) / <strong>8.0 TB/s</strong> (B200)</td><td>$\sim 350$–$500+$ cycles ($\sim 200$–$400\text{ ns}$)</td></tr><tr><td><strong>Local Memory</strong></td><td>Thread-private (Spill)</td><td>Physically in <strong>HBM</strong> (cached in L1/L2)</td><td>Allocated per-thread stack</td><td>HBM-limited</td><td>$\sim 30$–$500$ cycles</td></tr></tbody></table>
+<div class="mermaid">
+flowchart TD
+    subgraph SM0[&quot;Streaming Multiprocessor 0 (H100: 132 SMs total)&quot;]
+        TC[&quot;Tensor Cores &amp; CUDA Cores&quot;]
+        RF[&quot;Register File: 256 KB / SM (65,536 x 32-bit regs, ~0-2 cycles)&quot;]
+        UNIFIED[&quot;Unified 256 KB On-Chip SRAM Pool&quot;]
+        SMEM[&quot;Shared Memory: up to 228 KB (32 Banks x 4B/cycle, ~25 cycles)&quot;]
+        L1[&quot;L1 Data Cache + Texture Cache (~32 cycles)&quot;]
+        TC &lt;--&gt;|&quot;Operand Collectors&quot;| RF
+        RF &lt;--&gt;|&quot;LDS / STS / ldmatrix / wgmma&quot;| SMEM
+        RF &lt;--&gt;|&quot;LDG / STG (32B Sectors)&quot;| L1
+        UNIFIED --- SMEM
+        UNIFIED --- L1
+    end
+
+    subgraph L2_TIER[&quot;Shared Device-Wide Crossbar&quot;]
+        L2[&quot;L2 Cache: 50 MB (H100) / 126 MB (B200) (~200 cycles, 128B lines / 32B sectors)&quot;]
+    end
+
+    subgraph HBM_TIER[&quot;3D-Stacked Off-Die Memory (Interposer)&quot;]
+        HBM[&quot;HBM3 / HBM3e Stacks: 80-192 GB (3.35 - 8.0 TB/s, ~400 cycles)&quot;]
+    end
+
+    SMEM &lt;--&gt;|&quot;TMA / cp.async (Bypass L1)&quot;| L2
+    L1 &lt;--&gt;|&quot;32B Sector Misses&quot;| L2
+    L2 &lt;--&gt;|&quot;Memory Controllers (64-bit Pseudo-Channels)&quot;| HBM
+</div>
+<hr />
+<h2>2. Per-Thread Registers &amp; Local Memory Spilling</h2>
+<p>The <strong>Register File (RF)</strong> is the fastest and largest on-chip storage per SM: <strong>$65,536$ 32-bit registers ($256\text{ KB}$)</strong> on Volta, Ampere, Ada, Hopper, and Blackwell, divided evenly across the SM's 4 sub-partitions ($16,384$ registers per sub-partition).</p>
+<h3>Architectural Mechanics</h3>
+<ul><li><strong>Per-Thread Cap:</strong> An individual thread may address at most <strong>255 32-bit registers</strong> (<code>R0..R254</code>, with <code>RZ</code> hardwired to zero). Holding a 64-bit pointer (<code>uint64_t</code>) or <code>double</code> consumes <strong>2 consecutive 32-bit registers</strong> (<code>R4:R5</code>).</li><li><strong>Allocation Granularity:</strong> Registers are not allocated byte-for-byte. On Hopper/Ampere, registers are allocated per warp in multiples of <strong>256 registers</strong> (i.e., multiples of $8$ registers per thread across $32$ threads). Thus, using $33$ registers/thread rounds up to $40$ registers/thread at the warp level!</li><li><strong>Register Bank Conflicts:</strong> Physically, the register file is banked (e.g., 2 or 4 banks of 128-bit/64-bit ports per sub-partition). When an instruction like <code>FFMA R4, R0, R1, R2</code> needs 3 source operands in a single cycle, an <strong>Operand Collector</strong> buffers operands across cycles if multiple source registers sit in the same physical RF bank. The compiler schedules register assignments to minimize RF bank conflicts.</li></ul>
+<h3>Local Memory &amp; Register Spilling</h3>
+<p>When a kernel uses thread-local arrays that cannot be indexed at compile time (dynamic indexing like <code>float acc[8]; acc[i] = ...</code>, where the compiler cannot map <code>acc[i]</code> to a fixed register name) or exceeds the register budget (either $&gt; 255$ registers or capped via <code>__launch_bounds__(maxThreadsPerBlock, minBlocksPerSm)</code> / <code>-maxrregcount=N</code>), the compiler <strong>spills</strong> registers to <strong>Local Memory</strong> (<code>LDL</code> / <code>STL</code> instructions). Because registers are finite on-chip hardware slots, spilling is the GPU equivalent of Python running out of RAM and swapping to disk—except here, "disk" is off-chip HBM.</p>
+<blockquote><strong>Critical Warning:</strong> "Local" Memory is a logical scope, <em>not</em> a fast physical memory! It resides in <strong>off-chip HBM3/HBM3e</strong> (though cached in L1/L2). In a register-heavy FlashAttention or quantized GEMM kernel, accidental register spilling injects thousands of extra <code>STL</code>/<code>LDL</code> bytes into L1/L2/HBM, destroying both arithmetic throughput and memory bandwidth. Always inspect <code>ptxas --verbose</code> (<code>used N registers, M bytes lmem</code>) or Nsight Compute (<code>l1tex__t_sectors_pipe_lsu_mem_local_op_ld.sum</code>).</blockquote>
+<hr />
+<h2>3. Shared Memory (SRAM), L1 Partitioning, and Bank Conflicts</h2>
+<p>Each SM contains a unified on-chip SRAM pool (<strong>192 KB</strong> on A100, <strong>256 KB</strong> on H100 and B200) shared dynamically between <strong>L1 Data Cache</strong> and programmer-managed <strong>Shared Memory (<code>__shared__</code>)</strong>.</p>
+<h3>Unified L1/SMEM Partitioning</h3>
+<p>At kernel launch, CUDA configures the split via <code>cudaFuncSetAttribute(kernel, cudaFuncAttributePreferredSharedMemoryCarveout, carveout_pct)</code>:</p>
+<ul><li>On <strong>H100 (256 KB total)</strong>: Supported Shared Memory allocations per CTA reach up to <strong>228 KB</strong> (the remaining 28 KB serves L1 cache/TMA/reserved metadata). Valid SMEM carveouts include <code>0</code>, <code>8</code>, <code>16</code>, <code>32</code>, <code>64</code>, <code>100</code>, <code>132</code>, <code>164</code>, <code>196</code>, <code>228</code> KB.</li><li>Choosing a larger SMEM tile (e.g., 164 KB for FlashAttention-3 double-buffered $Q/K/V$ tiles) shrinks L1 cache to 92 KB—which is optimal when data reuse is explicitly managed in SRAM rather than relying on hardware L1 caching.</li></ul>
+<h3>32-Bank Architecture &amp; Bank Conflict Math</h3>
+<p>To deliver 128 bytes per cycle to 32 threads simultaneously without building an impossibly expensive 32-port memory cell, Shared Memory is physically organized into <strong>32 independent SRAM banks</strong>, each <strong>4 bytes (32 bits) wide</strong> and capable of servicing one 32-bit read or write per clock cycle (just like 32 separate checkout lanes at a grocery store). Successive 32-bit words map round-robin across the 32 banks:</p>
+<p>$$\text{bank\_id}(\text{byte\_addr}) = \left\lfloor \frac{\text{byte\_addr}}{4} \right\rfloor \bmod 32$$</p>
+<p>Total conflict-free SMEM bandwidth per SM is:</p>
+<p>$$32 \text{ banks} \times 4 \text{ bytes/cycle} = \mathbf{128\text{ bytes/cycle per SM}}$$</p>
+<p>At $1.83\text{ GHz}$ on an H100 (132 SMs), aggregate SMEM bandwidth across the chip exceeds <strong>$30.9\text{ TB/s}$</strong> ($\sim 9.2\times$ higher than HBM3!).</p>
+<h4>Conflict vs. Broadcast vs. Multicast Rules</h4>
+<p>When a warp issues a Shared Memory instruction (<code>LDS</code> / <code>STS</code>):</p>
+<ol><li><strong>Conflict-Free (1 transaction):</strong> Every active thread accesses a <strong>different</strong> bank (e.g., <code>smem[tid]</code> $\to$ thread $i$ hits bank $i$).</li><li><strong>Broadcast (1 transaction, 0 penalty):</strong> Multiple threads read the <strong>exact same 4-byte word</strong> address (e.g., all 32 threads read <code>smem[0]</code>). The bank serves the word once and broadcasts it across the crossbar to all requesting lanes. (A subset of threads reading the same word is a <strong>multicast</strong>, also conflict-free).</li><li><strong>$N$-Way Bank Conflict ($N$ serialized transactions):</strong> Two or more threads access <strong>different 4-byte words</strong> that map to the <strong>same bank</strong> (e.g., <code>smem[tid * 2]</code> where thread $0$ hits <code>word 0 -&gt; bank 0</code> and thread $16$ hits <code>word 32 -&gt; bank 0</code>). Hardware splits the warp request into $N$ conflict-free replay phases, dividing effective SMEM bandwidth by $N$ and increasing <code>stall_short_scoreboard</code>.</li></ol>
+<ul><li><strong>Worst Case (32-way conflict):</strong> Stride of $32$ floats ($128$ bytes): <code>smem[tid * 32]</code>. All $32$ threads hit Bank $0$ at $32$ distinct rows $\to$ <strong>$32\times$ serialization</strong>!</li></ul>
+<h4>Wide Accesses (<code>LDS.64</code> / <code>LDS.128</code>)</h4>
+<p>When threads load 64-bit (<code>float2</code>) or 128-bit (<code>float4</code>) vectors from SMEM, the hardware splits the warp into <strong>two 16-thread phases</strong> (<code>LDS.64</code>) or <strong>four 8-thread phases</strong> (<code>LDS.128</code>), because $16 \times 8\text{ B} = 128\text{ B}$ (full 32-bank width) and $8 \times 16\text{ B} = 128\text{ B}$. A bank conflict occurs only if two threads <em>within the same phase</em> collide on the same bank.</p>
+<h3>Eliminating Bank Conflicts: Padding vs. XOR Swizzling</h3>
+<p>Consider transposing or reading columns of a $32 \times 32$ <code>float</code> tile <code>tile[row][col]</code> in Shared Memory:</p>
+<ul><li><strong>Naive (<code>tile[32][32]</code>):</strong> Row access <code>tile[0][tid]</code> is conflict-free, but column access <code>tile[tid][0]</code> hits <code>word_idx = tid * 32</code> $\to$ <strong>32-way bank conflict</strong>.</li><li><strong>Padding (<code>tile[32][33]</code>):</strong> Adding 1 dummy column shifts row stride to $33$ words. Now <code>tile[tid][0]</code> hits <code>(tid * 33) % 32 = tid</code> $\to$ <strong>0 bank conflicts!</strong> Downside: wastes ~3% SRAM and breaks 128-bit alignment for <code>TMA</code> / <code>cp.async.cg</code>.</li><li><strong>XOR Swizzling (CUTLASS / FlashAttention <code>Swizzle&lt;B, M, S&gt;</code>):</strong> Keeps a clean power-of-2 shape (<code>32 x 32</code> or <code>64 x 64</code> FP16) required by TMA and <code>ldmatrix</code>, and XORs upper row bits into the column bank bits:</li></ul>
+<p>$$\text{phys\_col} = \text{col} \oplus (\text{row} \bmod 8)$$ Every row permutes its bank mapping cleanly, guaranteeing <strong>0 bank conflicts</strong> on both row writes (from HBM/TMA) and column/tile reads (into Tensor Cores) with zero wasted SRAM.</p>
+<hr />
+<h2>4. L2 Cache Persistence &amp; HBM3 / HBM3e Physics</h2>
+<h3>Device-Wide L2 Cache</h3>
+<p>Unlike L1 (private per SM), the <strong>L2 Cache</strong> is coherent and shared across <strong>all SMs</strong> via an on-chip crossbar (split into two partitions on Ampere/Hopper connected by an NVLink-speed internal bridge):</p>
+<ul><li><strong>Capacities:</strong> <strong>40 MB</strong> (A100), <strong>50 MB</strong> (H100/H200), <strong>126 MB</strong> (B200).</li><li><strong>L2 Cache Residency Control (Ampere+):</strong> Using <code>cudaStreamSetAttribute</code> with <code>cudaAccessPolicyWindow</code>, kernels can designate a hot memory region (e.g., a small embedding table, MoE router weights, or active KV prefix pages) as <code>cudaAccessPropertyPersisting</code> (up to ~30 MB on H100), preventing streaming reads of massive weight matrices from evicting hot metadata from L2.</li></ul>
+<h3>HBM3 and HBM3e Architecture</h3>
+<p>High Bandwidth Memory (HBM) achieves terabytes/second by replacing long off-chip PCB traces (GDDR) with <strong>3D-stacked DRAM dies</strong> bonded directly onto a <strong>silicon interposer</strong> right beside the GPU compute die via <strong>TSVs (Through-Silicon Vias)</strong>:</p>
+<table><thead><tr><th>GPU</th><th>Memory Technology</th><th>Active Stacks</th><th>Total Bus Width</th><th>Clock / Pin Speed</th><th>Peak Bandwidth</th><th>Capacity</th></tr></thead><tbody><tr><td><strong>A100 SXM4 (80GB)</strong></td><td>HBM2e</td><td>$5$ stacks</td><td>$5120\text{-bit}$</td><td>$3.2\text{ Gbps/pin}$</td><td><strong>$2.039\text{ TB/s}$</strong></td><td>$80\text{ GB}$</td></tr><tr><td><strong>H100 SXM5</strong></td><td>HBM3</td><td>$5$ stacks</td><td>$5120\text{-bit}$</td><td>$5.24\text{ Gbps/pin}$</td><td><strong>$3.35\text{ TB/s}$</strong></td><td>$80\text{ GB}$</td></tr><tr><td><strong>H200 SXM</strong></td><td>HBM3e</td><td>$6$ stacks</td><td>$6144\text{-bit}$</td><td>$6.25\text{ Gbps/pin}$</td><td><strong>$4.80\text{ TB/s}$</strong></td><td>$141\text{ GB}$</td></tr><tr><td><strong>B200 SXM</strong></td><td>HBM3e</td><td>$8$ stacks</td><td>$8192\text{-bit}$</td><td>$8.00\text{ Gbps/pin}$</td><td><strong>$8.00\text{ TB/s}$</strong></td><td>$192\text{ GB}$</td></tr></tbody></table>
+<p><strong>Peak Bandwidth Formula:</strong></p>
+<p>$$\text{BW}_{\text{peak}} = \frac{\text{Bus Width (bits)}}{8} \times \text{Data Rate (Transfers/sec/pin)}$$</p>
+<p>For H100: $(5120 / 8) \times 5.24 \times 10^9 \approx 3.35\text{ TB/s}$. For B200: $(8192 / 8) \times 8.0 \times 10^9 = 8.192 \approx 8.0\text{ TB/s}$ (effective after protocol/clock calibration).</p>
+<p>Each HBM3 stack exposes a <strong>1024-bit interface</strong> split into <strong>16 independent 64-bit pseudo-channels</strong> (or 32 32-bit pseudo-channels in HBM3). Because DRAM row activation (<code>tRCD</code> + <code>tCAS</code> + <code>tRP</code>) takes tens of nanoseconds ($\sim 100$–$400+$ GPU cycles including crossbar traversal), a single thread waiting on HBM stalls indefinitely. HBM bandwidth is only saturated when thousands of concurrent 32-byte requests keep all $5 \times 16 = 80+$ pseudo-channels continuously pipelined.</p>
+<hr />
+<h2>5. Memory Access Coalescing &amp; 32B / 128B Transactions</h2>
+<p>In PyTorch, you often hear that calling <code>.contiguous()</code> before a kernel or avoiding non-contiguous <code>.transpose()</code> views makes operations dramatically faster. The physical reason is <strong>memory coalescing</strong>.</p>
+<p>When a warp of 32 threads executes a global memory load (<code>LDG</code>) or store (<code>STG</code>), the Load/Store Unit (LSU) inside the SM inspects all 32 per-thread addresses and <strong>coalesces</strong> (merges) them into the minimum number of hardware memory transactions. If 32 threads read 32 adjacent 4-byte floats (<code>x[0]</code> through <code>x[31]</code>), the hardware fetches a single 128-byte chunk in one trip. If those 32 threads read elements spaced far apart (e.g., down a column of a row-major tensor), the hardware must issue 32 separate memory fetches, wasting most of the bytes transferred on each trip.</p>
+<h3>128-Byte Cache Lines vs. 32-Byte Sectors</h3>
+<p>Modern NVIDIA GPUs (Volta through Blackwell) organize L1 and L2 caches with <strong>128-byte cache lines</strong> subdivided into <strong>four 32-byte sectors</strong>:</p>
+<ul><li><strong>L1 Cache Behavior:</strong> Tag allocation is 128 bytes, <strong>sector fetch is 32 bytes</strong>. On an L1 miss (or non-caching <code>.cg</code> load bypassing L1), the SM requests only the specific <strong>32-byte sectors</strong> touched by the warp from L2/HBM! (Legacy Kepler/Maxwell fetched full 128B lines even on sparse misses; Volta+ uses 32B sectors).</li><li><strong>DRAM / L2 Burst Granularity:</strong> HBM3 controllers service <strong>32-byte</strong> sectors (matching a 64-bit pseudo-channel burst of 4 beats $\times$ 8 bytes = 32 bytes).</li></ul>
+<h3>Quantitative Coalescing Scenarios (32-bit <code>float</code> Load = 4 Bytes/Thread = 128 Bytes/Warp)</h3>
+<ol><li><strong>Case A — Aligned Unit-Stride (Optimal Coalescing):</strong></li></ol>
+<p><code>val = A[tid]</code> where <code>A</code> is 128-byte aligned (<code>addr = base + 4 * tid</code>).</p>
+<ul><li>Addresses span <code>[base, base + 127]</code>: <strong>1 cache line (4 contiguous 32B sectors)</strong>.</li><li>Bytes transferred from L2/HBM: <strong>$128\text{ B}$</strong>. Useful bytes: <strong>$128\text{ B}$</strong>.</li><li><strong>Bus Efficiency: $100\%$</strong> ($1$ coalesced transaction).</li></ul>
+<ol><li><strong>Case B — Unaligned Unit-Stride:</strong></li></ol>
+<p><code>val = A[tid + 1]</code> where <code>A</code> is 128-byte aligned (<code>addr = base + 4 + 4 * tid</code>).</p>
+<ul><li>Addresses span <code>[base + 4, base + 131]</code>: crosses a 128B boundary into the first 4 bytes of the 5th sector!</li><li>Sectors fetched: <strong>$5 \times 32\text{ B} = 160\text{ B}$</strong> transferred for $128\text{ B}$ useful data.</li><li><strong>Bus Efficiency: $128 / 160 = 80\%$</strong>.</li></ul>
+<ol><li><strong>Case C — Strided Access (<code>stride = 32</code> floats = 128B):</strong></li></ol>
+<p>Reading a column of a row-major <code>[N, 32]</code> matrix: <code>val = M[tid * 32]</code>.</p>
+<ul><li>Thread $0$ reads <code>base + 0</code>; Thread $1$ reads <code>base + 128</code>; ... Thread $31$ reads <code>base + 3968</code>.</li><li>Every thread hits a <strong>distinct 32-byte sector</strong>!</li><li>Sectors fetched: <strong>$32 \times 32\text{ B} = 1024\text{ B}$</strong> transferred for only $128\text{ B}$ useful data.</li><li><strong>Bus Efficiency: $128 / 1024 = 12.5\%$</strong> (<strong>$8\times$ HBM bandwidth wasted!</strong>).</li></ul>
+<ol><li><strong>Case D — Vectorized Coalesced Loads (<code>float4</code> / <code>LDG.E.128</code>):</strong></li></ol>
+<p>Each thread loads $16\text{ B}$ (<code>float4</code>): $32 \times 16\text{ B} = 512\text{ B}$ per warp = <strong>16 contiguous 32B sectors</strong> (4 cache lines).</p>
+<ul><li>Bus efficiency remains <strong>$100\%$</strong>, while instruction fetch/issue count and LSU queue pressure drop by <strong>$4\times$</strong>—vital in memory-bound RMSNorm, RoPE, and quantized dequantization kernels.</li></ul>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Warp as &quot;Warp (32 Threads)&quot;
+    participant LSU as &quot;SM Load/Store Unit + L1&quot;
+    participant L2 as &quot;L2 Cache &amp; HBM3 (32B Sectors)&quot;
+    participant SMEM as &quot;Shared Memory (32 Banks x 4B)&quot;
+
+    Note over Warp,L2: Scenario 1: Coalesced Unit-Stride Global Load (float A[tid])
+    Warp-&gt;&gt;LSU: LDG.E.32 for addr = base + 4*tid (128B aligned)
+    LSU-&gt;&gt;LSU: Coalesce 32 addresses into 1 line (4 x 32B sectors)
+    LSU-&gt;&gt;L2: Request 4 Sectors (128B total)
+    L2--&gt;&gt;LSU: Return 128B (100 pct Bus Efficiency)
+    LSU--&gt;&gt;Warp: Write 32 registers
+
+    Note over Warp,L2: Scenario 2: Strided Global Load (float M[tid * 32])
+    Warp-&gt;&gt;LSU: LDG.E.32 for stride = 128B per thread
+    LSU-&gt;&gt;LSU: Coalescing fails - 32 disjoint 32B sectors
+    LSU-&gt;&gt;L2: Issue 32 separate 32B Sector Requests (1024B total)
+    L2--&gt;&gt;LSU: Return 1024B for 128B useful data (12.5 pct Efficiency)
+    LSU--&gt;&gt;Warp: Write 32 registers (8x HBM bandwidth wasted)
+
+    Note over Warp,SMEM: Scenario 3: Shared Memory 2-Way Bank Conflict (smem[tid * 2])
+    Warp-&gt;&gt;SMEM: LDS.32 addr = tid * 8 bytes (bank = (tid * 2) mod 32)
+    Note over SMEM: Thread 0 &amp; Thread 16 both collide on Bank 0 (different rows)
+    SMEM--&gt;&gt;Warp: Replay Phase 1 (Threads 0..15 served, 16..31 stalled)
+    SMEM--&gt;&gt;Warp: Replay Phase 2 (Threads 16..31 served, 2x latency)
+</div>
+<hr />
+<h2>6. Direct Impact on LLM Inference</h2>
+<ul><li><strong>KV Cache Layout &amp; Coalescing:</strong> In PyTorch, a tensor's shape and dimension ordering (<code>[num_blocks, num_heads, head_dim, block_size]</code> vs. <code>[num_blocks, num_heads, block_size, head_dim]</code>) dictate which elements are physically adjacent in HBM. Putting <code>head_dim = 128</code> as the innermost (stride-1) dimension ensures that when a warp of 32 threads loads a token's key/value vector, all 32 threads read contiguous addresses in a single coalesced 128-byte/256-byte transaction. Putting <code>block_size</code> innermost instead forces threads reading across <code>head_dim</code> to stride over <code>block_size</code> elements, turning one coalesced read into a strided scatter that throws away $87.5\%$ of HBM3e bandwidth.</li><li><strong>PagedAttention / FlashAttention:</strong> Standard PyTorch attention (<code>softmax(Q @ K.T) @ V</code>) materializes the $O(N^2)$ attention score matrix $S = QK^T$ in HBM, requiring huge memory writes and reads. FlashAttention avoids writing $S$ to HBM at all—tiling $Q, K, V$ into <strong>Shared Memory</strong> and keeping running softmax accumulators in <strong>Registers</strong>, cutting HBM traffic by $5\times$–$20\times$ and shifting attention from HBM-bound to Tensor-Core-bound.</li></ul>
+<hr />
+<p><a href="./README.html">Stage 2 Index</a> | <a href="../../syllabus.html">Complete Syllabus</a> | Previous: <a href="./01-cuda-execution-hierarchy.html">01 — CUDA Execution Hierarchy</a> | Next: <a href="./03-compute-units-cuda-vs-tensor-cores.html">03 — Compute Units: CUDA Cores vs. Tensor Cores</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>
