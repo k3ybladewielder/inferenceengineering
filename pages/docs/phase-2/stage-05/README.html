@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stage 5: KV Cache &amp; Memory Hierarchies — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>Stage 5: KV Cache &amp; Memory Hierarchies</h1>
+<p><a href="../../README.html">Inference Engineering Docs</a> · <a href="../../syllabus.html">Complete Syllabus</a> · <strong>Stage 5</strong></p>
+<hr />
+<h2>Overview</h2>
+<p>In modern autoregressive Large Language Model (LLM) serving, the Key-Value (KV) cache is simultaneously the primary enabler of $O(1)$ per-step token generation and the dominant consumer of GPU High-Bandwidth Memory (HBM). As context windows scale from $8\text{K}$ to $128\text{K}$–$1\text{M}$ tokens and multi-turn agentic workflows repeatedly share massive system prompts, tool definitions, and retrieval corpora, naive per-request KV allocation collapses under two failure modes:</p>
+<ol><li><strong>Redundant Prefill Compute:</strong> Recomputing identical KV projections for shared prompt prefixes wastes Tensor Core FLOPs and inflates Time-to-First-Token (TTFT).</li><li><strong>VRAM Capacity &amp; Interference Bottlenecks:</strong> Unbounded KV state exhausts GPU HBM, caps maximum concurrency ($B_{\max}$), and forces long prefills to stall active decode iterations—spiking Inter-Token Latency (ITL).</li></ol>
+<p>Stage 5 dissects the five architectural pillars that transform the KV cache from a flat, ephemeral GPU buffer into a <strong>content-addressed, compressed, scheduled, and tiered memory hierarchy</strong>.</p>
+<h2>Stage 5 Curriculum Index</h2>
+<table><thead><tr><th>#</th><th>Topic</th><th>Core Systems Mechanics</th></tr></thead><tbody><tr><td>01</td><td><a href="./01-context-reuse-prefix-caching.html"><strong>Context Reuse: Prefix Caching</strong></a></td><td>Block-hash Automatic Prefix Caching (vLLM chained XXH3/SHA-256 hashing) vs. dynamic compressed prefix trees (SGLang RadixAttention), longest-prefix matching, cache-aware scheduling, and TTFT collapse.</td></tr><tr><td>02</td><td><a href="./02-hybrid-scheduling-chunked-prefill.html"><strong>Hybrid Scheduling: Chunked Prefill</strong></a></td><td>Prefill-decode interference, token-budget batching (<code>max_num_batched_tokens</code>), roofline saturation of Tensor Cores during decode, ITL tail-latency bounding, and varlen/paged attention over partial KV prefixes.</td></tr><tr><td>03</td><td><a href="./03-state-compression-kv-quantization.html"><strong>State Compression: KV Cache Quantization</strong></a></td><td>Dynamic/static quantization (FP8 E4M3, INT8, INT4), scaling granularities, Key channel-wise outliers (pre-RoPE vs. post-RoPE) vs. Value token-wise variance, asymmetric KIVI-style layouts, and fused dequantization kernels.</td></tr><tr><td>04</td><td><a href="./04-offloading-hierarchy.html"><strong>Offloading Hierarchy: VRAM → RAM → NVMe</strong></a></td><td>PCIe vs. HBM bandwidth physics, pinned host memory, dual-stream <code>cudaMemcpyAsync</code> + <code>cudaEvent</code> overlap, GPUDirect Storage (<code>cuFile</code>), Linux <code>io_uring</code>, <code>O_DIRECT</code>, and asynchronous prefetching.</td></tr><tr><td>05</td><td><a href="./05-management-policies-eviction.html"><strong>Management Policies &amp; Eviction</strong></a></td><td>Reference-counted block pinning, LRU/LFU vs. cost- and depth-aware eviction, admission filters, watermark hysteresis, and preventing multi-tier cache thrashing and NVMe write amplification.</td></tr></tbody></table>
+<hr />
+<h2>How These Mechanisms Compose in a Production Serving Engine</h2>
+<div class="mermaid">
+flowchart LR
+    Req[&quot;Incoming Request (Tokens + Session ID)&quot;] --&gt; Match[&quot;1. Prefix Matcher (APC Hash Table / RadixTree)&quot;]
+    Match --&gt;|&quot;Prefix Hit (Partial/Full)&quot;| Pin[&quot;2. Pin Hit Blocks (ref_count++)&quot;]
+    Match --&gt;|&quot;Cache Miss (Delta Suffix)&quot;| Sched[&quot;3. Chunked Prefill Scheduler (Token Budget)&quot;]
+    Pin --&gt; TierCheck{&quot;KV Block Residency?&quot;}
+    TierCheck --&gt;|&quot;VRAM (HBM)&quot;| Attn[&quot;5. Fused Paged Attention + Dequantize&quot;]
+    TierCheck --&gt;|&quot;Pinned RAM / NVMe&quot;| Prefetch[&quot;4. Async Prefetch (Copy Stream / GDS / io_uring)&quot;]
+    Prefetch --&gt; Attn
+    Sched --&gt; Attn
+    Attn --&gt; WriteKV[&quot;6. Quantize-on-Write (FP8 / INT4 KIVI)&quot;]
+    WriteKV --&gt; Evict[&quot;7. Tiered Eviction &amp; Admission Manager&quot;]
+</div>
+<hr />
+<h2>Navigation</h2>
+<ul><li><strong>Up:</strong> <a href="../../README.html">Main Documentation Index</a> | <a href="../../syllabus.html">Complete Syllabus</a></li><li><strong>Previous Stage:</strong> <a href="../stage-04/README.html">← Stage 4: Serving Engines &amp; Constrained Decoding</a></li><li><strong>Start Reading:</strong> <a href="./01-context-reuse-prefix-caching.html">01 — Context Reuse: Prefix Caching</a></li><li><strong>Next Stage:</strong> <a href="../stage-06/README.html">Stage 6: Quantization &amp; Compression at Scale →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

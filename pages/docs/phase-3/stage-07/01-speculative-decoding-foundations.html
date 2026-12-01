@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01. Speculative Decoding Foundations — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>01. Speculative Decoding Foundations</h1>
+<p><a href="./README.html">Stage 7 Index</a> | <a href="./02-drafting-architectures.html">Next: Drafting Architectures</a> | <a href="../../syllabus.html">Complete Syllabus</a></p>
+<p>Generating text one word-piece at a time leaves modern AI chips mostly idle waiting on memory, rather than doing math. This guide explains how a fast "guessing" step paired with a single parallel "checking" step speeds up generation without changing the output's exact mathematical behavior.</p>
+<hr />
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Before diving into equations and algorithms, here is every term, hardware concept, and mathematical primitive used in this document, ordered from foundational building blocks to speculative decoding specifics:</p>
+<ul><li><strong>Token &amp; Vocabulary ($\mathcal{V}$):</strong> A <strong>token</strong> is a small unit of text (a word, subword, or punctuation mark) processed by a language model. The <strong>vocabulary</strong> $\mathcal{V}$ is the fixed, finite dictionary of all possible tokens the model recognizes.</li><li><strong>Large Language Model (LLM) &amp; Transformer Layers ($L$):</strong> A neural network trained to predict the next token in a sequence, built as a stack of $L$ sequential processing blocks called <strong>Transformer layers</strong>.</li><li><strong>Parameters &amp; Model Weights ($W$):</strong> The learned numerical values inside a neural network (e.g., 70B = 70 billion numbers) that govern how input tokens are transformed into predictions.</li><li><strong>Floating-Point Formats (FP32, FP16, BF16):</strong> Standard ways of representing decimal numbers in computer memory. <strong>FP32</strong> (32-bit, 4 bytes per number) offers high numerical precision. <strong>FP16</strong> (16-bit, 2 bytes) and <strong>BF16</strong> (Brain Float 16, 2 bytes) use half the memory and execute faster on AI chips, though with lower precision.</li><li><strong>GPU, High-Bandwidth Memory (HBM / HBM3), &amp; Bandwidth:</strong> A <strong>GPU</strong> (Graphics Processing Unit) is a chip built for massively parallel math (such as NVIDIA's H100 SXM5). <strong>HBM</strong> (e.g., HBM3) is ultra-fast memory stacked directly next to the GPU processor; <strong>bandwidth</strong> (measured in TB/s, terabytes per second) is the maximum rate at which data can travel from HBM into the compute cores.</li><li><strong>FLOPs &amp; Tensor Cores (TFLOP/s):</strong> A <strong>FLOP</strong> (Floating-Point Operation) is one arithmetic calculation (e.g., one multiplication or addition). <strong>Tensor Cores</strong> are specialized hardware circuits on modern GPUs that execute thousands of matrix operations simultaneously, measured in <strong>TFLOP/s</strong> (trillions of FLOPs per second).</li><li><strong>Batch Size ($B$) &amp; Activations:</strong> <strong>Batch size</strong> $B$ is the number of independent user requests processed together in a single GPU pass. <strong>Activations</strong> are the temporary intermediate vectors computed for each token as it passes through the model's layers.</li><li><strong>GEMV vs. GEMM:</strong> <strong>GEMV</strong> (General Matrix-Vector Multiplication) multiplies a 2D weight matrix by a single 1D vector (happens when processing 1 token per request). <strong>GEMM</strong> (General Matrix-Matrix Multiplication) multiplies two 2D matrices together (happens when processing multiple tokens in parallel).</li><li><strong>Arithmetic Intensity ($I$), Roofline Model, &amp; Ridge Point ($I_{\text{ridge}}$):</strong> <strong>Arithmetic intensity</strong> is the number of math operations performed per byte of data fetched from memory ($\text{FLOPs/byte}$). The <strong>Roofline model</strong> is an analytical framework showing whether an operation is <strong>memory-bandwidth-bound</strong> (cores sit idle waiting for HBM data) or <strong>compute-bound</strong> (limited by peak Tensor Core speed). The <strong>ridge point</strong> ($I_{\text{ridge}}$) is the exact arithmetic intensity where memory bandwidth and compute capacity balance.</li><li><strong>Autoregressive Decoding (Decode) &amp; Wall-Clock Latency:</strong> <strong>Autoregressive decoding</strong> generates text one token at a time: each newly produced token is appended to the input to predict the next token. <strong>Wall-clock latency</strong> is the actual elapsed real-world time required to complete an operation.</li><li><strong>Logits, Softmax, &amp; Probability Distribution ($p(x)$):</strong> <strong>Logits</strong> are the raw, unnormalized scores a model outputs for every token in $\mathcal{V}$. The <strong>softmax</strong> function converts logits into a valid <strong>probability distribution</strong> (values between $0$ and $1$ that sum to $1$).</li><li><strong>KV Cache, Causal Attention Mask, FlashAttention, &amp; PagedAttention:</strong> In Transformer attention, each token produces Key ($K$) and Value ($V$) vectors. The <strong>KV cache</strong> stores past $K$ and $V$ vectors in GPU memory so they are not recomputed on every step. A <strong>causal attention mask</strong> prevents a token from attending to future tokens. <strong>FlashAttention</strong> and <strong>PagedAttention</strong> are GPU attention algorithms that tile math for speed and manage KV cache memory in fixed-size blocks (pages), enabling clean rollback when draft tokens are discarded.</li><li><strong>Greedy Decoding vs. Stochastic Sampling (Temperature $T$, Top-$k$, Top-$p$):</strong> <strong>Greedy decoding</strong> ($T = 0$) deterministically selects the single highest-probability token ($\arg\max$). <strong>Stochastic sampling</strong> randomly draws a token from the probability distribution, optionally reshaped by <strong>temperature</strong> $T$ (controls randomness), <strong>top-$k$</strong> (keeps only the $k$ most probable tokens), <strong>top-$p$ / nucleus sampling</strong> (keeps the smallest set of top tokens whose probabilities sum to $p$), or grammar masks.</li><li><strong>Speculative Decoding, Draft Model ($M_q$), Target Model ($M_p$), &amp; Speculation Length ($\gamma$):</strong> <strong>Speculative decoding</strong> uses a fast, small <strong>draft model</strong> ($M_q$) to propose $\gamma$ (<strong>speculation length</strong>) candidate future tokens, then runs the large <strong>target model</strong> ($M_p$) once in parallel over all $\gamma + 1$ positions—converting $\gamma$ slow GEMVs into 1 fast GEMM without changing the final output distribution.</li><li><strong>Modified Rejection Sampling, Acceptance Rate ($\alpha$), Residual Distribution, &amp; Bonus Token:</strong> <strong>Modified rejection sampling</strong> accepts each draft token $x_i$ with probability $\min(1, p_i(x_i)/q_i(x_i))$. On rejection, all later draft tokens and their KV cache entries are discarded, and a replacement token is drawn from the <strong>residual distribution</strong> $\text{norm}(\max(0, p_i - q_i))$. If all $\gamma$ draft tokens are accepted, the target pass yields a free <strong>bonus token</strong> from $p_{\gamma+1}$. The <strong>acceptance rate</strong> ($\alpha$) is the average probability that a draft step is accepted.</li><li><strong>Total Variation Distance ($\text{TV}(p, q)$), Bernoulli Trials, &amp; Geometric Series:</strong> <strong>Total Variation Distance</strong> ($\frac{1}{2}\sum_y |p(y) - q(y)|$) measures the divergence between two probability distributions $p$ and $q$. Treating step acceptances as independent <strong>i.i.d. Bernoulli($\alpha$) trials</strong> (independent coin flips with success probability $\alpha$) yields a <strong>truncated geometric series</strong> for expected tokens per round.</li><li><strong>Draft-to-Target Cost Ratio ($c$) &amp; Concurrency / Throughput:</strong> $c = T_{\text{draft}}(1) / T_{\text{target}}(1)$ is the wall-clock time of one draft step divided by one target step. <strong>Concurrency</strong> is the number of simultaneous requests (higher batch size $B$), and <strong>throughput</strong> is total tokens generated per second across all requests.</li></ul>
+<hr />
+<h2>1. The Memory-Bound Decode Bottleneck and Parallel Verification</h2>
+<h3>1.1 Why Autoregressive Decode Underutilizes Silicon</h3>
+<p>During autoregressive generation with batch size $B = 1$ (or small $B$), generating a single token requires executing a full forward pass across all $L$ Transformer layers for $1$ query vector per sequence. In PyTorch terms, every <code>nn.Linear(d_in, d_out)</code> layer multiplies an activation tensor of shape <code>[1, d_in]</code> by a weight matrix $W$ of shape <code>[d_in, d_out]</code>. Mathematically and physically, this is a <strong>matrix-vector multiplication (GEMV)</strong> rather than a matrix-matrix multiplication (GEMM).</p>
+<p>Why is a GEMV so slow on a modern GPU? A GPU's Tensor Cores can perform hundreds of trillions of multiply-adds per second, but only if the numbers are already sitting in fast on-chip registers. Before any math can happen, the GPU must stream the entire weight matrix $W$ from <strong>HBM</strong> (the GPU's main off-chip memory) across the memory bus. At $B = 1$, each weight number read from HBM is used for only <strong>one</strong> multiply-add before being discarded.</p>
+<p>Consider an H100 SXM5 GPU serving a dense 70B parameter model in BF16 ($2\text{ bytes/param}$, totaling $140\text{ GB}$ of weights):</p>
+<ul><li><strong>H100 Peak BF16 Tensor Core Compute:</strong> $989\text{ TFLOP/s}$ ($9.89 \times 10^{14}\text{ FLOP/s}$)</li><li><strong>H100 Peak HBM3 Bandwidth:</strong> $3.35\text{ TB/s}$ ($3.35 \times 10^{12}\text{ bytes/s}$)</li><li><strong>Hardware Ridge Point:</strong></li></ul>
+<p>$$I_{\text{ridge}} = \frac{989 \times 10^{12}\text{ FLOP/s}}{3.35 \times 10^{12}\text{ bytes/s}} \approx 295.2\text{ FLOPs/byte}$$</p>
+<p>For a single linear layer at batch size $B$:</p>
+<ul><li><strong>Bytes moved from HBM (assuming $W$ dominates activations):</strong> $2 \cdot d_{\text{in}} \cdot d_{\text{out}}\text{ bytes}$</li><li><strong>FLOPs executed:</strong> $2 \cdot B \cdot d_{\text{in}} \cdot d_{\text{out}}\text{ FLOPs}$</li><li><strong>Arithmetic Intensity ($I$):</strong></li></ul>
+<p>$$I(B) = \frac{2 \cdot B \cdot d_{\text{in}} \cdot d_{\text{out}}}{2 \cdot d_{\text{in}} \cdot d_{\text{out}}} = B\text{ FLOPs/byte}$$</p>
+<p>At $B = 1$, $I(1) = 1\text{ FLOP/byte}$, which is <strong>295x below</strong> the H100 ridge point. More than <strong>99.6% of the Tensor Core compute capacity sits completely idle</strong> waiting on HBM weight fetches. Even at $B = 16$, $I(16) = 16\text{ FLOPs/byte}$, remaining deeply memory-bandwidth-bound.</p>
+<h3>1.2 Turning $K$ Serial GEMVs into 1 Parallel Verification Pass</h3>
+<p>The core insight of <strong>Speculative Decoding</strong> (Leviathan et al., 2023; Chen et al., 2023) is that <strong>verifying</strong> $K = \gamma + 1$ tokens in parallel has nearly the <strong>exact same wall-clock latency</strong> as <strong>generating</strong> $1$ token, provided $B \cdot (\gamma + 1) \ll I_{\text{ridge}}$.</p>
+<p>Suppose a fast mechanism (the <strong>draft</strong> model $M_q$) proposes $\gamma$ candidate future tokens $x_1, x_2, \dots, x_\gamma$ given prefix $x_{\le 0}$. Instead of calling the heavy <strong>target</strong> model $M_p$ $\gamma$ times serially, we concatenate the last accepted token $x_0$ and the $\gamma$ draft tokens into a single input sequence of length $\gamma + 1$: $$[x_0, x_1, x_2, \dots, x_\gamma]$$</p>
+<p>If you have trained Transformers in PyTorch, this is identical to <strong>teacher-forced training</strong>: instead of feeding one token at a time, you pass a mini-sequence of $\gamma + 1$ tokens in a single <code>model(tokens)</code> call and apply a <strong>causal attention mask</strong> (a lower-triangular mask) so that position $i$ can attend to all historical tokens in the KV cache $x_{&lt;0}$ plus candidate tokens $x_0 \dots x_i$, but never to future candidate tokens $x_{i+1} \dots x_\gamma$:</p>
+<ol><li>The target model reads its weights $W$ from HBM <strong>once</strong> (not $\gamma + 1$ times) and reuses those loaded weights across all $\gamma + 1$ token vectors in on-chip registers.</li><li>All $\gamma + 1$ token representations travel through the layers together as a small 2D matrix of shape <code>[B * (gamma + 1), d_model]</code>, turning GEMVs into a small GEMM.</li><li>In a single forward pass, the target model produces $\gamma + 1$ logit vectors and probability distributions simultaneously:</li></ol>
+<p>$$p_1(\cdot) = P_{M_p}(\cdot \mid x_{\le 0}), \quad p_2(\cdot) = P_{M_p}(\cdot \mid x_{\le 0}, x_1), \quad \dots, \quad p_{\gamma+1}(\cdot) = P_{M_p}(\cdot \mid x_{\le 0}, x_1, \dots, x_\gamma)$$</p>
+<p>Because the HBM weight traffic is invariant ($W$ is loaded once) and the extra activation GEMM compute is absorbed by otherwise-idle Tensor Cores, the target verification pass time $T_{\text{verify}}(\gamma + 1)$ satisfies: $$T_{\text{verify}}(\gamma + 1) \approx T_{\text{target}}(1) \quad \text{for } B(\gamma + 1) \lesssim 64\text{--}128$$</p>
+<blockquote>[!NOTE]<br /><strong>Why Verification Time Is Not Strictly Constant:</strong> Two components scale linearly with $\gamma + 1$: (1) <strong>KV cache reads</strong> inside attention (minimal impact for $\gamma \le 8$ when context length $S \gg \gamma$, since the same historical KV cache is read once per head and reused across the $\gamma + 1$ queries via FlashAttention/PagedAttention tiling), and (2) <strong>GEMM FLOPs</strong>, which eventually hit the Roofline ridge point when $B(\gamma + 1)$ grows large.</blockquote>
+<hr />
+<h2>2. Modified Rejection Sampling Algorithm</h2>
+<h3>2.1 Why Greedy Verification Fails for Stochastic Sampling</h3>
+<p>If decoding is strictly <strong>greedy</strong> ($T = 0$), verification is trivial: accept the longest prefix where $x_i = \arg\max p_i(\cdot)$, and replace the first mismatch with $\arg\max p_i(\cdot)$.</p>
+<p>However, production LLM inference frequently uses <strong>stochastic sampling</strong> (temperature $T &gt; 0$, top-$k$, top-$p$ / nucleus sampling). Requiring exact token equality $x_i = \text{sample}(p_i)$ would reject valid high-probability tokens and collapse throughput, while naively accepting draft tokens whenever $q(x) &gt; 0$ would corrupt the target distribution $p(x)$ into $q(x)$.</p>
+<p>Speculative decoding solves this via <strong>modified rejection sampling</strong> (also known as speculative sampling), which guarantees <strong>exact, lossless preservation</strong> of the target distribution $p(x)$ for every token position.</p>
+<p>The intuition is straightforward:</p>
+<ul><li>Whenever the draft model <strong>under-predicts</strong> a token ($q(x) &lt; p(x)$), we should <strong>always accept</strong> it if proposed ($\min(1, p(x)/q(x)) = 1$), and make up the missing probability mass $p(x) - q(x)$ later when another token gets rejected.</li><li>Whenever the draft model <strong>over-predicts</strong> a token ($q(x) &gt; p(x)$), we should <strong>sometimes reject</strong> it—accepting only a fraction $p(x)/q(x)$ of the time—so that the total probability of emitting $x$ equals $q(x) \cdot (p(x)/q(x)) = p(x)$ and never exceeds $p(x)$.</li><li>Whenever a rejection happens, we resample a replacement token from the <strong>residual distribution</strong> $\text{norm}(\max(0, p - q))$, which puts probability mass <em>exclusively</em> on the tokens that the draft model under-predicted. The intuition is simple:</li><li>If the target model likes the proposed token $x_i$ <strong>at least as much</strong> as the draft model ($p_i(x_i) \ge q_i(x_i)$), we always accept $x_i$ (acceptance probability $1$).</li><li>If the draft model was <strong>overconfident</strong> on $x_i$ ($q_i(x_i) &gt; p_i(x_i)$), we accept $x_i$ only with probability $p_i(x_i) / q_i(x_i)$ to trim back the draft's over-sampling, and whenever we reject, we draw a replacement from the <strong>residual distribution</strong>—which shifts probability mass onto the tokens where the target model was <em>under-represented</em> ($p_i(x) &gt; q_i(x)$).</li></ul>
+<h3>2.2 Step-by-Step Algorithm</h3>
+<p>Given current prefix $c$, draft sequence $(x_1, \dots, x_\gamma)$ generated autoregressively with draft distributions $q_1, \dots, q_\gamma$, and parallel target distributions $p_1, \dots, p_{\gamma+1}$:</p>
+<p>For step $i = 1, \dots, \gamma$:</p>
+<ol><li><strong>Compute acceptance ratio:</strong> Let $p_i(x_i)$ and $q_i(x_i)$ be the target and draft probabilities assigned to proposed token $x_i$ over vocabulary $\mathcal{V}$.</li><li><strong>Draw uniform sample:</strong> Sample $r_i \sim \text{Uniform}(0, 1)$.</li><li><strong>Accept or Reject:</strong></li></ol>
+<ul><li><strong>If $r_i \le \min\left(1, \frac{p_i(x_i)}{q_i(x_i)}\right)$:</strong> <strong>Accept</strong> $x_i$. Append $x_i$ to the output and proceed to $i + 1$.</li><li><strong>Else ($r_i &gt; \frac{p_i(x_i)}{q_i(x_i)}$):</strong> <strong>Reject</strong> $x_i$ (and discard all subsequent draft tokens $x_{i+1}, \dots, x_\gamma$ as well as their uncommitted target KV cache entries).</li><li>Construct the <strong>residual distribution</strong> $p'_i(x)$ over $\mathcal{V}$:</li></ul>
+<p>$$p'_i(x) = \text{norm}\left(\max\big(0,\, p_i(x) - q_i(x)\big)\right) = \frac{\max\big(0,\, p_i(x) - q_i(x)\big)}{\sum_{y \in \mathcal{V}} \max\big(0,\, p_i(y) - q_i(y)\big)}$$</p>
+<ul><li>Resample a replacement token $x'_i \sim p'_i(\cdot)$, append $x'_i$, and <strong>terminate</strong> verification for this round.</li></ul>
+<ol><li><strong>All $\gamma$ tokens accepted (Bonus Token):</strong></li></ol>
+<ul><li>If all $x_1, \dots, x_\gamma$ are accepted, the target model has <em>already</em> computed $p_{\gamma+1}(\cdot) = P_{M_p}(\cdot \mid c, x_1, \dots, x_\gamma)$ in the same verification pass!</li><li>Sample a <strong>bonus token</strong> $x_{\gamma+1} \sim p_{\gamma+1}(\cdot)$ directly, yielding $\gamma + 1$ accepted tokens in a single round.</li></ul>
+<h3>2.3 Exact Reference Implementation</h3>
+<pre><code>import torch
+import torch.nn.functional as F
+
+def speculative_verify_step(
+    draft_tokens: torch.Tensor,   # [gamma], int64
+    draft_probs: torch.Tensor,    # [gamma, V], float32 (after temp/top-k/top-p)
+    target_probs: torch.Tensor,   # [gamma + 1, V], float32 (after same transforms)
+) -&gt; tuple[list[int], int]:
+    &quot;&quot;&quot;
+    Executes lossless modified rejection sampling for one batch element.
+    Returns (accepted_tokens, num_draft_accepted).
+    &quot;&quot;&quot;
+    gamma = draft_tokens.shape[0]
+    accepted: list[int] = []
+    num_draft_accepted = 0
+
+    for i in range(gamma):
+        tok = int(draft_tokens[i].item())
+        p_x = target_probs[i, tok].item()
+        q_x = draft_probs[i, tok].item()
+
+        # Acceptance probability: min(1, p(x)/q(x)); safe if q_x == 0
+        accept_prob = 1.0 if q_x == 0.0 else min(1.0, p_x / q_x)
+        r = torch.rand((), device=target_probs.device).item()
+
+        if r &lt;= accept_prob:
+            accepted.append(tok)
+            num_draft_accepted += 1
+        else:
+            # Residual distribution: norm(max(0, p - q))
+            residual = torch.clamp(target_probs[i] - draft_probs[i], min=0.0)
+            res_sum = residual.sum()
+            if res_sum &gt; 0.0:
+                residual = residual / res_sum
+                resampled = int(torch.multinomial(residual, num_samples=1).item())
+            else:
+                # Numerical fallback when p == q everywhere under fp rounding
+                resampled = int(torch.multinomial(target_probs[i], num_samples=1).item())
+            accepted.append(resampled)
+            return accepted, num_draft_accepted
+
+    # All gamma tokens accepted -&gt; sample free (gamma + 1)-th bonus token
+    bonus_tok = int(torch.multinomial(target_probs[gamma], num_samples=1).item())
+    accepted.append(bonus_tok)
+    return accepted, num_draft_accepted</code></pre>
+<h3>2.4 Critical Nuances &amp; Edge Cases</h3>
+<ol><li><strong>Logit Processing Symmetry:</strong> If temperature $T$, <code>top_k</code>, <code>top_p</code>, or grammar masks are applied to $M_p$, the <strong>exact transformed target distribution</strong> $p_i(x)$ must be used in rejection sampling. Applying temperature/top-$p$ to $q_i(x)$ as well increases alignment (higher $\alpha$) without ever compromising exactness—because exactness depends <em>only</em> on $p_i(x)$ being the desired target distribution.</li><li><strong>Numerical Stability ($q_i(x) = 0$):</strong> If $x_i$ was genuinely sampled from $q_i$, then $q_i(x_i) &gt; 0$. However, in FP16/BF16 arithmetic or after top-$p$ truncation bugs, $q_i(x_i)$ can underflow to $0$. Always compute probabilities and <code>residual = max(0, p - q)</code> in <strong>FP32</strong>.</li><li><strong>Guaranteed Forward Progress:</strong> Every round emits <strong>at least 1 token</strong> (even if $x_1$ is rejected immediately, $x'_1$ is resampled from $p'_1$ and emitted) and <strong>at most $\gamma + 1$ tokens</strong>.</li><li><strong>KV Cache Rollback:</strong> During verification of $[x_0, x_1, \dots, x_\gamma]$, the target model writes KV entries for positions $\text{pos}_0, \text{pos}_0 + 1, \dots, \text{pos}_0 + \gamma$. Think of the KV cache as a pre-allocated PyTorch buffer <code>k_cache[:, :max_len, :]</code> paired with an integer cursor <code>seq_len</code> that marks how many tokens are currently valid. Rolling back does not require zeroing out GPU memory; it simply decrements <code>seq_len</code> back to the last accepted position so future steps overwrite the rejected tail slots (or, in PagedAttention, decrements reference counts and frees any physical memory blocks that belong exclusively to the rejected suffix). Specifically, if $x_k$ is the first rejected token ($1 \le k \le \gamma$), only $x_0, \dots, x_{k-1}$ are valid prefix tokens; KV entries for $x_k, \dots, x_\gamma$ must be discarded, and $x'_k$ will be fed as the next round's $x_0$. Note that even if all $\gamma$ tokens are accepted, the KV entry for $x_\gamma$ <em>was</em> computed during verification, while the bonus token $x_{\gamma+1}$ has not yet had its KV entry computed—so $x_{\gamma+1}$ becomes the next round's $x_0$!</li></ol>
+<hr />
+<h2>3. Mathematical Proof of Lossless Distribution Preservation</h2>
+<p><strong>Theorem:</strong> Let $p(x)$ and $q(x)$ be arbitrary discrete probability distributions over finite vocabulary $\mathcal{V}$. Under the modified rejection sampling procedure, the marginal probability $P(X = x)$ of emitting token $x \in \mathcal{V}$ at position $i$ is <strong>identically equal to $p(x)$</strong>.</p>
+<h3>Proof</h3>
+<p>A token $x \in \mathcal{V}$ can be emitted at position $i$ through <strong>two mutually exclusive events</strong>:</p>
+<ul><li><strong>Event $A_x$:</strong> The draft model proposes $x$ (probability $q(x)$), and the verifier <strong>accepts</strong> it (probability $\min\left(1, \frac{p(x)}{q(x)}\right)$).</li><li><strong>Event $R_x$:</strong> The draft model proposes <em>some</em> token $y \in \mathcal{V}$, the verifier <strong>rejects</strong> $y$, and the subsequent resample from $p'(x) = \text{norm}(\max(0, p(x) - q(x)))$ outputs $x$.</li></ul>
+<p>Therefore, by the law of total probability: $$P(X = x) = P(A_x) + P(R_x) = P(\text{accepted } x) + P(\text{rejected}) \cdot P(\text{resampled } x \mid \text{rejected})$$</p>
+<h4>Step 1: Probability of Acceptance $P(A_x)$</h4>
+<p>If $q(x) = 0$, the draft never proposes $x$, so $P(A_x) = 0 = \min(p(x), q(x))$. If $q(x) &gt; 0$: $$P(A_x) = q(x) \cdot \min\left(1, \frac{p(x)}{q(x)}\right) = \min\big(q(x),\, p(x)\big)$$</p>
+<h4>Step 2: Total Probability of Rejection $\beta_{\text{rej}}$</h4>
+<p>The probability that the draft proposal $y \sim q$ is accepted across all $y \in \mathcal{V}$ is: $$P(\text{accepted}) = \sum_{y \in \mathcal{V}} P(A_y) = \sum_{y \in \mathcal{V}} \min\big(p(y),\, q(y)\big)$$</p>
+<p>Thus, the total rejection probability is: $$P(\text{rejected}) = 1 - \sum_{y \in \mathcal{V}} \min\big(p(y),\, q(y)\big)$$</p>
+<p>Notice the algebraic identity for any real numbers $p(y), q(y)$: $$p(y) - \min\big(p(y),\, q(y)\big) = \max\big(0,\, p(y) - q(y)\big)$$</p>
+<p>Since $\sum_{y \in \mathcal{V}} p(y) = 1$, we can substitute $1 = \sum_{y \in \mathcal{V}} p(y)$: $$P(\text{rejected}) = \sum_{y \in \mathcal{V}} p(y) - \sum_{y \in \mathcal{V}} \min\big(p(y),\, q(y)\big) = \sum_{y \in \mathcal{V}} \max\big(0,\, p(y) - q(y)\big)$$</p>
+<p>This proves that the normalizing denominator $Z = \sum_{y \in \mathcal{V}} \max(0, p(y) - q(y))$ of the residual distribution $p'(x)$ is <strong>identically equal to $P(\text{rejected})$</strong> (which equals the Total Variation Distance $\text{TV}(p, q) = \frac{1}{2}\sum_y |p(y) - q(y)|$).</p>
+<h4>Step 3: Probability of Rejection + Resampling $P(R_x)$</h4>
+<p>If $P(\text{rejected}) = 0$, then $p(y) = q(y)$ everywhere, no rejection ever occurs, and $P(X = x) = \min(p(x), q(x)) = p(x)$.</p>
+<p>If $P(\text{rejected}) &gt; 0$: $$P(R_x) = P(\text{rejected}) \cdot p'(x) = P(\text{rejected}) \cdot \frac{\max\big(0,\, p(x) - q(x)\big)}{P(\text{rejected})} = \max\big(0,\, p(x) - q(x)\big)$$</p>
+<h4>Step 4: Combining Both Cases</h4>
+<p>Summing the two mutually exclusive events: $$P(X = x) = \min\big(p(x),\, q(x)\big) + \max\big(0,\, p(x) - q(x)\big)$$</p>
+<p>Consider the two exhaustive cases for any $x \in \mathcal{V}$:</p>
+<ul><li><strong>Case 1 ($p(x) \le q(x)$):</strong></li></ul>
+<p>$$\min\big(p(x),\, q(x)\big) = p(x), \qquad \max\big(0,\, p(x) - q(x)\big) = 0 \implies P(X = x) = p(x)$$</p>
+<ul><li><strong>Case 2 ($p(x) &gt; q(x)$):</strong></li></ul>
+<p>$$\min\big(p(x),\, q(x)\big) = q(x), \qquad \max\big(0,\, p(x) - q(x)\big) = p(x) - q(x) \implies P(X = x) = q(x) + p(x) - q(x) = p(x)$$</p>
+<p>In both cases, $P(X = x) = p(x)$ for every $x \in \mathcal{V}$. Furthermore, if all $\gamma$ draft tokens are accepted, the bonus token is sampled directly from $p_{\gamma+1}(\cdot)$, which trivially has distribution $p_{\gamma+1}$. By induction over token positions $t = 1, 2, \dots, T$, the joint distribution over the entire generated sequence $P(x_1, \dots, x_T)$ matches the autoregressive target model <strong>exactly</strong>. $\blacksquare$</p>
+<hr />
+<h2>4. Expected Speedup &amp; Optimal Speculation Length $\gamma^*$</h2>
+<h3>4.1 Expected Acceptance Rate $\alpha$</h3>
+<p>Define the <strong>single-step acceptance probability</strong> $\alpha$ (averaged over prefixes $c$): $$\alpha = \mathbb{E}_{c}\Big[ P(\text{accept at step } i \mid c) \Big] = \mathbb{E}_{c}\left[ \sum_{x \in \mathcal{V}} \min\big(p(x \mid c),\, q(x \mid c)\big) \right] = 1 - \mathbb{E}_c\big[\text{TV}(p, q)\big]$$</p>
+<p>Notice that $\alpha \in [0, 1]$ is strictly determined by the Total Variation distance between the draft and target distributions. For well-aligned draft models (e.g., Llama-3.2-1B drafting for Llama-3.1-70B, or EAGLE-2), $\alpha$ typically ranges from $0.65$ to $0.88$ depending on task entropy (highest on code/structured text/summarization, lower on creative writing).</p>
+<h3>4.2 Expected Tokens Generated per Verification Round</h3>
+<p>Make the standard simplifying assumption (Leviathan et al., 2023) that token acceptance events $A_1, A_2, \dots, A_\gamma$ within a round are i.i.d. Bernoulli($\alpha$) trials. Let $N \in \{1, 2, \dots, \gamma + 1\}$ be the number of tokens emitted in one speculative round:</p>
+<ul><li>$N = 1$ if $x_1$ is rejected (prob $1 - \alpha$).</li><li>$N = k$ (for $1 \le k \le \gamma$) if $x_1, \dots, x_{k-1}$ are accepted and $x_k$ is rejected (prob $\alpha^{k-1}(1 - \alpha)$).</li><li>$N = \gamma + 1$ if all $\gamma$ draft tokens are accepted, yielding $\gamma$ draft tokens plus $1$ bonus token (prob $\alpha^\gamma$).</li></ul>
+<p>The expected number of emitted tokens per round is a truncated geometric series: $$\mathbb{E}[N] = \sum_{k=1}^{\gamma} k \cdot \alpha^{k-1}(1 - \alpha) + (\gamma + 1)\alpha^\gamma$$</p>
+<p>Expanding the sum using $P(N \ge k) = \alpha^{k-1}$ for $k = 1, \dots, \gamma + 1$: $$\mathbb{E}[N] = \sum_{k=1}^{\gamma+1} P(N \ge k) = \sum_{k=0}^{\gamma} \alpha^k = \frac{1 - \alpha^{\gamma+1}}{1 - \alpha} \quad (\text{for } \alpha &lt; 1)$$ (And $\mathbb{E}[N] = \gamma + 1$ when $\alpha = 1$.)</p>
+<p><strong>Sanity check with numbers:</strong></p>
+<ul><li>If $\alpha = 0.8$ and $\gamma = 5$: $\mathbb{E}[N] = \frac{1 - 0.8^6}{1 - 0.8} = \frac{1 - 0.262144}{0.2} \approx 3.69\text{ tokens/round}$.</li><li>As $\gamma \to \infty$, $\mathbb{E}[N] \to \frac{1}{1 - \alpha}$ (e.g., at most $5.0$ tokens/round for $\alpha = 0.8$, because an eventual rejection terminates the chain).</li></ul>
+<h3>4.3 Wall-Clock Cost Model and Expected Speedup</h3>
+<p>Let $T_{\text{target}}(1)$ be the wall-clock time of one standard autoregressive target forward pass. Define the <strong>draft-to-target cost ratio</strong> $c$: $$c = \frac{T_{\text{draft}}(1)}{T_{\text{target}}(1)}$$ (For example, a 1B draft model vs. a 70B target model gives $c \approx \frac{1}{70} \approx 0.014$ theoretically, or $c \approx 0.03\text{--}0.08$ in practice after Python/kernel launch overhead.)</p>
+<p>One speculative round performs:</p>
+<ol><li>$\gamma$ serial draft forward passes: $\gamma \cdot c \cdot T_{\text{target}}(1)$.</li><li>$1$ parallel target verification pass of $\gamma + 1$ tokens: $T_{\text{verify}}(\gamma + 1) = \tau(\gamma) \cdot T_{\text{target}}(1)$, where $\tau(\gamma) \approx 1$ in the memory-bound regime.</li></ol>
+<p>Thus, the wall-clock time of one round is: $$T_{\text{round}} = \big(\gamma c + \tau(\gamma)\big) \cdot T_{\text{target}}(1)$$</p>
+<p>In standard memory-bound decoding ($\tau(\gamma) \approx 1$), the <strong>expected wall-clock speedup</strong> $S(\alpha, \gamma, c)$ over baseline target decoding is: $$S(\alpha, \gamma, c) = \frac{\mathbb{E}[N] \cdot T_{\text{target}}(1)}{T_{\text{round}}} = \frac{1 - \alpha^{\gamma+1}}{(1 - \alpha)(\gamma c + 1)}$$</p>
+<h4>Numerical Example</h4>
+<p>Suppose $\alpha = 0.80$, $c = 0.05$, and $\gamma = 5$: $$S = \frac{1 - 0.8^6}{(1 - 0.8)(5 \times 0.05 + 1)} = \frac{3.689}{1.25} \approx \mathbf{2.95\times}$$</p>
+<p>If instead we over-speculate with $\gamma = 20$ (same $\alpha = 0.80, c = 0.05$): $$S = \frac{1 - 0.8^{21}}{0.2 \times (20 \times 0.05 + 1)} = \frac{4.954}{2.00} \approx 2.48\times \quad (\text{slower!})$$</p>
+<h3>4.4 Deriving Optimal Speculation Length $\gamma^*$ and Batch-Size Collapse</h3>
+<p>Why did $\gamma = 20$ perform worse than $\gamma = 5$? Because the numerator $1 - \alpha^{\gamma+1}$ saturates exponentially toward $1$, whereas the denominator $\gamma c + 1$ grows linearly without bound.</p>
+<p>Treating $\gamma$ as continuous and differentiating $\ln S(\gamma)$ with respect to $\gamma$: $$\frac{d}{d\gamma} \ln S(\gamma) = \frac{-\alpha^{\gamma+1} \ln \alpha}{1 - \alpha^{\gamma+1}} - \frac{c}{\gamma c + 1} = 0$$</p>
+<p>At the optimum $\gamma^<em>$: $$\alpha^{\gamma^</em> + 1} \left( c - (\gamma^* c + 1)\ln \alpha \right) = c$$</p>
+<p>In practice, since $\gamma \in \mathbb{Z}^+$ is small ($2 \le \gamma \le 12$), serving engines evaluate $S(\alpha, \gamma, c)$ directly or adapt $\gamma$ dynamically based on rolling acceptance rates (e.g., increasing $\gamma$ by $1$ when all $\gamma$ tokens are accepted, and decreasing $\gamma$ when rejections happen early).</p>
+<h4>Why High Batch Size $B$ Shrinks Speculative Speedup</h4>
+<p>When serving at large batch size $B$ (e.g., $B = 64$ or $128$), $\tau(\gamma)$ is <strong>no longer $\approx 1$</strong>:</p>
+<ul><li>At $B = 64$ and $\gamma = 5$, the target verification pass processes $B(\gamma + 1) = 384$ tokens simultaneously—pushing the target model past the GPU Roofline ridge point ($295\text{ FLOPs/byte}$ on H100) into the <strong>compute-bound regime</strong>!</li><li>Once compute-bound, $\tau(\gamma)$ scales linearly with $\gamma + 1$: $\tau(\gamma) \approx \frac{B(\gamma+1)}{I_{\text{ridge}}}$.</li><li>Worse, every rejected token wastes FLOPs that could have computed useful tokens for other requests. Consequently, speculative decoding delivers <strong>maximum speedup ($2\times\text{--}3.5\times$) at low-to-medium batch sizes ($B \le 16\text{--}32$)</strong> and diminishes—or even degrades throughput—at saturated compute-bound batch sizes unless $c \ll 1$ and $\alpha &gt; 0.85$.</li></ul>
+<hr />
+<h2>5. Control Flow &amp; Execution Timeline</h2>
+<h3>5.1 Speculative Verify-and-Rollback Decision Loop</h3>
+<div class="mermaid">
+flowchart TD
+    Start[&quot;Start Decode Step (Prefix Length L_ctx)&quot;] --&gt; DraftLoop[&quot;Draft Phase: Propose gamma tokens x_1..x_gamma with probs q_1..q_gamma&quot;]
+    DraftLoop --&gt; Verify[&quot;Target Parallel Verify: 1 Forward Pass on x_0..x_gamma -&gt; p_1..p_gamma+1&quot;]
+    Verify --&gt; InitIdx[&quot;Set i = 1, accepted = empty&quot;]
+    InitIdx --&gt; CheckBound{&quot;i &lt;= gamma ?&quot;}
+    CheckBound -- &quot;Yes&quot; --&gt; DrawR[&quot;Draw r ~ Uniform(0, 1) and ratio = min(1, p_i(x_i) / q_i(x_i))&quot;]
+    DrawR --&gt; AcceptCond{&quot;r &lt;= ratio ?&quot;}
+    AcceptCond -- &quot;Yes (Accept)&quot; --&gt; AppendTok[&quot;Append x_i to accepted; i = i + 1&quot;]
+    AppendTok --&gt; CheckBound
+    AcceptCond -- &quot;No (Reject at i)&quot; --&gt; Resample[&quot;Compute residual p_res = norm(max(0, p_i - q_i)); Sample x&#x27;_i ~ p_res&quot;]
+    Resample --&gt; Rollback[&quot;KV Cache Rollback: Keep L_ctx + (i - 1) slots; Discard slots i..gamma&quot;]
+    Rollback --&gt; EmitPartial[&quot;Emit accepted + x&#x27;_i; Next x_0 = x&#x27;_i&quot;]
+    CheckBound -- &quot;No (All gamma accepted)&quot; --&gt; Bonus[&quot;Sample Bonus Token x_gamma+1 ~ p_gamma+1&quot;]
+    Bonus --&gt; KeepKV[&quot;Keep Target KV slots up to L_ctx + gamma&quot;]
+    KeepKV --&gt; EmitAll[&quot;Emit accepted + x_gamma+1; Next x_0 = x_gamma+1&quot;]
+    EmitPartial --&gt; Done[&quot;Update Prefix Length and Check EOS/Max Tokens&quot;]
+    EmitAll --&gt; Done
+</div>
+<h3>5.2 Draft-Verify-Rollback Interaction Sequence</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Sched as &quot;Inference Scheduler&quot;
+    participant Draft as &quot;Draft Model M_q&quot;
+    participant Target as &quot;Target Model M_p&quot;
+    participant KV as &quot;Paged KV Cache&quot;
+
+    Sched-&gt;&gt;Draft: Propose gamma=4 tokens from x_0
+    activate Draft
+    Note over Draft: 4 serial lightweight steps (x_1, x_2, x_3, x_4)
+    Draft--&gt;&gt;Sched: Return tokens [x_1, x_2, x_3, x_4] and probs [q_1..q_4]
+    deactivate Draft
+
+    Sched-&gt;&gt;Target: Parallel verify [x_0, x_1, x_2, x_3, x_4] (1 batched forward pass)
+    activate Target
+    Target-&gt;&gt;KV: Read historical KV + Write candidate KV for pos..pos+4
+    KV--&gt;&gt;Target: Attention context loaded once
+    Target--&gt;&gt;Sched: Return logits/probs [p_1, p_2, p_3, p_4, p_5]
+    deactivate Target
+
+    Note over Sched: Rejection Sampling Loop
+    Note over Sched: i=1: r_1 &lt;= min(1, p_1/q_1) -&gt; Accept x_1
+    Note over Sched: i=2: r_2 &lt;= min(1, p_2/q_2) -&gt; Accept x_2
+    Note over Sched: i=3: r_3 &gt; min(1, p_3/q_3) -&gt; Reject x_3 (discard x_4)
+    Note over Sched: Resample x&#x27;_3 from norm(max(0, p_3 - q_3))
+
+    Sched-&gt;&gt;KV: Rollback Target &amp; Draft KV pointers to pos + 2 (free x_3, x_4 blocks)
+    Sched--&gt;&gt;Sched: Emit [x_1, x_2, x&#x27;_3] and set next x_0 = x&#x27;_3
+</div>
+<hr />
+<h2>6. Key Takeaways &amp; Failure Modes</h2>
+<table><thead><tr><th>Failure Mode / Pitfall</th><th>Root Cause</th><th>Mitigation</th></tr></thead><tbody><tr><td><strong>Silent distribution shift</strong></td><td>Computing $p_i(x)$ before temperature/top-$p$ masking, or mismatched random state / FP16 underflow in $p_i - q_i$</td><td>Apply identical logit processors before computing $p_i$; cast probabilities to <strong>FP32</strong> before subtraction and normalization</td></tr><tr><td><strong>Speculation slowdown at high concurrency</strong></td><td>Target pass hits compute-bound regime when $B(\gamma + 1) &gt; I_{\text{ridge}}$</td><td>Dynamically disable or shrink $\gamma \to 0$ when batch token count exceeds hardware ridge threshold</td></tr><tr><td><strong>Draft KV cache divergence</strong></td><td>Draft model misses resampled token $x'_k$ or skips rejected tokens without rewinding its own KV state</td><td>Synchronize draft KV rollback to <code>L_ctx + num_accepted</code> and feed accepted + resampled tokens as draft catch-up inputs</td></tr><tr><td><strong>Vocabulary / tokenizer mismatch</strong></td><td>Draft and target tokenizers split strings differently (e.g., byte fallback differences)</td><td>Require exact shared vocabulary/tokenizer (or use same-family drafting / EAGLE / Medusa heads; see Topic 2)</td></tr></tbody></table>
+<hr />
+<p><a href="./README.html">Stage 7 Index</a> | <a href="./02-drafting-architectures.html">Next: Drafting Architectures</a> | <a href="../../syllabus.html">Complete Syllabus</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

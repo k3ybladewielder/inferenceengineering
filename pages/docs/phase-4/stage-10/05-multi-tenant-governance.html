@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05. Multi-Tenant Governance — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>05. Multi-Tenant Governance</h1>
+<p><strong>Navigation:</strong> <a href="./README.html">← Stage 10 Overview</a> | <a href="./04-inference-unit-economics.html">← Previous: Inference Unit Economics</a> | <strong>Topic 05 of 05</strong></p>
+<hr />
+<p>When multiple teams or paying customers share a single AI cluster, the platform must prevent any one user from hogging GPU memory, slowing down others, seeing another user's cached data, or racking up unbilled compute costs. This chapter covers how to count every type of token accurately, enforce fair rate limits and GPU scheduling isolation, and build a reliable billing pipeline that never slows down live inference.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every governance, scheduling, security, and billing term used in this document is defined below in dependency order:</p>
+<h3>A. Multi-Tenancy, Auth &amp; Token Accounting Taxonomy</h3>
+<ul><li><strong>Multi-Tenant Platform &amp; Tenant:</strong> A shared inference cluster serving multiple independent teams, products, or external customers (<strong>tenants</strong>).</li><li><strong>AuthN (Authentication), API Key, JWT, &amp; ACL:</strong> <strong>AuthN</strong> verifies who a caller is using an <strong>API Key</strong> or <strong>JWT (JSON Web Token)</strong>; an <strong>ACL (Access Control List)</strong> enforces which models or adapters that tenant is allowed to invoke.</li><li><strong>Token Cost Classes:</strong> Because different tokens consume vastly different GPU resources, governance classifies them separately:</li><li><strong>Uncached Prompt Tokens ($N_{\text{in, miss}}$):</strong> New input tokens requiring full parallel prefill matrix math (<strong>GEMMs</strong>) and KV cache writes to HBM.</li><li><strong>Cached Prefix Tokens ($N_{\text{in, hit}}$):</strong> Repeated prompt prefixes matched in <strong>Automatic Prefix Caching (APC)</strong> or <strong>RadixAttention</strong>, skipping prefill math and costing only KV reads.</li><li><strong>Visible Completion Tokens ($N_{\text{out, vis}}$):</strong> Generated output tokens streamed to the user.</li><li><strong>Reasoning / Hidden Tokens ($N_{\text{out, reason}}$):</strong> Internal chain-of-thought tokens generated inside <code>&lt;think&gt;...&lt;/think&gt;</code> blocks by reasoning models (e.g., DeepSeek-R1, QwQ) before the final answer; they consume full decode bandwidth and VRAM.</li><li><strong>Tool-Call &amp; Grammar FSM Masking:</strong> Structured JSON outputs enforced by a <strong>Finite-State Machine (FSM)</strong> grammar mask that restricts allowed next tokens at each step.</li><li><strong>Speculative Rejected Draft Tokens (EAGLE head):</strong> Candidate tokens guessed by a fast draft model/head that fail verification and are discarded.</li><li><strong>Tokenizer Divergence &amp; <code>stream_options: {"include_usage": true}</code>:</strong> Different models split text into different token counts (e.g., OpenAI's <code>cl100k_base</code> vs. Llama-3's tokenizer). Passing <code>include_usage: true</code> on <strong>SSE (Server-Sent Events)</strong> streams instructs the serving engine to report authoritative token counts at stream end.</li></ul>
+<h3>B. Rate Limiting &amp; Two-Phase Quota Control</h3>
+<ul><li><strong>RPM, TPM (ITPM / OTPM / Weighted TPM), &amp; Max Concurrency:</strong> <strong>RPM</strong> limits Requests Per Minute; <strong>TPM</strong> limits Tokens Per Minute (split into Input <strong>ITPM</strong> and Output <strong>OTPM</strong>, or combined as <strong>Weighted TPM</strong> where output tokens carry a multiplier $\alpha \in [3, 5]$); <strong>Max Concurrency</strong> caps simultaneous active requests/KV tokens.</li><li><strong>Redis, Lua (<code>EVALSHA</code>), Token-Bucket / Sliding-Window, &amp; TTL:</strong> <strong>Redis</strong> is an in-memory key-value store. Executing a <strong>Lua script (<code>EVALSHA</code>)</strong> runs quota checks and updates as one <strong>atomic</strong> (indivisible) operation, preventing race conditions. A <strong>TTL (Time-To-Live)</strong> automatically expires leaked concurrency locks if a gateway crashes.</li><li><strong>Two-Phase Quota Accounting &amp; HTTP <code>429</code>:</strong> <strong>Phase 1 (Pre-Flight)</strong> reserves worst-case tokens before forwarding to the GPU (rejecting over-limit callers with <strong><code>429 Too Many Requests</code></strong> and <code>Retry-After</code> headers); <strong>Phase 2 (Post-Flight)</strong> reconciles actual engine <code>usage</code> and refunds unused headroom.</li><li><strong>Guaranteed Tier vs. Opportunistic Burst Tier:</strong> Paid baseline capacity (<strong>Guaranteed</strong>) versus temporary extra throughput (<strong>Burst</strong>) granted only when cluster KV and queue pressure are low.</li></ul>
+<h3>C. Fair Scheduling, VRAM Isolation &amp; Multi-LoRA</h3>
+<ul><li><strong>FCFS &amp; Head-of-Line (HoL) Blocking:</strong> <strong>First-Come, First-Served</strong> queuing lets one tenant's huge batch stall all later interactive users behind it (<strong>HoL blocking</strong>).</li><li><strong>Deficit Round Robin (DRR) &amp; Virtual Token Counter (VTC):</strong> Fair-queuing schedulers that maintain separate virtual sub-queues per tenant and interleave admissions based on weighted token work consumed (<code>virtual_work[i] / w_i</code>) so bursty tenants cannot starve interactive ones.</li><li><strong>Chunked Prefill (<code>max_num_batched_tokens</code>):</strong> Splitting long prompt prefills into bounded slices interleaved with decode steps to protect other tenants' Inter-Token Latency (ITL).</li><li><strong>Per-Tenant KV Block Caps &amp; Prefix-Cache Side-Channel (<code>namespace_isolation</code>):</strong> Limiting how many PagedAttention KV blocks one tenant can occupy, and salting KV prefix hashes with <code>(tenant_id, prefix_hash)</code> so one tenant cannot probe whether another tenant queried secret text or <strong>PII (Personally Identifiable Information)</strong> by measuring TTFT cache-hit speedups.</li><li><strong>S-LoRA / Punica &amp; SGMV Kernels:</strong> Techniques for hosting 50–500 fine-tuned <strong>LoRA</strong> adapters ($W = W_{\text{base}} + B_i A_i$) on one shared base model. <strong>SGMV (Segmented Gather Matrix-Vector/Matrix-Multiply)</strong> kernels execute heterogeneous tenant adapters in one batched pass, backed by a tiered <strong>LRU (Least Recently Used)</strong> cache (<code>--max-loras</code> in VRAM, <code>--max-cpu-loras</code> in host RAM).</li></ul>
+<h3>D. Chargeback, Showback &amp; Asynchronous Metering</h3>
+<ul><li><strong>Showback vs. Chargeback, GL Codes, &amp; ERP:</strong> <strong>Showback</strong> reports per-team token/dollar usage for visibility; <strong>chargeback</strong> deducts real spend against team budgets, accounting General Ledger (<strong>GL</strong>) codes, or <strong>ERP</strong>/Stripe invoices.</li><li><strong>Hot Path &amp; Idempotent Asynchronous Metering:</strong> The <strong>hot path</strong> is the latency-sensitive request loop; billing writes must happen <strong>asynchronously</strong> off the hot path and be <strong>idempotent</strong> (safe to retry without double-charging).</li><li><strong>Kafka / Redpanda / NATS JetStream, Protobuf, &amp; UUIDv7:</strong> Durable message queues that buffer immutable <code>UsageEvent</code> records (serialized in JSON or binary <strong>Protobuf</strong>) tagged with a time-ordered unique <strong><code>UUIDv7</code></strong> ID for <strong>exactly-once deduplication</strong>.</li><li><strong>ClickHouse (<code>ReplacingMergeTree</code>), Apache Flink, Materialized Views, &amp; Rate Card:</strong> High-speed stream processors (<strong>Flink</strong>) and analytical databases (<strong>ClickHouse</strong>) that deduplicate events, multiply token counts by a versioned <strong>Rate Card</strong> (<code>$/1M tokens</code>), and maintain pre-aggregated rollups.</li><li><strong>Cloud Cost Reconciliation (AWS CUR, GCP BigQuery, Kubecost) &amp; Fleet Recovery Ratio:</strong> Comparing attributed tenant bills against actual cloud invoices (<strong>AWS Cost &amp; Usage Report</strong>, <strong>GCP BigQuery</strong>, <strong>Kubecost</strong>) to measure how much paid GPU capacity was recovered versus lost to idle time ($1 - U_{\text{avg}}$).</li></ul>
+<hr />
+<h2>1. Granular Token Accounting Taxonomy</h2>
+<p>In a multi-tenant inference platform (internal enterprise AI gateway or commercial API), naive token counting (<code>len(prompt) + len(completion)</code>) creates severe billing inaccuracies, arbitrage exploits, and margin leaks. Modern governance pipelines classify every token into distinct cost classes matching its true silicon footprint:</p>
+<table><thead><tr><th>Token Category</th><th>Physical Workload Executed</th><th>Billing / Metering Rule</th></tr></thead><tbody><tr><td><strong>1. Uncached Prompt Tokens ($N_{\text{in, miss}}$)</strong></td><td>Full prefill GEMMs + attention + KV write to HBM.</td><td>Standard input rate (<strong>1.0× input</strong>).</td></tr><tr><td><strong>2. Cached Prefix Tokens ($N_{\text{in, hit}}$)</strong></td><td>Matched in vLLM Automatic Prefix Cache (APC) or SGLang RadixAttention; <strong>skips prefill GEMMs</strong> and KV write, incurring only KV read during suffix attention.</td><td>Discounted input rate (<strong>0.1× – 0.5× input</strong>, e.g., 50%–90% discount). Must track hit blocks exact to block granularity (e.g., 16-token blocks).</td></tr><tr><td><strong>3. Visible Completion Tokens ($N_{\text{out, vis}}$)</strong></td><td>Autoregressive decode step + KV cache residency across $N_{\text{out}}$ steps.</td><td>Full output rate (<strong>1.0× output</strong>, 3×–10× input rate).</td></tr><tr><td><strong>4. Reasoning / Hidden Tokens ($N_{\text{out, reason}}$)</strong></td><td>Tokens generated inside <code>&lt;think&gt;...&lt;/think&gt;</code> blocks by reasoning models (DeepSeek-R1, QwQ) before emitting the user-visible answer.</td><td><strong>Must be metered at 1.0× full output rate</strong>, even if stripped or summarized by the client UI! They consume identical HBM bandwidth and KV VRAM.</td></tr><tr><td><strong>5. Tool-Call &amp; Structured Grammar Tokens</strong></td><td>JSON schema injected into prompt ($N_{\text{in}}$) + generated tool arguments/JSON ($N_{\text{out}}$). Grammar FSM masking adds tiny CPU overhead.</td><td>Schema tokens billed as prompt (often prefix-cached across turns!); emitted JSON billed as output.</td></tr><tr><td><strong>6. Speculative Rejected Draft Tokens</strong></td><td>Candidate tokens proposed by draft model/EAGLE head and rejected during target verification.</td><td><strong>Never billed directly to tenants</strong> (billing varies unpredictably with prompt entropy); amortized internally into the effective per-output-token rate.</td></tr></tbody></table>
+<h3>1.1 Exact Tokenization &amp; Mid-Stream Disconnect Accounting</h3>
+<ul><li><strong>Gateway vs. Engine Tokenizer Divergence:</strong> Never compute final billing counts using HTTP character heuristics or a different tokenizer (e.g., <code>cl100k_base</code> for Llama-3). The <strong>authoritative token counts</strong> must come directly from the inference engine's response <code>usage</code> block (captured via <code>stream_options: {"include_usage": true}</code> on SSE streams):</li></ul>
+<pre><code>  {
+    &quot;usage&quot;: {
+      &quot;prompt_tokens&quot;: 8192,
+      &quot;completion_tokens&quot;: 1420,
+      &quot;prompt_tokens_details&quot;: { &quot;cached_tokens&quot;: 6144 },
+      &quot;completion_tokens_details&quot;: { &quot;reasoning_tokens&quot;: 980 }
+    }
+  }</code></pre>
+<ul><li><strong>Client Abort / Timeout Edge Case:</strong> If a client closes the TCP socket after receiving 400 tokens of a 2,000-token stream, the engine aborts generation at token ~405. The AI Gateway <strong>must track emitted SSE token chunks</strong> (or consume the engine's abort-finalization hook) so the tenant is accurately charged for the 405 tokens actually generated on the GPU, rather than losing billing telemetry on client disconnect.</li></ul>
+<hr />
+<h2>2. Dynamic TPM, RPM &amp; Concurrency Quotas (Admission Control)</h2>
+<p>Rate limiting protects both cluster stability and financial budgets across three orthogonal dimensions:</p>
+<ol><li><strong>RPM (Requests Per Minute):</strong> Bounds HTTP parsing, router dispatch, tokenizer CPU, and scheduler queue-entry overhead.</li><li><strong>TPM (Tokens Per Minute):</strong> Bounds GPU compute and HBM bandwidth consumption. Because output tokens cost 3×–10× more GPU time than input tokens, platforms enforce either:</li></ol>
+<ul><li>Separate <strong>ITPM</strong> (Input TPM) and <strong>OTPM</strong> (Output TPM) buckets, <strong>or</strong></li><li>A <strong>Weighted Equivalent TPM</strong> budget:</li></ul>
+<p>$$\text{TPM}_{\text{weighted}} = N_{\text{in, miss}} + (0.25 \cdot N_{\text{in, hit}}) + (\alpha \cdot N_{\text{out}}) \quad \text{where } \alpha \in [3, 5]$$</p>
+<ol><li><strong>Max Concurrency &amp; Active KV Token Cap:</strong> Essential because TPM alone fails against burst attacks! A tenant with a <code>1,000,000 TPM</code> quota could fire <strong>10 concurrent 100K-token requests in 50 ms</strong>, instantaneously pinning 100% of the cluster's KV cache blocks and starving all other tenants for 30 seconds while staying within their per-minute token quota.</li></ol>
+<h3>2.1 Two-Phase Quota Reservation &amp; Reconciliation (Atomic Redis Lua)</h3>
+<p>A single-phase post-request counter update suffers from a race condition: 500 concurrent requests pass the check at <code>t=0</code> before any completes, exhausting the quota by 50×. Production gateways implement <strong>Two-Phase Quota Accounting</strong>:</p>
+<ol><li><strong>Phase 1 — Pre-Flight Atomic Reservation (Before Forwarding to GPU):</strong></li></ol>
+<ul><li>Estimate input tokens fast (<code>ceil(utf8_bytes / 3.5)</code> or fast Rust <code>tokenizers</code> binding) and compute worst-case output reserve $R_{\text{out}} = \min(\text{max\_tokens}, \text{default\_reserve})$ (e.g., <code>2048</code> if <code>max_tokens</code> is omitted).</li><li>Execute an atomic <strong>Redis Lua (<code>EVALSHA</code>)</strong> script implementing a sliding-window or token-bucket check across RPM, Weighted TPM, and <code>active_concurrency</code>:</li><li>If sufficient budget exists: atomically deduct <code>reserved_cost = est_in + alpha * R_out</code> and increment <code>active_concurrency[tenant] += 1</code> (with a safety TTL, e.g., <code>180s</code>, so gateway crashes never leak concurrency slots!).</li><li>If exhausted: immediately reject with HTTP <strong><code>429 Too Many Requests</code></strong>, returning standard <code>Retry-After</code>, <code>x-ratelimit-remaining-tokens</code>, and <code>x-ratelimit-reset-tokens</code> headers.</li></ul>
+<ol><li><strong>Phase 2 — Post-Flight Reconciliation (On Stream End or Abort):</strong></li></ol>
+<ul><li>Compute <code>actual_cost</code> from authoritative engine <code>usage</code> (crediting prefix-cache discounts and true output/reasoning tokens).</li><li>Atomically apply <code>delta = actual_cost - reserved_cost</code> back to the tenant's Redis bucket (typically refunding unused <code>max_tokens</code> headroom) and decrement <code>active_concurrency[tenant] -= 1</code>.</li></ul>
+<h3>2.2 Dynamic / Elastic Burst Quotas</h3>
+<p>Static hard caps waste paid GPU capacity during off-peak hours (hurting $U_{\text{avg}}$). <strong>Two-tier dynamic quotas</strong> maximize utilization:</p>
+<ul><li><strong>Guaranteed Tier (SLA-backed):</strong> Tenant A pays for 200K TPM guaranteed capacity.</li><li><strong>Opportunistic Burst Tier:</strong> If cluster <code>gpu_cache_usage_perc &lt; 0.50</code> and <code>num_requests_waiting == 0</code>, the gateway temporarily raises Tenant A's effective multiplier (e.g., up to 3× TPM) tagged with <code>priority: "burst"</code>. As soon as guaranteed-tier demand rises, burst throttling clamps back to 1.0× within seconds.</li></ul>
+<hr />
+<h2>3. Noisy-Neighbor Isolation Inside the Engine &amp; Cluster</h2>
+<p>Gateway rate limits stop aggregate over-consumption, but <strong>they cannot prevent micro-scale interference inside the GPU continuous batching scheduler</strong>. Even if two tenants stay within their per-minute token budgets, a single tenant submitting 200 long-context requests simultaneously can monopolize the FIFO queue and shared VRAM KV pool unless the scheduler isolates queues, memory blocks, and LoRA weights per tenant.</p>
+<h3>3.1 Fair Queuing via Deficit Round Robin (DRR)</h3>
+<p>Standard serving engines default to <strong>FCFS (First-Come, First-Served)</strong> scheduling. If Tenant A dumps 200 long-prompt requests into the waiting queue at <code>t=0</code>, Tenant B's interactive 100-token request arriving at <code>t=10ms</code> experiences <strong>Head-of-Line (HoL) blocking</strong>, sitting behind Tenant A's entire backlog while TTFT spikes from 150 ms to 15 seconds.</p>
+<p><strong>Deficit Round Robin (DRR) / Virtual-Time Fair Queuing (e.g., VTC — Virtual Token Counter):</strong></p>
+<ul><li>Maintain an isolated waiting sub-queue $Q_i$ per tenant $i$, each configured with priority weight $w_i$ (default $w_i = 1$).</li><li>Track a per-tenant cumulative service counter <code>virtual_work[i]</code> (incremented by weighted tokens served: $\Delta = N_{\text{in}} + \alpha N_{\text{out}}$, decaying exponentially or normalized against the minimum active tenant's counter so idle tenants don't accumulate infinite burst credit!).</li><li>On every scheduling step, the engine admits the next request from the active tenant with the <strong>lowest <code>virtual_work[i] / w_i</code></strong> (or in DRR, adds <code>quantum * w_i</code> to <code>deficit[i]</code> and pops requests while <code>deficit[i] &gt;= req_cost</code>).</li><li><strong>Result:</strong> Tenant A's 200-request flood only consumes its fair share of scheduling slots; Tenant B's newly arrived request jumps straight to the front of admission and achieves sub-200 ms TTFT!</li><li><strong>Paired with Chunked Prefill (<code>max_num_batched_tokens=512..2048</code>):</strong> Even if Tenant A has a 64K-token prompt admitted, chunking its prefill into 512-token slices interleaved with Tenant B's decode steps prevents Tenant A from stalling Tenant B's ITL.</li></ul>
+<h3>3.2 Per-Tenant VRAM KV Cache Quota Caps &amp; Prefix-Cache Security</h3>
+<ul><li><strong>KV Block Caps (<code>max_kv_blocks[tenant]</code>):</strong> Enforce a ceiling (e.g., max 30% of total PagedAttention blocks per tenant on shared pools) inside the scheduler or gateway concurrency/context-token gate. If Tenant A opens fifty 64K-context sessions, only Tenant A's excess requests queue or get preempted—preventing global KV exhaustion that would evict Tenant B's active decode sessions.</li><li><strong>Prefix-Cache Timing Side-Channel Isolation:</strong> Automatic Prefix Caching (APC / RadixAttention) hashes token chunks (<code>hash(block_tokens)</code>) to share KV blocks across requests. <strong>Security Hazard:</strong> If KV hashes are global across tenants, Tenant A can probe whether Tenant B recently queried a secret document or PII string by measuring TTFT latency (50 ms cache hit vs. 500 ms cache miss!).</li><li><strong>Fix:</strong> Salt every KV block hash with <code>(tenant_id, prefix_block_hash)</code> (<code>namespace_isolation</code>), restricting cross-tenant sharing exclusively to explicitly published, immutable system prompts.</li></ul>
+<h3>3.3 Multi-Tenant LoRA Adapter Isolation (S-LoRA / Punica)</h3>
+<p>Enterprise platforms frequently host <strong>50–500 fine-tuned LoRA adapters</strong> ($W = W_{\text{base}} + B_i A_i$, rank $r \in [8, 64]$) per tenant on top of a single shared frozen base model ($W_{\text{base}}$). Conceptually, every request computes <code>y = W_base @ x + B_i @ (A_i @ x)</code>:</p>
+<ul><li><strong>Batched Heterogeneous Execution (Punica / SGMV Kernels):</strong> Instead of dedicating separate GPUs per tenant adapter (which destroys $U_{\text{avg}}$), Segmented Gather Matrix-Vector/Matrix-Multiply (<code>SGMV</code>) kernels batch requests targeting <em>different</em> LoRA adapters into the same base GEMM pass (<code>W_base @ X</code>), then apply each request's respective low-rank $(A_i, B_i)$ slice in parallel.</li><li><strong>Bounded Adapter Cache &amp; Eviction:</strong> Keep top-$K$ hot LoRA weights pinned in a reserved GPU VRAM pool (<code>--max-loras 16</code>), spill warm adapters to a pinned CPU RAM LRU cache (<code>--max-cpu-loras 128</code>), and stream cold adapters on demand from NVMe/S3—bounding worst-case LoRA VRAM overhead to &lt; 2–4 GB.</li><li><strong>Strict Cryptographic ACLs:</strong> Gateway enforces <code>tenant_id</code> ownership before passing <code>model="lora-tenant-A"</code> to the engine so no tenant can invoke another tenant's proprietary weights.</li></ul>
+<hr />
+<h2>4. Chargeback &amp; Showback Telemetry Pipelines</h2>
+<p>FinOps governance requires converting raw inference usage into auditable financial attribution:</p>
+<ul><li><strong>Showback:</strong> Exposes per-team/per-product token and GPU dollar consumption dashboards to drive engineering cost awareness without automated budget locks.</li><li><strong>Chargeback:</strong> Deducts real cloud/API spend against tenant budgets, cost-center GL codes, or customer prepaid credits/invoices.</li></ul>
+<h3>4.1 Asynchronous, Idempotent Metering Pipeline</h3>
+<p><strong>Cardinal Rule:</strong> <em>Never write synchronous billing ledger transactions on the inference hot path.</em> Database locks or ClickHouse hiccups must never add 1 ms to TTFT.</p>
+<ol><li><strong>Immutable <code>UsageEvent</code> Emission:</strong> Upon request completion (or abort), the AI Gateway publishes a compact JSON/Protobuf event to a durable message bus (<strong>Kafka / Redpanda / NATS JetStream</strong>):</li></ol>
+<ul><li><code>event_id</code> (UUIDv7 — guarantees <strong>exactly-once deduplication</strong> downstream on retries).</li><li><code>timestamp_utc</code>, <code>tenant_id</code>, <code>cost_center</code>, <code>api_key_id</code>, <code>model_id</code>, <code>sku_tier</code> (<code>h200-spot</code>, <code>h100-od</code>).</li><li><code>prompt_tokens_uncached</code>, <code>prompt_tokens_cached</code>, <code>completion_tokens_visible</code>, <code>completion_tokens_reasoning</code>.</li><li><code>ttft_ms</code>, <code>e2e_latency_ms</code>, <code>cache_hit_ratio</code>, <code>status</code> (<code>ok</code>, <code>client_abort</code>, <code>preempted</code>).</li></ul>
+<ol><li><strong>Stream Enrichment &amp; Aggregation (Flink / ClickHouse Materialized Views):</strong></li></ol>
+<ul><li>Deduplicate by <code>event_id</code> (<code>ReplacingMergeTree</code> in ClickHouse or Flink stateful dedup).</li><li>Join with versioned <strong>Rate Card / Unit Economics Table</strong> (mapping <code>(model_id, sku_tier, effective_date)</code> to $/1M uncached input, $/1M cached input, $/1M output).</li><li>Materialize 1-minute and 1-hour rollups per <code>(tenant_id, model_id, cost_center)</code> for sub-second dashboard queries and Stripe/ERP invoice export.</li></ul>
+<ol><li><strong>Cluster Cost Reconciliation (<code>Idle / Unallocated Cost</code>):</strong></li></ol>
+<ul><li>Reconcile total billed tenant dollars against actual cloud GPU billing (AWS CUR / GCP BigQuery / Kubecost).</li><li>Compute <strong>Fleet Recovery Ratio</strong> $= \frac{\sum \text{Attributed Tenant Cost}}{\text{Actual Cloud GPU Bill}}$; any gap exposes idle capacity ($1 - U_{\text{avg}}$), cold-start waste, or miscalibrated unit pricing.</li></ul>
+<hr />
+<h2>5. Multi-Tenant Governance Diagrams</h2>
+<h3>5.1 Multi-Tenant Admission, Fair Queuing &amp; Chargeback Architecture</h3>
+<div class="mermaid">
+flowchart TD
+    REQ[&quot;Tenant Request (API Key + Prompt + LoRA ID)&quot;] --&gt; AUTH[&quot;AI Gateway: AuthN + LoRA ACL Check&quot;]
+    AUTH --&gt; EST[&quot;Fast Token Estimate + Reserve Budget&quot;]
+    EST --&gt; REDIS[&quot;Redis Lua Atomic Check (RPM, Weighted TPM, Max Concurrency)&quot;]
+
+    REDIS --&gt;|&quot;Quota Exceeded&quot;| R429[&quot;HTTP 429 Too Many Requests + Retry-After&quot;]
+    REDIS --&gt;|&quot;Reserved OK&quot;| DRR[&quot;Scheduler: Deficit Round Robin / Virtual Token Fair Queue&quot;]
+
+    DRR --&gt; KVCAP{&quot;Per-Tenant KV Block Cap &amp; Prefix Salt Check&quot;}
+    KVCAP --&gt;|&quot;Cap Reached&quot;| WAIT[&quot;Hold in Tenant Virtual Queue (No Global HoL Blocking)&quot;]
+    KVCAP --&gt;|&quot;Admitted&quot;| EXEC[&quot;Continuous Batch Engine + Chunked Prefill + S-LoRA&quot;]
+
+    EXEC --&gt;|&quot;SSE Chunks + Final Usage&quot;| RECON[&quot;Gateway: Post-Flight Redis Quota Reconciliation&quot;]
+    RECON --&gt;|&quot;Async Fire-and-Forget&quot;| KAFKA[&quot;Kafka / Redpanda (Immutable UsageEvent UUIDv7)&quot;]
+    KAFKA --&gt; CH[&quot;ClickHouse / Flink Deduplication + Cost Rollups&quot;]
+    CH --&gt; BILL[&quot;FinOps Chargeback / Showback &amp; Cloud Bill Reconciliation&quot;]
+</div>
+<h3>5.2 End-to-End Multi-Tenant Request Lifecycle</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as &quot;Tenant A Client&quot;
+    participant GW as &quot;AI Gateway&quot;
+    participant Redis as &quot;Redis Quota Engine&quot;
+    participant Eng as &quot;vLLM / SGLang Engine&quot;
+    participant Kafka as &quot;Kafka + ClickHouse Ledger&quot;
+
+    Client-&gt;&gt;GW: &quot;POST /v1/chat/completions (max_tokens=2000, lora=A)&quot;
+    GW-&gt;&gt;GW: &quot;Verify JWT/API Key + Authorize lora=A belongs to Tenant A&quot;
+    GW-&gt;&gt;Redis: &quot;EVALSHA Reserve(est_in=4000, reserve_out=2000, alpha=4)&quot;
+    Redis--&gt;&gt;GW: &quot;OK (Reserved 12,000 weighted tokens, Concurrency 5/20)&quot;
+
+    GW-&gt;&gt;Eng: &quot;Dispatch with metadata (tenant=A, prefix_salt=A)&quot;
+    Note over Eng: &quot;DRR Scheduler interleaves Tenant A behind Tenant B interactive turn&quot;
+    Eng-&gt;&gt;Eng: &quot;Prefix Cache Hit: 3,000 tokens (salted to Tenant A)&quot;
+    Eng-&gt;&gt;Eng: &quot;Prefill 1,000 miss tokens + Decode 600 reasoning + 250 visible tokens&quot;
+    Eng--&gt;&gt;GW: &quot;SSE Stream + Final Usage (in=4000, cached=3000, out=850, reason=600)&quot;
+    GW--&gt;&gt;Client: &quot;Forward SSE Stream + Close cleanly&quot;
+
+    par Async Reconciliation &amp; Billing
+        GW-&gt;&gt;Redis: &quot;EVALSHA Reconcile(actual = 1000 + 0.25*3000 + 4*850 = 5150, refund 6850)&quot;
+        GW-&gt;&gt;Kafka: &quot;Publish UsageEvent(uuidv7, tenant=A, cached=3000, reason=600, vis=250)&quot;
+        Kafka-&gt;&gt;Kafka: &quot;Dedup + Multiply by Rate Card -&gt; Credit/Debit Tenant Ledger&quot;
+    end
+</div>
+<hr />
+<h2>6. Governance Anti-Patterns &amp; Hardening Summary</h2>
+<table><thead><tr><th>Anti-Pattern</th><th>Failure Mode</th><th>Required Engineering Control</th></tr></thead><tbody><tr><td><strong>Unweighted TPM (<code>in + out</code> treated 1:1)</strong></td><td>Tenants run 0-input / 4,000-output loops, saturating HBM bandwidth while staying inside TPM budget.</td><td>Enforce separate <strong>OTPM</strong> or weighted TPM ($\alpha \cdot N_{\text{out}}$).</td></tr><tr><td><strong>Excluding <code>&lt;think&gt;</code> reasoning tokens from usage</strong></td><td>10× unbilled GPU decode burn on reasoning models; instant negative margin.</td><td>Meter <code>completion_tokens</code> inclusive of <code>reasoning_tokens</code> from engine <code>usage</code>.</td></tr><tr><td><strong>Global FCFS queue without KV caps</strong></td><td>Single tenant's 100K-token batch blocks interactive tenants' TTFT and triggers KV preemptions.</td><td><strong>DRR / Virtual Token Fair Queuing</strong> + <strong>Chunked Prefill</strong> + <strong>Per-Tenant KV Block Caps</strong>.</td></tr><tr><td><strong>Unsalted global Prefix Cache</strong></td><td>Cross-tenant timing side-channel leaks prompt existence; security compliance failure.</td><td>Key APC / Radix trees with <code>(tenant_id, prefix_hash)</code>.</td></tr><tr><td><strong>Synchronous Postgres billing write per request</strong></td><td>Billing DB lock contention spikes P99 TTFT and causes cascading timeouts.</td><td>Asynchronous <strong>UUIDv7 idempotent event log</strong> to Kafka/ClickHouse.</td></tr></tbody></table>
+<hr />
+<p><strong>Navigation:</strong> <a href="./README.html">← Stage 10 Overview</a> | <a href="./04-inference-unit-economics.html">← Previous: Inference Unit Economics</a> | <strong>Topic 05 of 05</strong></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stage 7: Speculative Decoding &amp; Advanced Parallelism — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>Stage 7: Speculative Decoding &amp; Advanced Parallelism</h1>
+<p><a href="../../README.html">Project Overview</a> | <a href="../../syllabus.html">Complete Syllabus</a> | <a href="../../schedule.html">24-Week Schedule</a></p>
+<hr />
+<h2>Overview</h2>
+<p>Stage 7 bridges single-GPU memory-bandwidth physics with multi-GPU and multi-node distributed execution. Autoregressive LLM decoding is fundamentally bottlenecked by <strong>HBM memory bandwidth</strong> (low arithmetic intensity GEMV operations reading multi-gigabyte model weights for a single token per step), while frontier dense and Mixture-of-Experts (MoE) models exceed the VRAM capacity, compute budget, or context-length limits of a single accelerator.</p>
+<p>This stage covers the two primary architectural levers for breaking single-GPU decode latency and capacity walls without sacrificing mathematical exactness:</p>
+<ol><li><strong>Speculative Decoding &amp; Drafting Architectures (Topics 1–2):</strong> Trading underutilized Tensor Core FLOPs for lower Inter-Token Latency (ITL) by verifying $\gamma$ candidate tokens in a single batched forward pass while mathematically preserving the target model's exact probability distribution.</li><li><strong>Parallelism Topologies &amp; Collective Communication (Topics 3–5):</strong> Partitioning weights, layers, experts, and ultra-long sequences across multiple GPUs and nodes—and quantifying the exact <code>NCCL</code> communication cost of every partitioning scheme on PCIe, NVLink/NVSwitch, and InfiniBand fabrics.</li></ol>
+<hr />
+<h2>Topics in Stage 7</h2>
+<table><thead><tr><th>#</th><th>Topic</th><th>Core Focus</th></tr></thead><tbody><tr><td><strong>01</strong></td><td><a href="./01-speculative-decoding-foundations.html"><strong>Speculative Decoding Foundations</strong></a></td><td>Memory-bound decode physics, parallel verification, exact rejection sampling proof, speedup &amp; optimal $\gamma^*$ derivation</td></tr><tr><td><strong>02</strong></td><td><a href="./02-drafting-architectures.html"><strong>Drafting Architectures</strong></a></td><td>Draft-Target, Medusa (parallel MLP heads + tree attention), EAGLE / EAGLE-2 / EAGLE-3 (feature extrapolation + dynamic trees), N-gram / Prompt Lookup / Lookahead Jacobi decoding</td></tr><tr><td><strong>03</strong></td><td><a href="./03-intra-and-inter-layer-parallelism.html"><strong>Intra-Layer &amp; Inter-Layer Parallelism</strong></a></td><td>Megatron-LM Column/Row Tensor Parallelism (2 <code>AllReduce</code>s per layer), Sequence Parallelism (<code>ReduceScatter</code> + <code>AllGather</code>), Pipeline Parallelism (GPipe, 1F1B, bubble formula, throughput vs. latency)</td></tr><tr><td><strong>04</strong></td><td><a href="./04-specialized-parallelism-ep-and-sp.html"><strong>Specialized Parallelism (EP &amp; SP)</strong></a></td><td>MoE Expert Parallelism (<code>AllToAll</code> dispatch/combine, load imbalance, hybrid TP+EP), DeepSpeed-Ulysses vs. Ring Attention overlapped P2P KV rotation</td></tr><tr><td><strong>05</strong></td><td><a href="./05-collective-communication-nccl.html"><strong>Collective Communication (NCCL)</strong></a></td><td><code>AllReduce</code>, <code>AllGather</code>, <code>ReduceScatter</code>, <code>AllToAll</code>, <code>Broadcast</code> byte formulas; Ring vs. Tree vs. NVLS (SHARP); PCIe vs. NVLink vs. InfiniBand impact on per-token ITL</td></tr></tbody></table>
+<hr />
+<h2>Navigation</h2>
+<ul><li><strong>Up:</strong> <a href="../../README.html">Project Overview</a> | <a href="../../syllabus.html">Complete Syllabus</a></li><li><strong>Previous Stage:</strong> <a href="../../phase-2/stage-06/README.html">← Stage 6: Quantization &amp; Compression at Scale</a></li><li><strong>Start Reading:</strong> <a href="./01-speculative-decoding-foundations.html">01 — Speculative Decoding Foundations</a></li><li><strong>Next Stage:</strong> <a href="../stage-08/README.html">Stage 8: Kernel-Level Optimization →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

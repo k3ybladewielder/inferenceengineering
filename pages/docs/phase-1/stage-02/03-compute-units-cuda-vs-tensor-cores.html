@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Compute Units: CUDA Cores vs. Tensor Cores — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>03 — Compute Units: CUDA Cores vs. Tensor Cores</h1>
+<p><a href="./README.html">Stage 2 Index</a> | <a href="../../syllabus.html">Complete Syllabus</a> | Previous: <a href="./02-gpu-memory-hierarchy.html">02 — GPU Memory Hierarchy</a> | Next: <a href="./04-occupancy-and-modern-architectures.html">04 — Occupancy &amp; Modern Architectures</a></p>
+<hr />
+<p>This document contrasts the two arithmetic engines inside every NVIDIA GPU—scalar CUDA Cores and matrix-oriented Tensor Cores—and explains the low-precision numeric formats that power modern LLM inference. Understanding how these units process data and accumulate partial sums is key to maximizing throughput without sacrificing model accuracy.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every technical term, acronym, hardware unit, and numeric format used in this guide is defined below in dependency order:</p>
+<ul><li><strong>SM (Streaming Multiprocessor), SM Sub-Partition, Warp, &amp; Warpgroup:</strong> An <strong>SM</strong> is an independent processing complex inside a GPU (divided into 4 <strong>SM Sub-Partitions</strong>). A <strong>Warp</strong> is 32 threads executing together; a <strong>Warpgroup</strong> (introduced in Hopper) is 4 consecutive warps (<strong>128 threads</strong>) acting as a single collective unit across all 4 sub-partitions.</li><li><strong>Thread Block (CTA) &amp; Register File / Shared Memory (SMEM):</strong> A <strong>CTA (Cooperative Thread Array)</strong> is a Thread Block running on an SM. The <strong>Register File</strong> is the fastest per-SM storage for 32-bit values; <strong>Shared Memory (SMEM)</strong> is fast on-chip SRAM scratchpad memory shared by threads in a CTA.</li><li><strong>ALU &amp; CUDA Core:</strong> An <strong>ALU (Arithmetic Logic Unit)</strong> performs basic math and logic. <strong>CUDA Cores</strong> are the SM's scalar ALU pipelines, executing one instruction per thread per cycle (for example, <code>FFMA</code>, <strong>Fused Multiply-Add / FMA</strong>, computing $d = a \times b + c$).</li><li><strong>FLOP, FLOP/s, TFLOPS, PFLOPS, &amp; MAC:</strong> A <strong>FLOP</strong> is a single floating-point operation (an FMA counts as 2 FLOPs: one multiply + one add). <strong>TFLOPS</strong> = $10^{12}$ FLOP/s; <strong>PFLOPS</strong> = $10^{15}$ FLOP/s. A <strong>MAC (Multiply-Accumulate)</strong> is one multiply-add pair (2 FLOPs).</li><li><strong>TDP (Thermal Design Power):</strong> The maximum sustained heat/power (in Watts) a chip is designed to dissipate, which caps sustained boost clock frequencies under heavy load.</li><li><strong>Tensor Core, MMA, &amp; GEMM:</strong> <strong>Tensor Cores</strong> are dedicated matrix-math hardware engines that execute <strong>MMA (Matrix Multiply-Accumulate)</strong>—computing $D_{M \times N} = A_{M \times K} \times B_{K \times N} + C_{M \times N}$ ($2MNK$ FLOPs) in one macro-instruction. <strong>GEMM</strong> is dense matrix-matrix multiplication.</li><li><strong>Von Neumann / Register-File Bottleneck &amp; Systolic Array:</strong> The <strong>Von Neumann / Register-File Bottleneck</strong> occurs when scalar cores spend more bandwidth fetching/writing register operands than doing math. Tensor Cores use <strong>systolic-style dot-product arrays</strong> that load matrix tiles once and broadcast them across multipliers, turning $O(MK + KN)$ bytes read into $O(MNK)$ MACs.</li><li><strong>2:4 Structured Sparsity:</strong> A hardware acceleration mode where at least 2 out of every 4 contiguous weights are zero, allowing Tensor Cores to skip zeros and double throughput.</li><li><strong>PTX Matrix Instructions (<code>mma.sync</code>, <code>ldmatrix</code>, <code>wgmma.mma_async</code>, <code>tcgen05.mma</code>) &amp; TMEM:</strong></li><li><strong><code>mma.sync</code></strong> (Ampere): Warp-level (32 threads) synchronous MMA using general-purpose registers, typically loaded from SMEM via <strong><code>ldmatrix</code></strong> (a bank-conflict-free matrix load).</li><li><strong><code>wgmma.mma_async</code></strong> (Hopper): Warpgroup-level (128 threads) asynchronous MMA that reads matrix $B$ (and optionally $A$) directly from swizzled SMEM via a 64-bit <strong>matrix descriptor (<code>smem_desc</code>)</strong>, managed with <code>wgmma.fence</code>, <code>wgmma.commit_group</code>, and <code>wgmma.wait_group</code>.</li><li><strong><code>tcgen05.mma</code> &amp; TMEM (Tensor Memory)</strong> (Blackwell): Single-thread-issued 5th-gen MMA using <strong>TMEM</strong>—256 KB of dedicated matrix accumulator memory per SM separate from the register file—and supporting <strong>2-CTA cooperative MMA</strong> across paired SMs.</li><li><strong>Floating-Point Anatomy (Sign, Exponent, Mantissa/Significand, Bias, Subnormal, Binade, <code>Inf</code>/<code>NaN</code>, ULP):</strong></li><li>A floating-point number encodes $1$ <strong>Sign ($S$)</strong> bit, $E$ <strong>Exponent</strong> bits (shifted by an <strong>Exponent Bias</strong> $b$), and $M$ <strong>Mantissa (significand)</strong> fraction bits.</li><li><strong>Subnormal</strong> numbers represent tiny values near zero with reduced precision; a <strong>binade</strong> is one power-of-2 interval $[2^k, 2^{k+1})$.</li><li><strong><code>Inf</code> / <code>NaN</code></strong> are special bit patterns for Infinity and Not-a-Number.</li><li><strong>ULP (Unit in the Last Place)</strong> is the gap between two adjacent representable numbers; <strong>Swamping (Absorption)</strong> happens when a large running sum's ULP exceeds small incoming terms, rounding them to zero.</li><li><strong>Mixed-Precision Accumulation &amp; Epilogue:</strong> Multiplying low-precision inputs and summing into high-precision <strong>FP32 accumulators</strong>, downcasting only in the <strong>epilogue</strong> (final output step).</li><li><strong>Low-Precision Formats (<code>FP32</code>, <code>FP16</code>, <code>BF16</code>, <code>INT8</code>, <code>FP8 E4M3/E5M2</code>, <code>FP4 E2M1</code>, <code>MXFP4</code>, <code>NVFP4</code>, <code>W4A4</code>):</strong></li><li><strong>FP32</strong> <code>(1,8,23)</code> and <strong>FP16</strong> <code>(1,5,10)</code> are IEEE 32-bit and 16-bit floats; <strong>BF16 (Brain Float 16)</strong> <code>(1,8,7)</code> trades mantissa bits for FP32's wide dynamic range. <strong>INT8</strong> is 8-bit integer.</li><li><strong>FP8 (<code>E4M3</code> &amp; <code>E5M2</code>, OFP8 standard):</strong> 8-bit floats; <code>E4M3</code> omits <code>Inf</code> for extra precision (ideal for inference), while <code>E5M2</code> keeps <code>Inf</code> and wider range (for gradients/outliers).</li><li><strong>FP4 (<code>E2M1</code>), MXFP4, &amp; NVFP4:</strong> 4-bit float (<code>E2M1</code>) has only 16 bit patterns; <strong>Microscaling</strong> shares one scale factor per block of elements—<strong>MXFP4</strong> (OCP standard: 32 elements + 8-bit <code>E8M0</code> power-of-2 scale) and <strong>NVFP4</strong> (Blackwell: 16 elements + <code>E4M3</code> scale). <strong>W4A4</strong> means 4-bit weights and 4-bit activations.</li><li><strong>LLM Inference Terms:</strong> <strong>Transformer Linear Layers (<code>QKV</code>, <code>O</code>, <code>FFN</code>)</strong>, <strong>Activations (<code>SiLU</code>, <code>GELU</code>)</strong>, <strong><code>RMSNorm</code></strong>, <strong><code>Softmax</code> (<code>exp2</code>, <code>rcp</code>)</strong>, <strong>RoPE</strong>, <strong>KV Cache</strong>, <strong>Perplexity</strong> (a text-prediction quality metric; lower is better), and <strong>DeepSeek-V3</strong> (an open-weight model whose training/inference analysis highlighted Hopper's ~14-bit FP8 intermediate accumulation width).</li></ul>
+<hr />
+<h2>1. CUDA Cores vs. Tensor Cores: Architectural Divide</h2>
+<p>In PyTorch, a Transformer layer runs two very different kinds of math: dense matrix multiplications (<code>nn.Linear</code> projections for <code>QKV</code>, <code>O</code>, and <code>FFN</code> blocks) and elementwise or reduction operations (<code>SiLU</code>, <code>RMSNorm</code>, <code>Softmax</code>, <code>RoPE</code>). Inside every Streaming Multiprocessor (SM), NVIDIA provides two fundamentally distinct classes of arithmetic hardware matched to those two workloads:</p>
+<ol><li><strong>CUDA Cores (Scalar ALU Pipelines — FP32, INT32, FP64):</strong></li></ol>
+<p>Execute one scalar instruction per thread lane per cycle—typically <strong>FMA (Fused Multiply-Add)</strong> <code>FFMA</code>: $$d = a \times b + c \quad (2\text{ FLOPs per instruction})$$ Used for address calculation, loop control, elementwise activations (<code>SiLU</code>, <code>GELU</code>), <code>RMSNorm</code>, <code>Softmax</code> (<code>exp2</code>, <code>rcp</code>), RoPE trigonometry, and sampling.</p>
+<ul><li><strong>Hopper H100 SXM5 Counts:</strong> $128$ FP32 cores, $64$ INT32 cores, and $64$ FP64 cores per SM ($16,896$ FP32 cores across $132$ SMs).</li><li><strong>H100 FP32 Peak:</strong> $132\text{ SMs} \times 128\text{ cores} \times 2\text{ FLOPs/cycle} \times 1.98\text{ GHz} \approx \mathbf{67\text{ TFLOPS}}$.</li></ul>
+<ol><li><strong>Tensor Cores (Matrix Multiply-Accumulate Units — MMA):</strong></li></ol>
+<p>Dedicated hardware matrix engines executing a block <strong>Matrix Multiply-Accumulate</strong> operation in a single macro-instruction: $$D_{M \times N} = A_{M \times K} \times B_{K \times N} + C_{M \times N} \quad (2MNK\text{ FLOPs})$$</p>
+<ul><li><strong>Hopper H100 SXM5 Counts:</strong> $4$ <strong>4th-Generation Tensor Cores</strong> per SM ($1$ per SM sub-partition = $528$ Tensor Cores total).</li><li><strong>H100 Dense Peaks:</strong> <strong>$989\text{ TFLOPS}$</strong> (FP16/BF16), <strong>$1979\text{ TFLOPS}$</strong> (FP8/INT8); <strong>$2\times$</strong> higher with 2:4 structured sparsity.</li><li><strong>Blackwell B200 Dense Peaks (5th-Gen Tensor Cores):</strong> <strong>$2250\text{ TFLOPS}$</strong> (BF16/FP16), <strong>$4500\text{ TFLOPS}$</strong> (FP8), <strong>$9000\text{ TFLOPS}$</strong> (FP4/MXFP4).</li></ul>
+<h3>Why Tensor Cores Deliver $15\times$–$30\times+$ More FLOPs than CUDA Cores</h3>
+<p>A natural question is why NVIDIA cannot simply add $16\times$ more scalar CUDA Cores instead of building specialized Tensor Cores. The answer is the <strong>Von Neumann / Register-File Bottleneck</strong>: a naive scalar FP32 CUDA Core executing a $16 \times 16 \times 16$ GEMM ($2 \times 16^3 = 8192$ FLOPs) must issue $4096$ <code>FFMA</code> instructions, reading $3 \times 4096 = 12,288$ register operands and writing $4096$ results back to the register file—<strong>saturating instruction issue bandwidth and register file read ports</strong> before compute can scale. Simply put, the wires feeding the scalar ALUs run out of bandwidth long before the silicon runs out of transistors.</p>
+<p>Tensor Cores break this <strong>Von Neumann / Register-File Bottleneck</strong> via spatial hardware dataflow (dot-product trees / systolic-style array datapaths):</p>
+<ol><li><strong>Hardware Operand Reuse:</strong> Matrix tiles $A_{M \times K}$ and $B_{K \times N}$ are loaded <em>once</em> into internal Tensor Core operand buffers and broadcast horizontally/vertically across an array of multiplier-adder trees. Reading $O(MK + KN)$ bytes triggers $O(MNK)$ MAC operations.</li><li><strong>Reduced Control Overhead:</strong> A single Hopper <code>wgmma</code> instruction (<code>m64n256k16</code>) triggers $2 \times 64 \times 256 \times 16 = \mathbf{524,288\text{ FLOPs}}$ from <strong>one</strong> instruction fetch/decode across a warpgroup!</li><li><strong>Lower-Bitwidth Silicon Area Scaling:</strong> Multiplying two $b$-bit mantissas requires an $O(b^2)$ integer multiplier array. Shrinking FP32 (24-bit significand) $\to$ FP16 (11-bit) $\to$ FP8 (4-bit) $\to$ FP4 (2-bit) shrinks multiplier area quadratically, packing $16\times$–$64\times$ more MACs into the same die area and power envelope.</li></ol>
+<table><thead><tr><th>Metric (per SM per Clock Cycle on H100)</th><th>FP32 CUDA Cores</th><th>FP16/BF16 Tensor Cores (4th-Gen)</th><th>FP8 Tensor Cores (4th-Gen)</th></tr></thead><tbody><tr><td><strong>Units per SM</strong></td><td>$128$ scalar cores</td><td>$4$ Tensor Cores</td><td>$4$ Tensor Cores</td></tr><tr><td><strong>FMA Ops / SM / Cycle</strong></td><td>$128$</td><td>$2,048$ ($512$ per TC)</td><td>$4,096$ ($1,024$ per TC)</td></tr><tr><td><strong>FLOPs / SM / Cycle</strong></td><td>$256$</td><td>$4,096$</td><td>$8,192$</td></tr><tr><td><strong>Per-Cycle Ratio vs. FP32 CUDA Core</strong></td><td>$1\times$</td><td><strong>$16\times$</strong></td><td><strong>$32\times$</strong></td></tr><tr><td><strong>H100 SXM5 System Peak (Dense)</strong></td><td>$67\text{ TFLOPS}$</td><td>$989\text{ TFLOPS}$ ($14.8\times$)</td><td>$1,979\text{ TFLOPS}$ ($29.5\times$)</td></tr></tbody></table>
+<p><em>(Note: System peak ratio is slightly below $16\times$/$32\times$ because Tensor Core sustained boost clock on H100 SXM5 is $\sim 1.83\text{ GHz}$ vs. $1.98\text{ GHz}$ max FP32 clock under TDP).</em></p>
+<div class="mermaid">
+flowchart LR
+    subgraph CUDA_PIPE[&quot;CUDA Core Scalar FMA Pipeline (1 Thread = 1 Scalar FMA)&quot;]
+        direction TB
+        C_RF[&quot;Register File (Read 3 x 32b per thread)&quot;] --&gt; C_DEC[&quot;Issue FFMA (2 FLOPs/thread)&quot;]
+        C_DEC --&gt; C_ALU[&quot;128 Scalar FMA Units / SM (256 FLOPs/cycle/SM)&quot;]
+        C_ALU --&gt; C_WB[&quot;Register File Writeback (Every Cycle)&quot;]
+    end
+
+    subgraph TC_PIPE[&quot;Hopper Tensor Core MMA Pipeline (Warpgroup = 128 Threads)&quot;]
+        direction TB
+        T_SMEM[&quot;Shared Memory (Tiles A and B) + Registers&quot;] --&gt; T_LD[&quot;1 Macro Instruction: wgmma.mma_async (m64n256k16)&quot;]
+        T_LD --&gt; T_ARR[&quot;4 Systolic Dot-Product Arrays / SM (Broadcast A across N, B across M)&quot;]
+        T_ARR --&gt; T_RED[&quot;Multi-Term Fused Dot-Product Reduction (FP32 Accumulators)&quot;]
+        T_RED --&gt; T_WB[&quot;Write Tile D to Registers (4096 FP16 or 8192 FP8 FLOPs/cycle/SM)&quot;]
+    end
+</div>
+<hr />
+<h2>2. Matrix Instructions &amp; Operand Layouts (<code>mma.sync</code>, <code>wgmma</code>, <code>tcgen05</code>)</h2>
+<p>Programming Tensor Cores evolved across three PTX instruction generations:</p>
+<h3>1. Ampere Warp-Level Synchronous MMA (<code>mma.sync</code>)</h3>
+<ul><li><strong>Scope:</strong> $1$ Warp ($32$ threads) synchronously executes a small tile such as <code>mma.sync.aligned.m16n8k16.f32.f16.f16.f32</code>.</li><li><strong>Operand Layout:</strong> All $32$ threads cooperatively hold fragments of $A$ ($16 \times 16$), $B$ ($16 \times 8$), and $C/D$ ($16 \times 8$) inside their <strong>general-purpose registers</strong>.</li><li>Thread $t \in [0, 31]$ holds specific non-contiguous elements mapped by <code>(groupID = t / 4, threadID_in_group = t % 4)</code>.</li><li>Software typically uses <code>ldmatrix.sync.aligned.m8n8.x4.shared.b16</code> to load $4$ $8 \times 8$ sub-tiles from Shared Memory directly into the exact distributed register layout expected by <code>mma.sync</code> without bank conflicts.</li><li><strong>Limitation:</strong> Staging both $A$ and $B$ from Shared Memory into Registers consumes massive register bandwidth and register file capacity, limiting tile size $N$ and starving occupancy.</li></ul>
+<h3>2. Hopper Warpgroup Asynchronous MMA (<code>wgmma.mma_async</code>)</h3>
+<ul><li><strong>Scope:</strong> $1$ <strong>Warpgroup</strong> = <strong>$4$ consecutive warps ($128$ threads)</strong> working as a single collective unit across all $4$ SM sub-partitions simultaneously!</li><li><strong>Direct Shared Memory Operands:</strong> <code>wgmma</code> reads matrix $B$ (and optionally matrix $A$) <strong>directly from Shared Memory</strong> via 64-bit matrix descriptors (<code>smem_desc</code>, specifying base address, leading dimension, and swizzle mode: <code>128B</code>, <code>64B</code>, <code>32B</code>, or <code>none</code>)—completely bypassing the register file for matrix $B$!</li><li><strong>Tile Shapes:</strong> <code>m64nNk16</code> for FP16/BF16 (where $N \in \{8, 16, \dots, 256\}$) and <code>m64nNk32</code> for FP8.</li><li><strong>Asynchronous Pipelining:</strong> <code>wgmma</code> executes asynchronously in the background via hardware groups:</li></ul>
+<pre><code>  wgmma.fence.sync.aligned;                  // Ensure prior register/SMEM writes visible
+  wgmma.mma_async.sync.aligned.m64n128k16... // Issue async matrix multiply
+  wgmma.commit_group.sync.aligned;           // Seal batch of issued wgmma ops
+  wgmma.wait_group.sync.aligned 0;           // Wait until &lt;= 0 groups remain in flight</code></pre>
+<h3>3. Blackwell 5th-Gen MMA (<code>tcgen05.mma</code> + Tensor Memory)</h3>
+<ul><li><strong>TMEM (Tensor Memory):</strong> Blackwell adds <strong>$256\text{ KB}$ of dedicated Tensor Memory per SM</strong> separate from the $256\text{ KB}$ general-purpose register file. <code>tcgen05.mma</code> writes accumulators $D$ directly to TMEM and reads $A/B$ from SMEM or TMEM, issued by a <strong>single thread</strong> (no 128-thread warpgroup synchronization overhead!) and even supporting <strong>2-CTA cooperative MMA</strong> across paired SMs in a cluster.</li></ul>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant WG as &quot;Warpgroup (4 Warps / 128 Threads)&quot;
+    participant RF as &quot;Register File (Tile A + Acc D)&quot;
+    participant SMEM as &quot;Shared Memory (Swizzled Tile B)&quot;
+    participant TC as &quot;4x Hopper Tensor Cores&quot;
+
+    Note over WG,TC: Executing wgmma.mma_async.m64n128k16 (FP16 inputs, FP32 accum)
+    WG-&gt;&gt;RF: ldmatrix / load Fragment A and prior Accumulator C into registers
+    WG-&gt;&gt;WG: wgmma.fence.sync.aligned (order register &amp; SMEM visibility)
+    WG-&gt;&gt;TC: Issue wgmma.mma_async (pass RF handle for A/C and SMEM descriptor for B)
+    TC-&gt;&gt;SMEM: Stream Tile B directly from swizzled SMEM banks (bypassing RF)
+    TC-&gt;&gt;RF: Stream Tile A and Accumulator C from RF
+    WG-&gt;&gt;WG: wgmma.commit_group (warpgroup free to overlap SFU/TMA work)
+    TC-&gt;&gt;TC: Execute 262,144 FP16 FLOPs across 4 Tensor Cores (FP32 internal accumulate)
+    WG-&gt;&gt;WG: wgmma.wait_group 0 (drain group before reading D)
+    TC--&gt;&gt;RF: Write updated FP32 Accumulator D back to Warpgroup Registers
+</div>
+<hr />
+<h2>3. Accumulation Precision &amp; Hardware Rounding Subtleties</h2>
+<p>In Transformer linear layers (<code>QKV</code>, <code>O</code>, <code>FFN</code>), a single output neuron computes a dot product across hidden dimensions $K$ ranging from $4096$ to $16384+$. If you call <code>torch.matmul</code> on <code>float16</code> tensors, you might assume the entire dot product happens in 16-bit arithmetic. In reality, computing dot products of length $K$ entirely in low precision causes severe numerical failure:</p>
+<ol><li><strong>Swamping (Absorption):</strong> Floating-point numbers have a fixed number of precision bits (mantissa). As a running sum grows larger, the gap between adjacent representable numbers (<strong>ULP</strong>, Unit in the Last Place) widens. In FP16 (10 mantissa bits, unit roundoff $\epsilon \approx 2^{-11} \approx 4.88 \times 10^{-4}$), once a running partial sum reaches $S = 2048$, its ULP becomes $2048 \times 2^{-10} = 2.0$. Any subsequent product $&lt; 1.0$ rounds completely to zero and disappears!</li><li><strong>Overflow:</strong> FP16 saturates at $\pm 65,504$; summing thousands of positive products easily overflows to <code>Inf</code>/<code>NaN</code>.</li></ol>
+<p><strong>Hardware Solution — Mixed-Precision Accumulation:</strong> Tensor Cores solve this by separating input storage precision from internal summation precision: they multiply low-precision inputs ($A_{\text{FP16/BF16/FP8}} \times B_{\text{FP16/BF16/FP8}}$) and accumulate into <strong>FP32 accumulators</strong> (24-bit significand, max $\sim 3.4 \times 10^{38}$), returning FP32 $D$ (which is only downcast to BF16/FP8 at the epilogue after bias/residual/activation fusion).</p>
+<blockquote><strong>Important Hopper FP8 Accumulation Caveat:</strong> While Hopper's <code>wgmma</code> for FP8 exposes an <code>f32</code> accumulator output to software, hardware engineers (and empirical benchmarks such as DeepSeek-V3) discovered that Hopper's FP8 Tensor Core internal dot-product adder tree uses <strong>reduced intermediate mantissa width (~14 bits / ~FP22-equivalent precision)</strong> during the $K=32$ reduction step before promoting to FP32! Over very long $K$ accumulations, this introduces subtle ~14-bit rounding drift unless software periodically promotes intermediate partial sums to true FP32 CUDA-core registers every $K_{\text{block}} = 128$ elements. Blackwell's 5th-gen Tensor Cores restore full-precision accumulation paths.</blockquote>
+<hr />
+<h2>4. Low-Precision Floating-Point Formats (FP16, BF16, FP8, FP4)</h2>
+<p>Every IEEE-like floating-point format encodes a value using $1$ Sign bit ($S$), $E$ Exponent bits (with bias $b = 2^{E-1}-1$), and $M$ Mantissa (fraction) bits:</p>
+<p>$$\text{Normal Value} = (-1)^S \times 2^{\text{exp} - b} \times \left(1 + \frac{\text{mant}}{2^M}\right)$$</p>
+<table><thead><tr><th>Format</th><th>Layout <code>(S, E, M)</code></th><th>Exp Bias</th><th>Max Finite Value</th><th>Smallest Normal</th><th>Precision (Mantissa)</th><th>Primary Role in LLM Inference</th></tr></thead><tbody><tr><td><strong>FP32</strong></td><td><code>(1, 8, 23)</code></td><td>$127$</td><td>$3.40 \times 10^{38}$</td><td>$1.18 \times 10^{-38}$</td><td>$\sim 7$ decimal digits</td><td>Master accumulators, Softmax/LayerNorm statistics, RoPE angles</td></tr><tr><td><strong>FP16</strong></td><td><code>(1, 5, 10)</code></td><td>$15$</td><td><strong>$65,504$</strong></td><td>$6.10 \times 10^{-5}$</td><td>$\sim 3.3$ decimal digits</td><td>Legacy weights/activations (prone to overflow without scaling)</td></tr><tr><td><strong>BF16</strong></td><td><code>(1, 8, 7)</code></td><td>$127$</td><td><strong>$3.39 \times 10^{38}$</strong></td><td>$1.18 \times 10^{-38}$</td><td>$\sim 2.4$ decimal digits</td><td>Default LLM weights &amp; activations (FP32 dynamic range, 2x smaller)</td></tr><tr><td><strong>FP8 E4M3</strong></td><td><code>(1, 4, 3)</code></td><td>$7$</td><td><strong>$448$</strong> (no <code>Inf</code>)</td><td>$2^{-6} = 0.015625$</td><td>$8$ steps per binade</td><td><strong>Forward-pass weights, activations, &amp; KV cache</strong> (higher precision)</td></tr><tr><td><strong>FP8 E5M2</strong></td><td><code>(1, 5, 2)</code></td><td>$15$</td><td><strong>$57,344$</strong> (has <code>Inf</code>)</td><td>$2^{-14} \approx 6.1 \times 10^{-5}$</td><td>$4$ steps per binade</td><td>Gradients &amp; extreme outlier tensors (FP16 range, low precision)</td></tr><tr><td><strong>FP4 (E2M1)</strong></td><td><code>(1, 2, 1)</code></td><td>$1$</td><td><strong>$6.0$</strong> (no <code>Inf</code>/<code>NaN</code>)</td><td>$1.0$ (subnormal <code>0.5</code>)</td><td>$2$ steps per binade</td><td>Weight-only or <strong>Block-Scaled (MXFP4/NVFP4)</strong> W4A4 inference</td></tr></tbody></table>
+<h3>FP8: E4M3 vs. E5M2 Design Trade-offs</h3>
+<ul><li><strong>E4M3 (<code>1.4.3</code>):</strong> To recover extra dynamic range despite having only 4 exponent bits, the OFP8 standard <strong>omits <code>Inf</code></strong> and reserves only the single max code <code>S.1111.111</code> for <code>NaN</code>. Consequently, <code>S.1111.110</code> represents $\pm 2^{(15-7)} \times (1 + 6/8) = \pm 256 \times 1.75 = \mathbf{\pm 448}$! Because LLM inference does not compute gradients, avoiding <code>Inf</code> and maximizing mantissa bits ($3$ bits) makes <strong>E4M3</strong> the universal standard for FP8 weights, activations, and FP8 KV Cache.</li><li><strong>E5M2 (<code>1.5.2</code>):</strong> Follows standard IEEE <code>Inf</code>/<code>NaN</code> rules (<code>exp = 31</code> reserved), yielding $\pm 57,344$ max range at the cost of only $2$ mantissa bits ($25\%$ relative quantization step size). Used primarily in training gradients or rare layers with massive activation spikes.</li></ul>
+<h3>FP4 (E2M1) &amp; Microscaling (MXFP4 / NVFP4)</h3>
+<p>A raw 4-bit <code>E2M1</code> value has only $16$ bit patterns total—encoding strictly the $8$ positive magnitudes: $$\{0,\; 0.5,\; 1.0,\; 1.5,\; 2.0,\; 3.0,\; 4.0,\; 6.0\}$$ and their negatives. In LLMs, weight matrices and activations frequently contain a few large "outlier" channels (e.g., magnitudes of $10$–$100$) alongside millions of small values (around $0.01$–$0.5$). Applying a single per-tensor scale factor to map an entire <code>[4096, 4096]</code> matrix into $[-6.0, +6.0]$ forces the scale to accommodate the outlier, crushing 99% of normal weights into <code>0</code> or <code>0.5</code> and destroying model perplexity.</p>
+<p>Modern silicon solves this in hardware via <strong>Microscaling (Block-Scaled FP4)</strong>:</p>
+<ol><li><strong>MXFP4 (OCP Microscaling Standard, Blackwell 5th-Gen Tensor Core):</strong></li></ol>
+<ul><li>Groups every <strong>$32$ consecutive FP4 elements</strong> along the $K$ reduction dimension with one shared <strong>8-bit <code>E8M0</code> scale factor</strong> (a pure power of two $2^{e-127}$, 0 mantissa bits).</li><li>Effective memory footprint: $4 + \frac{8}{32} = \mathbf{4.25\text{ bits/element}}$.</li></ul>
+<ol><li><strong>NVFP4 (NVIDIA Blackwell Proprietary Microscaling):</strong></li></ol>
+<ul><li>Uses a tighter <strong>$16$-element block size</strong> paired with an <strong>FP8 <code>E4M3</code> scale factor</strong> (allowing fine-grained fractional scaling rather than coarse powers of 2), plus a secondary FP32 per-tensor scale.</li><li>Effective memory footprint: $4 + \frac{8}{16} = \mathbf{4.5\text{ bits/element}}$.</li><li>The Tensor Core reads the FP4 values and their block scales directly in hardware, applying the scale <em>inside</em> the inner $K$-dot-product loop—delivering <strong>$2\times$ the throughput of FP8 ($9\text{ PFLOPS}$ dense on B200)</strong> and <strong>$2\times$ HBM bandwidth compression</strong> with near-BF16 accuracy.</li></ul>
+<hr />
+<p><a href="./README.html">Stage 2 Index</a> | <a href="../../syllabus.html">Complete Syllabus</a> | Previous: <a href="./02-gpu-memory-hierarchy.html">02 — GPU Memory Hierarchy</a> | Next: <a href="./04-occupancy-and-modern-architectures.html">04 — Occupancy &amp; Modern Architectures</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

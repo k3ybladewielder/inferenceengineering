@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Hardware Execution: `W4A16` vs. `W8A8` — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>03 — Hardware Execution: <code>W4A16</code> vs. <code>W8A8</code></h1>
+<p><a href="./02-outliers-and-calibration.html">← 02 — Outliers &amp; Calibration</a> · <a href="./README.html">Stage 6 Index</a> · <strong>Next:</strong> <a href="./04-sparsity-and-pruning.html">04 — Sparsity &amp; Pruning →</a></p>
+<hr />
+<p>Choosing between 4-bit and 8-bit quantization is not just an accuracy trade-off—it depends on whether the GPU is bottlenecked by moving model weights from memory or by doing math. This document derives the exact batch-size threshold where 8-bit native math overtakes 4-bit weight compression and explains how specialized GPU kernels execute both at near-hardware limits.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every technical term, numerical format, Roofline metric, and GPU kernel mechanism used in this document is defined below in dependency order:</p>
+<ol><li><strong>Inference Regimes &amp; Serving Systems:</strong></li></ol>
+<ul><li><strong>Prefill, Decode, &amp; Continuous Batching:</strong> Prefill processes all prompt tokens in parallel; decode generates one output token per step per active user. Continuous batching packs tokens from multiple concurrent requests into a single matrix-multiply batch of size $B$.</li><li><strong><code>vLLM</code>, <code>SGLang</code>, <code>TensorRT-LLM</code>, <code>DeepSeek-V3</code>, &amp; <code>MoE</code>:</strong> Widely used LLM serving engines (<code>vLLM</code>, <code>SGLang</code>, <code>TensorRT-LLM</code>), and <code>DeepSeek-V3</code>, a frontier Mixture-of-Experts (<code>MoE</code>) model that routes tokens to specialized sub-networks.</li><li><strong>GEMM, Reduction Dimension ($K$), &amp; Epilogue:</strong> General Matrix Multiply ($Y = XW$ for $X \in \mathbb{R}^{B \times K}, W \in \mathbb{R}^{K \times N}$) summing along inner dimension $K$. The epilogue is the final step after the $K$-loop finishes where scales are applied and outputs are written.</li></ul>
+<ol><li><strong>Precision Schemes &amp; Quantization Operations:</strong></li></ol>
+<ul><li><strong><code>FP32</code>, <code>FP16</code>, <code>BF16</code>, <code>FP8</code> (<code>E4M3</code>), <code>INT8</code>, <code>INT4</code>, <code>UINT4</code>, <code>FP4</code>, <code>MXFP8</code>, &amp; <code>MXFP4</code>:</strong> 32-bit, 16-bit, 8-bit, and 4-bit floating-point and integer number formats (<code>MXFP8</code>/<code>MXFP4</code> use 32-element hardware block scales).</li><li><strong><code>W4A16</code> vs. <code>W8A8</code>:</strong> Weight/activation bit-width schemes (<code>W4A16</code> = 4-bit weights, 16-bit activations; <code>W8A8</code> = 8-bit weights, 8-bit activations).</li><li><strong>Group Size ($g=128$), Scale ($s_X, s_W$), Zero-Point ($z_w$), <code>RMSNorm</code>, &amp; <code>SwiGLU</code>:</strong> Group-wise scaling shares one scale/zero-point per $g$ weights along $K$; <code>RMSNorm</code> (normalization) and <code>SwiGLU</code> (gated MLP activation) are Transformer layers immediately preceding linear projections.</li><li><strong>Dequantization vs. Online Activation Quantization (Static vs. Dynamic):</strong> Dequantization unpacks 4-bit weights to <code>FP16</code>/<code>BF16</code> before math; online activation quantization converts activations $X$ to 8-bit at runtime using either a pre-calibrated fixed scale (<code>static per-tensor</code>) or a scale computed per token row on-the-fly (<code>dynamic per-token</code>).</li></ul>
+<ol><li><strong>GPU Architecture &amp; Roofline Performance Model:</strong></li></ol>
+<ul><li><strong>HBM Bandwidth ($BW$), L2 Cache, Shared Memory (<code>SMEM</code>), &amp; Registers:</strong> The GPU memory hierarchy from off-chip main memory (HBM/HBM3) to on-chip L2 cache, per-block <code>SMEM</code>, and per-thread registers.</li><li><strong>FLOPs, TFLOPS, TOPS, &amp; Peak Compute ($P_{16}, P_8$):</strong> Floating-point operations (FLOPs), trillions of FLOPs/sec (TFLOPS), and trillions of integer ops/sec (TOPS). $P_{16}$ and $P_8$ denote peak 16-bit and 8-bit Tensor Core throughput.</li><li><strong>Arithmetic Intensity ($I$), Ridge Point ($I_{\text{ridge}}$), &amp; Roofline Model:</strong> Arithmetic intensity is FLOPs per byte moved from HBM. The Ridge Point ($P/BW$) separates memory-bound execution from compute-bound execution; the Roofline model bounds kernel time by $\max(\text{Memory Time}, \text{Compute Time})$.</li><li>*<em>Compute Knee ($B_{\text{knee}}$) &amp; Crossover Batch Size ($B^</em>$):*<em> $B_{\text{knee}}$ is the batch size where a kernel hits its compute ceiling; $B^</em>$ is the batch size where <code>W8A8</code> becomes faster than <code>W4A16</code>.</li><li><strong>NVIDIA A100, H100 (Hopper), &amp; B200 (Blackwell):</strong> Successive NVIDIA data-center GPU architectures.</li></ul>
+<ol><li><strong>GPU Kernel &amp; Low-Level Instruction Mechanics:</strong></li></ol>
+<ul><li><strong>SM, Threadblock, Warp, Lane, &amp; Occupancy:</strong> A Streaming Multiprocessor (SM) is an independent GPU compute cluster (132 on H100); a threadblock runs on one SM; a warp is 32 threads (each thread is a "lane") executing in lockstep; occupancy measures how well active warps keep SMs busy.</li><li><strong><code>cublasGemmEx</code> &amp; Marlin Kernel:</strong> <code>cublasGemmEx</code> is NVIDIA's standard matrix-multiply library call. Marlin is a fused <code>W4A16</code> kernel that dequantizes <code>INT4</code> weights inside registers without writing temporary <code>FP16</code> tensors to HBM.</li><li><strong>Tensor Core Fragments, <code>HMMA</code> (<code>m16n8k16</code>), <code>IMMA</code> (<code>m16n8k32</code>), &amp; <code>wgmma</code>:</strong> Hardware matrix-multiply instructions: <code>HMMA</code> (16-bit float), <code>IMMA</code> (8-bit integer), and <code>wgmma</code> (Hopper warp-group asynchronous MMA reading operands straight from <code>SMEM</code>).</li><li><strong><code>LDG.E.128</code>, <code>ld.shared.v4.u32</code>, <code>shfl.sync</code> (<code>__shfl_xor_sync</code>), &amp; Bank Conflicts:</strong> 128-bit vectorized memory loads (<code>LDG</code>/<code>ld.shared</code>), intra-warp register shuffles (<code>shfl.sync</code>), and <code>SMEM</code> bank conflicts (access collisions that serialize threads).</li><li><strong>ALU, <code>I2F.F16.S32</code>, <code>LOP3.B32</code> Magic-Bias (<code>0x6400</code>), <code>HSUB2</code>, <code>HFMA2</code>, <code>half2</code>, &amp; <code>ULP</code>:</strong> CUDA-core arithmetic logic units (ALU); <code>I2F</code> is the slow integer-to-float instruction. <code>LOP3.B32</code> is a 3-input bitwise logic instruction that packs <code>INT4</code> nibbles into <code>FP16</code> (<code>1024.0 + q</code> via hex <code>0x6400</code>, where ULP = <code>1.0</code>), followed by 2-way packed <code>FP16</code> subtraction (<code>HSUB2</code>) and fused multiply-add (<code>HFMA2</code>) on <code>half2</code> registers.</li><li><strong><code>cp.async</code> Double-Buffering, <code>TMA</code>, &amp; Split-K:</strong> Asynchronous HBM-to-<code>SMEM</code> copies (<code>cp.async</code> and Hopper's hardware <code>TMA</code> engine) that overlap data movement with math; Split-K partitions the $K$ dimension across multiple threadblocks so small batches saturate all SMs.</li><li><strong><code>FP22</code> Internal Accumulation:</strong> Hopper <code>FP8</code> Tensor Cores truncate intermediate dot-product mantissas to 14 bits (<code>FP22</code>) inside each step, requiring periodic <code>FP32</code> CUDA-core promotion on long reductions.</li></ul>
+<hr />
+<h2>1. Two Regimes, Two Quantization Paradigms</h2>
+<p>A single quantization scheme cannot simultaneously optimize <strong>low-batch decode</strong> and <strong>high-batch prefill</strong>. To understand why, examine how a linear projection $Y = X W$ ($X \in \mathbb{R}^{B \times K}$, $W \in \mathbb{R}^{K \times N}$, where $B$ is the total tokens in the GEMM batch—either prompt tokens in prefill or concurrent requests in continuous-batching decode) maps onto GPU silicon:</p>
+<ul><li><strong><code>W4A16</code> (Weight-Only Quantization):</strong> Weights are stored in HBM as 4-bit integers/floats (<code>INT4</code>/<code>UINT4</code>/<code>FP4</code>), streamed into on-chip registers, unpacked and dequantized <strong>on-the-fly</strong> to <code>FP16</code>/<code>BF16</code> using CUDA cores, and multiplied by <code>FP16</code>/<code>BF16</code> activations inside <strong>16-bit Tensor Cores</strong> (<code>HMMA</code>).</li><li><strong>Benefit:</strong> Halves HBM weight traffic relative to 8-bit (<code>~0.5</code> B/param vs <code>1.0</code> B/param) and quadruples it relative to <code>FP16</code>.</li><li><strong>Ceiling:</strong> Compute throughput remains capped at <strong><code>FP16</code> Tensor Core peak</strong> (plus register dequantization ALU cycles).</li><li><strong><code>W8A8</code> (<code>FP8</code> / <code>INT8</code> Weight-Activation Quantization):</strong> Both weights and activations are stored/quantized to 8-bit (<code>FP8 E4M3</code> or <code>INT8</code>) and fed directly into <strong>native 8-bit Tensor Cores</strong> (<code>IMMA</code> / <code>FP8 wgmma</code>), which deliver <strong>2× the peak math FLOP/s</strong> of <code>FP16</code> Tensor Cores.</li><li><strong>Benefit:</strong> Doubles Tensor Core compute ceiling (ideal for compute-bound prefill and large-batch decode).</li><li><strong>Floor:</strong> Reads <strong>2× more weight bytes</strong> from HBM than <code>W4A16</code> (<code>1.0</code> B/param vs <code>~0.516</code> B/param).</li></ul>
+<hr />
+<h2>2. Roofline Derivation: Crossover Batch Size $B^*$</h2>
+<p>Let's derive from first principles the exact token batch size $B^*$ where <code>W8A8</code> overtakes <code>W4A16</code> on a modern data-center GPU.</p>
+<h3>2.1 Reference Hardware Specifications</h3>
+<table><thead><tr><th>GPU Architecture</th><th>HBM Bandwidth ($BW$)</th><th><code>FP16</code> Tensor Core Peak ($P_{16}$)</th><th><code>FP8 / INT8</code> Tensor Core Peak ($P_8$)</th><th><code>FP16</code> Ridge Point ($I_{\text{ridge}, 16} = P_{16}/BW$)</th><th><code>FP8/INT8</code> Ridge Point ($I_{\text{ridge}, 8} = P_8/BW$)</th></tr></thead><tbody><tr><td><strong>NVIDIA A100-80GB SXM</strong></td><td>$2.039\text{ TB/s}$</td><td>$312\text{ TFLOPS}$</td><td>$624\text{ TOPS}$ (<code>INT8</code>)</td><td><strong>$153.0\text{ FLOP/B}$</strong></td><td><strong>$306.0\text{ OP/B}$</strong></td></tr><tr><td><strong>NVIDIA H100 SXM5</strong></td><td>$3.350\text{ TB/s}$</td><td>$989\text{ TFLOPS}$</td><td>$1{,}979\text{ TFLOPS}$ (<code>FP8/INT8</code>)</td><td><strong>$295.2\text{ FLOP/B}$</strong></td><td><strong>$590.7\text{ FLOP/B}$</strong></td></tr><tr><td><strong>NVIDIA B200 SXM</strong></td><td>$8.000\text{ TB/s}$</td><td>$2{,}250\text{ TFLOPS}$</td><td>$4{,}500\text{ TFLOPS}$ (<code>FP8/INT8</code>)</td><td><strong>$281.3\text{ FLOP/B}$</strong></td><td><strong>$562.5\text{ FLOP/B}$</strong></td></tr></tbody></table>
+<p><em>(All Tensor Core numbers are dense non-sparse peaks; $P_8 = 2 P_{16}$.)</em></p>
+<h3>2.2 Arithmetic Intensity &amp; Execution Time Equations</h3>
+<p>For $Y = X W$ with $X \in \mathbb{R}^{B \times K}$ and $W \in \mathbb{R}^{K \times N}$ (matching PyTorch <code>torch.matmul(X, W)</code>), computing each of the $B \times N$ output elements requires $K$ multiplications and $K$ additions:</p>
+<p>$$\text{Total FLOPs} = 2 B K N$$</p>
+<p>To understand whether this matrix multiply is limited by HBM memory bandwidth or Tensor Core math speed, we count the exact HBM bytes transferred for each precision (assuming group size $g=128$ with <code>FP16</code> scales for <code>W4A16</code>, and <code>BF16</code> output $Y$ for both):</p>
+<ul><li><strong><code>W4A16</code> ($g=128$, symmetric <code>INT4</code>):</strong></li></ul>
+<p>$$\text{Bytes}_{\text{W4A16}} = \underbrace{2 B K}_{X\text{ (FP16)}} + \underbrace{\left(0.5 + \frac{2}{128}\right) K N}_{W\text{ (0.5156 B/param)}} + \underbrace{2 B N}_{Y\text{ (FP16)}}$$</p>
+<ul><li><strong><code>W8A8</code> (<code>FP8</code> / <code>INT8</code>, per-token/per-channel scales):</strong></li></ul>
+<p>$$\text{Bytes}_{\text{W8A8}} = \underbrace{1 B K}_{X\text{ (8-bit)}} + \underbrace{1.0 K N}_{W\text{ (8-bit)}} + \underbrace{2 B N}_{Y\text{ (FP16/BF16)}} + \underbrace{4(B + N)}_{\text{scales (negligible)}}$$</p>
+<p>Under the standard Roofline model, the GPU overlaps memory transfers and arithmetic, so ideal kernel latency $T(B)$ is bounded by whichever bottleneck takes longer—HBM memory time or Tensor Core compute time (where the <strong>Ridge Point</strong> $I_{\text{ridge}} = P / BW$ is the exact FLOPs-per-byte ratio where both times are equal):</p>
+<p>$$T_{\text{W4A16}}(B) = \max\!\left( \frac{\text{Bytes}_{\text{W4A16}}}{BW}, \; \frac{2 B K N}{P_{16}} \right), \qquad T_{\text{W8A8}}(B) = \max\!\left( \frac{\text{Bytes}_{\text{W8A8}}}{BW}, \; \frac{2 B K N}{P_{8}} \right)$$</p>
+<h3>2.3 Deriving the Exact Crossover $B^*$</h3>
+<p>First, look at the asymptotic regime where $B \ll K, N$ (typical LLM dimensions $K, N \in [4096, 28672]$, so $2BK$ and $2BN$ are tiny compared to $KN$ when $B &lt; 500$):</p>
+<ol><li><strong>At $B = 1$ (Single-Request Decode):</strong></li></ol>
+<p>Both kernels are strictly memory-bandwidth-bound: $$\frac{T_{\text{W8A8}}(1)}{T_{\text{W4A16}}(1)} \approx \frac{1.0 \, K N}{0.5156 \, K N} \approx \mathbf{1.94\times}$$ <strong><code>W4A16</code> is nearly 2× faster than <code>W8A8</code>!</strong></p>
+<ol><li><strong>Compute Knee for <code>W4A16</code> ($B_{\text{knee, W4A16}}$):</strong></li></ol>
+<p><code>W4A16</code> transitions from memory-bound to compute-bound (<code>FP16</code> Tensor Core ceiling) when: $$\frac{2 B K N}{P_{16}} = \frac{0.5156 \, K N}{BW} \implies B_{\text{knee, W4A16}} = 0.2578 \cdot \frac{P_{16}}{BW} = 0.2578 \cdot I_{\text{ridge}, 16}$$</p>
+<ul><li>On <strong>H100</strong>: $B_{\text{knee, W4A16}} \approx 0.2578 \times 295.2 \approx \mathbf{76\text{ tokens}}$.</li><li>On <strong>A100</strong>: $B_{\text{knee, W4A16}} \approx 0.2578 \times 153.0 \approx \mathbf{39\text{ tokens}}$.</li></ul>
+<ol><li><strong>Compute Knee for <code>W8A8</code> ($B_{\text{knee, W8A8}}$):</strong></li></ol>
+<p><code>W8A8</code> stays memory-bound much longer because it reads ~2× more weight bytes AND has 2× higher compute peak $P_8 = 2 P_{16}$: $$\frac{2 B K N}{2 P_{16}} = \frac{1.0 \, K N}{BW} \implies B_{\text{knee, W8A8}} = \frac{P_{16}}{BW} = I_{\text{ridge}, 16}$$</p>
+<ul><li>On <strong>H100</strong>: $B_{\text{knee, W8A8}} \approx \mathbf{295\text{ tokens}}$.</li><li>On <strong>A100</strong>: $B_{\text{knee, W8A8}} \approx \mathbf{153\text{ tokens}}$.</li></ul>
+<ol><li>*<em>The Crossover Batch Size $B^</em>$:**</li></ol>
+<p>Between $B_{\text{knee, W4A16}}$ and $B_{\text{knee, W8A8}}$, <code>W4A16</code> latency is growing linearly ($\frac{2BKN}{P_{16}}$) while <code>W8A8</code> latency is still flat on the HBM ceiling ($\frac{1.0 KN}{BW}$). Equating them yields the exact crossover: $$\frac{2 B^<em> K N}{P_{16}} = \frac{1.0 \, K N}{BW} \implies \boxed{B^</em> = \frac{P_{16}}{2 \cdot BW} = \frac{1}{2} I_{\text{ridge}, 16}}$$</p>
+<p>Plugging in concrete hardware numbers (and refining with activation bytes $X, Y$ for $K = N = 8192$):</p>
+<ul><li><strong>Refined formula including $X, Y$ traffic:</strong></li></ul>
+<p>$$\frac{2 B^<em> K N}{P_{16}} = \frac{K N + B^</em>(K + 2N)}{BW} \implies B^* = \frac{K N}{\frac{2 K N}{I_{\text{ridge}, 16}} - (K + 2N)}$$</p>
+<ul><li><strong>On NVIDIA H100 SXM5 ($I_{\text{ridge}, 16} = 295.2$):</strong></li><li>Idealized asymptotic: $B^* \approx \frac{295.2}{2} \approx \mathbf{148\text{ tokens}}$.</li><li>Refined ($K=N=8192$): $B^* \approx \mathbf{158\text{ tokens}}$.</li><li>Accounting for <code>W4A16</code> register-dequantization overhead (~10%–20% lower achieved <code>HMMA</code> utilization at medium $B$) and <code>FP8</code> dynamic quantization overhead: *<em>empirical crossover on H100 typically falls around $B^</em> \in [96, 160]$ tokens**.</li><li><strong>On NVIDIA A100-80GB ($I_{\text{ridge}, 16} = 153.0$):</strong></li><li>Idealized asymptotic: $B^* \approx \frac{153.0}{2} \approx \mathbf{76\text{ tokens}}$.</li></ul>
+<ol><li><strong>Beyond $B_{\text{knee, W8A8}}$ (Prefill &amp; Large Batches, e.g., $B = 2048$):</strong></li></ol>
+<p>Both kernels are strictly compute-bound: $$\frac{T_{\text{W4A16}}(B)}{T_{\text{W8A8}}(B)} = \frac{P_8}{P_{16}} = \mathbf{2.0\times}$$ <strong><code>W8A8</code> is 2× faster than <code>W4A16</code>!</strong></p>
+<h3>2.4 Roofline Latency Comparison (<code>H100 SXM5</code>, $K=N=8192$)</h3>
+<div class="mermaid">
+xychart-beta
+    title &quot;H100 Execution Time vs Batch Size B (W4A16 vs W8A8, Lower is Better)&quot;
+    x-axis &quot;Batch Tokens B&quot; [&quot;1&quot;, &quot;32&quot;, &quot;76&quot;, &quot;148&quot;, &quot;295&quot;, &quot;512&quot;, &quot;1024&quot;]
+    y-axis &quot;Relative Time (Normalized to B=1 W8A8 = 1.0)&quot; 0 --&gt; 4.0
+    line [0.52, 0.52, 0.52, 1.00, 2.00, 3.47, 6.94]
+    line [1.00, 1.00, 1.00, 1.00, 1.00, 1.74, 3.47]
+</div>
+<p><em>(Series 1 (rising earlier): <code>W4A16 (Marlin)</code> hits the <code>FP16</code> compute roof at $B \approx 76$. Series 2 (flat longer): <code>W8A8 (FP8)</code> stays memory-bound until $B \approx 295$. The curves cross at $B^</em> \approx 148$; beyond $B = 295$, <code>W8A8</code> maintains a permanent 2.0× speed advantage.)*</p>
+<hr />
+<h2>3. Inside <code>W4A16</code> Register Dequantization: The Marlin Kernel</h2>
+<p>A naive PyTorch implementation of <code>W4A16</code> (<code>w_fp16 = dequantize(w_int4); y = x @ w_fp16</code>) unpacks <code>INT4</code> weights into a temporary <code>FP16</code> tensor in HBM and then invokes <code>cublasGemmEx</code>. That is catastrophic for performance: writing $2KN$ bytes of unpacked weights to HBM and immediately reading $2KN$ bytes back <strong>increases</strong> total HBM traffic to $4.5\text{ B/param}$—more than twice the traffic of native <code>FP16</code>!</p>
+<p>Production <code>W4A16</code> engines (<code>vLLM</code>, <code>SGLang</code>, <code>TensorRT-LLM</code>) eliminate that HBM round-trip using <strong>fused register-dequantization kernels</strong>, exemplified by <strong>Marlin</strong> (Frantar et al., 2024), which unpacks weights directly inside on-chip GPU registers and achieves near-ideal ~3.8×–3.9× speedup over <code>FP16</code> on small batches.</p>
+<h3>3.1 Four Architectural Pillars of Marlin</h3>
+<h4>1. Offline Weight Repacking into Tensor Core Fragment Layout</h4>
+<p>Standard row-major <code>INT4</code> weights force threads in a warp to unpack strided nibbles and shuffle values across lanes via shared memory before issuing <code>mma.sync.aligned.m16n8k16.row.col.f16</code>.</p>
+<ul><li><strong>Marlin's solution:</strong> Offline at model load time, Marlin permutes and interleaves every <code>16 × 64</code> weight tile into the <strong>exact register-lane ownership order</strong> required by NVIDIA's <code>m16n8k16</code> <code>HMMA</code> instruction!</li><li>When a thread executes a vectorized <code>128-bit</code> global/shared load (<code>LDG.E.128</code> / <code>ld.shared.v4.u32</code>), the 32 <code>INT4</code> weights it receives are <em>already positioned</em> for its own <code>HMMA</code> <code>B</code>-matrix operand registers—<strong>zero intra-warp shuffles (<code>shfl.sync</code>) and zero shared-memory bank conflicts</strong>.</li></ul>
+<h4>2. Bitwise Register Unpacking Without <code>i2f</code> (<code>LOP3</code> Magic-Bias Trick)</h4>
+<p>Converting an <code>INT4</code> value $q \in [0, 15]$ to <code>FP16</code> using standard integer-to-float hardware instructions (<code>I2F.F16.S32</code>) stalls on the GPU's limited conversion pipeline. Instead, fast <code>W4A16</code> kernels (originating from Kim et al. / FasterTransformer / Marlin) exploit the <strong>IEEE-754 <code>FP16</code> bit representation</strong>:</p>
+<p>Recall <code>FP16</code> has 1 sign bit, 5 exponent bits (bias = 15), and 10 mantissa bits. The number <code>1024.0</code> in <code>FP16</code> has exponent $15 + 10 = 25$ (<code>11001_2</code>) and zero mantissa: hex <strong><code>0x6400</code></strong>. Its ULP (value of the least significant mantissa bit) is exactly <strong>$2^{10 - 10} = 1.0$</strong>!</p>
+<p>Therefore, placing any 4-bit integer $q \in [0, 15]$ directly into the lowest 4 bits of <code>0x6400</code> yields the exact <code>FP16</code> value $1024.0 + q$:</p>
+<ol><li>Extract 2 <code>UINT4</code> weights packed in a <code>uint32</code> into two 16-bit lanes of a <code>half2</code> register using <strong><code>LOP3.B32</code></strong> (single 3-input bitwise LUT instruction combining mask + OR with magic constant <code>0x64006400</code>):</li></ol>
+<pre><code>   // Input reg_u32 contains 8 packed 4-bit weights: [w7 w6 w5 w4 w3 w2 w1 w0]
+   // Using LOP3 (a &amp; 0x000F000F) | 0x64006400 produces two FP16 values: [1024 + w4, 1024 + w0]</code></pre>
+<ol><li>Subtract <code>1024.0</code> (or <code>1024.0 + z_w</code> to fuse asymmetric zero-point removal for free!) via <strong><code>HSUB2</code></strong> (<code>sub.f16x2</code>), or directly fuse scale &amp; zero-point in one <strong><code>HFMA2</code></strong>:</li></ol>
+<p>$$\hat{w} = s_w \cdot (1024 + q) - s_w \cdot (1024 + z_w)$$</p>
+<ol><li>Unpack all 8 <code>INT4</code> weights per <code>uint32</code> into 4 <code>half2</code> registers (<code>8 × FP16</code>) in <strong>~6–8 fast ALU/FMA instructions</strong>—and crucially, execute these CUDA-core <code>LOP3</code>/<code>HFMA2</code> instructions <strong>concurrently</strong> while the Tensor Core pipeline executes the previous <code>HMMA</code> tile!</li></ol>
+<h4>3. Asynchronous <code>cp.async</code> Double-Buffering &amp; Group Scale Prefetch</h4>
+<p>Using Ampere/Hopper asynchronous global-to-shared copies (<code>cp.async.ca.shared.global</code>), Marlin maintains a multi-stage circular buffer in Shared Memory (<code>SMEM</code>), overlapping HBM weight streaming of tile $t+2$, <code>SMEM</code> $\to$ register unpacking of tile $t+1$, and <code>HMMA</code> Tensor Core math of tile $t$.</p>
+<h4>4. Global Split-K Reduction for Low-Batch Decode</h4>
+<p>At $B = 1 \dots 16$, a <code>4096 × 4096</code> GEMM only has $4096 / 64 = 64$ output $N$-tiles—too few threadblocks to saturate all <code>132</code> SMs on an H100! Marlin partitions the reduction dimension $K$ across multiple threadblocks (<strong>Split-K</strong>), allowing all 132 SMs to stream distinct $K$-slices of the weight matrix concurrently and perform a deterministic parallel reduction in L2/SMEM at the epilogue.</p>
+<hr />
+<h2>4. Native <code>W8A8</code> (<code>FP8</code> / <code>INT8</code>) Tensor Core Execution</h2>
+<p>When batch size $B &gt; B^*$, native <code>W8A8</code> eliminates register dequantization entirely and unlocks <strong>2× Tensor Core math throughput</strong>.</p>
+<h3>4.1 Activation Quantization Fusion</h3>
+<p>Unlike weights (quantized offline), activations $X$ must be quantized to <code>FP8</code>/<code>INT8</code> <strong>online</strong> before entering the GEMM:</p>
+<ul><li><strong>Static per-tensor (<code>FP8</code>/<code>INT8</code>):</strong> Uses a fixed scale $s_X$ calibrated offline; the preceding RMSNorm/SwiGLU epilogue simply multiplies by $1/s_X$ and emits <code>FP8</code>/<code>INT8</code> directly to HBM. Zero extra kernel launches, zero reduction sync, slightly higher quantization error on outliers.</li><li><strong>Dynamic per-token (<code>FP8</code>/<code>INT8</code>):</strong> A fused RMSNorm/SwiGLU kernel computes $\max_k |x_{m, k}|$ across the hidden row in registers/warp-shuffle (<code>__shfl_xor_sync</code>), derives $s_X[m] = \max_k |x_{m,k}| / M_{\text{fmt}}$, quantizes the row, and writes both the 8-bit activation tensor and the <code>FP32</code> scale vector $s_X \in \mathbb{R}^M$ in a <strong>single HBM pass</strong>.</li></ul>
+<h3>4.2 Tensor Core Instruction &amp; Accumulator Precision Nuances</h3>
+<h4><code>INT8</code> (<code>IMMA</code> / <code>mma.sync.aligned.m16n8k32.s32.s8.s8.s32</code>)</h4>
+<ul><li>Multiplies <code>INT8 × INT8</code> natively and accumulates exact sums into <strong><code>INT32</code></strong> registers (zero rounding error during the $K$-reduction!).</li><li>At the epilogue (after the full $K$-loop finishes), converts <code>INT32</code> $\to$ <code>FP32</code> and multiplies by the outer-product scale $s_X[m] \cdot s_W[n]$, casting to <code>BF16</code>/<code>FP16</code>.</li></ul>
+<h4><code>FP8</code> (Hopper <code>wgmma.mma_async.m64nNk32.f32.e4m3.e4m3</code> + TMA)</h4>
+<ul><li>Hopper's <strong>Tensor Memory Accelerator (TMA)</strong> copies 8-bit <code>FP8</code> tiles from HBM directly into Shared Memory asynchronously without burning register bandwidth.</li><li>Warp-group MMA (<code>wgmma</code>) reads operands straight from <code>SMEM</code> (saving register file pressure!) and multiplies <code>E4M3 × E4M3</code> at <strong>1979 TFLOPS</strong> on H100.</li><li><strong>Important Hopper Silicon Detail (<code>FP22</code> internal accumulation):</strong> While the architectural output register of Hopper <code>FP8 wgmma</code> is <code>FP32</code>, NVIDIA's Hopper <code>FP8</code> Tensor Core internal dot-product accumulators actually truncate intermediate mantissas to <strong>14 bits (<code>FP22</code>: 1 sign, 8 exp, 13+1 mantissa bits)</strong> inside each 32-element MMA step. For standard per-tensor/per-channel <code>FP8</code>, this is benign; however, for sensitive long reductions or MoE layers (e.g., DeepSeek-V3), kernels periodically promote partial <code>FP8</code> accumulators out to <strong>CUDA-core <code>FP32</code> registers</strong> every $K_{\text{block}} = 128$ elements to perform exact <code>FP32</code> block-scale accumulation. (Blackwell 5th-Gen Tensor Cores fix this with full-precision <code>FP32</code> accumulation and native <code>MXFP8</code>/<code>MXFP4</code> block scaling.)</li></ul>
+<hr />
+<h2>5. Execution Flowcharts &amp; Kernel Timelines</h2>
+<h3>5.1 <code>W4A16</code> Register Dequantization vs. <code>W8A8</code> Native Tensor Core MMA</h3>
+<div class="mermaid">
+flowchart LR
+    subgraph W4A16[&quot;W4A16 Path (Decode Optimal, B &lt; B*)&quot;]
+        H1[&quot;HBM: Packed INT4 Weights (0.5B/param) + FP16 Scales + FP16 X&quot;] --&gt; S1[&quot;SMEM: cp.async Tile Buffer&quot;]
+        S1 --&gt; R1[&quot;CUDA Core Registers: LOP3 Mask + 0x6400 Magic Bias + HFMA2&quot;]
+        R1 --&gt; T1[&quot;FP16 Tensor Core (HMMA): 989 TFLOPS Peak on H100&quot;]
+        T1 --&gt; O1[&quot;HBM: FP16/BF16 Output Y&quot;]
+    end
+
+    subgraph W8A8[&quot;W8A8 / FP8 Path (Prefill &amp; Large-Batch Optimal, B &gt; B*)&quot;]
+        H2[&quot;HBM: FP8/INT8 Weights (1.0B/param) + Quantized X + Scales&quot;] --&gt; S2[&quot;SMEM: TMA / cp.async Tile Buffer&quot;]
+        S2 --&gt; T2[&quot;Native 8-bit Tensor Core (wgmma/IMMA): 1979 TFLOPS Peak on H100&quot;]
+        T2 --&gt; E2[&quot;Epilogue: Scale FP32/INT32 Acc by s_X[m] * s_W[n]&quot;]
+        E2 --&gt; O2[&quot;HBM: FP16/BF16 Output Y&quot;]
+    end
+</div>
+<h3>5.2 Silicon Pipeline Timeline: Marlin <code>W4A16</code> vs. Hopper <code>FP8 W8A8</code></h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant HBM as &quot;GPU HBM3 (3.35 TB/s)&quot;
+    participant SMEM as &quot;Shared Memory (SMEM)&quot;
+    participant CUDA as &quot;CUDA Core ALU / Registers&quot;
+    participant TC as &quot;Tensor Core Pipeline&quot;
+
+    Note over HBM,TC: Marlin W4A16 (Stream 0.52 B/param -&gt; Dequant -&gt; HMMA)
+    HBM-&gt;&gt;SMEM: cp.async.128 load repacked UINT32 (8x INT4) + FP16 scale tile k+1
+    SMEM-&gt;&gt;CUDA: Load repacked UINT32 directly into MMA B-operand layout
+    CUDA-&gt;&gt;CUDA: LOP3 magic bias 0x6400 + HSUB2/HFMA2 unpack 8x INT4 to 4x half2
+    CUDA-&gt;&gt;TC: Issue HMMA (m16n8k16) overlapping with next tile dequant ALU
+    TC--&gt;&gt;CUDA: Accumulate in FP32 registers (Split-K reduction at epilogue)
+
+    Note over HBM,TC: Hopper FP8 W8A8 (Stream 1.0 B/param -&gt; Direct wgmma)
+    HBM-&gt;&gt;SMEM: TMA async bulk load FP8 weights (W) and FP8 activations (X)
+    SMEM-&gt;&gt;TC: wgmma.mma_async reads FP8 tiles straight from SMEM (2x FLOP/s)
+    TC--&gt;&gt;CUDA: Return FP32 accumulator tile after full K-loop
+    CUDA-&gt;&gt;CUDA: Epilogue multiply by s_X[m] * s_W[n] and cast to BF16
+</div>
+<hr />
+<p><a href="./02-outliers-and-calibration.html">← 02 — Outliers &amp; Calibration</a> · <a href="./README.html">Stage 6 Index</a> · <strong>Next:</strong> <a href="./04-sparsity-and-pruning.html">04 — Sparsity &amp; Pruning →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

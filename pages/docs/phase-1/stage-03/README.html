@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stage 3: Transformer &amp; MoE Inference Anatomy — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>Stage 3: Transformer &amp; MoE Inference Anatomy</h1>
+<p><a href="../../README.html">Back to Documentation Overview</a> | <a href="../../syllabus.html">Back to Complete Syllabus</a></p>
+<hr />
+<h2>Stage Overview</h2>
+<p>Stages 1 and 2 established how CPUs, OS memory subsystems, CUDA Streaming Multiprocessors, Tensor Cores, and HBM3/HBM3e memory hierarchies operate at the silicon level. <strong>Stage 3</strong> maps those physical hardware constraints directly onto the mathematics and tensor dataflow of modern autoregressive <strong>Transformer</strong> and <strong>Mixture-of-Experts (MoE)</strong> models.</p>
+<p>Large Language Model inference is not a uniform workload. A single generation request passes through two physically opposite regimes—<strong>Prefill</strong> and <strong>Decode</strong>—whose bottlenecks sit on opposite sides of the GPU Roofline ridge point. Simultaneously, the autoregressive <strong>KV Cache</strong> transforms stateless neural network execution into a stateful, memory-capacity- and memory-bandwidth-dominated problem, while <strong>MoE</strong> architectures decouple active FLOPs from total HBM parameter capacity.</p>
+<p>Mastering Stage 3 provides the analytical equations required to predict exact VRAM capacity, minimum achievable latency, optimal batch sizes, and hardware efficiency (<strong>MFU</strong> vs. <strong>MBU</strong>) from first principles before a single kernel is launched.</p>
+<div class="mermaid">
+flowchart LR
+    T1[&quot;01. Phase Anatomy: Prefill (GEMM) vs Decode (GEMV)&quot;] --&gt; T2[&quot;02. KV Cache Math: MHA, MQA, GQA, MLA&quot;]
+    T2 --&gt; T3[&quot;03. Long-Context Memory: Tiling, RoPE, SWA, Sinks&quot;]
+    T1 --&gt; T4[&quot;04. MoE Architectures: Top-K Routing and HBM Bottlenecks&quot;]
+    T3 --&gt; T5[&quot;05. Efficiency Metrics: Per-Layer Roofline, MFU and MBU&quot;]
+    T4 --&gt; T5
+</div>
+<hr />
+<h2>Topic Index</h2>
+<table><thead><tr><th>#</th><th>Document</th><th>Core Technical Focus</th><th>Primary Governing Equations</th></tr></thead><tbody><tr><td><strong>01</strong></td><td><a href="./01-inference-phase-anatomy-prefill-vs-decode.html"><strong>Inference Phase Anatomy: Prefill vs. Decode</strong></a></td><td>GEMM vs. GEMV physics, arithmetic intensity derivation, batching up to the Roofline ridge point, TTFT vs. ITL/TPOT</td><td>$I = \frac{M N K}{M K + K N + M N}$ (BF16)</td></tr><tr><td><strong>02</strong></td><td><a href="./02-kv-cache-mathematics.html"><strong>KV Cache Mathematics</strong></a></td><td>Exact bytes-per-token state sizing across MHA, MQA, GQA, and DeepSeek MLA; numerical footprints up to 128k context</td><td>$2 \cdot n_{\text{layers}} \cdot n_{\text{kv}} \cdot d_{\text{head}} \cdot b$</td></tr><tr><td><strong>03</strong></td><td><a href="./03-attention-memory-and-long-contexts.html"><strong>Attention Memory &amp; Long Contexts</strong></a></td><td>$O(N^2)$ naive attention vs. $O(N)$ tiled online softmax, RoPE scaling (Linear, NTK, YaRN), SWA, and attention sinks</td><td>$m^{(j)}, \ell^{(j)}, O^{(j)}$ online recurrence</td></tr><tr><td><strong>04</strong></td><td><a href="./04-mixture-of-experts-architectures.html"><strong>Mixture-of-Experts (MoE) Architectures</strong></a></td><td>Total vs. active parameters, Top-$K$ softmax/sigmoid routing, load balancing, shared experts, and decode HBM bottlenecks</td><td>$P(\text{hit}) = 1 - \left(1 - \frac{K}{E}\right)^B$</td></tr><tr><td><strong>05</strong></td><td><a href="./05-efficiency-metrics-mfu-and-mbu.html"><strong>Efficiency Metrics: MFU and MBU</strong></a></td><td>Per-layer FLOPs and byte movement across QKV, Attention, Output, FFN/MoE; MFU for Prefill vs. MBU for Decode</td><td>$\text{MFU} = \frac{\text{FLOP/s}}{\text{Peak FLOP/s}}$, $\text{MBU} = \frac{\text{B/s}}{\text{Peak BW}}$</td></tr></tbody></table>
+<hr />
+<h2>Key Architectural Takeaways</h2>
+<ol><li><strong>Two Opposite Physical Regimes:</strong> Prefill processes $M = B \cdot S_{\text{prompt}}$ tokens simultaneously via dense Matrix-Matrix Multiplication (<strong>GEMM</strong>), achieving high arithmetic intensity and saturating Tensor Cores (<em>compute-bound</em>). Decode processes $M = B$ tokens one step at a time via Matrix-Vector-like Multiplication (<strong>GEMV</strong>), reading the entire weight matrix and KV Cache from HBM for negligible arithmetic work (<em>memory-bandwidth-bound</em>).</li><li><strong>Statefulness Dominates Memory at Scale:</strong> For long contexts and high concurrency, the KV Cache grows linearly as $O(B \cdot S)$ and routinely exceeds static model weights in VRAM. Architectural innovations—<strong>GQA</strong> and <strong>MLA</strong>—exist specifically to shrink the bytes-per-token multiplier while preserving representational capacity.</li><li><strong>Online Softmax Eliminates $O(N^2)$ HBM Allocation:</strong> Attention compute remains quadratic in sequence length ($O(N^2 d)$ FLOPs), but SRAM tiling and the online softmax rescaling invariant reduce attention's HBM activation footprint from $O(N^2)$ to $O(N)$.</li><li><strong>Sparsity Saves FLOPs, Not Always Decode Latency:</strong> MoE reduces active FLOPs per token, yet at low batch sizes a small batch of tokens triggers a disproportionately large fraction of experts—forcing HBM to stream nearly all active and semi-active expert weights at low arithmetic intensity.</li><li><strong>Phase-Aligned Efficiency Metrics:</strong> Evaluating a Decode engine by <strong>MFU</strong> is misleading because physics caps Decode MFU in the low single digits at small batch sizes; <strong>MBU</strong> measures how effectively the engine saturates the true bottleneck (HBM bandwidth). Conversely, <strong>MFU</strong> directly measures Prefill efficiency.</li></ol>
+<hr />
+<h2>Navigation</h2>
+<ul><li><strong>Up:</strong> <a href="../../README.html">Documentation Overview</a> | <a href="../../syllabus.html">Complete Syllabus</a></li><li><strong>Previous Stage:</strong> <a href="../stage-02/README.html">← Stage 2: GPU Architecture &amp; Modern Silicon</a></li><li><strong>Start Reading:</strong> <a href="./01-inference-phase-anatomy-prefill-vs-decode.html">01 — Inference Phase Anatomy: Prefill vs. Decode</a></li><li><strong>Next Stage:</strong> <a href="../../phase-2/stage-04/README.html">Stage 4: Serving Engines &amp; Constrained Decoding →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

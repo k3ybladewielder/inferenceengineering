@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01. Inference Phase Anatomy: Prefill vs. Decode — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>01. Inference Phase Anatomy: Prefill vs. Decode</h1>
+<p><a href="./README.html">← Stage 3 Overview</a> | <a href="../../syllabus.html">Complete Syllabus</a> | <a href="./02-kv-cache-mathematics.html">Next: 02. KV Cache Mathematics →</a></p>
+<p>Every request to a modern language model splits into two physically opposite stages: an initial stage that reads your entire prompt at once, and a slower loop that generates your answer one piece at a time. Understanding why the same GPU runs at near-100% compute capacity in the first stage and stalls at under 1% in the second requires starting from the exact building blocks of hardware and matrix math.</p>
+<hr />
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Each term below is ordered so that later definitions build only on earlier ones:</p>
+<ul><li><strong>Token:</strong> The basic unit of text (a word, sub-word, or punctuation mark) that a language model reads and writes. Internally, each token is mapped to a vector of numbers.</li><li><strong>Large Language Model (LLM) &amp; Transformer:</strong> A neural network architecture (the <em>Transformer</em>) used by modern LLMs that processes a sequence of tokens through stacked layers of <em>Self-Attention</em> (comparing tokens with one another) and <em>Feed-Forward Networks</em> (transforming each token's vector independently).</li><li><strong>Forward Pass:</strong> One complete pass of input token vectors through all layers of the neural network to compute output probabilities for the next token.</li><li><strong>Autoregressive Generation:</strong> Producing text one token at a time, where each newly chosen token is appended to the sequence and fed back into the next forward pass to predict the token after it.</li><li><strong>Causal Masking:</strong> A rule inside decoder-only Transformers guaranteeing that token position $i$ can only read information from positions $1 \dots i$, never from future positions $&gt; i$.</li><li><strong>Linear Projection, Weights, and Activations:</strong> A linear projection multiplies a matrix of <em>activations</em> (temporary per-token vectors flowing through the model) by a learned <em>weight</em> matrix (fixed model parameters). In a Transformer, $W_Q, W_K, W_V, W_O$ are the Attention projection weights, and $W_{\text{gate}}, W_{\text{up}}, W_{\text{down}}$ are the weights of a <strong>SwiGLU MLP / FFN</strong> (a gated Feed-Forward Network block).</li><li><strong>KV (Key-Value) Cache:</strong> Intermediate <em>Key</em> and <em>Value</em> vectors computed for every processed token and saved in GPU memory so they do not need to be recomputed on future generation steps.</li><li><strong>Prefill (Prompt Processing Phase):</strong> The first phase of inference, where all $S_p$ tokens of the user's prompt are processed together in parallel in one forward pass to populate the initial KV Cache and produce the first output token.</li><li><strong>Decode (Token Generation Phase):</strong> The second phase of inference, where the model runs one forward pass per step to generate <strong>1 new token</strong> per active request, reading all prior Keys and Values from the KV Cache and appending the new token's Key and Value.</li><li><strong>TTFT, ITL, TPOT, and E2E Latency:</strong> User-facing speed metrics:</li><li><strong>TTFT (Time to First Token):</strong> Elapsed time from when a request starts executing (after queuing) until the first output token is produced.</li><li><strong>ITL (Inter-Token Latency):</strong> Elapsed time between consecutive output tokens during Decode.</li><li><strong>TPOT (Time Per Output Token):</strong> Average time spent generating each subsequent output token.</li><li><strong>E2E (End-to-End) Latency:</strong> Total time from request arrival until the <strong>EOS (End-of-Sequence)</strong> stop token or length limit finishes the stream.</li><li><strong>GEMM vs. GEMV:</strong> <strong>GEMM (General Matrix-Matrix Multiplication)</strong> multiplies two 2D matrices ($M \times K$ by $K \times N$) with $M &gt; 1$, allowing each weight to be reused across $M$ tokens. <strong>GEMV (General Matrix-Vector Multiplication)</strong> is the degenerate case $M = 1$ (a single vector times a matrix), where weights are read once for a single token with no reuse.</li><li><strong>Numerical Precision (BF16, FP16, FP8, INT4):</strong> Formats for storing numbers in memory. <strong>BF16</strong> (Brain Float 16) and <strong>FP16</strong> (IEEE Half-Precision) use $b = 2$ bytes per number. <strong>FP8</strong> (8-bit float, $b = 1$ byte) and <strong>INT4</strong> (4-bit integer, $b = 0.5$ bytes) are compressed (<em>quantized</em>) formats. <strong>Weight-only quantization</strong> stores weights in compact FP8/INT4 while keeping activations in BF16/FP16.</li><li><strong>HBM (High Bandwidth Memory, e.g., HBM3 / HBM3e) &amp; VRAM:</strong> The large, off-chip main memory stacked next to a GPU (often called VRAM; e.g., 80 GB on an NVIDIA H100 SXM5 with $3.35\text{ TB/s}$ peak transfer rate). Weights, KV Caches, and activations are stored here.</li><li><strong>SRAM (On-Chip Shared Memory) &amp; Tiling:</strong> Tiny, ultra-fast memory built directly inside the GPU's compute cores. <strong>Tiling</strong> loads small rectangular blocks of matrices from HBM into SRAM so the GPU can reuse them repeatedly without re-reading HBM. (Cache misses or <em>split-$K$ writebacks</em> occur when partial results must be written back to HBM.)</li><li><strong>Tensor Cores &amp; MMA:</strong> Specialized hardware units inside NVIDIA GPUs built specifically to execute <strong>MMA (Matrix Multiply-Accumulate)</strong> operations at extreme speed.</li><li><strong>FLOP, FLOPs, FLOP/s, and FMA:</strong> A <strong>FLOP</strong> is one floating-point arithmetic operation (add or multiply); <strong>FLOPs</strong> is a total count of operations; <strong>FLOP/s</strong> (e.g., $\text{TFLOP/s} = 10^{12}\text{ FLOP/s}$) is execution speed. An <strong>FMA (Fused Multiply-Add)</strong> computes $a \times b + c$ in one hardware instruction, equaling $2\text{ FLOPs}$.</li><li><strong>Arithmetic Intensity ($I$):</strong> The ratio of math operations performed to HBM bytes transferred: $I = \text{FLOPs} / \text{Bytes}_{\text{HBM}}$ (in $\text{FLOPs/Byte}$).</li><li>*<em>Roofline Model, Ridge Point ($I^</em>$), Compute-Bound vs. Memory-Bandwidth-Bound:<strong> The </strong>Roofline model<strong> states that achieved compute speed cannot exceed either the GPU's peak math rate ($F_{\text{peak}}$) or its memory bandwidth ceiling ($I \times \text{BW}_{\text{peak}}$). The </strong>Ridge Point*<em> ($I^</em> = F_{\text{peak}} / \text{BW}_{\text{peak}}$) is the arithmetic intensity where both ceilings intersect:</li><li>*<em>Memory-Bandwidth-Bound ($I &lt; I^</em>$):** Compute units sit partially idle waiting for data from HBM.</li><li>*<em>Compute-Bound ($I \ge I^</em>$):** HBM feeds data fast enough to saturate the Tensor Cores.</li><li><strong>GQA, Continuous Batching, Speculative Decoding, and SLA:</strong></li><li><strong>GQA (Grouped-Query Attention):</strong> An attention design where multiple Query heads share fewer Key/Value heads, shrinking KV projection and cache size.</li><li><strong>Continuous Batching:</strong> An engine scheduling policy that adds new requests and removes completed ones on every decode step rather than waiting for an entire static batch to finish.</li><li><strong>Speculative Decoding:</strong> Guessing multiple future tokens cheaply and verifying them in parallel in one forward pass to increase $M$ during Decode.</li><li><strong>SLA (Service Level Agreement):</strong> Latency or throughput targets (e.g., maximum allowed TTFT or TPOT) promised to users.</li></ul>
+<hr />
+<h2>1. The Two Physical Phases of Autoregressive Inference</h2>
+<p>An autoregressive decoder-only Transformer models the joint probability of a sequence $x = (x_1, x_2, \dots, x_T)$ via the chain rule:</p>
+<p>$$P(x_1, \dots, x_T) = \prod_{t=1}^{T} P(x_t \mid x_1, \dots, x_{t-1})$$</p>
+<p>In PyTorch, this means generating a response is inherently a sequential <code>for</code> loop: you cannot predict token $x_{t+1}$ until you have finished running the model on token $x_t$ and sampled it from the output logits. However, the user's input prompt $(x_1, \dots, x_{S_p})$ is already completely known the moment the request arrives. Because of <strong>causal masking</strong>—which ensures that token $i$ only reads Keys and Values from positions $1 \dots i$ and never peaks ahead at $j &gt; i$—the model can compute the hidden states for all $S_p$ prompt tokens in a single batched matrix operation, just like during training.</p>
+<p>This structural asymmetry splits every LLM request into two distinct execution phases. Even though both phases execute the exact same <code>nn.Linear</code> layers and Transformer weights, their tensor shapes—and therefore their hardware bottlenecks—are complete opposites:</p>
+<ol><li><strong>Prefill (Prompt Processing Phase):</strong></li></ol>
+<ul><li><strong>What happens:</strong> All $S_p$ prompt tokens are stacked into one tensor of shape <code>[B, S_p, d_model]</code> (flattened to <code>[M, d_model]</code> where $M = B \cdot S_p$) and pushed through all Transformer layers in a single forward pass.</li><li><strong>Why it works in parallel:</strong> Causal masking guarantees that token $i$ only attends to tokens $1 \dots i$, allowing all $S_p$ positions to execute simultaneously across the sequence dimension. This single pass populates the initial <strong>KV Cache</strong> for the entire prompt and outputs the logits for the first generated token $x_{S_p+1}$.</li><li><strong>User-facing latency metric:</strong> <strong>TTFT (Time to First Token)</strong> — elapsed time from when a request begins executing (after any queue wait) until the first output token $x_{S_p+1}$ is produced.</li><li><strong>Hardware regime:</strong> Because $M = B \cdot S_p$ is large (hundreds or thousands of tokens), every linear projection is a large Matrix-Matrix Multiplication (<strong>GEMM</strong>). Each weight loaded from GPU memory is reused across all $M$ tokens, yielding high arithmetic intensity and saturating the GPU's Tensor Cores (<strong>compute-bound</strong>).</li></ul>
+<ol><li><strong>Decode (Autoregressive Token Generation Phase):</strong></li></ol>
+<ul><li><strong>What happens:</strong> The model enters a sequential loop, generating <strong>1 new token per forward pass</strong> ($x_{S_p+1}, x_{S_p+2}, \dots$) per active request. The input tensor shrinks from <code>[B, S_p, d_model]</code> down to <code>[B, 1, d_model]</code> ($M = B$). Rather than recomputing Keys and Values for all previous tokens, each layer projects only the 1 new token, appends its Key and Value to the <strong>KV Cache</strong>, and attends over all prior cached Keys and Values.</li><li><strong>User-facing latency metric:</strong> <strong>ITL (Inter-Token Latency)</strong> or <strong>TPOT (Time Per Output Token)</strong> — elapsed time between consecutive emitted tokens. Total request latency is:</li></ul>
+<p>$$\text{E2E Latency} = \text{TTFT} + (S_g - 1) \times \text{TPOT}$$ where $S_g$ is the number of generated tokens.</p>
+<ul><li><strong>Hardware regime:</strong> For a single request ($B=1$), $M = 1$, so every <code>nn.Linear</code> projection degenerates into a Matrix-Vector Multiplication (<strong>GEMV</strong>). The GPU must stream the entire weight matrix from off-chip memory (<strong>HBM3/HBM3e</strong>) just to multiply it against a single vector, leaving Tensor Cores starved and idle (<strong>memory-bandwidth-bound</strong>).</li></ul>
+<div class="mermaid">
+flowchart TD
+    Req[&quot;Incoming Request: Prompt of Sp tokens&quot;] --&gt; PhaseSplit{&quot;Execution Phase&quot;}
+
+    PhaseSplit --&gt;|&quot;Step 0: Parallel&quot;| Prefill[&quot;PREFILL PHASE: Input B x Sp x d_model (M = B * Sp)&quot;]
+    Prefill --&gt; P_Op[&quot;Linear Projections: Dense GEMM (M x K times K x N)&quot;]
+    P_Op --&gt; P_Attn[&quot;Causal Self-Attention: Writes initial KV Cache (Sp entries)&quot;]
+    P_Attn --&gt; P_Regime[&quot;High Arithmetic Intensity: Saturates Tensor Cores (COMPUTE-BOUND)&quot;]
+    P_Regime --&gt; FirstTok[&quot;Sample First Token (Measures TTFT)&quot;]
+
+    FirstTok --&gt; DecodeLoop{&quot;Stop Token or Max Len?&quot;}
+    DecodeLoop --&gt;|&quot;No&quot;| Decode[&quot;DECODE STEP t: Input B x 1 x d_model (M = B)&quot;]
+    Decode --&gt; D_Op[&quot;Linear Projections: GEMV or Skinny GEMM (M x K times K x N)&quot;]
+    D_Op --&gt; D_Attn[&quot;Causal Attention: Reads Sp + t - 1 KV entries, appends 1&quot;]
+    D_Attn --&gt; D_Regime[&quot;Low Arithmetic Intensity: Stalled on HBM Reads (MEMORY-BOUND)&quot;]
+    D_Regime --&gt; NextTok[&quot;Sample Token t (Measures ITL / TPOT)&quot;]
+    NextTok --&gt; DecodeLoop
+    DecodeLoop --&gt;|&quot;Yes&quot;| Done[&quot;Stream Complete (E2E Latency)&quot;]
+</div>
+<hr />
+<h2>2. Exact Linear Layer Physics: FLOPs, Bytes Moved, and Arithmetic Intensity</h2>
+<p>Over 90% of the parameters and operations in a standard Transformer reside in dense linear projections (<code>torch.nn.Linear</code> without bias): $W_Q, W_K, W_V, W_O$ inside Attention, and $W_{\text{gate}}, W_{\text{up}}, W_{\text{down}}$ inside the Feed-Forward Network (SwiGLU MLP). In PyTorch, you write <code>Y = X @ W</code>, where the batch and sequence dimensions are flattened into a single row dimension $M$:</p>
+<p>$$Y = X W, \quad X \in \mathbb{R}^{M \times K}, \quad W \in \mathbb{R}^{K \times N}, \quad Y \in \mathbb{R}^{M \times N}$$</p>
+<p>where:</p>
+<ul><li><strong>$M$</strong>: Total tokens processed concurrently in the batch ($M = B \cdot S_p$ in Prefill; $M = B \cdot 1 = B$ in Decode).</li><li><strong>$K$</strong>: Input feature dimension (e.g., $d_{\text{model}} = 4096$ or $d_{\text{ffn}} = 14336$).</li><li><strong>$N$</strong>: Output feature dimension (e.g., $d_{\text{ffn}} = 14336$ or $d_{\text{model}} = 4096$).</li></ul>
+<h3>2.1 Exact FLOP Count</h3>
+<p>Computing each scalar output entry $Y_{i,j} = \sum_{k=1}^{K} X_{i,k} W_{k,j}$ requires $K$ multiplications and $K-1 \approx K$ additions (executed by the GPU's Tensor Cores as $K$ Fused Multiply-Add or FMA instructions, where $1\text{ FMA} = 2\text{ FLOPs}$). Across all $M \cdot N$ output elements:</p>
+<p>$$\text{FLOPs}(M, N, K) = 2 \cdot M \cdot N \cdot K$$</p>
+<p><em>(Note: Strictly, summation takes $K-1$ adds, giving $M N (2K - 1)$ FLOPs; for Transformer dimensions $K \ge 1024$, the discrepancy is $&lt; 0.05\%$ and $2MNK$ is the universal analytical standard.)</em></p>
+<h3>2.2 Exact HBM Bytes Transferred</h3>
+<p>When you allocate a <code>torch.Tensor</code> with <code>.to("cuda")</code>, it resides in <strong>HBM (High Bandwidth Memory)</strong>—the large, off-chip VRAM (e.g., 80 GB on an H100). However, the GPU's Tensor Cores cannot perform math directly on HBM; data must first be fetched across the memory bus into tiny, ultra-fast on-chip <strong>SRAM</strong> (shared memory inside each compute block), multiplied, and written back to HBM.</p>
+<p>Because SRAM is tiny (hundreds of kilobytes per compute unit), GPU matrix-multiply kernels use <strong>tiling</strong>: they load a small rectangular block of $X$ and a small rectangular block of $W$ into SRAM, compute all products between those blocks while they sit in fast SRAM, and only write the finished block of $Y$ back to HBM.</p>
+<p>Assume activations and weights are stored in <strong>BF16 or FP16</strong> ($b = 2\text{ bytes/parameter}$), and ignore on-chip cache misses or split-$K$ writebacks (the theoretical minimum off-chip HBM traffic assuming perfect SRAM tiling):</p>
+<ul><li>Read input activation matrix $X$ (<code>[M, K]</code>): $b \cdot M \cdot K$ bytes</li><li>Read weight matrix $W$ (<code>[K, N]</code>): $b \cdot K \cdot N$ bytes</li><li>Write output matrix $Y$ (<code>[M, N]</code>): $b \cdot M \cdot N$ bytes</li></ul>
+<p>Total minimum HBM traffic in general $b$-byte precision (and specifically for BF16/FP16 where $b = 2$):</p>
+<p>$$\text{Bytes}_{\text{HBM}}(M, N, K) = b \cdot (M K + K N + M N)$$</p>
+<p>$$\text{Bytes}_{\text{HBM, BF16}}(M, N, K) = 2 \cdot (M K + K N + M N)$$</p>
+<p><em>(Caveat for FP8/INT4 weight-only quantization: If weights $W$ use $b_W = 0.5\text{ B}$ or $1\text{ B}$ while activations $X, Y$ remain $b_A = 2\text{ B}$, total traffic becomes $b_A (MK + MN) + b_W KN$. Notice that quantizing weights shrinks the $K \cdot N$ term without changing the $2MNK$ math operations—which is why weight-only quantization directly accelerates memory-bound Decode without changing compute FLOPs.)</em></p>
+<h3>2.3 Exact Arithmetic Intensity Derivation</h3>
+<p><strong>Arithmetic Intensity</strong> ($I$, measured in $\text{FLOPs/Byte}$) measures how much math the GPU performs for every byte it has to haul from HBM. Think of it as the "compute-to-data ratio":</p>
+<p>$$I(M, N, K) = \frac{\text{FLOPs}}{\text{Bytes}_{\text{HBM}}} = \frac{2 M N K}{b \cdot (M K + K N + M N)}$$</p>
+<p>For <strong>BF16 / FP16</strong> ($b = 2$), the factor of $2$ cancels cleanly:</p>
+<p>$$I_{\text{BF16}}(M, N, K) = \frac{M \cdot N \cdot K}{M K + K N + M N}$$</p>
+<p>Dividing numerator and denominator by $M N K$ reveals the exact harmonic structure:</p>
+<p>$$I_{\text{BF16}}(M, N, K) = \frac{1}{\frac{1}{N} + \frac{1}{M} + \frac{1}{K}}$$</p>
+<p>This single equation explains the entire physics of LLM inference phase behavior:</p>
+<ul><li>$I_{\text{BF16}}$ is bounded above by the <strong>smallest</strong> of the three matrix dimensions: $I_{\text{BF16}} &lt; \min(M, N, K)$.</li><li>Because $N$ and $K$ are fixed architectural constants of the model (typically $4096$ to $32768$), <strong>$M$ is the single runtime variable that determines whether the GPU runs at peak compute or starves on HBM bandwidth</strong>. When $M = 1$, $\frac{1}{M} = 1$ dominates the denominator, pinning $I_{\text{BF16}} \approx 1$. When $M = 2048$, $\frac{1}{M}$ becomes tiny, allowing $I_{\text{BF16}}$ to climb above $1{,}000$.</li></ul>
+<hr />
+<h2>3. Why $M = 1$ Hits the Memory Wall (And How Batching Recovers Intensity)</h2>
+<p>A GPU has two independent physical speed limits: how fast its <strong>Tensor Cores</strong> can execute math ($F_{\text{peak}}$ in FLOP/s), and how fast its <strong>HBM memory bus</strong> can deliver numbers to those Tensor Cores ($\text{BW}_{\text{peak}}$ in Bytes/s). The <strong>Roofline Model</strong> captures this with a simple ceiling:</p>
+<p>$$\text{Attainable Throughput} = \min\!\left(F_{\text{peak}},\;\; I \times \text{BW}_{\text{peak}}\right)$$</p>
+<p>If each byte delivered from HBM only fuels $I$ math operations, then the memory bus can at most sustain $I \times \text{BW}_{\text{peak}}$ FLOP/s. The *<em>Ridge Point ($I^</em>$)** is the exact crossover arithmetic intensity where $I \times \text{BW}_{\text{peak}} = F_{\text{peak}}$—meaning the memory bus finally feeds data fast enough to keep 100% of the Tensor Cores busy.</p>
+<p>Consider an <strong>NVIDIA H100 SXM5 (80 GB HBM3)</strong> running a <strong>Llama-3 8B</strong> SwiGLU FFN layer ($K = 4096, N = 14336$) in BF16 ($b = 2$):</p>
+<ul><li><strong>H100 BF16 Tensor Core Peak:</strong> $F_{\text{peak}} = 989.4\text{ TFLOP/s} = 9.894 \times 10^{14}\text{ FLOP/s}$ <em>(dense, non-sparse)</em>.</li><li><strong>H100 HBM3 Peak Bandwidth:</strong> $\text{BW}_{\text{peak}} = 3.35\text{ TB/s} = 3.35 \times 10^{12}\text{ B/s}$.</li><li>*<em>H100 BF16 Ridge Point ($I^</em>$):**</li></ul>
+<p>$$I^*_{\text{H100, BF16}} = \frac{F_{\text{peak}}}{\text{BW}_{\text{peak}}} = \frac{989.4 \times 10^{12}\text{ FLOP/s}}{3.35 \times 10^{12}\text{ B/s}} \approx 295.3\text{ FLOPs/Byte}$$</p>
+<p>An operation must perform at least $295.3\text{ FLOPs}$ for every byte read from HBM ($I \ge 295.3$) to keep all Tensor Cores busy; anything below $295.3$ is strictly <strong>memory-bandwidth-bound</strong> because the math units finish their work and sit idle waiting for the next bytes to arrive from HBM.</p>
+<h3>Case A: Single-Request Decode ($M = 1$, GEMV)</h3>
+<p>Plug $M = 1, K = 4096, N = 14336$ into our BF16 equations:</p>
+<ul><li><strong>FLOPs:</strong> $2 \times 1 \times 14336 \times 4096 = 117,440,512\text{ FLOPs} \approx 117.4\text{ MFLOPs}$.</li><li><strong>Bytes Read/Written:</strong> $2 \times (4096 + 4096 \times 14336 + 14336) = 117,477,376\text{ B} \approx 117.5\text{ MB}$.</li><li><strong>Arithmetic Intensity:</strong></li></ul>
+<p>$$I_{\text{BF16}}(1) = \frac{1}{\frac{1}{14336} + \frac{1}{1} + \frac{1}{4096}} = \frac{1}{1.000314} \approx 0.9997\text{ FLOPs/Byte}$$</p>
+<p>Look at the Roofline gap:</p>
+<ul><li>Attainable compute throughput = $I \times \text{BW}_{\text{peak}} = 0.9997 \times 3.35\text{ TB/s} = 3.35\text{ TFLOP/s}$.</li><li><strong>Tensor Core Utilization:</strong> $\frac{3.35}{989.4} = \mathbf{0.34\%}$! <strong>99.66% of the GPU's Tensor Core capacity sits idle</strong> waiting for the $117.4\text{ MB}$ weight matrix $W$ to stream from HBM3 for a single token.</li><li>In general, for $M = 1$ in precision $b$:</li></ul>
+<p>$$I(1) \approx \frac{2 N K}{b \cdot N K} = \frac{2}{b} \quad \Longrightarrow \quad 1.0\text{ FLOP/B (BF16)}, \; 2.0\text{ FLOP/B (FP8)}, \; 4.0\text{ FLOP/B (INT4)}$$</p>
+<h3>Case B: Prefill ($S_p = 2048, B = 1 \implies M = 2048$, GEMM)</h3>
+<p>Now plug $M = 2048, K = 4096, N = 14336$:</p>
+<ul><li><strong>FLOPs:</strong> $2 \times 2048 \times 14336 \times 4096 \approx 240.5\text{ GFLOPs}$.</li><li><strong>Bytes Read/Written:</strong> $2 \times (2048 \times 4096 + 4096 \times 14336 + 2048 \times 14336) \approx 192.9\text{ MB}$.</li><li><strong>Arithmetic Intensity:</strong></li></ul>
+<p>$$I_{\text{BF16}}(2048) = \frac{1}{\frac{1}{14336} + \frac{1}{2048} + \frac{1}{4096}} \approx \mathbf{1246.5\text{ FLOPs/Byte}}$$</p>
+<p>Because $1246.5 \gg 295.3\text{ FLOPs/Byte}$, Prefill sits <strong>4.2x past the ridge point</strong>, cleanly <strong>compute-bound</strong>.</p>
+<h3>Case C: Critical Batch Size $M^*$ to Reach the Ridge Point</h3>
+<p>During Decode, $M = B$ (with 1 token per sequence). How large must the batch size $B$ be for linear layers to reach the GPU's ridge point $I^<em>$? Solving $I_{\text{BF16}}(M^</em>) = I^*$:</p>
+<p>$$\frac{1}{\frac{1}{M^<em>} + \frac{1}{N} + \frac{1}{K}} = I^</em> \implies M^<em> = \frac{1}{\frac{1}{I^</em>} - \frac{1}{N} - \frac{1}{K}}$$</p>
+<p>For H100 ($I^* = 295.3$) and Llama-3 8B FFN ($K = 4096, N = 14336$):</p>
+<p>$$M^* = \frac{1}{\frac{1}{295.3} - \frac{1}{14336} - \frac{1}{4096}} = \frac{1}{0.003386 - 0.000070 - 0.000244} = \frac{1}{0.003072} \approx \mathbf{325.5\text{ tokens}}$$</p>
+<p>Notice an important hardware consequence:</p>
+<ul><li>On an <strong>H100</strong> ($I^* = 295.3$), a dense Llama-3 8B FFN needs <strong>$M \ge 326$ tokens in the batch</strong> just to break even on the BF16 Roofline!</li><li>For smaller projections like $W_Q$ ($K=4096, N=4096$), $M^<em> = \frac{1}{1/295.3 - 2/4096} \approx \mathbf{345}$, and for GQA $W_K/W_V$ ($K=4096, N=1024$), $M^</em> = \frac{1}{1/295.3 - 1/1024 - 1/4096} \approx \mathbf{462}$.</li><li>Even more critically, moving to <strong>FP8</strong> on H100 doubles peak Tensor Core FLOP/s ($1979\text{ TFLOP/s}$) while keeping HBM3 bandwidth fixed ($3.35\text{ TB/s}$), pushing $I^<em>_{\text{FP8}} \approx \mathbf{591\text{ FLOPs/Byte}}$—meaning if both weights and activations are FP8 ($b=1$), $I_{\text{FP8}}(M) = \frac{2MNK}{MK+KN+MN}$, so the break-even $M^</em>$ remains roughly $\sim 320\text{--}450$ tokens! On <strong>Blackwell B200</strong> (FP4 / FP8 with higher FLOP-to-bandwidth ratio), the required critical batch size grows even larger unless weight quantization or speculative decoding is used.</li></ul>
+<table><thead><tr><th>Batch / Token Count $M$</th><th>$I_{\text{BF16}}$ (FLOP/B) on $4096 \times 14336$</th><th>H100 Regime</th><th>Roofline Ceiling Attained</th><th>Bottleneck</th></tr></thead><tbody><tr><td><strong>1</strong> (Single Decode)</td><td>$1.00$</td><td>Memory-Bound</td><td>$3.35\text{ TFLOP/s}$ ($0.34\%$)</td><td>Weight Reads from HBM</td></tr><tr><td><strong>16</strong> (Small Batch Decode)</td><td>$15.9$</td><td>Memory-Bound</td><td>$53.3\text{ TFLOP/s}$ ($5.4\%$)</td><td>Weight Reads from HBM</td></tr><tr><td><strong>64</strong> (Medium Batch Decode)</td><td>$62.7$</td><td>Memory-Bound</td><td>$210.0\text{ TFLOP/s}$ ($21.2\%$)</td><td>Weight Reads from HBM</td></tr><tr><td><strong>256</strong> (Large Batch Decode)</td><td>$237.0$</td><td>Memory-Bound (Near Ridge)</td><td>$794.0\text{ TFLOP/s}$ ($80.2\%$)</td><td>Weight + Activation Traffic</td></tr><tr><td><strong>326</strong> (Critical $M^*$)</td><td>$295.3$</td><td><strong>Ridge Point</strong></td><td>$989.4\text{ TFLOP/s}$ ($100\%$)</td><td>Balanced</td></tr><tr><td><strong>2048</strong> (Prefill, $S_p=2048$)</td><td>$1246.5$</td><td>Compute-Bound</td><td>$989.4\text{ TFLOP/s}$ ($100\%$)</td><td>Tensor Core MMA Throughput</td></tr></tbody></table>
+<div class="mermaid">
+xychart-beta
+    title &quot;BF16 Arithmetic Intensity vs Batch Tokens M (K=4096, N=14336)&quot;
+    x-axis &quot;Active Tokens M&quot; [1, 16, 64, 128, 256, 326, 512, 1024, 2048]
+    y-axis &quot;Arithmetic Intensity (FLOPs/Byte)&quot; 0 --&gt; 1300
+    line [1.0, 15.9, 62.7, 123.1, 237.0, 295.3, 441.2, 774.9, 1246.5]
+    line [295.3, 295.3, 295.3, 295.3, 295.3, 295.3, 295.3, 295.3, 295.3]
+</div>
+<p><em>(In the chart above, the rising curve tracks $I_{\text{BF16}}(M)$ and the flat horizontal line marks the H100 BF16 ridge point at $295.3\text{ FLOPs/Byte}$.)</em></p>
+<h3>Why Decode Cannot Simply Batch to $M = 512$ Without Constraints</h3>
+<p>If batching to $M \ge 326$ restores compute efficiency, why don't all inference servers simply batch 512 decode requests together? Three physical constraints prevent unbounded decode batching:</p>
+<ol><li><strong>KV Cache Capacity Wall:</strong> Each active sequence in the batch carries its own KV Cache across all layers and context tokens (Topic 02). At long context lengths (32k–128k), VRAM fills up at $B = 4\text{ to }32$ long before reaching $M^* = 326$.</li><li><strong>Attention Core Stays Memory-Bound Regardless of $B$:</strong> Unlike linear projection weights $W$ (which are <strong>shared</strong> across all $B$ requests in a batch, allowing weight reuse), every request in the batch has its <strong>own distinct KV Cache</strong>. Therefore, batching $B$ requests multiplies attention KV reads by $B$ alongside attention FLOPs by $B$—keeping Decode Attention locked at an arithmetic intensity of $\approx 1\text{ FLOP/Byte}$ (in BF16, 1 query token per KV entry) regardless of batch size!</li><li><strong>ITL Latency Degradation:</strong> Even while memory-bound, once activation traffic and KV Cache reads grow with $B$, total bytes read per decode step increases ($\text{Bytes}_{\text{weights}} + B \cdot \text{Bytes}_{\text{KV\_per\_seq}}$), increasing TPOT and risking SLA violations.</li></ol>
+<hr />
+<h2>4. End-to-End Request Lifecycle: TTFT Followed by Autoregressive Decode</h2>
+<p>To tie phase physics to serving telemetry, consider a client sending a 1,024-token prompt and receiving a 4-token completion. Notice how the GPU transitions sharply from a single high-intensity Prefill pass (which sets <strong>TTFT</strong>) into sequential low-intensity Decode steps (each setting <strong>ITL/TPOT</strong>).</p>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as Client Application
+    participant Sched as Engine Scheduler
+    participant HBM as GPU HBM3 Memory
+    participant TC as GPU Tensor Cores
+
+    Client-&gt;&gt;Sched: Send Prompt (Sp = 1024 tokens)
+    Sched-&gt;&gt;HBM: Stage Input IDs (M = 1024)
+    Note over HBM,TC: PREFILL PHASE (GEMM, Compute-Bound)
+    HBM-&gt;&gt;TC: Stream Layer Weights (1x read reused across 1024 tokens)
+    TC-&gt;&gt;TC: Execute QKV, Causal Attention, O, SwiGLU (I &gt; 295 FLOP/B)
+    TC-&gt;&gt;HBM: Write Initial KV Cache (1024 entries per layer)
+    TC-&gt;&gt;Sched: Sample First Token x_1025
+    Sched--&gt;&gt;Client: Stream Token 1 (Elapsed = TTFT)
+
+    Note over HBM,TC: DECODE STEP 1 (GEMV, Memory-Bound)
+    Sched-&gt;&gt;HBM: Stage Token x_1025 (M = 1)
+    HBM-&gt;&gt;TC: Stream Full Weights + Read 1024 KV entries
+    TC-&gt;&gt;TC: Compute projections (I ~ 1 FLOP/B, 99% TC idle)
+    TC-&gt;&gt;HBM: Append KV entry 1025
+    TC-&gt;&gt;Sched: Sample Token x_1026
+    Sched--&gt;&gt;Client: Stream Token 2 (Elapsed = ITL 1)
+
+    Note over HBM,TC: DECODE STEP 2 (GEMV, Memory-Bound)
+    Sched-&gt;&gt;HBM: Stage Token x_1026 (M = 1)
+    HBM-&gt;&gt;TC: Stream Full Weights + Read 1025 KV entries
+    TC-&gt;&gt;TC: Compute projections (I ~ 1 FLOP/B, HBM stalled)
+    TC-&gt;&gt;HBM: Append KV entry 1026
+    TC-&gt;&gt;Sched: Sample Token x_1027
+    Sched--&gt;&gt;Client: Stream Token 3 (Elapsed = ITL 2)
+
+    Note over HBM,TC: DECODE STEP 3 (EOS sampled)
+    Sched-&gt;&gt;HBM: Stage Token x_1027 (M = 1)
+    HBM-&gt;&gt;TC: Stream Full Weights + Read 1026 KV entries
+    TC-&gt;&gt;HBM: Append KV entry 1027
+    TC-&gt;&gt;Sched: Sample EOS Token
+    Sched--&gt;&gt;Client: Stream Final Token + Finish (E2E = TTFT + Sum of ITLs)
+</div>
+<hr />
+<h2>5. Analytical Verification in Python</h2>
+<p>The following self-contained script calculates exact FLOPs, HBM bytes, arithmetic intensity, and Roofline utilization for a linear layer across varying $M$ on an H100 SXM5:</p>
+<pre><code>def analyze_linear_layer(
+    M: int,
+    K: int = 4096,
+    N: int = 14336,
+    bytes_per_elem: int = 2,      # 2 for BF16/FP16, 1 for FP8
+    peak_tflops: float = 989.4,   # H100 SXM5 BF16 dense
+    peak_bw_tbs: float = 3.35,    # H100 SXM5 HBM3
+) -&gt; dict:
+    flops = 2 * M * N * K
+    bytes_moved = bytes_per_elem * (M * K + K * N + M * N)
+    arith_intensity = flops / bytes_moved
+    ridge_point = (peak_tflops * 1e12) / (peak_bw_tbs * 1e12)
+
+    # Roofline attainable performance (FLOP/s) and minimum theoretical latency
+    attainable_tflops = min(peak_tflops, arith_intensity * peak_bw_tbs)
+    min_time_us = (flops / (attainable_tflops * 1e12)) * 1e6
+    regime = &quot;Compute-Bound&quot; if arith_intensity &gt;= ridge_point else &quot;Memory-Bound&quot;
+
+    return {
+        &quot;M&quot;: M,
+        &quot;GFLOPs&quot;: round(flops / 1e9, 3),
+        &quot;MB_moved&quot;: round(bytes_moved / 1e6, 2),
+        &quot;AI_FLOPs_per_B&quot;: round(arith_intensity, 2),
+        &quot;ridge_point&quot;: round(ridge_point, 1),
+        &quot;attainable_TFLOPs&quot;: round(attainable_tflops, 2),
+        &quot;tc_utilization_pct&quot;: round(100.0 * attainable_tflops / peak_tflops, 2),
+        &quot;min_time_us&quot;: round(min_time_us, 2),
+        &quot;regime&quot;: regime,
+    }
+
+for m in [1, 16, 64, 256, 326, 2048]:
+    print(analyze_linear_layer(M=m))</code></pre>
+<p>Notice what happens to <code>min_time_us</code> in the memory-bound regime ($M = 1$ vs. $M = 64$):</p>
+<ul><li>At $M = 1$: $\text{Bytes} \approx 117.5\text{ MB} \implies t_{\min} = \frac{117.5\text{ MB}}{3.35\text{ TB/s}} \approx 35.1\ \mu\text{s}$.</li><li>At $M = 64$: $\text{Bytes} \approx 119.8\text{ MB} \implies t_{\min} = \frac{119.8\text{ MB}}{3.35\text{ TB/s}} \approx 35.8\ \mu\text{s}$.</li></ul>
+<p>Increasing batch size from $1$ to $64$ computes <strong>64x as many tokens</strong> in virtually the <strong>exact same physical execution time ($35.1\ \mu\text{s} \to 35.8\ \mu\text{s}$)</strong> because the weight matrix read ($117.4\text{ MB}$) is amortized across all 64 tokens. This physical invariance is the mathematical foundation of <strong>Continuous Batching</strong> and inference throughput scaling.</p>
+<hr />
+<p><strong>Navigation:</strong> <a href="./README.html">← Stage 3 Overview</a> | <a href="../../syllabus.html">Complete Syllabus</a> | <a href="./02-kv-cache-mathematics.html">Next: 02. KV Cache Mathematics →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

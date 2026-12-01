@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — Observability &amp; Chaos Engineering — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>05 — Observability &amp; Chaos Engineering</h1>
+<p><a href="./04-traffic-control-and-reliability.html">← Previous: 04 — Traffic Control &amp; Reliability</a> | <a href="./README.html">Stage 11 Overview</a></p>
+<hr />
+<p>Aggregate request timers cannot diagnose streaming LLM stalls or prove that failover mechanisms work under real GPU failures. This document explains phase-separated inference metrics, end-to-end distributed tracing, and controlled fault-injection experiments for production AI gateways.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<ul><li><strong>OpenTelemetry (OTel), OTLP, Prometheus, Tempo/Jaeger, &amp; Grafana:</strong> <strong>OpenTelemetry</strong> is a vendor-neutral standard for emitting metrics and traces over <strong>OTLP</strong> (OpenTelemetry Protocol, typically gRPC). <strong>Prometheus</strong> (or <strong>Mimir</strong>) scrapes and stores time-series metrics; <strong>Tempo</strong> and <strong>Jaeger</strong> store distributed traces; <strong>Grafana</strong> visualizes dashboards and routes alerts via <strong>Alertmanager</strong>.</li><li><strong>Phase-Separated Inference Metrics (<code>TTFT</code>, <code>ITL</code>, <code>TPOT</code>, <code>E2E</code>, <code>Goodput</code>):</strong> <strong>TTFT (Time to First Token)</strong> measures wait time until token 1 arrives. <strong>ITL (Inter-Token Latency)</strong> measures every individual step gap between consecutive decode tokens, exposing mid-stream freezes. <strong>TPOT (Time Per Output Token)</strong> is the per-request average decode time (which hides single-step stalls). <strong>E2E Latency</strong> is total time until <code>EOS</code> (End-of-Sequence). <strong>Goodput</strong> counts only requests per second (<code>req/s</code>) meeting <em>both</em> TTFT and ITL <strong>SLOs</strong> (Service Level Objectives).</li><li><strong>Queue Wait, Prefill, KEDA, &amp; Active KV Utilization:</strong> <strong>Queue Wait Time</strong> is time spent waiting in the engine scheduler before GPU <strong>Tensor Core</strong> <strong>prefill</strong> starts, driving <strong>KEDA</strong> (Kubernetes Event-Driven Autoscaling) and bounded-load spillover. <strong>Active KV Utilization</strong> tracks allocated Key-Value cache blocks in GPU <strong>HBM</strong>; exceeding $85\%$ risks <strong>KV eviction thrashing</strong> (<strong>preemption</strong> of active requests) or <strong>OOM</strong> (Out of Memory).</li><li><strong>Non-Additive Percentiles, HDR Histograms, &amp; Prometheus Native Histograms:</strong> Percentiles (like <strong>P99</strong>) cannot be averaged across pods—raw histogram counts must be summed first. <strong>HDR (High Dynamic Range) Histograms</strong> and <strong>Prometheus Native Histograms (DDSketch)</strong> use logarithmic/exponential buckets to maintain $\le 1\%$ relative error from $1\text{ ms}$ to $100,000\text{ ms}$ without manual bucket tuning.</li><li><strong>Label Cardinality &amp; WAL:</strong> <strong>Label cardinality</strong> is the count of unique metric label combinations; unbounded IDs (<code>user_id</code>, <code>request_id</code>) exhaust Prometheus RAM and <strong>WAL</strong> (Write-Ahead Log) I/O.</li><li><strong>Distributed Tracing, W3C <code>traceparent</code>, Spans, &amp; RDMA/NIXL:</strong> <strong>Distributed tracing</strong> links timed operations (<strong>spans</strong> and <strong>span events</strong>) across the Gateway, Router, Prefill, <strong>RDMA/NIXL</strong> (zero-copy KV transfer), and Decode workers using the standardized <strong>W3C <code>traceparent</code></strong> header and <strong>OTel GenAI Semantic Conventions</strong> (<code>gen_ai.*</code> attributes).</li><li><strong>Prometheus Exemplars:</strong> Sampled <code>(trace_id, value, timestamp)</code> pointers attached to histogram buckets so clicking an outlier in Grafana jumps directly to its distributed trace.</li><li><strong>Chaos Engineering, Blast Radius, &amp; Fault Injection Tools:</strong> <strong>Chaos Engineering</strong> tests resilience in a bounded <strong>blast radius</strong> (e.g., canary traffic) with automated <strong>error budget</strong> aborts, using tools like <strong>Chaos Mesh</strong> (<code>HTTPChaos</code>), Linux <strong><code>tc netem</code></strong> (network latency/jitter injection), <code>SIGKILL</code> pod drops, and <strong><code>nvidia-smi</code></strong> (locking GPU <strong>SM</strong> / Streaming Multiprocessor clocks low to simulate <strong>gray failures</strong>).</li><li><strong>SSE, TCP RST, &amp; EOF:</strong> <strong>SSE (Server-Sent Events)</strong> is the HTTP token-streaming protocol; a mid-stream crash surfaces as an unexpected <strong>TCP <code>RST</code></strong> (connection reset) or <strong>EOF</strong> (End-of-File).</li></ul>
+<hr />
+<h2>1. Granular LLM Inference Telemetry (OpenTelemetry &amp; Prometheus)</h2>
+<p>Traditional microservice observability tracks coarse <code>http_requests_total</code> and <code>http_request_duration_seconds</code>. For streaming LLM inference, aggregate request duration is largely useless: a $50\text{-token}$ reply taking $4\text{ s}$ feels broken, whereas a $1,000\text{-token}$ reply taking $10\text{ s}$ ($100\text{ tok/s}$) feels instantaneous. Production AI Gateways and inference engines must instrument <strong>phase-separated physical metrics</strong>.</p>
+<h3>1.1 Exact Metric Definitions &amp; Measurement Boundaries</h3>
+<table><thead><tr><th>Metric</th><th>Exact Mathematical Definition</th><th>Physical Phase Measured</th><th>Primary Failure Diagnosis</th></tr></thead><tbody><tr><td><strong>TTFT</strong> (<em>Time to First Token</em>)</td><td>$t_{\text{first\_non\_empty\_token\_sent}} - t_{\text{request\_received\_at\_gateway}}$</td><td>Gateway overhead + Queue wait + Prefill + 1st decode step</td><td>High TTFT indicates <strong>queue buildup</strong>, <strong>cold prefix cache</strong>, or <strong>compute-bound prefill saturation</strong>.</td></tr><tr><td><strong>ITL</strong> (<em>Inter-Token Latency</em>)</td><td>$\Delta t_i = t_{\text{token}_i} - t_{\text{token}_{i-1}}$ for every $i \ge 2$</td><td>Single autoregressive decode iteration</td><td>Captures <strong>per-step stalls</strong> (KV preemption, chunked-prefill interference, GC pauses, RDMA jitter).</td></tr><tr><td><strong>TPOT</strong> (<em>Time Per Output Token</em>)</td><td>$\frac{t_{\text{EOS}} - t_{\text{first\_token}}}{N_{\text{out}} - 1}$</td><td>Mean decode time per request</td><td>Useful for unit-cost &amp; average stream speed; <strong>masks mid-stream freezes</strong>!</td></tr><tr><td><strong>E2E Latency</strong></td><td>$t_{\text{EOS}} - t_{\text{request\_received}} = \text{TTFT} + \sum_{i=2}^{N_{\text{out}}} \text{ITL}_i$</td><td>Full request lifecycle</td><td>Client-perceived total completion time; drives worker connection occupancy.</td></tr><tr><td><strong>Queue Wait Time</strong></td><td>$t_{\text{scheduled\_on\_gpu}} - t_{\text{enqueued\_in\_engine}}$</td><td>Scheduler backlog</td><td>Triggers <strong>KEDA autoscaling</strong> and <strong>bounded-load spillover</strong> before TTFT violates SLOs.</td></tr><tr><td><strong>Prefill Duration</strong></td><td>$t_{\text{first\_logit\_complete}} - t_{\text{scheduled\_on\_gpu}}$</td><td>Pure Tensor Core prefill compute</td><td>Isolates prefix cache efficiency and prompt length scaling ($O(L)$ / $O(L^2)$).</td></tr><tr><td><strong>Token Throughput &amp; Goodput</strong></td><td>$\text{tok/s}$ (input &amp; output separately); <strong>Goodput</strong> = $\text{req/s}$ meeting <em>both</em> $\text{TTFT} \le S_1$ and $\text{ITL}_{\text{P99}} \le S_2$</td><td>Effective cluster yield</td><td>Prevents fake capacity gains achieved by overloading batches at the expense of UX.</td></tr><tr><td><strong>Cache Hit Ratio</strong></td><td>Semantic: $\frac{\text{sem\_hits}}{\text{total\_reqs}}$; Prefix: $\frac{\text{cached\_prompt\_tokens}}{\text{total\_prompt\_tokens}}$</td><td>Gateway vector hit rate &amp; GPU Radix/APC reuse</td><td>Validates routing stickiness and embedding threshold health.</td></tr><tr><td><strong>Active KV Utilization</strong></td><td>$\frac{\text{allocated\_kv\_blocks}}{\text{total\_kv\_blocks}}$ (+ preemption counter)</td><td>GPU HBM pressure</td><td>Predicts imminent <strong>KV eviction thrashing</strong> or OOM/swap stalls ($&gt;85\%$ alert).</td></tr></tbody></table>
+<h3>1.2 Why Averages Lie: ITL vs. TPOT &amp; Tail Percentiles</h3>
+<p>Consider a $100\text{-token}$ generation where $98$ decode steps run smoothly at $20\text{ ms}$, but at token $50$ a long prompt triggers a KV cache preemption pause of $2,000\text{ ms}$:</p>
+<ul><li><strong>Mean TPOT:</strong> $\frac{98 \times 20 + 2000}{99} = \mathbf{40.0\text{ ms}}$ ($25\text{ tok/s}$—looks completely healthy on a mean dashboard!).</li><li><strong>Per-Step ITL P99:</strong> <strong>$\mathbf{2,000\text{ ms}}$</strong>—the user experienced a jarring 2-second freeze mid-sentence!</li></ul>
+<p>Similarly, averaging P99 latencies across 16 pods in Grafana (<code>avg(p99_ttft)</code>) is mathematically invalid—percentiles are non-additive. You must aggregate <strong>raw histogram buckets</strong> across all pods (<code>histogram_quantile(0.99, sum by (le, model) (rate(llm_ttft_seconds_bucket[5m])))</code>).</p>
+<h3>1.3 Classical Bucketed Histograms vs. Native / HDR Histograms</h3>
+<p>LLM latencies span <strong>4–5 orders of magnitude</strong>—from a $3\text{ ms}$ semantic cache hit to a $45,000\text{ ms}$ reasoning E2E trace:</p>
+<ul><li><strong>Fixed Linear Buckets Fail:</strong> Coarse buckets (<code>[0.1, 0.5, 1.0, 5.0, 10.0]</code>) destroy resolution on <code>&lt;50 ms</code> ITL and cache hits (linear interpolation between <code>0</code> and <code>100 ms</code> produces massive P99 errors), while adding 100 fine-grained buckets across every metric label explodes Prometheus time-series memory.</li><li><strong>HDR (High Dynamic Range) Histograms &amp; Prometheus Native Histograms (DDSketch):</strong></li><li><strong>HDR Histograms</strong> encode values using a <strong>logarithmic exponent + bounded-precision mantissa</strong> (e.g., 2–3 significant digits), guaranteeing <strong>$\le 1\%$ relative error</strong> uniformly across $1\text{ ms}$ to $100,000\text{ ms}$ with minimal memory.</li><li><strong>Prometheus Native Histograms</strong> (sparse exponential buckets) eliminate manual bucket tuning at scrape time and allow exact cross-pod merging without interpolation distortion.</li></ul>
+<h3>1.4 Label Cardinality Hygiene</h3>
+<p>Every unique label combination creates a separate Prometheus time series (holding ~3 KB RAM + WAL churn):</p>
+<ul><li><strong>Allowed (Bounded Cardinality):</strong> <code>model</code>, <code>tier</code>, <code>region</code>, <code>replica_pool</code>, <code>cache_status</code> (<code>hit_l1</code>, <code>hit_semantic</code>, <code>miss</code>), <code>finish_reason</code> (<code>stop</code>, <code>length</code>, <code>error</code>, <code>cancelled</code>).</li><li><strong>Forbidden in Metrics (Unbounded Cardinality):</strong> <code>request_id</code>, <code>trace_id</code>, <code>user_id</code>, <code>session_id</code>, <code>prompt_hash</code>. Putting <code>user_id</code> on a 30-bucket histogram with $10^5$ users creates <strong>$3 \times 10^6$ time series</strong>, crashing Prometheus! Place high-cardinality identifiers strictly inside <strong>OpenTelemetry Traces</strong> and <strong>Prometheus Exemplars</strong>.</li></ul>
+<hr />
+<h2>2. Distributed Tracing Across Gateway → Router → Prefill → Decode</h2>
+<p>When a single request hits a P99 TTFT spike of $4.2\text{ s}$, metrics tell you <em>that</em> a spike happened; <strong>distributed tracing</strong> tells you <em>where</em> in the pipeline the 4.2 seconds went—just as <code>torch.profiler</code> breaks down a slow training step into DataLoader wait, CPU dispatch, and CUDA kernel time:</p>
+<h3>2.1 End-to-End W3C Trace Context Propagation</h3>
+<p>The AI Gateway injects <strong>W3C Trace Context</strong> headers (<code>traceparent: 00-&lt;128bit-trace-id&gt;-&lt;64bit-span-id&gt;-01</code>) at ingress and propagates them across every hop—including <strong>across disaggregated Prefill $\to$ RDMA/NIXL KV Transfer $\to$ Decode workers</strong> (by attaching <code>traceparent</code> to the KV-transfer control plane RPC metadata!):</p>
+<ol><li><code>gateway.ingress</code> (Root Span)</li></ol>
+<ul><li><code>gateway.rate_limit.reserve</code> (<code>token_est</code>, <code>tpm_remaining</code>)</li><li><code>gateway.semantic_cache.lookup</code> (<code>embed_ms</code>, <code>hnsw_ms</code>, <code>top_cosine</code>, <code>guardrail_result</code>)</li><li><code>gateway.dynamic_router</code> (<code>classifier_ms</code>, <code>p_frontier</code>, <code>selected_tier</code>)</li><li><code>gateway.prefix_lb</code> (<code>matched_prefix_tokens</code>, <code>target_replica</code>, <code>spillover_triggered</code>)</li></ul>
+<ol><li><code>engine.prefill</code> (Server/Producer Span)</li></ol>
+<ul><li><code>engine.scheduler.queue_wait</code> (<code>queue_depth</code>, <code>pending_prefill_tokens</code>)</li><li><code>engine.prefill.forward</code> (<code>kv_cache_hit_tokens</code>, <code>computed_tokens</code>)</li><li><code>engine.kv_transfer.rdma</code> (<code>bytes_transferred</code>, <code>nic_bw_gbps</code>) <em>(in disaggregated clusters)</em></li></ul>
+<ol><li><code>engine.decode</code> (Consumer/Stream Span)</li></ol>
+<ul><li>Span Event: <code>gen_ai.first_token</code> (marks exact TTFT boundary!)</li><li>Span Event: <code>gen_ai.fallback_triggered</code> / <code>gen_ai.itl_stall</code> (if $\Delta t_i &gt; 250\text{ ms}$)</li><li>Attributes (OTel GenAI Semantic Conventions): <code>gen_ai.system</code>, <code>gen_ai.request.model</code>, <code>gen_ai.usage.input_tokens</code>, <code>gen_ai.usage.output_tokens</code>, <code>gen_ai.response.finish_reasons</code>.</li></ul>
+<h3>2.2 Prometheus Exemplars (Bridging Metrics to Traces)</h3>
+<p>An <strong>Exemplar</strong> attaches a sampled <code>(trace_id, value, timestamp)</code> tuple directly onto a Prometheus histogram bucket increment when a request exceeds an SLO threshold (or via reservoir sampling). In Grafana, clicking an outlier dot on the <strong>P99 TTFT heatmap</strong> jumps straight to the exact Jaeger/Tempo distributed trace showing <code>queue_wait = 3,850 ms</code> on <code>prefill-pod-07</code>!</p>
+<hr />
+<h2>3. Observability &amp; Chaos Engineering Architecture</h2>
+<div class="mermaid">
+flowchart TD
+    Client[&quot;Client Traffic + Synthetic Probes&quot;] --&gt; GW[&quot;AI Gateway (OTel SDK + Chaos Filter)&quot;]
+    ChaosCtrl[&quot;Chaos Controller (Chaos Mesh / Fault Policy)&quot;] -.-&gt;|&quot;1. HTTP 503 Storm&quot;| GW
+    ChaosCtrl -.-&gt;|&quot;2. tc netem Latency / Jitter&quot;| Net[&quot;Gateway &lt;-&gt; Replica Network&quot;]
+    ChaosCtrl -.-&gt;|&quot;3. SIGKILL / OOM Pod Drop&quot;| P1[&quot;Prefill / Decode Replica 1&quot;]
+    ChaosCtrl -.-&gt;|&quot;4. nvidia-smi Clock Throttle&quot;| P2[&quot;Replica 2 (Gray Failure)&quot;]
+
+    GW --&gt;|&quot;W3C traceparent&quot;| Net
+    Net --&gt; P1
+    Net --&gt; P2
+
+    GW --&gt;|&quot;OTLP gRPC Traces + Metrics&quot;| Col[&quot;OTel Collector&quot;]
+    P1 --&gt;|&quot;OTLP + /metrics&quot;| Col
+    P2 --&gt;|&quot;OTLP + /metrics&quot;| Col
+
+    Col --&gt;|&quot;Exemplars + Native Histograms&quot;| Prom[&quot;Prometheus / Mimir&quot;]
+    Col --&gt;|&quot;Full Span Trees&quot;| Tempo[&quot;Tempo / Jaeger Trace Store&quot;]
+    Prom --&gt; Graf[&quot;Grafana SLO Dashboards + Alertmanager&quot;]
+    Tempo --&gt; Graf
+</div>
+<hr />
+<h2>4. Chaos Engineering for LLM Inference Resilience</h2>
+<p>Chaos Engineering is the discipline of <strong>experimenting on a distributed system in a controlled blast radius</strong> to prove that resilience mechanisms (circuit breakers, bounded-load spillover, mid-stream continuation fallback, KEDA autoscaling) actually hold under real failure physics—before a real outage exposes misconfigured timeouts or retry storms.</p>
+<h3>4.1 Chaos Experiment Protocol (Safety Invariants)</h3>
+<p>Every chaos experiment follows four strict controls:</p>
+<ol><li><strong>Steady-State Hypothesis:</strong> Quantify normal behavior before injection (e.g., <em>"With 200 RPS mixed workload, Goodput $\ge 99.5\%$, P99 TTFT $\le 1.2\text{ s}$, P99 ITL $\le 80\text{ ms}$, zero cross-tenant leaks."</em>).</li><li><strong>Blast Radius Containment:</strong> Target either a dedicated staging shadow cluster mirroring live traffic, or a strict canary slice (<code>x-chaos-eligible: true</code> / $\le 5\%$ of non-critical traffic in one availability zone).</li><li><strong>Automated Abort Condition:</strong> Immediately halt fault injection if global error budget burn rate exceeds threshold or healthy fallback capacity saturates ($&gt;85\%$ KV utilization).</li><li><strong>Verify Observability + Recovery:</strong> Never declare a chaos test passed unless <strong>both</strong> user SLOs hold <em>and</em> OTel traces/Prometheus alerts accurately diagnose the injected fault!</li></ol>
+<h3>4.2 LLM-Specific Fault Injection Scenarios</h3>
+<table><thead><tr><th>Fault Class</th><th>Injection Mechanism</th><th>Target Failure Mode Exposed</th><th>Expected Gateway Behavior</th></tr></thead><tbody><tr><td><strong>1. HTTP 503 / 429 Storms</strong></td><td>Envoy / Gateway fault filter or Chaos Mesh <code>HTTPChaos</code> returning <code>503</code> on $40\%$ of Primary region responses.</td><td>Retry storms (missing full jitter), non-atomic circuit breaker thundering herds in <code>Half-Open</code>.</td><td>Circuit trips <code>CLOSED -&gt; OPEN</code> within $&lt;5\text{ s}$; traffic shifts cleanly to Secondary; <code>Half-Open</code> probes capped at $k=3$.</td></tr><tr><td><strong>2. Synthetic Network Latency Spikes</strong></td><td>Linux <code>tc qdisc add dev eth0 root netem delay 600ms 250ms distribution normal</code> on replica pods or gateway egress.</td><td>Missing read/TTFT timeouts, stalled SSE streams hanging open indefinitely, hedge storm amplification.</td><td>Hedged requests trigger at $t_{\text{hedge}}$ and cancel slow loser; SLO-based circuit breaker trips on TTFT breach; SSE keepalives detect stalled links.</td></tr><tr><td><strong>3. Replica OOM / <code>SIGKILL</code> Drops</strong></td><td><code>kubectl delete pod vllm-rep-0 --grace-period=0 --force</code> or <code>kill -9</code> mid-decode while holding 30 active streams &amp; hot KV caches.</td><td>Silent mid-stream TCP truncation, consistent-hash ring remapping storm, cascading OOM on remaining replicas absorbing traffic.</td><td>Bounded-load router removes dead node; remaining nodes spill gracefully without exceeding KV cap; gateway runs <strong>mid-stream continuation fallback</strong> for active streams!</td></tr><tr><td><strong>4. GPU Thermal / Clock Throttling (Gray Failure)</strong></td><td>Lock GPU SM clocks low (<code>nvidia-smi -lgc 300,300</code>) or inject per-step kernel sleep to degrade decode speed $5\times$ while returning <code>HTTP 200</code>.</td><td>Naive <code>200 OK</code> health checks leave degraded GPU in rotation indefinitely, ruining P99 ITL!</td><td>Gateway tracks rolling <code>P95_ITL &gt; 100 ms</code> per replica -&gt; trips <strong>SLO-aware Circuit Breaker</strong> -&gt; quarantines gray-failed GPU automatically!</td></tr></tbody></table>
+<hr />
+<h2>5. Chaos-Injected Mid-Stream Failure &amp; Trace Recovery Timeline</h2>
+<p>The sequence diagram below traces an end-to-end <strong>Chaos <code>SIGKILL</code> experiment</strong> executed mid-decode on <code>Replica 1</code>, verifying that <strong>W3C <code>traceparent</code> spans</strong>, <strong>mid-stream continuation recovery</strong>, and <strong>Prometheus SLO metrics</strong> operate seamlessly together.</p>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as &quot;Client / Load Gen&quot;
+    participant GW as &quot;AI Gateway&quot;
+    participant Chaos as &quot;Chaos Controller&quot;
+    participant R1 as &quot;Replica 1 (Primary)&quot;
+    participant R2 as &quot;Replica 2 (Fallback)&quot;
+    participant OTel as &quot;OTel Collector / Prom&quot;
+
+    Client-&gt;&gt;GW: &quot;POST /v1/chat/completions (stream=true)&quot;
+    GW-&gt;&gt;GW: &quot;Start Root Span (trace_id=9a4f...)&quot;
+    GW-&gt;&gt;R1: &quot;Forward prompt + traceparent: 00-9a4f...-01&quot;
+    R1--&gt;&gt;GW: &quot;Stream tokens 1..85 (TTFT=190 ms)&quot;
+    GW--&gt;&gt;Client: &quot;Forward SSE chunks 1..85 (buffer partial_text)&quot;
+
+    Note over Chaos,R1: &quot;Chaos Injection: Hard SIGKILL mid-generation&quot;
+    Chaos-&gt;&gt;R1: &quot;SIGKILL Pod (Grace Period 0s)&quot;
+    R1--&gt;&gt;GW: &quot;TCP RST / Unexpected EOF at token 85&quot;
+
+    GW-&gt;&gt;GW: &quot;Log Span Event: stream_interrupted + Trip Circuit(R1)&quot;
+    GW-&gt;&gt;R2: &quot;Mid-stream continuation (partial_text + traceparent: 00-9a4f...-02)&quot;
+    R2--&gt;&gt;GW: &quot;Stream continuation tokens 86..240&quot;
+    GW--&gt;&gt;Client: &quot;Forward SSE chunks 86..240 + [DONE] (Zero client error)&quot;
+
+    GW-)OTel: &quot;Export Trace 9a4f (shows R1 prefill + R1 fail + R2 recovery)&quot;
+    GW-)OTel: &quot;Increment fallback_total{reason=&#x27;mid_stream_reset&#x27;} + Record E2E HDR Histogram&quot;
+</div>
+<hr />
+<p><a href="./04-traffic-control-and-reliability.html">← Previous: 04 — Traffic Control &amp; Reliability</a> | <a href="./README.html">Stage 11 Overview</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

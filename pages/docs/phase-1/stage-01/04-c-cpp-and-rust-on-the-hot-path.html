@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — C/C++ and Rust on the Hot Path — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>04 — C/C++ and Rust on the Hot Path</h1>
+<p><a href="./03-linux-internals-for-io-and-memory.html">Previous: 03 — Linux Internals for I/O &amp; Memory</a> | <a href="./README.html">Stage 1 Index</a> | <a href="./05-python-profiling.html">Next: 05 — Python Profiling</a></p>
+<hr />
+<p>This document explains why Python becomes a bottleneck on the CPU steps between GPU operations, and how systems languages (C, C++, and Rust) eliminate that overhead through predictable memory management, cache-friendly data layouts, parallel execution, and zero-copy tensor sharing. Every systems, hardware, and AI-inference term used below is defined first in plain English.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<h3>1. Python Overhead &amp; Why Systems Languages Matter</h3>
+<ul><li><strong>Hot Path (Critical Path):</strong> The exact sequence of code that executes on every single generated token—any delay here directly increases user-facing latency.</li><li><strong>CPython, Bytecode, &amp; Boxing:</strong> Standard Python (<strong>CPython</strong>) compiles source code into <strong>bytecode</strong> instructions and runs them one by one inside a software <strong>interpreter loop</strong> (<code>_PyEval_EvalFrameDefault</code>). Every Python integer (<code>PyLongObject</code>) or float (<code>PyFloatObject</code>) is <strong>boxed</strong>—wrapped inside a ~28-byte heap object with a <strong>reference count</strong>—rather than stored as a raw 4-byte number.</li><li><strong>Pointer Chasing &amp; GIL:</strong> A Python <code>list[int]</code> is an array of memory addresses (<strong>pointers</strong>) scattered across RAM. Following those random addresses (<strong>pointer chasing</strong>) causes slow <strong>DDR5</strong> memory misses. Furthermore, CPython's <strong>GIL (Global Interpreter Lock)</strong> allows only one thread to run Python bytecode at a time, blocking multi-core CPU parallelism.</li></ul>
+<h3>2. Memory Management Paradigms (C, C++, &amp; Rust)</h3>
+<ul><li><strong>Heap vs. Stack, <code>malloc</code>/<code>free</code>, &amp; Allocator Contention:</strong> Programs store temporary local variables on a fast per-thread <strong>stack</strong>, and dynamically sized data on the shared <strong>heap</strong> (via <code>malloc</code>/<code>free</code> or aligned <code>aligned_alloc</code>). General-purpose allocators like glibc's <strong><code>ptmalloc2</code></strong> use internal locks that slow down multi-threaded code. Manual <code>malloc</code>/<code>free</code> risks <strong>memory leaks</strong> (forgetting to free), <strong>use-after-free</strong> (reading freed memory), and <strong>double-free</strong> bugs.</li><li><strong>Arena / Bump Allocator:</strong> Instead of allocating and freeing thousands of small objects, an <strong>arena (bump) allocator</strong> reserves one large contiguous memory block upfront and allocates by simply adding to an offset pointer, resetting the offset to <code>0</code> at the end of a step.</li><li><strong>C++ RAII, <code>std::unique_ptr</code>, <code>std::span</code>, &amp; Sanitizers:</strong> <strong>RAII (Resource Acquisition Is Initialization)</strong> ties resource cleanup (heap memory, file handles, <strong><code>mmap</code></strong> regions, <strong>CUDA streams</strong>, pinned buffers) to object lifetimes: the <strong>constructor</strong> acquires the resource and the <strong>destructor</strong> automatically frees it when leaving scope, avoiding <strong>Garbage Collector (GC) pauses</strong>. <strong><code>std::unique_ptr</code></strong> enforces single ownership; <strong><code>std::span</code></strong> is a lightweight <code>(pointer, length)</code> view (though C++ still permits <strong>dangling views</strong> or <strong>iterator invalidation</strong> if the underlying buffer resizes, caught during testing with <strong>Sanitizers</strong> like <code>-fsanitize=address,thread</code>).</li><li><strong>Rust Ownership, Affine Types, Borrow Checker, Lifetimes, &amp; <code>Send</code>/<code>Sync</code>:</strong> Rust enforces memory and thread safety at compile time with zero runtime cost. Its <strong>affine type system</strong> gives every value a <strong>single owner</strong> (<strong>moving</strong> transfers ownership and invalidates the old variable). The <strong>Borrow Checker</strong> enforces the <strong>XOR Mutability Rule</strong>: at any time, a value can have <em>either</em> many read-only shared references (<code>&amp;T</code>) <em>or</em> one exclusive mutable reference (<code>&amp;mut T</code>), while <strong>lifetimes (<code>'a</code>)</strong> prove no reference outlives its owner. The <strong><code>Send</code></strong> (safe to move across threads) and <strong><code>Sync</code></strong> (safe to share <code>&amp;T</code> across threads) traits eliminate <strong>data races</strong> at compile time.</li></ul>
+<h3>3. CPU Caches, Data Layouts, &amp; Multi-Core Concurrency</h3>
+<ul><li><strong>L1d / L2 / L3 Caches, 64-Byte Cache Lines, &amp; Hardware Prefetcher:</strong> CPU cores read RAM into fast on-die <strong>L1d/L2/L3 caches</strong> in fixed <strong>64-byte cache lines</strong>. A <strong>hardware stride prefetcher</strong> predicts sequential reads and fetches upcoming cache lines early.</li><li><strong>AoS (Array of Structures) vs. SoA (Structure of Arrays):</strong> Storing a batch of items as one struct per item (<strong>AoS</strong>) mixes unrelated fields together, wasting cache space when a loop only needs one field. Grouping each field into its own contiguous array (<strong>SoA</strong>) packs 16 four-byte values into every 64-byte cache line for peak cache and vector efficiency.</li><li><strong>Cache Coherence, RFO, &amp; False Sharing:</strong> CPU cores keep private L1/L2 caches synchronized across a <strong>ring/mesh interconnect</strong> at 64-byte granularity. Writing to a single byte claims exclusive ownership of its entire 64-byte line via <strong>RFO (Read-For-Ownership)</strong>, invalidating other cores' copies. <strong>False sharing</strong> happens when two threads update <em>different</em> variables that sit in the <em>same</em> 64-byte cache line; fixing it requires padding each slot to 64 bytes (<code>alignas(64)</code> in C++, <code>#[repr(align(64))]</code> in Rust).</li></ul>
+<h3>4. SIMD Vectorization &amp; Multi-Core Threading</h3>
+<ul><li><strong>SIMD (Single Instruction, Multiple Data), AVX-512, &amp; ARM NEON:</strong> <strong>SIMD</strong> instructions perform the same math operation on an entire vector of numbers at once—for example, 16 <code>float</code>s in a 512-bit <strong><code>__m512</code></strong> register on <strong>x86 AVX-512</strong> (using <strong>FMA</strong>, Fused Multiply-Add, or gather instructions like <code>vpgatherdd</code>), or 4 <code>float</code>s in a 128-bit <strong><code>float32x4_t</code></strong> register on <strong>ARM64 NEON</strong>.</li><li><strong>Auto-Vectorization, Intrinsics, Aliasing, &amp; Floating-Point Associativity:</strong> Compilers try to generate SIMD automatically (<strong>auto-vectorization</strong>), but often give up if pointers might overlap (<strong>pointer aliasing</strong>, solved by <code>__restrict__</code> in C++ or Rust's <code>&amp;mut</code> rules) or if a loop sums sequentially (<strong>loop-carried dependency</strong>, since <strong>IEEE-754 floating-point</strong> math is non-associative: $(a+b)+c \neq a+(b+c)$ unless <code>-ffast-math</code> or <strong>unrolling</strong> multiple accumulators is used). <strong>Compiler intrinsics</strong> let programmers call SIMD instructions directly.</li><li><strong>Thread Pools, Barriers, OpenMP, &amp; Rayon:</strong> Instead of spawning new OS threads per task, a <strong>thread pool</strong> reuses persistent worker threads (synchronizing at a <strong>barrier</strong>). <strong>OpenMP</strong> (C/C++) parallelizes loops via <code>#pragma omp parallel for</code> (<code>schedule(static)</code> vs. <code>schedule(dynamic, 1)</code>), tuned with <code>OMP_PROC_BIND</code>, <code>OMP_PLACES</code>, and <code>OMP_NUM_THREADS</code> to keep threads inside one <strong>NUMA / L3 CCX (Core Complex)</strong> domain without <strong>oversubscription</strong>. <strong>Rayon</strong> (Rust) uses <strong>work-stealing deques</strong> so idle threads automatically steal work from busy ones.</li></ul>
+<h3>5. Zero-Copy FFI &amp; the DLPack Protocol</h3>
+<ul><li><strong>FFI (Foreign Function Interface), C ABI, &amp; <code>.so</code>:</strong> <strong>FFI</strong> lets Python call compiled C/C++/Rust functions packaged in a shared library (<strong><code>.so</code></strong>). An <strong>ABI (Application Binary Interface)</strong> defines exact binary memory layouts and calling conventions (the <strong>C ABI</strong> is the universal standard).</li><li><strong><code>PyO3</code> / <code>maturin</code> &amp; <code>nanobind</code>:</strong> <strong><code>PyO3</code></strong> (with <strong><code>maturin</code></strong> and Rust's <strong>Cargo</strong> build tool) builds <strong>PEP-517</strong> Python packages from Rust, releasing the GIL via <code>py.allow_threads()</code>. <strong><code>nanobind</code></strong> (a faster, smaller successor to <code>pybind11</code>) exposes C++17 functions and <strong><code>nb::ndarray</code></strong> views to Python, releasing the GIL via <code>nb::gil_scoped_release</code>.</li><li><strong>DLPack (<code>dlpack.h</code>, <code>DLManagedTensor</code>, <code>PyCapsule</code>):</strong> <strong>DLPack</strong> is a zero-copy C ABI standard for sharing multi-dimensional tensors across frameworks (PyTorch, NumPy, C++, Rust) without copying bytes over <strong>PCIe</strong> (<strong>H2D</strong> = Host-to-Device) or inside <strong>GPU HBM</strong> (<strong>D2D</strong> = Device-to-Device). A <code>DLTensor</code> describes the raw <code>data</code> pointer, <code>DLDevice</code>, <code>DLDataType</code>, <code>shape</code>, <strong><code>strides</code></strong> (element spacing per dimension), and <code>byte_offset</code>. <strong><code>__dlpack__</code></strong> wraps a <code>DLManagedTensor</code> (plus a cleanup <strong><code>deleter</code></strong> callback) in a Python <strong><code>PyCapsule</code></strong> named <code>"dltensor"</code>; <strong><code>from_dlpack</code></strong> renames it to <code>"used_dltensor"</code> and synchronizes on the active <strong>CUDA stream</strong> so both sides share the exact same <strong>pinned host</strong> or GPU HBM memory.</li></ul>
+<h3>6. LLM Inference Hot-Path Tasks</h3>
+<ul><li><strong>Decode Loop, ITL, SLA, &amp; Speculative Decoding:</strong> During token generation (<strong>decode loop</strong>), <strong>ITL (Inter-Token Latency)</strong> is the time between consecutive output tokens, governed by strict latency <strong>SLAs</strong>. <strong>Speculative decoding</strong> drafts multiple candidate tokens per step, shrinking per-step latency budgets even further.</li><li><strong>Tokenization, Grammar Masking, Sampling, &amp; Quantization:</strong> <strong>BPE (Byte-Pair Encoding)</strong> tokenization (with <strong>regex pre-tokenization</strong> and <strong>ASCII/UTF-8</strong> scanning) converts text into token IDs. <strong>Logits</strong> (raw vocabulary scores) may be filtered by an <strong>FSM (Finite State Machine) vocabulary bitmask</strong> to enforce structured output, followed by <strong>Top-$k$</strong> and <strong>Softmax</strong> sampling. Other CPU hot paths include <strong>INT4/FP8 weight dequantization</strong>, <strong>cosine similarity</strong> in semantic routers, <strong>beam search</strong>, <strong>Continuous Batching</strong> schedulers, and <strong>KV-block tables</strong>.</li></ul>
+<hr />
+<h2>1. Why Python Fails on the Inference Hot Path</h2>
+<p>In offline model training or batch analytics, Python feels fast because a single PyTorch call (<code>y = x @ W</code>) spends 99.9% of its time inside compiled C++/CUDA kernels operating on large tensors. In <strong>online LLM serving</strong>, however, the <strong>per-token decode loop</strong> runs in Python between every GPU forward pass—updating request queues, checking stop tokens, applying grammar masks, and dispatching the next batch. Every microsecond spent in Python sits directly on the critical path of <strong>Inter-Token Latency (ITL)</strong>. For a fast 8B model decoding at 10 ms/token (or 2 ms/token under speculative decoding), spending 3 ms in Python destroys latency SLAs:</p>
+<ul><li><strong>Bytecode Dispatch &amp; Boxing:</strong> CPython executes an interpreter loop (<code>_PyEval_EvalFrameDefault</code>) taking ~30–100 ns per bytecode opcode. Every integer (<code>PyLongObject</code>) or float (<code>PyFloatObject</code>) is heap-allocated and reference-counted (~28+ bytes instead of 4 bytes), destroying CPU L1/L2 cache density.</li><li><strong>Pointer Chasing:</strong> A Python <code>list[int]</code> of 128,256 vocabulary tokens is an array of 8-byte pointers scattered across the heap—guaranteeing DDR5 cache misses and defeating SIMD vectorization.</li><li><strong>The GIL:</strong> Prevents multi-core parallelism for CPU-bound BPE tokenization, regex pre-tokenization, JSON grammar bitmasking, and batch scheduling.</li></ul>
+<p>Moving these hot paths to <strong>C/C++</strong> or <strong>Rust</strong> eliminates interpreter overhead, enables cache-aligned contiguous memory, unlocks multi-core parallelism + SIMD, and interfaces cleanly with PyTorch/CUDA via <strong>zero-copy FFI</strong> and <strong>DLPack</strong>.</p>
+<hr />
+<h2>2. Memory Management Paradigms: Manual, RAII, and Ownership/Borrowing</h2>
+<h3>2.1 Manual Memory Management (C) &amp; Custom Arenas</h3>
+<p>Every program uses two regions of RAM: a fast per-thread <strong>stack</strong> (which automatically allocates and pops fixed-size local variables as functions enter and return) and a shared <strong>heap</strong> (for dynamic buffers whose size or lifetime outlives a single function call). In raw C (<code>malloc</code>/<code>free</code>, <code>aligned_alloc(64, size)</code>), heap allocation lifetime is completely manual:</p>
+<ul><li><strong>Failure Modes:</strong> Memory leaks (long-running serving processes slowly OOM over days), use-after-free (corrupting allocator metadata or logits), double-free, and general-purpose allocator lock contention (<code>ptmalloc2</code> arena locks across threads).</li><li><strong>Inference Pattern — Arena / Bump Allocators:</strong> Instead of calling <code>malloc</code>/<code>free</code> per request or token step, engines pre-allocate a contiguous slab (e.g., 64 MB aligned to 64B/2MB) and advance a single offset pointer (<code>offset += aligned_size</code>) in <strong>1–2 CPU instructions</strong>, resetting <code>offset = 0</code> at the end of the decode step with zero per-object <code>free()</code> calls.</li></ul>
+<h3>2.2 C++ RAII (Resource Acquisition Is Initialization)</h3>
+<p>C++ binds resource lifetimes (heap memory, file descriptors, <code>mmap</code> regions, CUDA streams, pinned host buffers) to lexical object scopes:</p>
+<ul><li>The constructor acquires the resource (<code>cudaHostAlloc</code> / <code>mmap</code>); the destructor (<code>~PinnedBuffer()</code>) deterministically releases it (<code>cudaFreeHost</code> / <code>munmap</code>) when the object leaves scope—even if an exception occurs, with <strong>zero garbage collector pauses</strong>.</li><li><strong>Modern Idioms:</strong></li><li><code>std::unique_ptr&lt;T, CustomDeleter&gt;</code> for exclusive ownership of raw/CUDA/MMAP handles.</li><li><code>std::span&lt;T&gt;</code> (C++20) for non-owning, zero-overhead <code>(pointer, length)</code> slices across buffers.</li><li><strong>Subtle Hazard:</strong> C++ still permits <strong>dangling views</strong> (<code>std::span</code> outliving its backing <code>std::vector</code> after a reallocation) and <strong>iterator invalidation</strong> across threads—requiring strict engineering discipline and sanitizers (<code>-fsanitize=address,thread</code>).</li></ul>
+<h3>2.3 Rust Ownership, Borrowing, and Fearless Concurrency</h3>
+<p>Rust enforces RAII <strong>plus</strong> aliasing/lifetime safety statically at compile time via its affine type system—with zero runtime cost:</p>
+<ol><li><strong>Single Owner:</strong> Every value has exactly one owner; moving a <code>Vec&lt;u32&gt;</code> transfers the <code>(ptr, len, cap)</code> triple by value and invalidates the previous binding at compile time (eliminating double-free).</li><li><strong>XOR Mutability Rule (Borrow Checker):</strong> At any point in time, a resource can have <strong>either</strong>:</li></ol>
+<ul><li><strong>Any number of immutable shared references (<code>&amp;T</code>)</strong>, OR</li><li><strong>Exactly one exclusive mutable reference (<code>&amp;mut T</code>)</strong>.</li></ul>
+<ol><li><strong>Lifetimes (<code>'a</code>):</strong> Compiler statically proves no reference/slice (<code>&amp;'a [f32]</code>) outlives the buffer it borrows from—making dangling spans impossible.</li><li><strong><code>Send</code> and <code>Sync</code> Traits:</strong></li></ol>
+<ul><li><code>Send</code>: Safe to transfer ownership across threads.</li><li><code>Sync</code>: Safe to share <code>&amp;T</code> across threads concurrently.</li><li><strong>Inference Impact:</strong> Rust catches data races in multi-threaded continuous-batch schedulers, KV-block tables, and parallel tokenizers <strong>at compile time</strong>, without needing a GIL or runtime locks around read-only shared vocabulary/trie tables.</li></ul>
+<hr />
+<h2>3. Data-Oriented Memory Layout &amp; Cache Mechanics</h2>
+<h3>3.1 Array of Structures (AoS) vs. Structure of Arrays (SoA)</h3>
+<p>Consider tracking <code>N = 4,096</code> active sequence states in a scheduler or beam-search sampler (each tracking <code>seq_id</code>, <code>cur_len</code>, <code>max_len</code>, <code>temperature</code>, <code>top_p</code>, <code>is_finished</code>, plus a 64B pointer/padding):</p>
+<ul><li><strong>AoS (<code>struct SeqState { ... }; SeqState states[4096];</code>):</strong></li></ul>
+<p>If a hot loop only needs to check <code>is_finished</code> and increment <code>cur_len</code> across all 4,096 sequences, each stride jumps by e.g. 64 or 128 bytes—loading unused fields (<code>temperature</code>, <code>top_p</code>, prompt strings) into L1d cache and <strong>preventing contiguous SIMD loads</strong> (forcing expensive AVX-512 <code>vpgatherdd</code> gathers).</p>
+<ul><li><strong>SoA (<code>struct SeqBatch { uint32_t* cur_len; float* temp; uint8_t* finished; ... };</code>):</strong></li></ul>
+<p>All 4,096 <code>cur_len</code> values sit contiguously in <code>4096 * 4 = 16 KB</code> (<strong>fits inside 32 KB L1d cache!</strong>). Each 64-byte cache line packs <strong>16 <code>cur_len</code> values simultaneously</strong>, hardware stride prefetchers run at peak efficiency, and AVX-512 processes 16 elements per instruction.</p>
+<h3>3.2 False Sharing on 64-Byte Coherence Lines</h3>
+<p>Even when threads write to completely disjoint variables, CPU cache coherence operates on <strong>64-byte cache lines</strong> (see <a href="./01-memory-hierarchy-and-buses.html">01 — Memory Hierarchy &amp; Buses</a>):</p>
+<pre><code>// BAD: Thread 0..7 increment adjacent counters inside the SAME 64-byte cache line!
+uint64_t tokens_processed[8]; // 8 * 8B = 64 bytes -&gt; 1 single cache line!</code></pre>
+<p>Every increment by Core 0 issues a Read-For-Ownership (RFO) invalidation to Cores 1–7, bouncing the single 64-byte line across the ring/mesh interconnect (<strong>~40–100 ns stall per write</strong>—a 20x–50x slowdown!).</p>
+<p><strong>Fix — Explicit Cache-Line Alignment/Padding:</strong></p>
+<pre><code>// C++17: Pad each per-thread slot to 64 bytes
+struct alignas(64) AlignedCounter {
+    uint64_t count = 0;
+};
+AlignedCounter tokens_processed[8];</code></pre>
+<pre><code>// Rust: Align struct to 64 bytes so array elements never share a cache line
+#[repr(align(64))]
+struct AlignedCounter {
+    count: u64,
+}</code></pre>
+<hr />
+<h2>4. SIMD Vector Instructions (AVX-512 &amp; ARM NEON)</h2>
+<p>CPU hot paths like <strong>INT4/FP8 weight dequantization on CPU</strong>, <strong>top-$k$ / softmax logit filtering</strong>, <strong>cosine similarity in semantic routers</strong>, and <strong>ASCII/UTF-8 scanning in tokenizers</strong> can be accelerated <strong>4x–16x</strong> with SIMD.</p>
+<h3>4.1 Auto-Vectorization Limits vs. Explicit Intrinsics</h3>
+<p>Compilers (<code>gcc -O3</code>, <code>clang -O3</code>, <code>rustc -C target-cpu=native</code>) attempt auto-vectorization, but frequently bail out silently due to:</p>
+<ol><li><strong>Pointer Aliasing:</strong> Compiler cannot prove <code>out</code> does not overlap <code>in_a</code> or <code>in_b</code> (fixed in C/C++ via <code>__restrict__</code>, or automatically guaranteed by Rust's <code>&amp;mut</code> vs <code>&amp;</code> rules!).</li><li><strong>Loop-Carried Dependencies:</strong> e.g., sequential accumulation <code>sum += x[i]</code> violates IEEE-754 floating-point non-associativity unless <code>-ffast-math</code> or manual multi-accumulator unrolling is used.</li><li><strong>Control Flow / Branches:</strong> Unpredictable branches inside the loop.</li></ol>
+<h3>4.2 Concrete Example: AVX-512 vs. ARM NEON Vectorized Dot Product</h3>
+<p>Accumulating 4 independent vector sums breaks the 4-cycle FMA pipeline dependency chain:</p>
+<pre><code>// C++ AVX-512 Dot Product (16 floats/lane, 4x unrolled = 64 floats/iter)
+#include &lt;immintrin.h&gt;
+#include &lt;cstddef&gt;
+
+float dot_avx512(const float* __restrict__ a, const float* __restrict__ b, size_t n) {
+    __m512 acc0 = _mm512_setzero_ps();
+    __m512 acc1 = _mm512_setzero_ps();
+    size_t i = 0;
+    for (; i + 32 &lt;= n; i += 32) {
+        acc0 = _mm512_fmadd_ps(_mm512_loadu_ps(a + i),      _mm512_loadu_ps(b + i),      acc0);
+        acc1 = _mm512_fmadd_ps(_mm512_loadu_ps(a + i + 16), _mm512_loadu_ps(b + i + 16), acc1);
+    }
+    acc0 = _mm512_add_ps(acc0, acc1);
+    float sum = _mm512_reduce_add_ps(acc0);
+    for (; i &lt; n; ++i) sum += a[i] * b[i];
+    return sum;
+}</code></pre>
+<pre><code>// ARM64 NEON Equivalent (4 floats/lane, e.g. AWS Graviton3/4 or Apple Silicon)
+#include &lt;arm_neon.h&gt;
+
+float dot_neon(const float* __restrict__ a, const float* __restrict__ b, size_t n) {
+    float32x4_t acc = vdupq_n_f32(0.0f);
+    size_t i = 0;
+    for (; i + 4 &lt;= n; i += 4) {
+        acc = vfmaq_f32(acc, vld1q_f32(a + i), vld1q_f32(b + i));
+    }
+    float sum = vaddvq_f32(acc);
+    for (; i &lt; n; ++i) sum += a[i] * b[i];
+    return sum;
+}</code></pre>
+<hr />
+<h2>5. Thread Parallelism: OpenMP (C/C++) and Rayon (Rust)</h2>
+<p>Once the GIL is left behind, CPU inference tasks (batch tokenization, parallel grammar-mask construction across $B$ requests, CPU embedding lookups) scale linearly across physical cores:</p>
+<h3>5.1 OpenMP (C/C++)</h3>
+<pre><code>#pragma omp parallel for schedule(static) num_threads(8)
+for (int b = 0; b &lt; batch_size; ++b) {
+    apply_grammar_bitmask(logits[b], fsm_states[b], vocab_size);
+}</code></pre>
+<ul><li><strong>Under the Hood:</strong> Reuses a persistent worker thread pool (<code>libgomp</code> / <code>libomp</code>) after first initialization (~50 $\mu$s initial spawn, ~1–3 $\mu$s per barrier).</li><li><strong>Operational Tuning:</strong> Always set <code>OMP_PROC_BIND=close</code> and <code>OMP_PLACES=cores</code> so threads stay inside the same NUMA/L3 CCX domain, and match <code>OMP_NUM_THREADS</code> to physical cores (avoiding oversubscription when PyTorch spawns its own OpenMP pool!).</li></ul>
+<h3>5.2 Rayon (Rust)</h3>
+<pre><code>use rayon::prelude::*;
+
+pub fn batch_tokenize(tokenizer: &amp;BpeTokenizer, prompts: &amp;[&amp;str]) -&gt; Vec&lt;Vec&lt;u32&gt;&gt; {
+    // Work-stealing thread pool; `&amp;BpeTokenizer` is Sync -&gt; zero locks, compile-time data-race free
+    prompts.par_iter().map(|p| tokenizer.encode(p)).collect()
+}</code></pre>
+<ul><li><strong>Work-Stealing Deques:</strong> Crucial for LLM batch tokenization where prompt 0 might be 8,192 tokens and prompts 1–31 are 20 tokens! Static OpenMP scheduling leaves 31 cores idle waiting on core 0, whereas Rayon's work-stealing (or OpenMP <code>schedule(dynamic, 1)</code>) keeps all cores balanced.</li></ul>
+<hr />
+<h2>6. Zero-Copy FFI &amp; the DLPack Protocol</h2>
+<p>To accelerate Python serving engines without rewriting the entire stack in C++/Rust, native extensions must cross the <strong>Python $\leftrightarrow$ Native FFI boundary</strong> with:</p>
+<ol><li>Minimal call dispatch overhead,</li><li>Immediate <strong>GIL release</strong> during native work, and</li><li><strong>Zero data copies</strong> when passing multi-megabyte tensors (<code>logits</code>, KV block indices, token buffers) between PyTorch, NumPy, C++, and Rust.</li></ol>
+<h3>6.1 <code>PyO3</code> / <code>maturin</code> (Rust) and <code>nanobind</code> (C++)</h3>
+<ul><li><strong><code>PyO3</code> + <code>maturin</code> (Rust):</strong> Builds PEP-517 Python wheels directly from Cargo crates (<code>tokenizers</code>, <code>safetensors</code> are built this way).</li></ul>
+<pre><code>  use pyo3::prelude::*;
+
+  #[pyfunction]
+  fn encode_batch_parallel(py: Python&lt;&#x27;_&gt;, texts: Vec&lt;String&gt;) -&gt; PyResult&lt;Vec&lt;Vec&lt;u32&gt;&gt;&gt; {
+      // Drop the GIL so asyncio / PyTorch dispatcher threads run concurrently!
+      let results = py.allow_threads(|| {
+          texts.par_iter().map(|t| native_bpe_encode(t)).collect()
+      });
+      Ok(results)
+  }</code></pre>
+<ul><li><strong><code>nanobind</code> (C++17):</strong> Successor to <code>pybind11</code> (used in modern PyTorch C++ extensions and serving kernels). Stores C++ type metadata in compact tables rather than per-type Python heap objects, delivering <strong>~3x–5x faster Python-to-C++ call dispatch</strong>, <strong>~2x–4x smaller <code>.so</code> binaries</strong>, and native <code>nb::ndarray&lt;nb::pytorch, float, nb::device::cuda&gt;</code> zero-copy wrappers with automatic DLPack negotiation:</li></ul>
+<pre><code>  #include &lt;nanobind/nanobind.h&gt;
+  #include &lt;nanobind/ndarray.h&gt;
+  namespace nb = nanobind;
+
+  void mask_logits_cpu(nb::ndarray&lt;float, nb::ndim&lt;2&gt;, nb::c_contig, nb::device::cpu&gt; logits,
+                       nb::ndarray&lt;const uint32_t, nb::ndim&lt;2&gt;, nb::device::cpu&gt; allowed_mask) {
+      float* ptr = logits.data();
+      size_t B = logits.shape(0), V = logits.shape(1);
+      nb::gil_scoped_release release; // Release Python GIL during native OpenMP/SIMD loop
+      // Operate directly on PyTorch&#x27;s backing CPU tensor memory!
+  }</code></pre>
+<h3>6.2 The DLPack Protocol (<code>DLManagedTensor</code>)</h3>
+<p>When passing a <strong>GPU CUDA tensor</strong> (or CPU tensor) between frameworks (e.g., PyTorch $\leftrightarrow$ Rust <code>candle</code>/custom CUDA $\leftrightarrow$ C++ $\leftrightarrow$ JAX/CuPy), copying data over PCIe or even device-to-device HBM <code>cudaMemcpy</code> is wasteful. <strong>DLPack</strong> is a minimal, stable <strong>C ABI standard</strong> (a single header <code>dlpack.h</code>) that shares the raw device pointer and metadata without copying a single tensor byte.</p>
+<h4>Exact C Struct Anatomy (<code>dlpack.h</code>)</h4>
+<pre><code>typedef struct {
+    DLDeviceType device_type; // e.g., kDLCPU = 1, kDLCUDA = 2, kDLCUDAHost = 3 (pinned)
+    int32_t device_id;        // GPU ordinal (0, 1, ...)
+} DLDevice;
+
+typedef struct {
+    uint8_t code;  // kDLInt=0, kDLUInt=1, kDLFloat=2, kDLBfloat=4
+    uint8_t bits;  // 8, 16, 32, 64
+    uint16_t lanes;
+} DLDataType;
+
+typedef struct {
+    void* data;          // Raw pointer to GPU HBM or Host RAM buffer
+    DLDevice device;
+    int32_t ndim;
+    DLDataType dtype;
+    int64_t* shape;      // Array of dimension sizes
+    int64_t* strides;    // Element strides (NULL or array of length ndim)
+    uint64_t byte_offset;
+} DLTensor;
+
+typedef struct DLManagedTensor {
+    DLTensor dl_tensor;
+    void* manager_ctx;                            // Producer&#x27;s refcounted context (e.g., c10::TensorImpl*)
+    void (*deleter)(struct DLManagedTensor* self); // Callback invoked when consumer finishes!
+} DLManagedTensor;</code></pre>
+<h4>Ownership &amp; Lifetime Protocol Across FFI</h4>
+<ol><li><strong>Export (<code>__dlpack__</code>):</strong> Producer (e.g., PyTorch <code>tensor.__dlpack__()</code>) increments its internal storage refcount, wraps a heap-allocated <code>DLManagedTensor</code> inside a Python <code>PyCapsule</code> named <strong><code>"dltensor"</code></strong>, and returns the capsule.</li><li><strong>Consume (<code>from_dlpack</code>):</strong> Consumer (Rust/C++ extension) extracts the <code>DLManagedTensor*</code> from the <code>PyCapsule</code>, validates <code>device_type</code>, <code>dtype</code>, and <code>strides</code>, and <strong>renames the capsule from <code>"dltensor"</code> to <code>"used_dltensor"</code></strong> (so Python's capsule destructor does not double-free it!).</li><li><strong>Zero-Copy Compute:</strong> Consumer reads/writes <code>dl_tensor.data</code> directly on the same GPU HBM or Host RAM address (synchronizing on <code>__dlpack__(stream=...)</code> so producer and consumer use the right CUDA stream!).</li><li><strong>Release:</strong> When the consumer drops its tensor handle, it calls <code>managed_tensor-&gt;deleter(managed_tensor)</code>, which decrements PyTorch's underlying <code>StorageImpl</code> refcount and frees the <code>DLManagedTensor</code> wrapper.</li></ol>
+<div class="mermaid">
+flowchart LR
+    Py[&quot;Python Tensor (torch.Tensor on GPU 0)&quot;] --&gt;|&quot;tensor.__dlpack__(stream)&quot;| Cap[&quot;PyCapsule name=&#x27;dltensor&#x27;&quot;]
+    Cap --&gt;|&quot;Extract &amp; rename to &#x27;used_dltensor&#x27;&quot;| DMT[&quot;DLManagedTensor C Struct (data ptr, shape, strides, device, deleter)&quot;]
+    DMT --&gt;|&quot;Zero-Copy Borrow (No H2D/D2D)&quot;| Native[&quot;C++ / Rust Native Extension (Reads/Writes Same HBM Pointer)&quot;]
+    Py -.-&gt;|&quot;Points to&quot;| HBM[&quot;Physical GPU 0 HBM Allocation&quot;]
+    Native -.-&gt;|&quot;Points to same&quot;| HBM
+    Native --&gt;|&quot;On Drop: invokes deleter(self)&quot;| DecRef[&quot;Decrement Producer Refcount&quot;]
+</div>
+<hr />
+<h2>7. End-to-End Zero-Copy Hot Path Sequence</h2>
+<p>The diagrams below trace a single inference control step: batch tokenization on multi-core Rust (with GIL released), passing pinned token IDs into PyTorch via DLPack, launching the GPU forward pass, and applying a zero-copy GPU/CPU logit mask back through FF</p>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Py as &quot;Python Serving Loop (GIL Held)&quot;
+    participant Rust as &quot;Rust PyO3 Extension (Rayon + SIMD)&quot;
+    participant Pinned as &quot;Pinned Host / HBM Memory&quot;
+    participant GPU as &quot;GPU CUDA Stream&quot;
+
+    Py-&gt;&gt;Rust: encode_batch(prompts)
+    Rust-&gt;&gt;Py: py.allow_threads() - Release GIL
+    Note over Py: Asyncio / HTTP server handles new requests concurrently
+    Rust-&gt;&gt;Rust: Rayon parallel BPE + SIMD UTF-8 scan across 8 cores
+    Rust-&gt;&gt;Pinned: Write token_ids into aligned DLManagedTensor buffer
+    Rust--&gt;&gt;Py: Reacquire GIL, return PyCapsule(&quot;dltensor&quot;)
+    Py-&gt;&gt;Py: torch.from_dlpack(capsule) (0-copy wrap, rename to &quot;used_dltensor&quot;)
+    Py-&gt;&gt;GPU: cudaMemcpyAsync(H2D) + launch Transformer forward pass
+    GPU--&gt;&gt;Pinned: Write logits [B, V] directly to GPU HBM
+    Py-&gt;&gt;Rust: apply_grammar_mask(logits.__dlpack__(stream))
+    Rust-&gt;&gt;Py: Release GIL, validate kDLCUDA pointer + strides
+    Rust-&gt;&gt;GPU: Launch fused mask kernel on same CUDA stream (0 copies)
+    Rust--&gt;&gt;Py: Reacquire GIL, return, and invoke deleter() on capsule drop
+</div>
+<hr />
+<h2>Navigation</h2>
+<ul><li><strong>Previous:</strong> <a href="./03-linux-internals-for-io-and-memory.html">03 — Linux Internals for I/O &amp; Memory</a></li><li><strong>Up:</strong> <a href="./README.html">Stage 1 Index</a></li><li><strong>Next:</strong> <a href="./05-python-profiling.html">05 — Python Profiling</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

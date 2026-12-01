@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Exact Attention Algorithms (FlashAttention-1, 2 &amp; 3) — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>04 — Exact Attention Algorithms (FlashAttention-1, 2 &amp; 3)</h1>
+<p><a href="./03-operator-fusion-and-cuda-graphs.html">Previous: Operator Fusion &amp; CUDA Graphs</a> | <a href="./README.html">Stage 8 Index</a> | <a href="./05-profiling-and-roofline-analysis.html">Next: Profiling &amp; Roofline Analysis</a></p>
+<hr />
+<p>This guide explains how <strong>FlashAttention</strong> computes exact Transformer attention without running out of memory or stalling on slow off-chip transfers, tracing its evolution across three generations of GPU hardware. Every mathematical, hardware, and precision concept used below is defined in dependency order before its first use.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<h3>1. Attention Math &amp; Inference Phases</h3>
+<ul><li><strong>Scaled Dot-Product Attention ($Q, K, V, S, P, O$), Causal Mask, &amp; Softmax:</strong> Attention compares Query ($Q$) and Key ($K$) matrices to produce similarity scores $S = Q K^T / \sqrt{d}$. A <strong>causal mask</strong> sets future token positions to $-\infty$, <strong>Softmax</strong> normalizes each row into probabilities $P$, and multiplying by Value ($V$) yields output $O$.</li><li><strong>Prefill vs. Autoregressive Decode:</strong> <strong>Prefill</strong> processes all prompt tokens ($N$) in parallel. <strong>Autoregressive Decode</strong> generates one new token at a time ($N_Q = 1$) while attending over all past cached Key/Value tokens ($N_{\text{KV}}$).</li><li><strong>Safe Softmax, Online Softmax, &amp; Logsumexp ($L = m + \ln \ell$):</strong> <strong>Safe Softmax</strong> subtracts the row maximum $m(x)$ before exponentiating to prevent numeric overflow. <strong>Online Softmax</strong> computes the exact row max $m$, exponential sum $\ell$, and output $O$ in a single streaming pass over tiles by rescaling prior accumulators with $\alpha = \exp(m^{\text{old}} - m^{\text{new}})$. <strong>Logsumexp</strong> ($L = m + \ln \ell$) is the compact log-normalizer.</li></ul>
+<h3>2. GPU Execution, Memory &amp; Compute Units</h3>
+<ul><li><strong>HBM, SRAM (Shared Memory), Registers, &amp; OOM:</strong> <strong>HBM</strong> is the GPU's large off-chip main memory (slow, ~400–800 cycles). <strong>SRAM (Shared Memory)</strong> is fast on-chip memory (~20–30 cycles) inside each <strong>SM (Streaming Multiprocessor)</strong>. <strong>Registers</strong> are 0-cycle private thread storage. <strong>OOM</strong> is an Out-Of-Memory error when HBM capacity is exceeded.</li><li><strong>Thread, Warp, CTA (Thread Block), &amp; Warpgroup:</strong> A <strong>warp</strong> is 32 threads executing in lockstep; a <strong>CTA</strong> is a thread block on one SM. On Hopper GPUs, a <strong>warpgroup</strong> is 4 warps (128 threads) cooperating as a single matrix-math unit.</li><li><strong>GEMM, <code>bmm</code>, TFLOP/s, PFLOP/s, Arithmetic Intensity, &amp; Ridge Point:</strong> <strong>GEMM</strong> is General Matrix Multiplication (<code>bmm</code> is Batched Matrix Multiply). <strong>TFLOP/s</strong> ($10^{12}$ FLOPs/s) and <strong>PFLOP/s</strong> ($10^{15}$ FLOPs/s) measure compute rate. <strong>Arithmetic Intensity</strong> (FLOPs per byte moved) and the <strong>Ridge Point</strong> (~295 FLOPs/Byte on H100 BF16) separate <strong>HBM-bandwidth-bound</strong> kernels from <strong>compute-bound</strong> kernels.</li><li><strong>Tensor Cores (<code>mma.sync</code>, <code>wgmma.mma_async</code>) vs. SFU (<code>MUFU.EX2</code>, <code>exp2f</code>):</strong> <strong>Tensor Cores</strong> execute high-throughput Matrix Multiply-Accumulate (<code>mma.sync</code> on Ampere; asynchronous <strong><code>wgmma.mma_async</code></strong> on Hopper). The <strong>SFU (Special Function Unit)</strong> computes transcendental functions like base-2 exponential (<code>exp2f</code> / <code>MUFU.EX2</code>) at ~16x lower throughput than Tensor Cores.</li></ul>
+<h3>3. Precision, Data Movement &amp; Synchronization</h3>
+<ul><li><strong>Precision Formats (<code>FP32</code>, <code>FP16</code>, <code>BF16</code>, <code>FP8 E4M3</code>, Mantissa, Subnormals):</strong> <code>FP32</code> (4 bytes, max <code>FLT_MAX</code>), <code>FP16</code> (2 bytes, max <code>HALF_MAX</code> $\approx 65,504$), <code>BF16</code> (2 bytes, wide range), and <code>FP8 E4M3</code> (1 byte, 4 exponent bits, <strong>3 mantissa bits</strong>, max 448). Narrow FP8 precision can underflow small values to zero or <strong>subnormals</strong> when large <strong>channel-wise outliers</strong> dominate a tensor's scale.</li><li><strong>Asynchronous Copy (<code>cp.async</code>, TMA, <code>mbarrier</code>) &amp; XOR Swizzling:</strong> <code>cp.async</code> (Ampere) and <strong>TMA (<code>cp.async.bulk.tensor</code>)</strong> (Hopper) copy tiles from HBM into <strong>XOR-swizzled</strong> (bank-conflict-free) SRAM in the background, signaling completion via hardware <strong><code>mbarrier</code></strong> objects.</li><li><strong>Fragment &amp; Synchronization Instructions (<code>ldmatrix</code>, <code>stmatrix</code>, <code>bar.sync</code>, <code>shfl.sync.bfly</code>, <code>setmaxnreg</code>):</strong> <code>ldmatrix</code> / <code>stmatrix</code> move matrix tiles between SRAM and registers; <code>bar.sync</code> / <strong>named barriers</strong> synchronize warps; <code>shfl.sync.bfly</code> exchanges register values within a warp. Hopper's <strong><code>setmaxnreg.dec</code> / <code>setmaxnreg.inc</code></strong> dynamically transfers register budget from Producer to Consumer warpgroups.</li></ul>
+<h3>4. Attention Variants &amp; FP8 Incoherent Processing</h3>
+<ul><li><strong>FlashAttention-1, 2, 3 &amp; FlashDecoding:</strong> <strong>FA-1</strong> tiles attention in SRAM with an outer-$K,V$ loop and Split-K warps. <strong>FA-2</strong> flips to an outer-$Q$ loop, defers normalization to the epilogue, uses <code>exp2f</code>, and uses <strong>Split-Q</strong> warps. <strong>FlashDecoding</strong> splits long $N_{\text{KV}}$ across CTAs during decode (<strong>Split-KV</strong>). <strong>FA-3</strong> uses Hopper <strong>Warp-Specialization</strong> (Producer TMA + Consumer <strong>Ping-Pong</strong> WGMMA/Softmax overlap) and FP8 scaling.</li><li><strong>Block-Wise Quantization &amp; Hadamard Incoherent Processing (FWHT, Rademacher, RMSE):</strong> <strong>Block-wise scaling</strong> gives each SRAM tile its own FP32 scale factor. Multiplying $Q, K$ by a randomized orthogonal Hadamard matrix $H = D \cdot H_d$ ($D$ has random $\pm 1$ <strong>Rademacher</strong> signs) via the $O(d \log d)$ <strong>Fast Walsh-Hadamard Transform (FWHT)</strong> smears outlier spikes uniformly without changing $Q K^T$, cutting FP8 <strong>RMSE (Root Mean Square Error)</strong>.</li></ul>
+<hr />
+<h2>1. Why Standard Attention Materializes $O(N^2)$ HBM Matrices</h2>
+<p>For a single attention head with sequence length $N$ and head dimension $d$ (e.g., $d = 128$), scaled dot-product attention computes:</p>
+<p>$$S = \frac{Q K^T}{\sqrt{d}} \in \mathbb{R}^{N \times N}, \qquad P = \text{softmax}(S_{\text{masked}}) \in \mathbb{R}^{N \times N}, \qquad O = P V \in \mathbb{R}^{N \times d}$$</p>
+<p>where $Q, K, V, O \in \mathbb{R}^{N \times d}$. Although the inputs and outputs are strictly $O(Nd)$ in size, a <strong>standard unfused PyTorch implementation</strong> (<code>S = Q @ K.T / sqrt(d); P = softmax(S + mask); O = P @ V</code>) executes a sequence of distinct kernels (<code>bmm</code> -&gt; <code>mask</code> -&gt; <code>softmax</code> -&gt; <code>bmm</code>), forcing the $N \times N$ score matrices $S$ and $P$ to be materialized in off-chip HBM:</p>
+<ol><li><strong>Kernel 1 (<code>QK^T</code> GEMM):</strong> Reads $Q, K$ ($2Nd$ elements), <strong>writes $S$ ($N^2$ elements) to HBM</strong>.</li><li><strong>Kernel 2 (Scale &amp; Causal Mask):</strong> Reads $S$ ($N^2$), applies $1/\sqrt{d}$ and $-\infty$ causal upper triangle, <strong>writes masked $S$ ($N^2$) to HBM</strong>.</li><li><strong>Kernel 3 (3-Pass Safe Softmax):</strong></li></ol>
+<ul><li>Pass 3a: Reads $S$ ($N^2$), computes row maxima $m \in \mathbb{R}^N$.</li><li>Pass 3b: Reads $S$ ($N^2$) + $m$, computes $\exp(S - m)$ and row sums $\ell \in \mathbb{R}^N$.</li><li>Pass 3c: Divides by $\ell$, <strong>writes $P$ ($N^2$ elements) to HBM</strong>.</li></ul>
+<ol><li><strong>Kernel 4 (<code>PV</code> GEMM):</strong> <strong>Reads $P$ ($N^2$)</strong> and $V$ ($Nd$) from HBM, writes $O$ ($Nd$).</li></ol>
+<h3>Concrete Long-Context HBM Failure Math</h3>
+<p>Consider prefill on a 32-head model (e.g., Llama-3-8B) at context length $N = 65,536$ in BF16 (2 bytes/element), even for <code>batch_size = 1</code>:</p>
+<p>$$\text{Memory}(S) = B \cdot H \cdot N^2 \cdot 2\text{ B} = 1 \times 32 \times (65,536)^2 \times 2\text{ B} = \mathbf{274.88\text{ GiB}}$$</p>
+<p>A single attention matrix $S$ (plus $P$) requires <strong>&gt;274 GiB</strong>—instantly crashing an 80 GB H100 with an Out-Of-Memory (OOM) error! Even at $N = 8,192$ ($4.29\text{ GiB}$ per matrix), writing and reading $S$ and $P$ across 4–6 passes transfers <strong>~25+ GiB over HBM</strong> for just $2 \cdot (2 N^2 d) = 1.1\text{ TFLOPs}$ of actual math (an Arithmetic Intensity of ~40 FLOPs/Byte, far below H100's 295 FLOPs/Byte ridge point). Standard attention is simultaneously <strong>VRAM-capacity-bound</strong> and <strong>HBM-bandwidth-bound</strong>.</p>
+<hr />
+<h2>2. Online Softmax: Single-Pass Streaming Exactness</h2>
+<p>To avoid materializing $S$ and $P$ in HBM, we must tile $Q, K, V$ inside on-chip <strong>SRAM (Shared Memory)</strong> and never write $N \times N$ intermediates back to HBM. The central mathematical obstacle is <strong>Softmax normalization</strong>:</p>
+<p>$$\text{softmax}(x_i) = \frac{e^{x_i - m(x)}}{\sum_{k=1}^{N} e^{x_k - m(x)}}, \qquad m(x) = \max_{1 \le k \le N} x_k$$</p>
+<p>Subtracting the global row maximum $m(x)$ ("safe softmax") is mandatory in FP16/BF16/FP32 to prevent $\exp(x_i)$ from overflowing to <code>inf</code> (e.g., $e^{89} &gt; \text{FLT\_MAX}$ in FP32, $e^{11.1} &gt; \text{HALF\_MAX}$ in FP16). Naively, computing $m(x)$ requires seeing <strong>all $N$ columns</strong> before computing $\exp(x_k - m(x))$, and seeing all $\exp$ terms before dividing by $\ell(x)$—a 3-pass dependency across the entire sequence!</p>
+<p><strong>Online Softmax</strong> (Milakov &amp; Gimelshein, 2018; extended to $O = PV$ by Dao et al., 2022) proves that both the normalizer $\ell(x)$ and the weighted output $O$ can be computed <strong>exactly in a single streaming pass</strong> over column tiles $j = 1, 2, \dots, T_c$. The key algebraic insight is that if you initially shift exponents by a local max $m^{\text{old}}$ and later encounter a larger max $m^{\text{new}}$ in a subsequent tile, multiplying the old running sum and output by $\alpha = \exp(m^{\text{old}} - m^{\text{new}})$ retroactively re-anchors every previously seen term to $m^{\text{new}}$ in one multiply, without ever re-reading past tiles from HBM.</p>
+<h3>Exact Recurrence Equations</h3>
+<p>Partition a score row $S_i \in \mathbb{R}^N$ into $T_c$ column blocks $[S_i^{(1)}, S_i^{(2)}, \dots, S_i^{(T_c)}]$, each of width $B_c$, paired with corresponding value blocks $V^{(j)} \in \mathbb{R}^{B_c \times d}$.</p>
+<p>Initialize running state for query tile $Q_i \in \mathbb{R}^{B_r \times d}$ in <strong>registers</strong>: $$m_i^{(0)} = -\infty \in \mathbb{R}^{B_r}, \qquad \ell_i^{(0)} = 0 \in \mathbb{R}^{B_r}, \qquad \tilde{O}_i^{(0)} = \mathbf{0} \in \mathbb{R}^{B_r \times d}$$</p>
+<p>For each incoming Key/Value tile $j = 1 \dots T_c$:</p>
+<ol><li><strong>Compute local tile scores (in SRAM/Tensor Cores):</strong></li></ol>
+<p>$$S_{ij} = \frac{Q_i K_j^T}{\sqrt{d}} \in \mathbb{R}^{B_r \times B_c}$$ <em>(Apply causal mask $-\infty$ to upper-triangular invalid positions inside $S_{ij}$).</em></p>
+<ol><li><strong>Compute local tile row-max and update global running max:</strong></li></ol>
+<p>$$\tilde{m}_{ij} = \text{rowmax}(S_{ij}), \qquad m_i^{\text{new}} = \max\left(m_i^{\text{old}}, \; \tilde{m}_{ij}\right)$$</p>
+<ol><li><strong>Compute rescaling factor $\alpha$ for previously accumulated statistics:</strong></li></ol>
+<p>$$\alpha = \exp\left(m_i^{\text{old}} - m_i^{\text{new}}\right) \in (0, 1]^{B_r}$$ Because $m_i^{\text{new}} \ge m_i^{\text{old}}$, the exponent is always $\le 0$, guaranteeing $\alpha \in (0, 1]$ with <strong>zero overflow risk</strong>!</p>
+<ol><li>*<em>Compute local unnormalized probabilities shifted by the </em>new<em> max:</em>*</li></ol>
+<p>$$\tilde{P}_{ij} = \exp\left(S_{ij} - m_i^{\text{new}}\right) \in \mathbb{R}^{B_r \times B_c}$$</p>
+<ol><li><strong>Rescale and update running sum $\ell_i$:</strong></li></ol>
+<p>$$\ell_i^{\text{new}} = \alpha \cdot \ell_i^{\text{old}} + \text{rowsum}(\tilde{P}_{ij})$$</p>
+<ol><li><strong>Rescale and accumulate unnormalized output $\tilde{O}_i$ (FlashAttention-2 deferred normalization):</strong></li></ol>
+<p>$$\tilde{O}_i^{\text{new}} = \text{diag}(\alpha) \cdot \tilde{O}_i^{\text{old}} + \tilde{P}_{ij} V_j$$</p>
+<h3>Proof of Exactness</h3>
+<p>By induction, after step $j$, $m_i^{(j)}$ equals the exact max over columns $1 \dots j B_c$, $\ell_i^{(j)} = \sum_{c=1}^{j B_c} e^{S_{i,c} - m_i^{(j)}}$, and $\tilde{O}_i^{(j)} = \sum_{c=1}^{j B_c} e^{S_{i,c} - m_i^{(j)}} V_c$. When step $j+1$ arrives with new max $m_i^{(j+1)}$: $$\alpha \cdot \tilde{O}_i^{(j)} = e^{m_i^{(j)} - m_i^{(j+1)}} \sum_{c=1}^{j B_c} e^{S_{i,c} - m_i^{(j)}} V_c = \sum_{c=1}^{j B_c} e^{S_{i,c} - m_i^{(j+1)}} V_c$$ Adding $\tilde{P}_{i,j+1} V_{j+1}$ yields the exact unnormalized sum shifted to $m_i^{(j+1)}$. After the final tile $T_c$, <strong>a single division</strong> produces the exact attention output: $$O_i = \text{diag}\left(\ell_i^{(T_c)}\right)^{-1} \tilde{O}_i^{(T_c)}$$</p>
+<hr />
+<h2>3. FlashAttention-1 vs. FlashAttention-2: Tiling &amp; Loop Order</h2>
+<p>Both FlashAttention-1 and FlashAttention-2 achieve <strong>$O(N)$ HBM memory</strong> (only $Q, K, V, O$, and logsumexp $L = m + \ln \ell$ for training, or zero $L$ in inference!). However, <strong>FlashAttention-1 achieved only ~25–40% of A100 Tensor Core peak</strong>, whereas <strong>FlashAttention-2 doubled throughput to ~70–75% of theoretical peak</strong> through three critical architectural redesigns.</p>
+<h3>Loop-Order Inversion: Outer-$K,V$ (FA-1) vs. Outer-$Q$ (FA-2)</h3>
+<ul><li><strong>FlashAttention-1 (Outer loop over $K_j, V_j$; Inner loop over $Q_i$):</strong></li><li>Each CTA loaded $K_j, V_j$ into SRAM once and iterated over all $Q_i$ blocks.</li><li><strong>Fatal flaw:</strong> Every inner-loop iteration had to load $Q_i, O_i, m_i, \ell_i$ from HBM, update $O_i, m_i, \ell_i$, and <strong>write $O_i, m_i, \ell_i$ back out to HBM</strong> before moving to $Q_{i+1}$! That caused $O(N^2 / B_c)$ extra HBM reads/writes of $O$!</li><li>Moreover, parallelizing across $(B, H)$ only yielded $B \times H$ CTAs—starving an 108-SM A100 or 132-SM H100 whenever $B \cdot H &lt; 108$.</li></ul>
+<ul><li><strong>FlashAttention-2 (Outer loop over $Q_i$ across CTAs; Inner loop over $K_j, V_j$):</strong></li><li>Each CTA is assigned one query tile $Q_i \in \mathbb{R}^{B_r \times d}$ (parallelized across $B \times H \times \lceil N / B_r \rceil$ independent CTAs—thousands of blocks, keeping all 132 SMs busy even at small batch sizes).</li><li>$Q_i$ is loaded from HBM <strong>once</strong> into SRAM/registers and stays pinned for the entire inner loop.</li><li>The accumulator $\tilde{O}_i$ and online softmax stats $(m_i, \ell_i)$ remain <strong>100% resident in SM registers</strong> across all $K_j, V_j$ iterations, and $O_i$ is written to HBM <strong>exactly once</strong> at the very end! This eliminates the massive intermediate HBM traffic that bottlenecked FlashAttention-1.</li></ul>
+<h3>Cutting Non-Matmul FLOPs &amp; Shared Memory Synchronization</h3>
+<p>On modern GPUs (A100/H100), Tensor Core MMA throughput is <strong>16x higher</strong> than FP32 CUDA Core / SFU throughput (e.g., on H100: 989 TFLOP/s BF16 MMA vs. 67 TFLOP/s FP32 vs. ~16 TFLOP/s SFU <code>MUFU.EX2</code>). Therefore, every non-matmul operation (<code>exp</code>, <code>max</code>, <code>sum</code>, rescaling <code>O</code>) threatens to bottleneck the entire kernel. FA-2 optimizes this in three ways:</p>
+<ol><li><strong>Unnormalized Accumulator:</strong> FA-1 divided $\tilde{O}_i$ by $\ell_i$ inside every inner iteration (<code>O = diag(ell_new)^-1 * (...)</code>). FA-2 keeps $\tilde{O}_i$ unnormalized, multiplying only by $\alpha$ inside the loop and performing <strong>one single division by $\ell_i$</strong> at the epilogue.</li><li><strong>Base-2 Exponential (<code>exp2f</code>):</strong> Replaces natural $\exp(x)$ with $2^{x \cdot \log_2 e}$, folding $\frac{\log_2 e}{\sqrt{d}}$ into a single scalar multiply and executing hardware single-instruction <code>MUFU.EX2</code>.</li><li><strong>Split-Q Warp Partitioning (vs. FA-1 Split-K):</strong> FA-1 split $K_j$ across 4 warps inside a CTA, forcing warps to write partial $PV$ slices to SRAM, <code>bar.sync</code>, and read/sum them on every iteration. <strong>FA-2 splits $Q_i$ across warps</strong> (e.g., 4 warps each own $B_r / 4 = 32$ rows of $Q_i$, reading the <em>same</em> shared $K_j, V_j$ in SRAM). Every warp owns independent rows of $O_i$ with <strong>zero cross-warp SRAM writes or reductions</strong>!</li></ol>
+<p><em>(Inference Note — <strong>FlashDecoding</strong>: During autoregressive decode, $N_Q = 1$, so outer-$Q$ parallelism collapses to only $B \times H$ CTAs. FlashDecoding splits the long KV context $N_{\text{KV}}$ across multiple CTAs along the sequence axis—Split-KV—computing partial $(O_i^{(s)}, m_i^{(s)}, \ell_i^{(s)})$ in parallel across all 132 SMs, followed by a tiny logsumexp-weighted reduction kernel.)</em></p>
+<div class="mermaid">
+flowchart TD
+    Q_Load[&quot;CTA Assigned Q_i Tile (Br x d): Load Q_i Once from HBM&quot;] --&gt; Init[&quot;Init Registers: O_tilde = 0, m = -inf, ell = 0&quot;]
+    Init --&gt; LoopStart{&quot;More K_j, V_j Tiles? (Causal Check: j*Bc &lt;= max_q_row)&quot;}
+    LoopStart --&gt;|&quot;Yes&quot;| LoadKV[&quot;Async Prefetch K_j, V_j (Bc x d) into XOR-Swizzled SRAM&quot;]
+    LoadKV --&gt; Gemm1[&quot;Tensor Core MMA: S_ij = (Q_i @ K_j^T) * (log2_e / sqrt_d)&quot;]
+    Gemm1 --&gt; Mask[&quot;Apply Causal / Padding Mask (-inf)&quot;]
+    Mask --&gt; OnlineMax[&quot;m_new = max(m_old, rowmax(S_ij)); alpha = exp2(m_old - m_new)&quot;]
+    OnlineMax --&gt; OnlineExp[&quot;P_tilde = exp2(S_ij - m_new); ell_new = alpha * ell_old + rowsum(P_tilde)&quot;]
+    OnlineExp --&gt; RescaleO[&quot;O_tilde = alpha * O_tilde + P_tilde @ V_j (Cast P_tilde -&gt; BF16/FP8)&quot;]
+    RescaleO --&gt; LoopStart
+    LoopStart --&gt;|&quot;No (Loop Done)&quot;| FinalDiv[&quot;Single Epilogue Division: O_i = O_tilde / ell_new&quot;]
+    FinalDiv --&gt; StoreHBM[&quot;Coalesced Store O_i (Br x d) to HBM Once&quot;]
+</div>
+<hr />
+<h2>4. FlashAttention-3 on Hopper (H100/H200)</h2>
+<p>Despite FA-2's improvements, benchmarking FA-2 on an <strong>NVIDIA H100 SXM5</strong> reveals only <strong>~35% Tensor Core utilization (~350 TFLOP/s out of 989 TFLOP/s BF16 peak)</strong> and even worse scaling in FP8. Why?</p>
+<ol><li><strong>Synchronous MMA–Softmax Serialization:</strong> In FA-2, all warps alternate synchronously: compute <code>QK^T</code> -&gt; stall Tensor Cores while warps execute SFU <code>exp2f</code> -&gt; compute <code>PV</code> -&gt; stall Tensor Cores while waiting for <code>cp.async</code> KV tiles.</li><li><strong>Unused Hopper Silicon:</strong> FA-2 uses Ampere <code>cp.async</code> + <code>mma.sync</code> rather than Hopper's asynchronous <strong>TMA (Tensor Memory Accelerator)</strong> and <strong>WGMMA (Warpgroup Matrix Multiply-Accumulate, <code>wgmma.mma_async</code>)</strong>.</li></ol>
+<p><strong>FlashAttention-3</strong> (Shah et al., 2024) re-architects the kernel natively around three Hopper hardware innovations, achieving <strong>75–85% utilization (~740–840 TFLOP/s in BF16 and &gt;1.2 PFLOP/s in FP8)</strong>.</p>
+<h3>1. Warp-Specialization (Producer-Consumer Architecture)</h3>
+<p>Instead of all warps doing identical work (homogeneous SIMT/SPMD), FA-3 partitions a 384-thread CTA into <strong>3 specialized Warpgroups</strong> (128 threads = 4 warps per warpgroup). Conceptually, this mirrors a producer-consumer pipeline in Python: one dedicated I/O worker prefetches upcoming tiles into a shared ring buffer while two compute workers alternate between Tensor Core matrix math and SFU softmax without stalling on data movement:</p>
+<ul><li><strong>1 Producer Warpgroup (128 threads):</strong></li><li>Issues zero math instructions! Runs a lightweight loop issuing <strong>TMA <code>cp.async.bulk.tensor</code></strong> commands to pull $K_j, V_j$ tiles from HBM into circular SRAM ring buffers, synchronized via hardware <strong><code>mbarrier</code></strong> objects (<code>mbarrier.arrive.expect_tx</code>).</li><li>Uses Hopper's dynamic register reallocation instruction <strong><code>setmaxnreg.dec.sync.aligned</code></strong> to drop its register budget to just <strong>~24–40 registers/thread</strong>, <strong>donating the freed registers to the Consumer warpgroups</strong>!</li></ul>
+<ul><li><strong>2 Consumer Warpgroups (256 threads):</strong></li><li>Use <strong><code>setmaxnreg.inc.sync.aligned</code></strong> to claim up to <strong>232–240 registers/thread</strong>, eliminating spilling while holding huge $O_i$ FP32 accumulators.</li><li>Wait on TMA <code>mbarrier</code> parity bits, then issue <strong><code>wgmma.mma_async</code></strong> directly against SRAM descriptors for $K_j, V_j$ (no <code>ldmatrix</code> into registers needed for $B$-operands!).</li></ul>
+<h3>2. Asynchronous Ping-Pong Overlap of WGMMA and Softmax</h3>
+<p>Because <code>wgmma.mma_async</code> runs asynchronously on the Tensor Core pipeline while the warpgroup's CUDA/SFU cores are free, FA-3 uses <strong>2 Consumer Warpgroups in an interleaved Ping-Pong schedule</strong> (enforced via <code>bar.sync</code> / named barriers):</p>
+<ul><li><strong>Phase A:</strong> Consumer Warpgroup 1 occupies the Tensor Cores (<code>wgmma</code> for $Q K_j^T$ and $P V_j$), while Consumer Warpgroup 2 concurrently runs the SFU-heavy Online Softmax (<code>MUFU.EX2</code>, <code>FADD</code>, <code>FMUL</code>) on its own $Q$ tile!</li><li><strong>Phase B:</strong> Roles swap—Warpgroup 2 runs <code>wgmma</code> on Tensor Cores while Warpgroup 1 executes Softmax on SFUs!</li></ul>
+<p>Furthermore, within a single warpgroup, <strong>intra-warpgroup pipelining</strong> overlaps <code>wgmma</code> for $P_{j} V_{j}$ (step $j$) simultaneously with <code>exp2f</code> softmax for $S_{j+1}$ (step $j+1$), hiding ~15–25% non-matmul SFU latency completely behind Tensor Core execution.</p>
+<div class="mermaid">
+sequenceDiagram
+    participant TMA as &quot;Producer Warpgroup (TMA + mbarrier)&quot;
+    participant SRAM as &quot;Circular SRAM Ring Buffer&quot;
+    participant WG1 as &quot;Consumer Warpgroup 1 (WGMMA + SFU)&quot;
+    participant WG2 as &quot;Consumer Warpgroup 2 (WGMMA + SFU)&quot;
+
+    Note over TMA,WG2: &quot;setmaxnreg: Producer drops to 40 regs, Consumers expand to 232 regs&quot;
+    TMA-&gt;&gt;SRAM: &quot;TMA cp.async.bulk(K_0, V_0 -&gt; Stage 0)&quot;
+    TMA--&gt;&gt;WG1: &quot;mbarrier arrive (Stage 0 ready)&quot;
+    TMA-&gt;&gt;SRAM: &quot;TMA cp.async.bulk(K_1, V_1 -&gt; Stage 1) in background&quot;
+
+    par &quot;Ping-Pong Execution Overlap&quot;
+        WG1-&gt;&gt;SRAM: &quot;wgmma.mma_async(S_0 = Q_1 @ K_0^T) on Tensor Cores&quot;
+    and
+        WG2-&gt;&gt;WG2: &quot;SFU Online Softmax (exp2f + rescale) on previous tile&quot;
+    end
+
+    Note over WG1,WG2: &quot;Named barrier swap: Tensor Cores vs SFUs&quot;
+    par &quot;Flipped Ping-Pong Roles&quot;
+        WG1-&gt;&gt;WG1: &quot;SFU Online Softmax (S_0 -&gt; P_0, update m, ell, alpha)&quot;
+    and
+        WG2-&gt;&gt;SRAM: &quot;wgmma.mma_async(Q_2 @ K_0^T) on Tensor Cores&quot;
+    end
+
+    WG1-&gt;&gt;SRAM: &quot;wgmma.mma_async(O_1 += P_0 @ V_0) while TMA fetches K_2, V_2&quot;
+</div>
+<h3>3. Block-Wise FP8 Incoherent Processing via Hadamard Transforms</h3>
+<p>Hopper's FP8 Tensor Cores (<code>e4m3</code>) double peak FLOP/s from 989 TFLOP/s (BF16) to <strong>1,979 TFLOP/s</strong>. However, naively running FlashAttention in FP8 causes severe perplexity degradation:</p>
+<ul><li>FP8 E4M3 has only <strong>3 mantissa bits</strong> ($\sim 12.5\%$ quantization step) and narrow dynamic range ($\max = 448$).</li><li>Transformer $Q, K, V$ activations exhibit <strong>structured channel-wise outliers</strong> (specific head dimensions having 10x–50x larger magnitude than neighboring dimensions). A per-tensor or per-block scale factor dictated by one outlier crushes normal values into zero/subnormals.</li><li>In addition, <code>wgmma</code> in FP8 requires $K$-contiguous (<code>[d, B_c]</code>) layout for $V$ in <code>P @ V</code>, requiring an in-SRAM transpose of $V$ (performed seamlessly by TMA or register permutation / <code>stmatrix</code>).</li></ul>
+<p>FlashAttention-3 solves FP8 accuracy loss with two techniques:</p>
+<ol><li><strong>Block-Wise Quantization Scaling:</strong> Instead of a single global scale for the entire tensor, each SRAM tile $(Q_i, K_j, V_j)$ carries its own per-block FP32 descaling factor applied cleanly in registers during the $Q K^T$ and $P V$ epilogues.</li><li><strong>Incoherent Processing via Randomized Hadamard Transform:</strong> Before quantizing $Q$ and $K$ to FP8, multiply both by a randomized orthogonal Hadamard matrix $H = D \cdot H_d$ (where $H_d$ is the normalized Walsh-Hadamard matrix with entries $\pm 1/\sqrt{d}$ and $D$ is a diagonal matrix of random Rademacher signs $\pm 1$):</li></ol>
+<p>$$\tilde{Q} = Q H, \qquad \tilde{K} = K H$$ Because $H$ is orthogonal ($H H^T = I$), the exact dot products are <strong>mathematically invariant</strong>: $$\tilde{Q} \tilde{K}^T = (Q H)(K H)^T = Q (H H^T) K^T = Q K^T$$ Physically, multiplying by $H$ smears outlier spikes uniformly across all $d$ coordinates (reducing outlier peak magnitude by $\approx O(\sqrt{d})$, e.g., $\sim 11\times$ for $d=128$). Crucially, the <strong>Fast Walsh-Hadamard Transform (FWHT)</strong> executes in $O(d \log d)$ additions/subtractions using butterfly warp shuffles (<code>shfl.sync.bfly</code>) inside registers without any $d \times d$ matrix multiply—cutting FP8 attention RMSE by <strong>~2.6x</strong> while preserving <strong>&gt;1.2 PFLOP/s</strong> on H100!</p>
+<hr />
+<h2>Navigation</h2>
+<ul><li><strong>Previous:</strong> <a href="./03-operator-fusion-and-cuda-graphs.html">03 — Operator Fusion &amp; CUDA Graphs</a></li><li><strong>Index:</strong> <a href="./README.html">Stage 8 Overview</a></li><li><strong>Next:</strong> <a href="./05-profiling-and-roofline-analysis.html">05 — Profiling &amp; Roofline Analysis</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

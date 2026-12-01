@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Linux Internals for I/O &amp; Memory — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>03 — Linux Internals for I/O &amp; Memory</h1>
+<p><a href="./02-hardware-execution-models.html">Previous: 02 — Hardware Execution Models</a> | <a href="./README.html">Stage 1 Index</a> | <a href="./04-c-cpp-and-rust-on-the-hot-path.html">Next: 04 — C/C++ and Rust on the Hot Path</a></p>
+<hr />
+<p>This document explains how the Linux operating system maps program memory addresses to physical RAM, moves large model files from solid-state drives into GPU memory, and manages multi-socket server layouts. Every operating-system, hardware, and AI-serving term used below is defined first in plain English.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<h3>1. Operating System Basics &amp; Virtual Memory</h3>
+<ul><li><strong>User Space, Kernel Space, &amp; Syscalls:</strong> Programs like Python or PyTorch run in isolated <strong>User Space</strong>, where they cannot touch hardware directly. The <strong>Linux Kernel</strong> runs in privileged <strong>Kernel Space</strong> and manages RAM, storage, and devices. Whenever a program needs memory or disk I/O, it makes a <strong>System Call (Syscall)</strong>—a controlled handoff into the kernel.</li><li><strong>Virtual Address (VA) vs. Physical Address (PA) &amp; Page Frames:</strong> Every running process sees its own private, contiguous <strong>Virtual Address (VA)</strong> space, even though its actual data is scattered across physical <strong>DDR5 RAM</strong> chips at <strong>Physical Addresses (PAs)</strong>. Memory is divided into fixed-size blocks called <strong>pages</strong> (standard size: <strong>4 KB</strong>); the matching physical slots in RAM are <strong>physical page frames</strong> (tracked in the kernel by <code>struct page</code>).</li><li><strong>Page Tables (PGD, PUD, PMD, PTE, <code>CR3</code>) &amp; Page Table Walker (PTW):</strong> To translate a 48-bit (or 57-bit) VA to a PA, Linux maintains a 4-level (or 5-level) tree of lookup tables in RAM: <strong>PGD</strong> (Page Global Directory, whose address sits in CPU register <strong><code>CR3</code></strong>) $\rightarrow$ <strong>PUD</strong> (Page Upper Directory) $\rightarrow$ <strong>PMD</strong> (Page Middle Directory) $\rightarrow$ <strong>PTE</strong> (Page Table Entry). The lowest 12 bits of the VA are the <strong>Page Offset</strong> (position inside the 4 KB page). Each PTE has a <strong>Present Bit</strong> (<code>1</code> if in RAM, <code>0</code> if not). When a translation is needed, the CPU's hardware <strong>Page Table Walker (PTW)</strong> walks this tree.</li><li><strong>TLB (Translation Lookaside Buffer), TLB Reach, &amp; TLB Thrashing:</strong> Walking 4 page-table levels in DDR5 is slow, so each CPU core caches recent VA$\rightarrow$PA translations inside a tiny hardware cache called the <strong>TLB</strong> (<strong>L1 dTLB</strong> for fast data lookups alongside <strong>VIPT</strong> L1 cache, and a larger <strong>L2 STLB</strong>, Shared TLB). <strong>TLB Reach</strong> is the total RAM covered by all TLB entries ($\text{entries} \times \text{page size}$). When a program's active memory exceeds TLB Reach, it suffers <strong>TLB thrashing</strong> (constant slow page-table walks).</li><li><strong>Huge Pages (THP &amp; <code>hugetlbfs</code>):</strong> Using <strong>2 MB</strong> or <strong>1 GB</strong> pages instead of 4 KB stops the page-table walk early, multiplying TLB Reach by 512x to 262,144x. <strong>THP (Transparent Huge Pages)</strong> lets the kernel promote 4 KB pages to 2 MB automatically, though <strong><code>always</code></strong> mode can trigger <strong>memory compaction</strong> stalls (rearranging fragmented RAM), whereas <strong><code>madvise</code></strong> (<code>MADV_HUGEPAGE</code>) applies it selectively. <strong><code>hugetlbfs</code></strong> (<code>vm.nr_hugepages</code> / <code>MAP_HUGETLB</code>) pre-reserves permanent huge pages at boot (common in high-speed networking like <strong>DPDK</strong>).</li><li><strong>Demand Paging, VMA, &amp; Page Faults (Minor vs. Major):</strong> When a program requests memory (<code>malloc()</code>) or maps a file, Linux uses <strong>demand paging</strong>: it only records a <strong>Virtual Memory Area (VMA / <code>vm_area_struct</code>)</strong> and assigns zero physical RAM until the first read/write touches an address, triggering a <strong>Page Fault</strong>:</li><li><strong>Minor (Soft) Page Fault:</strong> The page is <em>already</em> in RAM (e.g., a fresh <strong>zero page</strong>, a <strong>Copy-on-Write</strong> shared page, or a file page already in the Page Cache); the kernel just links the PTE (~1–3 $\mu$s).</li><li><strong>Major (Hard) Page Fault:</strong> The page is <em>not</em> in RAM (it is on an <strong>NVMe SSD</strong> or disk <strong>swap</strong>). The kernel must issue disk I/O, put the thread into <strong>Uninterruptible Sleep (<code>D</code> state)</strong>, <strong>context-switch</strong> to another thread, and wake it up after the read finishes (~50–200+ $\mu$s).</li></ul>
+<h3>2. Linux Storage I/O, Page Cache, &amp; Zero-Copy Paths</h3>
+<ul><li><strong>Linux Page Cache &amp; Buffered <code>read()</code>:</strong> Unused DDR5 RAM is automatically used by Linux as a <strong>Page Cache</strong> for recently read disk files. A standard <strong><code>read()</code></strong> syscall DMAs data from the NVMe SSD into the kernel Page Cache, and then the CPU runs <strong><code>copy_to_user()</code></strong> (<code>memcpy</code>) to copy it again into the program's user-space buffer—doubling RAM usage.</li><li><strong><code>mmap()</code> (Memory-Mapped Files) &amp; <code>madvise()</code>:</strong> <strong><code>mmap()</code></strong> (e.g., with <code>PROT_READ</code>, <code>MAP_SHARED</code>) maps the kernel Page Cache frames <em>directly</em> into the process's Virtual Address space, eliminating <code>copy_to_user()</code> and letting multiple worker processes share one physical copy in RAM. Programs hint access patterns using <strong><code>madvise()</code></strong>: <code>MADV_SEQUENTIAL</code> (double <strong>readahead</strong> up to <code>read_ahead_kb</code>), <code>MADV_WILLNEED</code> (trigger async readahead early), and <code>MADV_DONTNEED</code> (release mapping/cache).</li><li><strong><code>O_DIRECT</code>, <code>io_uring</code>, &amp; GPUDirect Storage (GDS):</strong> <strong><code>O_DIRECT</code></strong> bypasses the Linux Page Cache completely, transferring data straight between NVMe and an aligned user buffer. <strong><code>io_uring</code></strong> is a modern Linux async I/O interface using lock-free shared submission/completion <strong>ring buffers</strong> (and optional kernel polling <strong><code>IORING_SETUP_SQPOLL</code></strong>) to avoid per-I/O syscall overhead. <strong>GPUDirect Storage (GDS / <code>cuFileRead</code>)</strong> uses PCIe <strong>DMA</strong> to move data straight from NVMe SSDs into GPU <strong>HBM/VRAM</strong> without touching CPU or host DDR5 RAM.</li></ul>
+<h3>3. DMA, Pinned Memory, &amp; OOM Risk</h3>
+<ul><li><strong>DMA (Direct Memory Access), IOMMU, &amp; IOVA:</strong> <strong>DMA</strong> lets hardware devices (like an NVMe SSD or a <strong>GPU Copy Engine</strong>) read/write host RAM directly without CPU involvement. Because DMA hardware uses physical bus addresses (or <strong>IOVAs</strong>, I/O Virtual Addresses, translated by the hardware <strong>IOMMU</strong>), it cannot handle Linux page faults.</li><li><strong>Pageable vs. Pinned Memory (<code>mlock</code>, <code>cudaHostAlloc</code>, <code>cudaHostRegister</code>):</strong> Normal user RAM is <strong>pageable</strong>—the kernel's <strong><code>kswapd</code></strong> or NUMA balancer can move or swap it at any microsecond. <strong>Pinned (page-locked) memory</strong> (locked via Linux <strong><code>mlock()</code></strong>, <code>cudaHostAlloc</code>, <code>cudaHostRegister</code>, or PyTorch <code>pin_memory=True</code>, bounded by <code>ulimit -l</code>) forces physical frames to stay fixed in RAM so the GPU can DMA directly at full PCIe speed (<strong>H2D</strong> = Host-to-Device, <strong>D2H</strong> = Device-to-Host). Unpinned <code>cudaMemcpy</code> forces the <strong>CUDA Driver</strong> to copy through an internal <strong>pinned staging buffer</strong>, stalling asynchronous <strong><code>cudaMemcpyAsync</code></strong> calls on a <strong>CUDA stream</strong>.</li><li><strong><code>Unevictable</code> RAM, Slab Allocator, &amp; OOM Killer:</strong> Pinned memory is marked <strong><code>Unevictable</code></strong> in <code>/proc/meminfo</code>. Pinning too much RAM starves Linux's <strong>slab allocator</strong> (kernel object cache) and Page Cache, triggering the <strong>Linux OOM (Out-Of-Memory) Killer</strong> to terminate processes.</li></ul>
+<h3>4. Multi-Socket Servers &amp; NUMA Topology</h3>
+<ul><li><strong>NUMA (Non-Uniform Memory Access), Socket, &amp; NPS4:</strong> In dual-socket servers (two physical CPUs) or partitioned CPUs like <strong>NPS4</strong> (4 NUMA Nodes Per Socket), each node has its own local DDR5 memory and PCIe <strong>Root Complex</strong>. Reaching memory on <em>another</em> node crosses an inter-socket bus (<strong>UPI</strong> on Intel, <strong>xGMI / Infinity Fabric</strong> on AMD), doubling latency and cutting bandwidth.</li><li><strong><code>numactl</code>, <code>nvidia-smi topo -m</code>, &amp; First-Touch Policy:</strong> Tools like <code>numactl</code> and <code>nvidia-smi topo -m</code> show which CPUs and GPUs share a NUMA node. Linux's <strong>first-touch policy</strong> allocates a physical page on whichever NUMA node runs the thread that <em>first writes</em> (<code>memset</code>) to it—unless overridden by <code>numactl</code>, <code>mbind()</code>, or <code>numa_alloc_onnode()</code>. (<code>numabalancing</code> is a kernel daemon that migrates pageable pages across nodes.)</li></ul>
+<h3>5. LLM Inference &amp; Checkpoint Terms</h3>
+<ul><li><strong>Checkpoints (<code>.bin</code>/<code>.pt</code> <code>pickle</code> vs. <code>safetensors</code>):</strong> Legacy PyTorch <code>.bin</code>/<code>.pt</code> files use Python <strong><code>pickle</code></strong> (sequential object deserialization). <strong><code>safetensors</code></strong> stores a small <strong>UTF-8 JSON header</strong> (mapping tensor names, data types like <strong>BF16</strong>, shapes, and byte offsets) followed by raw aligned <strong>little-endian</strong> tensor bytes, enabling instant <code>&lt;1 ms</code> <code>mmap()</code> opening (<code>safe_open</code>).</li><li><strong>Tensor Parallelism (TP), KV Cache, &amp; LoRA:</strong> <strong>Tensor Parallelism</strong> splits a large model across multiple GPUs (each GPU is a <strong>Rank</strong>, holding a column/row <strong>shard</strong>). <strong>KV Cache</strong> stores past attention Key/Value tensors during generation (which can be spilled to host RAM or NVMe). <strong>LoRA (Low-Rank Adaptation)</strong> swaps small adapter weight files on top of a frozen base model.</li></ul>
+<hr />
+<h2>1. Virtual Memory, Multi-Level Page Tables, and TLB Mechanics</h2>
+<p>Every user-space process in Linux (including Python, PyTorch, and vLLM workers) operates inside an isolated <strong>Virtual Address (VA)</strong> space. If two Python processes both allocate a tensor at virtual address <code>0x7f00_1000_0000</code>, they never overwrite each other because the Linux kernel and CPU hardware transparently translate each process's virtual addresses into separate <strong>Physical Addresses (PAs)</strong> in DDR5 RAM. This abstraction also lets a process see a 100 GB tensor as a single contiguous address range even when its underlying 4 KB physical page frames are scattered across RAM. On x86-64, standard hardware uses <strong>4-level paging</strong> (48-bit virtual addresses = 256 TB addressable) or <strong>5-level paging</strong> (57-bit VA = 128 PB).</p>
+<h3>1.1 Anatomy of a 4-Level Page Walk (4 KB Base Pages)</h3>
+<p>Think of virtual-to-physical translation as a 4-level tree of 512-entry lookup arrays stored in system RAM. A 48-bit virtual address is partitioned into five fields:</p>
+<p>$$\text{VA}[47:0] = [\underbrace{\text{PGD}}_{9\text{b}} \mid \underbrace{\text{PUD}}_{9\text{b}} \mid \underbrace{\text{PMD}}_{9\text{b}} \mid \underbrace{\text{PTE}}_{9\text{b}} \mid \underbrace{\text{Page Offset}}_{12\text{b}}]$$</p>
+<ul><li>Bits <code>[11:0]</code> ($2^{12} = 4,096$ bytes) index inside a <strong>4 KB physical page frame</strong>.</li><li>Bits <code>[47:12]</code> select 1 of 512 entries ($2^9 = 512 \times 8\text{B} = 4\text{ KB}$) at each of the four page-table levels: <strong>PGD</strong> (Page Global Directory, pointed to by CPU register <code>CR3</code>) $\rightarrow$ <strong>PUD</strong> (Page Upper Directory) $\rightarrow$ <strong>PMD</strong> (Page Middle Directory) $\rightarrow$ <strong>PTE</strong> (Page Table Entry).</li><li><strong>Cost of a TLB Miss:</strong> If the translation is not cached, the hardware Page Table Walker (PTW) must perform <strong>4 sequential dependent DDR5 reads</strong> before the actual data read can even begin—costing <strong>~100–350 ns</strong> per miss!</li></ul>
+<h3>1.2 TLB Reach &amp; Huge Pages (2 MB / 1 GB)</h3>
+<p>To avoid 4-step page walks on every load/store, each CPU core embeds a <strong>Translation Lookaside Buffer (TLB)</strong>:</p>
+<ul><li><strong>L1 dTLB:</strong> ~64 entries for 4 KB pages (~4 cycles, accessed in parallel with L1d VIPT).</li><li><strong>L2 STLB (Shared TLB):</strong> ~1,536–2,048 entries (~8–12 cycles).</li></ul>
+<p>With standard <strong>4 KB pages</strong>, a 2,048-entry STLB has a total <strong>TLB Reach</strong> of: $$2,048 \times 4\text{ KB} = \mathbf{8\text{ MB}}$$</p>
+<p>For an LLM runtime holding a <strong>70 GB model</strong> or <strong>32 GB of KV-cache/pinned host buffers</strong> in RAM, 8 MB of TLB reach covers <strong>0.01%–0.02%</strong> of the working set—causing near-continuous TLB thrashing!</p>
+<p><strong>Huge Pages</strong> solve this by terminating the page walk early:</p>
+<ul><li><strong>2 MB Huge Page:</strong> Stops at the <strong>PMD</strong> level (3-level walk; 21-bit offset). <strong>TLB Reach jumps 512x</strong> (e.g., 1,024 STLB entries = <strong>2 GB</strong>).</li><li><strong>1 GB Huge Page:</strong> Stops at the <strong>PUD</strong> level (2-level walk; 30-bit offset). <strong>TLB Reach jumps 262,144x</strong> (even a tiny 32-entry 1 GB TLB covers <strong>32 GB</strong>).</li></ul>
+<h4>THP vs. <code>hugetlbfs</code> in Production</h4>
+<ol><li><strong>Transparent Huge Pages (THP):</strong> Kernel automatically promotes contiguous 4 KB allocations to 2 MB pages (<code>/sys/kernel/mm/transparent_hugepage/enabled</code>).</li></ol>
+<ul><li><em>Hazard (<code>always</code> mode):</em> When memory is fragmented, synchronous THP allocation triggers direct memory compaction stalls (<strong>10–100+ ms latency spikes</strong> in the serving loop!). Using <code>madvise</code> mode (<code>echo madvise &gt; .../enabled</code>) + explicit <code>madvise(addr, len, MADV_HUGEPAGE)</code> gives huge-page TLB gains on model/KV arenas without unpredictable compaction stalls on small allocations.</li></ul>
+<ol><li><strong>Explicit <code>hugetlbfs</code> (<code>vm.nr_hugepages</code> / <code>MAP_HUGETLB</code>):</strong> Pre-reserves 2 MB or 1 GB pages at boot time. Pages are <strong>permanently pinned</strong> (never swapped, zero compaction stalls, guaranteed TLB coverage), widely used in DPDK, high-frequency serving arenas, and dedicated pinned DMA pools.</li></ol>
+<h3>1.3 Page Faults: Minor vs. Major</h3>
+<p>Linux uses <strong>demand paging</strong>: <code>malloc()</code> or <code>mmap()</code> only creates a Virtual Memory Area (<code>vm_area_struct</code> / VMA) in kernel metadata—zero physical RAM is assigned until the first CPU instruction touches an address:</p>
+<ul><li><strong>Minor (Soft) Page Fault (~1–3 $\mu$s):</strong> The page is already in RAM (e.g., a fresh zeroed anonymous page from <code>malloc</code>, a Copy-on-Write page, or a file page already resident in the Linux Page Cache). The kernel allocates/links a <code>struct page</code>, updates the PTE, invalidates stale TLB entries, and resumes the instruction—<strong>no disk I/O</strong>.</li><li><strong>Major (Hard) Page Fault (~50–200+ $\mu$s):</strong> The page is <em>not</em> in RAM (must be fetched from NVMe or swap). The kernel issues an asynchronous block I/O request, puts the faulting thread to sleep (<code>D</code> / uninterruptible sleep), context-switches to another thread, and wakes the thread only when NVMe DMA completes. <strong>A loop taking cold major page faults stalls completely on every 4 KB/readahead boundary.</strong></li></ul>
+<hr />
+<h2>2. Virtual-to-Physical Translation &amp; NUMA Topology Diagram</h2>
+<div class="mermaid">
+flowchart TD
+    VA[&quot;Virtual Address (48-bit VA)&quot;] --&gt; TLB{&quot;L1 dTLB / L2 STLB Hit?&quot;}
+    TLB --&gt;|&quot;Hit (~1-3 ns)&quot;| PA[&quot;Physical Address (PA)&quot;]
+    TLB --&gt;|&quot;Miss&quot;| PTW[&quot;Hardware Page Table Walker (CR3)&quot;]
+    PTW --&gt;|&quot;4 KB Page (4-level walk)&quot;| P4[&quot;PGD -&gt; PUD -&gt; PMD -&gt; PTE (~100-300 ns)&quot;]
+    PTW --&gt;|&quot;2 MB Huge Page (3-level walk)&quot;| P2[&quot;PGD -&gt; PUD -&gt; PMD (512x TLB Reach)&quot;]
+    P4 --&gt; Fault{&quot;PTE Present Bit = 1?&quot;}
+    P2 --&gt; Fault
+    Fault --&gt;|&quot;Yes&quot;| PA
+    Fault --&gt;|&quot;No (Minor Fault)&quot;| PC[&quot;Link Page Cache / Zero Page (~2 us)&quot;]
+    Fault --&gt;|&quot;No (Major Fault)&quot;| NVME[&quot;Synchronous NVMe Read (~50-150 us)&quot;]
+    PC --&gt; PA
+    NVME --&gt; PA
+
+    PA --&gt; NUMA{&quot;Local Socket Memory?&quot;}
+    NUMA --&gt;|&quot;Local Node 0&quot;| DDR0[&quot;Node 0 DDR5 (~80 ns, ~400 GB/s)&quot;]
+    NUMA --&gt;|&quot;Remote Node 1&quot;| UPI[&quot;Cross-Socket UPI / xGMI (~180 ns, ~64-128 GB/s)&quot;]
+    UPI --&gt; DDR1[&quot;Node 1 DDR5&quot;]
+</div>
+<hr />
+<h2>3. Linux Page Cache, <code>mmap</code>, and Zero-Copy I/O</h2>
+<h3>3.1 Standard Buffered <code>read()</code> Path (2 Copies + 2x RAM)</h3>
+<p>When a Python or C++ program calls standard <code>read(fd, buf, size)</code> (such as <code>open(path, "rb").read()</code> or legacy <code>torch.load()</code> without <code>mmap=True</code>):</p>
+<ol><li>The NVMe controller DMAs blocks from NAND flash into the kernel <strong>Page Cache</strong> (<code>struct page</code> frames managed by Linux in unused DDR5).</li><li>The CPU executes <code>copy_to_user()</code>, copying bytes from the kernel Page Cache into the user-space heap buffer <code>buf</code>.</li></ol>
+<ul><li><strong>Cost:</strong> Doubles memory consumption (loading a 140 GB model consumes 140 GB in Page Cache <em>plus</em> 140 GB in process heap), saturates CPU memory bandwidth during the <code>memcpy</code>, and incurs syscall transitions per chunk.</li></ul>
+<h3>3.2 <code>mmap()</code> (Memory-Mapped Files)</h3>
+<p>Calling <code>mmap(NULL, file_size, PROT_READ, MAP_SHARED, fd, 0)</code> maps the file's kernel <strong>Page Cache</strong> pages directly into the process's virtual address space—letting Python/PyTorch read the file as if it were an in-memory array without copying a single byte:</p>
+<ul><li><strong>Zero CPU <code>copy_to_user()</code>:</strong> User space reads directly from the exact same physical DDR5 frames populated by NVMe DMA.</li><li><strong>Cross-Process Sharing:</strong> If 4 Tensor-Parallel worker processes <code>mmap</code> the same 140 GB model file, Linux maps all 4 processes' page tables to <strong>1 shared physical copy</strong> in the Page Cache (saving 420 GB of host RAM!).</li><li><strong>Controlling Readahead &amp; Eviction via <code>madvise</code>:</strong></li><li><code>madvise(ptr, len, MADV_SEQUENTIAL)</code>: Doubles kernel asynchronous readahead window (up to <code>read_ahead_kb</code>, typically 128 KB–4 MB) and aggressively drops behind-cursor pages.</li><li><code>madvise(ptr, len, MADV_WILLNEED)</code>: Asynchronously triggers non-blocking kernel readahead into Page Cache <em>before</em> the worker reaches those offsets, converting future major page faults into minor faults.</li><li><code>madvise(ptr, len, MADV_DONTNEED)</code>: Immediately unmaps PTEs (for private anon) or signals Page Cache release when weights have finished uploading to GPU VRAM, preventing host OOM.</li></ul>
+<h3>3.3 Why <code>mmap</code> Accelerates <code>safetensors</code> Loading</h3>
+<p>Legacy PyTorch <code>.bin</code> / <code>.pt</code> checkpoints wrap weights inside Python <strong><code>pickle</code></strong> streams:</p>
+<ul><li>Loading <code>.bin</code> requires sequentially executing pickle opcodes in Python, allocating separate heap buffers per tensor, reading via buffered I/O (causing CPU copies), and reconstructing tensors one by one—making lazy slicing or zero-copy sharing impossible.</li></ul>
+<p>By contrast, <strong><code>safetensors</code></strong> uses an intentionally <code>mmap</code>-friendly binary layout:</p>
+<pre><code>[ 8 bytes: uint64 little-endian header_length N ]
+[ N bytes: UTF-8 JSON metadata { &quot;layer.0.weight&quot;: {&quot;dtype&quot;: &quot;BF16&quot;, &quot;shape&quot;: [4096, 4096], &quot;data_offsets&quot;: [0, 33554432]}, ... } ]
+[ Raw, contiguous, aligned little-endian tensor byte payloads ]</code></pre>
+<ol><li><strong>Instantaneous Open (&lt;1 ms):</strong> <code>safe_open(..., framework="pt")</code> simply calls <code>mmap()</code> and parses the small JSON header (a few hundred KB). Zero tensor bytes are read upfront.</li><li><strong>Selective Tensor Parallel Sharding:</strong> Rank $k$ in a Tensor Parallel group only touches the exact byte slice <code>[start:end]</code> for its column/row shard; untouched shards never trigger major page faults or waste RAM/disk I/O!</li><li><strong>Warm-Cache Reloads at DRAM Speed:</strong> When an inference worker restarts or swaps LoRA/model checkpoints already warm in Linux Page Cache, <code>mmap</code> maps existing pages via minor faults (~1–3 $\mu$s per 2 MB/4 KB) and feeds <code>cudaMemcpy</code> at DDR5 bandwidth instead of NVMe speed.</li><li><strong>Important Caveat:</strong> On a <em>cold</em> Page Cache, reading <code>mmap</code> randomly across threads can trigger synchronous 4 KB–128 KB major page faults; furthermore, <code>mmap</code> memory is <strong>pageable</strong>—so calling <code>cudaMemcpy</code> directly on an <code>mmap</code> pointer still forces the CUDA driver to bounce through an internal pinned staging buffer unless registered (<code>cudaHostRegister</code>) or copied via pinned pools.</li></ol>
+<h3>3.4 Beyond <code>mmap</code>: <code>O_DIRECT</code>, <code>io_uring</code>, and GPUDirect Storage (GDS)</h3>
+<table><thead><tr><th>Mechanism</th><th>Page Cache Used?</th><th>CPU Data Copy?</th><th>Best Inference Use Case</th></tr></thead><tbody><tr><td><strong><code>read()</code></strong></td><td>Yes</td><td>Yes (<code>copy_to_user</code>)</td><td>Small config/tokenizer files</td></tr><tr><td><strong><code>mmap()</code></strong></td><td>Yes</td><td><strong>No</strong> (shared mapping)</td><td><code>safetensors</code> loading, multi-worker weight sharing, warm restarts</td></tr><tr><td><strong><code>O_DIRECT</code></strong></td><td><strong>No</strong> (DMA straight to aligned user buffer)</td><td><strong>No</strong></td><td>Huge models or KV-cache SSD spilling where working set &gt; Host RAM (prevents Page Cache from evicting active memory and triggering OOM)</td></tr><tr><td><strong><code>io_uring</code></strong></td><td>Optional (<code>O_DIRECT</code> or buffered)</td><td>Depends</td><td>High-QD async NVMe KV-cache spilling/prefetching via lock-free shared ring buffers (zero syscall overhead per I/O with <code>IORING_SETUP_SQPOLL</code>)</td></tr><tr><td><strong>GPUDirect Storage (GDS / <code>cuFileRead</code>)</strong></td><td><strong>No</strong></td><td><strong>No</strong> (bypasses CPU &amp; Host RAM)</td><td>Direct NVMe $\leftrightarrow$ PCIe Switch/RC $\leftrightarrow$ GPU HBM DMA for extreme-scale KV offloading or rapid cold starts without burning DDR5 bandwidth</td></tr></tbody></table>
+<hr />
+<h2>4. Pinned Memory (<code>mlock</code>, <code>cudaHostAlloc</code>, <code>cudaHostRegister</code>) &amp; DMA Physics</h2>
+<h3>4.1 Why DMA Engines Require Pinned Physical Pages</h3>
+<p>PCIe Direct Memory Access (DMA) engines inside GPUs (Copy Engines) and NVMe controllers operate on <strong>physical bus addresses</strong> (or IOMMU-translated IOVA $\rightarrow$ physical frame mappings). They do <strong>not</strong> walk CPU process page tables, nor can they pause a PCIe burst to handle a Linux page fault!</p>
+<p>Normally, Linux treats user-space memory (<code>malloc</code>, standard <code>mmap</code>) as <strong>pageable</strong>: the kernel is free at any microsecond to:</p>
+<ul><li>Swap pages to disk (<code>kswapd</code>),</li><li>Migrate pages across NUMA nodes (<code>numabalancing</code>), or</li><li>Compact/relocate physical frames for huge pages.</li></ul>
+<p>If a GPU DMA engine were given the physical address of a pageable buffer and Linux migrated that page mid-transfer, the GPU would silently read garbage or overwrite another process's memory!</p>
+<h3>4.2 Pageable <code>cudaMemcpy</code> vs. Pinned <code>cudaHostAlloc</code></h3>
+<p>In PyTorch, this hardware distinction is controlled by <code>pin_memory=True</code> (e.g., in <code>DataLoader</code> or <code>tensor.pin_memory()</code>) paired with <code>tensor.to("cuda", non_blocking=True)</code>:</p>
+<ol><li><strong>Pageable Host Pointer (<code>pin_memory=False</code>):</strong></li></ol>
+<ul><li>Because the user buffer isn't pinned, the CUDA driver must allocate an internal <strong>pinned staging buffer</strong> (ring of small ~4–16 MB chunks), have the <strong>CPU copy</strong> data from the pageable buffer into the pinned staging buffer, and <em>only then</em> trigger the GPU DMA Copy Engine.</li><li><strong>Penalty:</strong> Burns 100% of one or more CPU cores doing <code>memcpy</code>, caps H2D/D2H throughput around <strong>~10–16 GB/s</strong> even on PCIe Gen5, and <strong>forces <code>cudaMemcpyAsync</code> (and <code>non_blocking=True</code>) to behave synchronously</strong> up to the staging copy!</li></ul>
+<ol><li><strong>Pinned Host Memory (<code>cudaHostAlloc</code> / <code>cudaHostRegister</code> / <code>torch.empty(..., pin_memory=True)</code>):</strong></li></ol>
+<ul><li>Calls Linux <code>mlock()</code> (locking virtual pages to non-swappable, non-migratable physical RAM frames) and programs the GPU driver / IOMMU page tables once at allocation time.</li><li><strong>Gain:</strong> GPU Copy Engine DMAs <strong>directly</strong> from physical DDR5 frames at full wire rate (<strong>~26 GB/s on Gen4 x16, ~54 GB/s on Gen5 x16</strong>) with <strong>zero CPU copy involvement</strong>, and <code>cudaMemcpyAsync</code> on a dedicated non-default CUDA stream truly overlaps with GPU compute kernels!</li></ul>
+<blockquote><strong>Operational Failure Mode (Over-Pinning):</strong> <code>mlock()</code> / <code>cudaHostAlloc()</code> removes RAM from Linux's reclaimable pool (<code>Unevictable</code> in <code>/proc/meminfo</code>). Pinning 80% of system RAM for KV-cache offloading leaves insufficient headroom for OS caches, slab allocators, and worker processes—triggering sudden <strong>OOM Killer</strong> termination or severe swap thrashing on remaining memory. Check limits via <code>ulimit -l</code>.</blockquote>
+<hr />
+<h2>5. Standard <code>read()</code> + Pageable <code>cudaMemcpy()</code> vs. <code>mmap</code> + Pinned DMA</h2>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant App as &quot;Inference Process&quot;
+    participant K as &quot;Linux Kernel / Page Cache&quot;
+    participant NVMe as &quot;NVMe SSD&quot;
+    participant Driver as &quot;CUDA Driver&quot;
+    participant GPU as &quot;GPU Copy Engine + HBM&quot;
+
+    Note over App,GPU: Path A - Standard read() + Pageable cudaMemcpy() (4 Transfers, CPU-Heavy)
+    App-&gt;&gt;K: read(fd, malloc_buf, 64MB)
+    K-&gt;&gt;NVMe: DMA into Kernel Page Cache
+    NVMe--&gt;&gt;K: 64MB arrives in Page Cache
+    K-&gt;&gt;App: CPU copy_to_user() into malloc_buf (Doubles RAM)
+    App-&gt;&gt;Driver: cudaMemcpy(d_ptr, malloc_buf, 64MB)
+    Driver-&gt;&gt;K: CPU memcpy malloc_buf -&gt; Driver Pinned Staging Buffer
+    Driver-&gt;&gt;GPU: Trigger GPU DMA from Staging Buffer (~12-16 GB/s)
+
+    Note over App,GPU: Path B - mmap() + Pinned Registration + Async DMA (Zero CPU Copy)
+    App-&gt;&gt;K: mmap(fd) + madvise(MADV_WILLNEED)
+    K-&gt;&gt;NVMe: Async Readahead DMA into Page Cache
+    NVMe--&gt;&gt;K: Pages resident (zero-copy mapped in App VA)
+    App-&gt;&gt;Driver: cudaHostRegister(mapped_ptr) / mlock()
+    Driver-&gt;&gt;K: Pin physical pages + map IOMMU
+    App-&gt;&gt;GPU: cudaMemcpyAsync(d_ptr, mapped_ptr, 64MB, stream)
+    GPU-&gt;&gt;K: Direct PCIe DMA from Page Cache frames (~26-54 GB/s)
+</div>
+<p><em>(Note: For models exceeding RAM or extreme-throughput offloading, <code>cudaHostRegister</code> on <code>mmap</code> can hit kernel constraints on some filesystem/kernel combinations; the standard production pattern is either <code>mmap</code> $\rightarrow$ reusable pinned staging pool $\rightarrow$ <code>cudaMemcpyAsync</code>, <code>O_DIRECT</code> directly into a <code>cudaHostAlloc</code> buffer, or GPUDirect Storage <code>cuFileRead</code> bypassing Host RAM entirely.)</em></p>
+<hr />
+<h2>6. NUMA Topology &amp; Cross-Socket Penalties</h2>
+<p>Modern dual-socket servers (and high-core-count single-socket AMD EPYC processors configured in <strong>NPS4</strong>—4 NUMA Nodes Per Socket) are <strong>Non-Uniform Memory Access (NUMA)</strong> machines. Each CPU socket/die houses its own local DDR5 memory channels and its own PCIe Root Complex lanes.</p>
+<h3>6.1 Cross-Socket Interconnect Bottlenecks (UPI / xGMI)</h3>
+<ul><li><strong>Local Access (CPU0 $\rightarrow$ DDR5 on Node 0):</strong> ~70–90 ns latency, ~350–460 GB/s bandwidth.</li><li><strong>Remote Access (CPU0 $\rightarrow$ DDR5 on Node 1 via Intel UPI or AMD Infinity Fabric xGMI):</strong> ~140–220 ns latency (<strong>~2x penalty</strong>), and bandwidth collapses to <strong>~64–128 GB/s</strong> shared across all cross-socket traffic.</li><li><strong>GPU-to-NUMA Mismatch:</strong> If <code>GPU 0</code> is physically wired to Socket 0's PCIe lanes, but the inference process allocates its <code>pin_memory=True</code> host buffers on Socket 1's DDR5, every H2D/D2H PCIe DMA must cross <strong>Socket 1 DDR5 $\rightarrow$ UPI/xGMI $\rightarrow$ Socket 0 Root Complex $\rightarrow$ PCIe $\rightarrow$ GPU 0</strong>—cutting effective H2D bandwidth by <strong>30%–50%</strong> and polluting inter-socket links!</li></ul>
+<h3>6.2 Inspecting and Enforcing NUMA Affinity</h3>
+<p>Always verify physical topology before pinning workers in multi-GPU / multi-socket nodes:</p>
+<pre><code># 1. Inspect NUMA nodes, CPU core lists, and distance matrix
+numactl --hardware
+
+# 2. Inspect which PCIe GPU belongs to which NUMA node
+nvidia-smi topo -m
+cat /sys/bus/pci/devices/0000:c1:00.0/numa_node</code></pre>
+<p><strong>Binding a worker to its GPU's local NUMA node:</strong></p>
+<pre><code># Run worker for GPU 0 strictly on NUMA Node 0 CPUs and Node 0 DDR5
+CUDA_VISIBLE_DEVICES=0 numactl --cpunodebind=0 --membind=0 python serve.py</code></pre>
+<h3>6.3 The Linux "First-Touch" Allocation Trap</h3>
+<p>Even when <code>numactl</code> is not restricting memory, Linux allocates physical pages on whichever NUMA node runs the thread that <strong>first writes (faults) to the page</strong> (<code>first-touch policy</code>):</p>
+<ul><li><strong>Classic Bug:</strong> Thread 0 (on NUMA Node 0) allocates and zero-initializes a 32 GB KV-offload buffer (<code>memset</code> or <code>torch.zeros</code>), pinning all 32 GB onto Node 0's memory controllers. Later, worker threads on Node 1 read/write that buffer and silently suffer remote UPI/xGMI penalties for the entire lifetime of the server!</li><li><strong>Fix:</strong> Initialize/fault memory inside the exact worker thread (or NUMA-bound process) that will own it, or enforce placement explicitly via <code>mbind()</code> / <code>numa_alloc_onnode()</code>.</li></ul>
+<hr />
+<h2>Navigation</h2>
+<ul><li><strong>Previous:</strong> <a href="./02-hardware-execution-models.html">02 — Hardware Execution Models</a></li><li><strong>Up:</strong> <a href="./README.html">Stage 1 Index</a></li><li><strong>Next:</strong> <a href="./04-c-cpp-and-rust-on-the-hot-path.html">04 — C/C++ and Rust on the Hot Path</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

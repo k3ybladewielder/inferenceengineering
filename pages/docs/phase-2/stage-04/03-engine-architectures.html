@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Engine Architectures: vLLM, SGLang, TensorRT-LLM &amp; TGI — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>03 — Engine Architectures: vLLM, SGLang, TensorRT-LLM &amp; TGI</h1>
+<p><a href="./02-paged-memory-management-pagedattention.html">Previous: 02 — Paged Memory Management &amp; PagedAttention</a> | <a href="./README.html">Stage 4 Overview</a> | <a href="./04-constrained-decoding-structured-outputs.html">Next: 04 — Constrained Decoding &amp; Structured Outputs</a></p>
+<hr />
+<p>Fast GPU math kernels alone do not guarantee a fast language model server. Because the CPU must parse network requests, manage memory tables, and launch GPU work before every single token step, <strong>how a serving engine structures its CPU control plane</strong> often determines real-world throughput and latency.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every runtime, systems, and serving-engine term used in this module is defined below in dependency order:</p>
+<ul><li><strong>CPU Control Plane vs. GPU Hot Path:</strong> The <strong>CPU control plane</strong> handles HTTP networking, tokenization, scheduling decisions, and kernel launches; the <strong>GPU hot path</strong> is the sequence of matrix and attention kernels executing on the GPU.</li><li><strong>CUDA Kernels &amp; Libraries (<code>FlashAttention</code>, <code>FlashInfer</code>, <code>Triton</code>, <code>CUTLASS</code>, <code>cuBLASLt</code>, <code>Marlin</code>, <code>EETQ</code>, <code>ContextFMHA</code>, <code>XQA</code>, <code>SASS</code>):</strong> <strong>CUDA kernels</strong> are parallel GPU functions. <code>FlashAttention</code>, <code>FlashInfer</code>, and <code>ContextFMHA</code> are fused attention kernels; <code>Triton</code> compiles Python-like kernel code to GPU instructions; <code>CUTLASS</code> and <code>cuBLASLt</code> are NVIDIA matrix-math libraries; <code>Marlin</code> and <code>EETQ</code> are quantized weight kernels; <strong><code>XQA</code></strong> is NVIDIA's warp-specialized decode attention kernel written in <strong><code>SASS</code></strong> (raw GPU machine assembly).</li><li><strong>Quantization &amp; Weight Formats (<code>Safetensors</code>, <code>mmap</code>, <code>FP8</code>, <code>INT4-AWQ</code>, <code>W4A8</code>):</strong> <strong><code>Safetensors</code></strong> is a safe binary weight format often loaded via <strong><code>mmap</code></strong> (memory-mapping files directly from disk into virtual memory). <strong><code>FP8</code></strong>, <strong><code>INT4-AWQ</code></strong>, and <strong><code>W4A8</code></strong> compress weights/activations to 8-bit or 4-bit numbers to reduce HBM traffic.</li><li><strong>Multi-GPU Parallelism (<code>TP</code>, <code>PP</code>, <code>NCCL</code>, <code>MPI</code>, <code>torch.distributed</code>):</strong> <strong>TP</strong> (<em>Tensor Parallelism</em>) splits each layer's matrices across GPUs; <strong>PP</strong> (<em>Pipeline Parallelism</em>) places different layers on different GPUs. <strong><code>NCCL</code></strong> (<em>NVIDIA Collective Communications Library</em>, e.g., <code>AllReduce</code>), <strong><code>MPI</code></strong>, and <strong><code>torch.distributed</code></strong> synchronize tensors across GPUs.</li><li><strong>Python GIL, <code>asyncio</code>, HTTP/JSON, &amp; SSE:</strong> The <strong>GIL</strong> (<em>Global Interpreter Lock</em>) is Python's mutex allowing only one thread to run Python bytecode at a time. <strong><code>asyncio</code></strong> is Python's cooperative event loop. <strong>SSE</strong> (<em>Server-Sent Events</em>) streams generated tokens incrementally over an open HTTP connection.</li><li><strong>Tokenization, Detokenization, &amp; UTF-8 Delta:</strong> <strong>Tokenization</strong> converts prompt text into integer token IDs; <strong>detokenization</strong> converts output token IDs back into incremental <strong>UTF-8</strong> text chunks.</li><li><strong>Compilation Models (Eager, JIT, <code>torch.compile</code>, CUDA Graphs, AoT):</strong> <strong>Eager</strong> mode runs PyTorch ops one by one; <strong>JIT</strong> (<em>Just-in-Time</em>, e.g., <code>torch.compile</code>) fuses ops dynamically at runtime; <strong>CUDA Graphs</strong> record a fixed sequence of GPU kernel launches so the CPU can replay them in one call. <strong>AoT</strong> (<em>Ahead-of-Time</em>) compiles and auto-tunes an entire static binary plan (<code>.engine</code>) before serving begins.</li><li><strong>IPC, ZeroMQ (<code>ZMQ</code>), gRPC (<code>tonic</code>/<code>grpcio</code>), &amp; UDS:</strong> <strong>IPC</strong> (<em>Inter-Process Communication</em>) exchanges data between OS processes using <strong>ZeroMQ (<code>ZMQ</code>)</strong> message sockets, shared memory, or <strong>gRPC</strong> (a binary remote-procedure-call protocol) over <strong>UDS</strong> (<em>Unix Domain Sockets</em>, fast local OS pipes).</li><li><strong>Rust, <code>tokio</code>, &amp; <code>axum</code>:</strong> <strong>Rust</strong> is a compiled systems language with no GIL; <strong><code>tokio</code></strong> is its async runtime and <strong><code>axum</code></strong> is its HTTP web framework.</li><li><strong>Automatic Prefix Caching (APC) vs. RadixAttention (Radix Tree, LPM, LRU):</strong> <strong>APC</strong> caches KV blocks by hashing fixed-size block contents. <strong>RadixAttention</strong> stores all active and historical KV slots in a <strong>Radix Tree</strong> (a compressed prefix trie) for token-level reuse, using <strong>LPM</strong> (<em>Longest-Prefix-Match</em>) scheduling and <strong>LRU</strong> (<em>Least-Recently-Used</em>) eviction of unreferenced (<code>lock_ref == 0</code>) leaves.</li><li><strong>Overlap Scheduling &amp; <code>FutureIndices</code>:</strong> <strong>Overlap scheduling</strong> prepares step $t+1$'s batch on CPU while step $t$ executes on GPU, using <strong><code>FutureIndices</code></strong> (device-side GPU memory placeholders) so step $t+1$ can launch without waiting for a CPU-GPU sync (<code>cudaStreamSynchronize</code>).</li><li><strong>Inflight Batching, DSL, &amp; Constrained Decoding (<code>XGrammar</code>, <code>Outlines</code>, <code>llguidance</code>, Jump-Forward):</strong> <strong>Inflight Batching</strong> is TensorRT-LLM's term for continuous batching. A <strong>DSL</strong> (<em>Domain-Specific Language</em>) is an embedded programming interface for multi-step LLM workflows. <strong>Constrained decoding</strong> engines (<code>XGrammar</code>, <code>Outlines</code>, <code>llguidance</code>) enforce grammars on sampled tokens, and <strong>Jump-Forward Decoding</strong> fast-forwards deterministic schema boilerplate.</li></ul>
+<hr />
+<h2>1. Why Control-Plane Architecture Dictates GPU Efficiency</h2>
+<p>A common misconception is that LLM serving speed is determined solely by GPU CUDA kernels (FlashAttention, FP8 GEMMs). In practice, <strong>the CPU control plane often becomes the primary bottleneck</strong> when running small-to-medium models (e.g., 8B on H100) or high-tensor-parallelism setups (e.g., 70B on TP=8).</p>
+<p>Consider Llama-3-8B in FP8 on an H100 SXM ($3.35\text{ TB/s}$ HBM3):</p>
+<ul><li>Weight size $\approx 8\text{ GB}$.</li><li>Ideal memory-bandwidth-bound decode step time at low batch size:</li></ul>
+<p>$$T_{\text{GPU\_step}} \approx \frac{8\text{ GB}}{3.35\text{ TB/s}} \approx 2.4\text{ ms}$$</p>
+<ul><li>If the CPU spends $1.2\text{ ms}$ per step inside Python's Global Interpreter Lock (GIL), JSON/HTTP serialization, tokenizer/detokenizer calls, scheduler queue scanning, and PyTorch kernel-dispatch overhead (where each <code>nn.Module</code> op triggers a separate CPU-to-GPU <code>cudaLaunchKernel</code> driver call across hundreds of ops per forward pass), <strong>the GPU sits idle 33% of the time</strong> between steps!</li></ul>
+<p>Production serving engines differ fundamentally in <strong>how they isolate the CPU control plane from the GPU hot path</strong>, <strong>how they manage KV memory</strong>, and <strong>whether they compile execution graphs Ahead-of-Time (AoT) or Just-in-Time (JIT)</strong>.</p>
+<hr />
+<h2>2. vLLM Architecture (V0 vs. V1 Multiprocess Engine)</h2>
+<h3>2.1 Classic vLLM V0 Execution Loop</h3>
+<p>vLLM V0 established the blueprint for PagedAttention-based serving through five modular abstractions:</p>
+<ol><li><strong><code>AsyncLLMEngine</code> (Ingress &amp; Event Loop):</strong> Wraps <code>LLMEngine</code> in an asynchronous <code>asyncio</code> loop behind a FastAPI/OpenAI-compatible server. Receives HTTP requests, tokenizes prompts, pushes <code>SequenceGroup</code> objects into the engine, and streams detokenized deltas back via <code>asyncio.Queue</code>.</li><li><strong><code>Scheduler</code>:</strong> Executes the per-iteration continuous batching loop over <code>waiting</code>, <code>running</code>, and <code>swapped</code> deques (detailed in <a href="./01-dynamic-scheduling-continuous-batching.html">Module 01</a>), outputting <code>SchedulerOutputs</code> (which sequences to prefill/decode, blocks to copy-on-write, blocks to swap).</li><li><strong><code>BlockSpaceManager</code> (v1/v2):</strong> Owns the logical-to-physical <code>BlockTable</code> mappings, <code>FreeBlockQueue</code>, <code>ref_count</code> tracking, and optional block-hash-based Automatic Prefix Caching (APC). Returns physical block IDs and CoW copy pairs to the scheduler.</li><li><strong><code>Executor</code> (<code>GPUExecutor</code> / <code>MultiprocessingGPUExecutor</code> / <code>RayGPUExecutor</code>):</strong> Broadcasts <code>ExecuteModelRequest</code> metadata from the driver process to all Tensor-Parallel / Pipeline-Parallel worker processes.</li><li><strong><code>Worker</code> &amp; <code>ModelRunner</code>:</strong> Each GPU rank runs a <code>Worker</code> containing a <code>ModelRunner</code>. On every step, <code>ModelRunner</code>:</li></ol>
+<ul><li>Converts scheduler metadata into GPU tensors (<code>input_ids</code>, <code>positions</code>, <code>slot_mapping</code>, <code>block_tables</code>, <code>seq_lens</code>, <code>AttentionMetadata</code>).</li><li>Runs the forward pass (replaying captured <strong>CUDA Graphs</strong> for pure decode batches—recording the entire sequence of ~300+ GPU kernel launches once per batch size so the CPU replays them in a single call with zero Python/CUDA dispatch overhead—or eager PyTorch + FlashAttention/FlashInfer for prefills).</li><li>Runs the <code>Sampler</code> (logits $\to$ penalties $\to$ temperature/top-$k$/top-$p$ $\to$ token IDs) and returns sampled tokens to the driver.</li></ul>
+<p><strong>V0 Bottlenecks Exposed at Scale:</strong></p>
+<ul><li><strong>Shared Event Loop &amp; GIL Contention:</strong> HTTP parsing, detokenization, and <code>LLMEngine.step()</code> competed inside the same Python process, causing jitter when large concurrent streams hit the API.</li><li><strong>Redundant Step Metadata Reconstruction:</strong> On every single iteration, the CPU rebuilt full <code>AttentionMetadata</code> and <code>block_tables</code> arrays from scratch and serialized them across workers, consuming $1\text{–}3\text{ ms}$/step on CPU.</li><li><strong>Separate Prefill/Decode Code Paths:</strong> Early V0 scheduled prefills and decodes separately, leaving gaps when mixing workloads.</li></ul>
+<h3>2.2 vLLM V1 Multiprocess Engine Redesign</h3>
+<p>vLLM V1 overhauled the architecture to minimize CPU overhead and isolate I/O from GPU scheduling:</p>
+<ul><li><strong>Strict Process Isolation via ZeroMQ (<code>ZMQ</code>):</strong></li><li><strong><code>APIServer</code> Process(es):</strong> Stateless frontends handling HTTP/OpenAI parsing, <strong>fast Rust-backed tokenization/detokenization</strong>, and SSE streaming. Communicates asynchronously over ZMQ IPC sockets.</li><li><strong><code>EngineCore</code> Process:</strong> A dedicated, tight-loop CPU process owning the <strong>Unified Scheduler</strong> (treating prefill and decode uniformly via chunked token budgets) and <strong>KV Cache Manager</strong> (prefix-cached block tables).</li><li><strong><code>Worker</code> Processes (1 per GPU):</strong> Listen to <code>EngineCore</code> over ZMQ/shared memory and drive <code>ModelRunner</code>.</li><li><strong>Persistent Input Batch State (Delta-Only Updates):</strong> Instead of reconstructing the entire batch tensor (<code>input_ids</code>, <code>block_tables</code>) every step, <code>Worker</code> maintains a persistent <code>InputBatch</code> buffer in CPU/pinned memory and applies <strong>only incremental diffs</strong> (newly added/removed requests and newly appended block IDs).</li><li><strong>Piecewise <code>torch.compile</code> + CUDA Graphs:</strong> Uses <code>torch.compile</code> to fuse elementwise ops (RMSNorm, RoPE, SiLU*Mul) while splitting out Attention into custom CUDA kernels (<code>FlashAttention-3</code> / <code>FlashInfer</code>), capturing piecewise CUDA Graphs across varying batch sizes/token counts.</li><li><strong>Async Scheduling Overlap:</strong> Overlaps CPU scheduling for step $t+1$ with GPU forward execution of step $t$ (eliminating inter-step GPU bubbles).</li></ul>
+<hr />
+<h2>3. SGLang Architecture</h2>
+<p><strong>SGLang</strong> (Structured Generation Language) was engineered from the ground up around <strong>KV prefix reuse</strong>, <strong>zero-overhead CPU scheduling</strong>, and <strong>tightly integrated structured output execution</strong>.</p>
+<h3>3.1 Component Pipeline</h3>
+<ol><li><strong>Frontend DSL &amp; HTTP Server (<code>TokenizerManager</code>):</strong> Handles HTTP/OpenAI requests or compiled SGLang DSL programs, performs async tokenization/detokenization, and communicates with the backend via ZMQ.</li><li><strong>Backend <code>Scheduler</code> (Single-Process Event Loop):</strong> Owns three tightly coupled components:</li></ol>
+<ul><li><strong><code>RadixCache</code>:</strong> Prefix tree mapping token sequences to KV slots.</li><li><strong>Continuous Batching &amp; Chunked Prefill Scheduler:</strong> Longest-Prefix-Match (LPM) scheduling order (prioritizing waiting requests that hit the longest cached prefix in the Radix Tree, maximizing cache hits before eviction).</li><li><strong>Constrained Decoding Engine:</strong> Integrated XGrammar / Outlines / llguidance FSMs supporting <strong>Jump-Forward Decoding</strong>.</li></ul>
+<ol><li><strong><code>TpModelWorker</code> / <code>ModelRunner</code>:</strong> Executes model layers via <strong>FlashInfer</strong> / Triton / custom CUDA kernels + CUDA Graphs, using <code>ReqToTokenPool</code> (mapping request index $\to$ token KV indices) and <code>TokenToKVPool</code> (paged KV storage with page size $B=1$ or $B=16/64$).</li></ol>
+<h3>3.2 RadixAttention (Dynamic Radix Tree KV Cache)</h3>
+<p>Unlike vLLM V0's fixed-block hash table (which only matched exact multiples of <code>block_size</code> = 16 tokens), <strong>RadixAttention</strong> manages all cached KV states (both active and historical completed requests!) in a <strong>Radix Tree (compressed prefix trie)</strong>:</p>
+<ul><li><strong>Edges:</strong> Variable-length sequences of token IDs mapped directly to slices of physical KV cache slots.</li><li><strong>Automatic Multi-Pattern Reuse:</strong> Automatically handles multi-turn conversation history, few-shot example sharing, Tree-of-Thoughts branching, and multi-agent sub-call forks without explicit user annotations.</li><li><strong>LRU Leaf Eviction:</strong> Completed request paths remain in the Radix Tree with <code>lock_ref = 0</code> until VRAM is needed; when free KV space runs low, leaf nodes are evicted in Least-Recently-Used (LRU) order (<code>lock_ref == 0</code>).</li></ul>
+<h3>3.3 Zero-Overhead CPU Scheduler (Overlap Scheduling)</h3>
+<p>In standard engines, the CPU runs: <code>Schedule(t) -&gt; Launch GPU(t) -&gt; Wait/Sync -&gt; Sample(t) -&gt; Schedule(t+1)</code>. Normally, Python must read the sampled token back to the host (e.g., <code>next_token.item()</code>, which triggers an implicit <code>cudaStreamSynchronize</code> barrier) to know the token IDs and <code>&lt;EOS&gt;</code> status before building step $t+1$—stalling the CPU while the GPU works, and then stalling the GPU while the CPU schedules.</p>
+<p>SGLang's <strong>Zero-Overhead Scheduler</strong> runs a <strong>one-step lookahead pipeline</strong> on a separate CPU thread/stream:</p>
+<ol><li>While the GPU executes forward pass $t$ on CUDA Stream <code>compute</code>, the CPU immediately constructs the batch metadata for step $t+1$ <strong>assuming none of the running requests hit EOS at step $t$</strong>!</li><li>Because token $y_t$ hasn't finished sampling yet, <code>input_ids</code> for step $t+1$ references <strong>device-side placeholder indices (<code>FutureIndices</code>)</strong> pointing into GPU memory where the step-$t$ sampler is writing the output tokens.</li><li>A tiny GPU kernel resolves <code>FutureIndices -&gt; input_ids</code> on-device without a CPU synchronization barrier (<code>cudaStreamSynchronize</code>), and step $t+1$ kernels are queued into the CUDA stream <strong>before step $t$ even finishes on the GPU</strong>!</li><li>When step $t$'s sampled tokens asynchronously arrive on the CPU one step later, if a request <em>did</em> hit <code>&lt;EOS&gt;</code>, the scheduler simply discards its redundant 1-token step-$t+1$ compute and frees its KV slot on step $t+2$.</li></ol>
+<p><strong>Result:</strong> CPU scheduling overhead drops from $\sim 1\text{–}3\text{ ms}$/step to <strong>effectively $0\text{ ms}$ exposed on the critical path</strong>, yielding dramatic speedups on fast models (8B–32B) and speculative/constrained loops.</p>
+<h3>3.4 Frontend DSL</h3>
+<p>SGLang provides an embedded Python DSL (<code>@sgl.function</code>, <code>sgl.gen()</code>, <code>sgl.select()</code>, <code>sgl.fork()</code>, <code>sgl.join()</code>):</p>
+<ul><li>Compiles complex multi-turn LLM workflows (e.g., Chain-of-Thought + JSON extraction + parallel verification branches) into an <strong>asynchronous dataflow graph</strong>.</li><li>Automatically exploits <strong>fork/join KV prefix sharing</strong> in <code>RadixCache</code> and <strong>batch parallelism</strong> across independent <code>fork()</code> branches without manual HTTP orchestration.</li></ul>
+<hr />
+<h2>4. TensorRT-LLM Architecture</h2>
+<p><strong>TensorRT-LLM</strong> (NVIDIA) represents the <strong>Ahead-of-Time (AoT) compiled C++ runtime</strong> paradigm, trading Python flexibility for maximum bare-metal silicon efficiency. Instead of interpreting PyTorch <code>nn.Module</code> layers dynamically at serving time, it compiles the entire model into a static, hardware-tuned C++ execution plan before the server starts.</p>
+<h3>4.1 Ahead-of-Time (AoT) Graph Compilation (<code>trtllm-build</code>)</h3>
+<p>Unlike vLLM/SGLang (which load HuggingFace Safetensors directly at startup and execute PyTorch/CUDA Graph modules dynamically), classic TensorRT-LLM uses a two-stage build-then-serve workflow:</p>
+<ol><li><strong>Model Definition &amp; Weight Conversion:</strong> A model is defined in TensorRT-LLM's declarative Python Graph API (<code>tensorrt_llm.models</code>, building an <code>INetworkDefinition</code> symbolic compute graph) and weights are converted/quantized (FP8, INT4-AWQ, W4A8) into a TensorRT-LLM checkpoint.</li><li><strong>Compiler Optimization &amp; <code>.engine</code> Serialization (<code>trtllm-build</code>):</strong> The TensorRT builder performs:</li></ol>
+<ul><li><strong>Aggressive Graph-Level Pattern Fusion:</strong> Fuses <code>QKV</code> projections into single wide GEMMs, fuses <code>RoPE + Quantize + KV Cache Write</code> into one kernel, fuses <code>NCCL AllReduce + Residual Add + RMSNorm</code> (reducing NCCL latency + HBM round-trips), and replaces attention with custom <strong>XQA / FMHA plugins</strong>.</li><li><strong>Hardware-Specific Kernel Auto-Tuning:</strong> Benchmarks hundreds of CUTLASS/cuBLASLt GEMM tile configurations across expected <code>(M, N, K)</code> shapes on the exact target GPU SKU (e.g., H100 <code>sm_90</code>) and statically allocates shared scratchpad workspace buffers.</li><li><strong>Output:</strong> Produces a serialized binary <strong>TensorRT Engine Plan (<code>.engine</code>)</strong> locked to the target GPU architecture, TP/PP rank count, <code>max_batch_size</code>, and <code>max_num_tokens</code>.</li></ul>
+<p><em>(Note: Newer TensorRT-LLM releases also introduce a PyTorch-backend runtime path alongside the AoT <code>.engine</code> pipeline to reduce build friction for rapid model iteration, while preserving custom TRT-LLM C++ kernels and Inflight Batching.)</em></p>
+<h3>4.2 C++ Inflight Batching Runtime (<code>Executor</code>)</h3>
+<p>At serving time, the <code>.engine</code> plans are loaded by a <strong>pure C++ multi-threaded runtime</strong> (<code>tensorrt_llm::executor::Executor</code> / <code>TrtGptModelInflightBatching</code>), with <strong>zero Python interpreter or GIL</strong> anywhere in the scheduling or forward-pass loop:</p>
+<ul><li><strong><code>BatchManager</code> (C++):</strong> Implements continuous batching ("Inflight Batching"), chunked context (chunked prefill), micro-batching for Pipeline Parallelism, and KV Cache block reuse (<code>KvCacheManager</code> with paged blocks + Radix/hash prefix reuse).</li><li><strong>Zero-Copy C++ Kernel Execution:</strong> Enqueues TensorRT execution contexts (<code>IExecutionContext::enqueueV3</code>) directly onto CUDA streams, orchestrating multi-GPU TP/PP via C++ MPI/NCCL threads.</li><li><strong>Custom Attention Kernels:</strong> Uses <strong>ContextFMHA</strong> (fused multi-head attention for prefill) and <strong>XQA</strong> (extremely optimized paged GQA/MQA warp-specialized decode kernel written in SASS/CUDA).</li></ul>
+<hr />
+<h2>5. TGI (Text Generation Inference) Architecture</h2>
+<p><strong>TGI</strong> (Hugging Face) pioneered a <strong>hybrid Rust Control Plane + Python GPU Shard</strong> architecture—combining Rust's lock-free concurrency at the HTTP/network boundary with PyTorch's rapid model ecosystem support.</p>
+<h3>5.1 Three-Layer Process Architecture</h3>
+<ol><li><strong><code>router</code> (Rust / <code>axum</code> / <code>tokio</code>):</strong></li></ol>
+<ul><li>Exposes the HTTP/SSE OpenAI-compatible ingress.</li><li>Performs <strong>native Rust tokenization and streaming detokenization</strong> via HuggingFace <code>tokenizers</code> (avoiding Python's GIL completely during string decoding and regex/JSON validation via <code>outlines-core</code> in Rust).</li><li>Runs the <strong>Continuous Batching Queue &amp; Scheduler</strong> in Rust (<code>Queue</code> tracking waiting requests, token budgets, and active batch state).</li></ul>
+<ol><li><strong>gRPC over Unix Domain Sockets (<code>tonic</code> $\leftrightarrow$ <code>grpcio</code>):</strong></li></ol>
+<ul><li>Instead of sending full request histories every step, the Rust router sends lightweight <strong>batch state deltas</strong> over local UDS gRPC to the Python backend:</li><li><code>Prefill(new_batch)</code> — initialize KV slots for new requests and run prefill + 1st token.</li><li><code>Decode(cached_batch_ids)</code> — advance all active cached batches by 1 token.</li><li><code>FilterBatch(keep_request_ids)</code> — drop finished requests and free their KV blocks.</li><li><code>ClearCache</code> — purge state on reset.</li></ul>
+<ol><li><strong><code>text-generation-server</code> (Python Model Shards, 1 process per GPU):</strong></li></ol>
+<ul><li>Loads HuggingFace weights via <code>safetensors</code> (<code>mmap</code>) and shards across GPUs using <code>torch.distributed</code> / NCCL.</li><li>Executes FlashAttention-2 / PagedAttention / Marlin / EETQ kernels, maintains the GPU KV Cache block tables locally inside the Python shard process, samples next token IDs, and streams <code>(token_id, logprob, stop_reason)</code> back over gRPC to the Rust router.</li></ul>
+<p><strong>Architectural Trade-off:</strong> Offloading HTTP, tokenization, and batch queuing to Rust makes TGI extremely resilient under high connection concurrency (10,000+ SSE clients). However, maintaining a synchronous <strong>gRPC round-trip boundary per decode iteration</strong> between Rust (<code>router</code>) and Python (<code>model_shard</code>) adds $\sim 0.3\text{–}1.0\text{ ms}$ of IPC + Python shard dispatch overhead per step unless overlapping is implemented.</p>
+<hr />
+<h2>6. Architectural Comparison Across All Four Engines</h2>
+<h3>6.1 Structural Pipeline Comparison</h3>
+<div class="mermaid">
+flowchart TD
+    subgraph VLLM[&quot;vLLM V1 (Python + ZMQ Multiprocess)&quot;]
+        V_API[&quot;APIServer Process\n(HTTP + Fast Tokenizer)&quot;] --&gt;|&quot;ZMQ IPC&quot;| V_Core[&quot;EngineCore Process\n(Unified Scheduler + KV Mgr)&quot;]
+        V_Core --&gt;|&quot;ZMQ Delta Updates&quot;| V_Work[&quot;Worker Process\n(torch.compile + CUDA Graphs)&quot;]
+    end
+
+    subgraph SGL[&quot;SGLang (Python + Overlap + Radix)&quot;]
+        S_API[&quot;TokenizerManager / DSL\n(HTTP + Async Detok)&quot;] --&gt;|&quot;ZMQ IPC&quot;| S_Sched[&quot;Scheduler Process\n(RadixCache + Zero-Overhead Overlap)&quot;]
+        S_Sched --&gt;|&quot;FutureIndices Stream&quot;| S_Work[&quot;TpModelWorker\n(FlashInfer + CUDA Graphs)&quot;]
+    end
+
+    subgraph TRT[&quot;TensorRT-LLM (AoT C++ Runtime)&quot;]
+        T_Build[&quot;AoT Build: trtllm-build\n(Graph Fusion + .engine Plan)&quot;] -.-&gt;|&quot;Loaded at Startup&quot;| T_Exec
+        T_API[&quot;C++ / Triton Frontend\n(HTTP/gRPC + Tokenizer)&quot;] --&gt; T_Exec[&quot;C++ Executor Runtime\n(BatchManager + KvCacheManager)&quot;]
+        T_Exec --&gt;|&quot;Zero-GIL C++ enqueueV3&quot;| T_GPU[&quot;TensorRT Engine + XQA\n(Fused NCCL + FP8/FP4 Kernels)&quot;]
+    end
+
+    subgraph TGI[&quot;Hugging Face TGI (Rust + Python Hybrid)&quot;]
+        H_Router[&quot;Rust Router (tokio/axum)\n(HTTP + Rust Tokenizers + Queue)&quot;] --&gt;|&quot;UDS gRPC (Prefill/Decode Deltas)&quot;| H_Shard[&quot;Python Model Shards\n(PyTorch + FlashAttn/PagedAttn)&quot;]
+    end
+</div>
+<h3>6.2 HTTP Request End-to-End Execution Timeline</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Client as HTTP Client
+    participant Front as Frontend / API Server
+    participant Tok as Tokenizer
+    participant Sched as Scheduler + KV Mgr
+    participant GPU as GPU Model Worker
+
+    Client-&gt;&gt;Front: POST /v1/chat/completions (prompt, schema)
+    Front-&gt;&gt;Tok: Encode prompt string -&gt; token_ids
+    Tok--&gt;&gt;Front: prompt_ids [L_in]
+    Front-&gt;&gt;Sched: Submit Request (IPC / Queue)
+    Sched-&gt;&gt;Sched: Match Prefix Cache &amp; Allocate Physical KV Blocks
+    Sched-&gt;&gt;GPU: Step t Dispatch (Ragged Prefill Batch + Block Tables)
+    GPU--&gt;&gt;Sched: Sampled token y_1 (async Future / IPC return)
+    Note right of Sched: Overlap engines launch Step t+1 before reading y_1
+    Sched--&gt;&gt;Front: Stream token_id y_1
+    Front-&gt;&gt;Tok: Incremental Detokenize y_1 -&gt; UTF-8 delta
+    Tok--&gt;&gt;Client: SSE delta content chunk
+
+    loop Decode Steps t+1 .. EOS
+        Sched-&gt;&gt;GPU: Step t+k Dispatch (1 decode token + Block Tables)
+        GPU--&gt;&gt;Sched: Sampled token y_k
+        Sched--&gt;&gt;Front: Stream y_k (or signal EOS &amp; free KV blocks)
+        Front--&gt;&gt;Client: SSE delta / [DONE]
+    end
+</div>
+<h3>6.3 Comprehensive Engineering Trade-Off Matrix</h3>
+<table><thead><tr><th>Dimension</th><th><strong>vLLM (V1)</strong></th><th><strong>SGLang</strong></th><th><strong>TensorRT-LLM</strong></th><th><strong>TGI</strong></th></tr></thead><tbody><tr><td><strong>Compilation Model</strong></td><td>JIT: <code>torch.compile</code> (piecewise) + CUDA Graphs</td><td>JIT: Torch + FlashInfer/Triton + CUDA Graphs</td><td><strong>AoT:</strong> <code>trtllm-build</code> compiles static <code>.engine</code> plans <em>(PyTorch backend also emerging)</em></td><td>JIT / Eager PyTorch + CUDA Graphs + FlashAttn/Marlin</td></tr><tr><td><strong>Hot-Path Language</strong></td><td>Python (<code>EngineCore</code> + <code>Worker</code>) + C++/CUDA kernels</td><td>Python (overlapped scheduler) + C++/CUDA/Triton</td><td><strong>Pure C++ Runtime</strong> (<code>Executor</code>) + CUDA/SASS</td><td><strong>Rust</strong> (<code>router</code>) + gRPC + <strong>Python</strong> (<code>model_shard</code>)</td></tr><tr><td><strong>CPU Scheduler Overhead</strong></td><td>Very Low in V1 (isolated <code>EngineCore</code> + persistent diff batch)</td><td><strong>Near-Zero Exposed</strong> (1-step async overlap scheduler)</td><td><strong>Minimal</strong> (native multi-threaded C++, zero GIL)</td><td>Low-Moderate (fast Rust router, but per-step gRPC UDS hop)</td></tr><tr><td><strong>KV Prefix Reuse</strong></td><td>Block-hash APC (<code>block_size</code> granularity, e.g., 16)</td><td><strong>RadixAttention</strong> (token-level compressed Radix Tree + LPM)</td><td>Paged KV Block Reuse (hash-based in C++ <code>KvCacheManager</code>)</td><td>Block-level prefix cache (in newer versions)</td></tr><tr><td><strong>Startup / Time-to-Deploy</strong></td><td>Fast (seconds–minutes; loads Safetensors directly)</td><td>Fast (seconds–minutes; loads Safetensors directly)</td><td><strong>Slow</strong> (minutes–hours to compile &amp; auto-tune <code>.engine</code> per GPU/TP)</td><td>Fast (seconds–minutes via <code>mmap</code> Safetensors)</td></tr><tr><td><strong>Constrained Decoding</strong></td><td>Pluggable (XGrammar, Outlines, Guidance)</td><td><strong>First-class</strong> (XGrammar/Outlines + Jump-Forward + DSL)</td><td>Native XGrammar / <code>llguidance</code> C++ integration</td><td>Native <code>outlines-core</code> inside Rust router</td></tr><tr><td><strong>Best-Fit Production Scenario</strong></td><td>Broadest model/hardware support (AMD/TPU/CUDA), LoRA, general serving</td><td>Agentic workflows, multi-turn prefix reuse, structured JSON, high RPS small/medium models</td><td>Peak raw throughput/latency on fixed NVIDIA SKUs (H100/B200) with stable model configs</td><td>High-concurrency HTTP/SSE ingress tightly integrated with Hugging Face Hub</td></tr></tbody></table>
+<hr />
+<h2>Navigation</h2>
+<ul><li><strong>Previous:</strong> <a href="./02-paged-memory-management-pagedattention.html">02 — Paged Memory Management &amp; PagedAttention</a></li><li><a href="./README.html">Stage 4 Overview</a></li><li><strong>Next:</strong> <a href="./04-constrained-decoding-structured-outputs.html">04 — Constrained Decoding &amp; Structured Outputs</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

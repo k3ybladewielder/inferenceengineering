@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — Dynamic Scheduling &amp; Continuous Batching — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>01 — Dynamic Scheduling &amp; Continuous Batching</h1>
+<p><a href="./README.html">Stage 4 Overview</a> | <a href="./02-paged-memory-management-pagedattention.html">Next: 02 — Paged Memory Management &amp; PagedAttention</a></p>
+<hr />
+<p>Modern language model servers handle thousands of user requests that arrive unpredictably and produce responses of wildly different lengths. This module explains how serving systems group those requests together on graphics hardware without wasting memory or leaving fast processors sitting idle.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every technical term, hardware unit, and scheduling mechanism used in this module is defined below in dependency order:</p>
+<ul><li><strong>Token &amp; Vocabulary:</strong> A <strong>token</strong> is the basic unit of text (a word, subword, or punctuation mark) mapped to an integer ID in the model's dictionary (<strong>vocabulary</strong>).</li><li><strong>Forward Pass &amp; Autoregressive Generation:</strong> A <strong>forward pass</strong> is one complete execution of the neural network's layers from input tokens to output probabilities. <strong>Autoregressive</strong> Transformer inference generates text one token at a time, feeding each newly produced token back in to predict the next.</li><li><strong>Tensor:</strong> A multi-dimensional array of numbers (e.g., a 1D vector, 2D matrix, or 3D <code>[batch, sequence, hidden_dim]</code> array) processed by the GPU.</li><li><strong>FP16 / BF16:</strong> 16-bit floating-point number formats (<em>Half Precision</em> and <em>Brain Float 16</em>). Each number takes <strong>2 bytes</strong> of memory and is standard for storing model weights and activations.</li><li><strong>FLOP, FLOPs, &amp; TFLOP/s:</strong> A <strong>FLOP</strong> is a single floating-point arithmetic operation (such as multiplying or adding two decimal numbers). <strong>FLOPs</strong> is the total operation count, and <strong>TFLOP/s</strong> is trillions of operations per second.</li><li><strong>HBM (High Bandwidth Memory) / VRAM:</strong> High-speed memory (Video RAM, e.g., HBM3 on an NVIDIA H100 SXM) mounted directly on the GPU package to store model weights, intermediate activations, and cached attention state.</li><li><strong>Tensor Cores:</strong> Specialized matrix-math hardware units inside modern GPUs that execute matrix multiplications far faster than general-purpose cores.</li><li><strong>GEMM vs. GEMV:</strong> <strong>GEMM</strong> (<em>General Matrix-Matrix Multiplication</em>) multiplies two 2D matrices; <strong>GEMV</strong> (<em>General Matrix-Vector Multiplication</em>) multiplies a 2D matrix by a single 1D vector.</li><li><strong>Arithmetic Intensity ($I$), Ridge Point, &amp; Memory-Bound vs. Compute-Bound:</strong> <strong>Arithmetic intensity</strong> is the ratio of math operations performed to bytes moved from HBM ($\text{FLOPs/byte}$). A workload is <strong>memory-bandwidth-bound</strong> if HBM transfer speed limits performance, and <strong>compute-bound</strong> if Tensor Core math speed limits performance. The <strong>ridge point</strong> is the exact arithmetic intensity where compute speed and HBM bandwidth balance.</li><li><strong>MFU (Model FLOPs Utilization):</strong> The fraction of a GPU's peak theoretical FLOP/s actually spent on useful model math rather than waiting on memory or overhead.</li><li><strong>KV Cache (Key-Value Cache):</strong> Stored intermediate <strong>Key</strong> and <strong>Value</strong> vectors from earlier tokens in Attention layers, preventing the model from recomputing them at every new token step.</li><li><strong>Prefill vs. Decode:</strong> <strong>Prefill</strong> is the first phase of a request, processing all $L_{\text{in}}$ prompt tokens in parallel via compute-bound GEMMs. <strong>Decode</strong> is the second phase, generating 1 output token per step via memory-bandwidth-bound GEMVs.</li><li><strong>Transformer Linear &amp; Normalization Layers:</strong> Standard operations inside each layer—<strong><code>Embedding</code></strong> (token ID $\to$ vector), <strong><code>RMSNorm</code></strong> (vector magnitude normalization), <strong><code>QKV</code> / <code>O</code></strong> (Query, Key, Value, and Output Attention projections), <strong><code>RoPE</code></strong> (<em>Rotary Position Embedding</em>, encoding token order), <strong><code>SwiGLU</code> MLP</strong> (gated feed-forward network), and <strong><code>LM Head</code></strong> (final projection scoring every vocabulary token).</li><li><strong>Batch Size ($B$) &amp; Effective Batch Size ($B_{\text{eff}}$):</strong> The number of independent requests processed together in a single GPU forward pass.</li><li><strong>Throughput &amp; SLOs (TTFT, ITL / TPOT, Tail Latency):</strong> <strong>Throughput</strong> is total generated tokens per second across all users. A <strong>Service Level Objective (SLO)</strong> is a performance target: <strong>TTFT</strong> (<em>Time To First Token</em>) is the wait from request arrival to the first output token; <strong>ITL</strong> (<em>Inter-Token Latency</em>) or <strong>TPOT</strong> (<em>Time Per Output Token</em>) is the gap between consecutive output tokens; <strong>$P95$/$P99$ tail latency</strong> measures the slowest 5% or 1% of requests.</li><li><strong><code>&lt;EOS&gt;</code>, <code>&lt;PAD&gt;</code>, <code>max_tokens</code>, &amp; <code>max_model_len</code>:</strong> <strong><code>&lt;EOS&gt;</code></strong> (<em>End-of-Sequence</em>) is a special token signaling generation is complete; <strong><code>&lt;PAD&gt;</code></strong> is a dummy filler token used to equalize tensor lengths; <strong><code>max_tokens</code></strong> caps a request's output length; <strong><code>max_model_len</code></strong> is the model's maximum total context window.</li><li><strong>Static Batching vs. Continuous Batching (Orca-Style):</strong> <strong>Static batching</strong> groups requests into a fixed rectangular tensor and waits until <em>every</em> request finishes before admitting new ones. <strong>Continuous (iteration-level) batching</strong> re-evaluates the batch before every single forward pass, immediately freeing finished requests and admitting waiting ones.</li><li><strong>Selective Batching &amp; Ragged Tensors:</strong> Packing active tokens from requests at different lengths/phases into a single zero-padding 2D <strong>ragged tensor</strong> (<code>[total_scheduled_tokens, d_model]</code>) for token-independent layers, while passing sequence boundary metadata (<code>cu_seqlens_q</code>, <code>seq_lens</code>, <code>block_tables</code>) only to sequence-aware Attention kernels (<strong>FlashAttention <code>varlen</code></strong>, <strong>PagedAttention</strong>, <strong>FlashInfer</strong>).</li><li><strong>Physical KV Blocks, Chunked Prefill, &amp; Watermark:</strong> Fixed-size chunks of HBM (e.g., 16 tokens/block) allocated on demand to hold KV Cache data. <strong>Chunked prefill</strong> splits long prompts into smaller token budgets ($C$ tokens/step) so decodes are not stalled. A <strong>watermark</strong> keeps a small percentage of blocks free so running requests can grow without immediate eviction.</li><li><strong>Host CPU RAM, Pinned Memory, PCIe, &amp; DMA (<code>cudaMemcpyAsync</code>):</strong> Main system memory attached to the CPU; <strong>pinned memory</strong> is locked in physical RAM so the OS cannot swap it to disk, enabling <strong>DMA</strong> (<em>Direct Memory Access</em>) to copy data asynchronously over the <strong>PCIe</strong> bus between CPU Host and GPU Device (<strong>H2D</strong> / <strong>D2H</strong>) via <code>cudaMemcpyAsync</code>.</li><li><strong>Preemption (LIFO, Recomputation vs. CPU Swap, Thrashing):</strong> Evicting an active request when free GPU KV blocks hit zero—typically picking the newest (<strong>LIFO</strong>, <em>Last-In, First-Out</em>) request—either by discarding its KV cache and re-running prefill later (<strong>recomputation</strong>) or copying its blocks to CPU RAM (<strong>CPU swap</strong>). <strong>Thrashing</strong> occurs when requests repeatedly evict and re-admit each other without making progress.</li><li><strong>GQA, MLA, TP, &amp; OOM:</strong> <strong>GQA</strong> (<em>Grouped-Query Attention</em>) and <strong>MLA</strong> (<em>Multi-Head Latent Attention</em>) compress Key/Value representations to shrink per-token KV size. <strong>TP</strong> (<em>Tensor Parallelism</em>) splits model layers across multiple GPUs. <strong>OOM</strong> (<em>Out-of-Memory</em>) is a crash caused by exhausting GPU HBM.</li></ul>
+<hr />
+<h2>1. First-Principles Motivation: Why Batching Governs Decode Economics</h2>
+<p>Recall from Phase 1 (Stage 3) that autoregressive Transformer inference has two physically distinct phases:</p>
+<ul><li><strong>Prefill:</strong> Processes all $L_{\text{in}}$ prompt tokens in parallel. A single sequence of $L_{\text{in}} = 1024$ tokens performs matrix-matrix multiplications (GEMMs) with arithmetic intensity $I \approx 1024$ FLOPs/element (for BF16, $\approx 512$ FLOPs/byte), saturating Tensor Cores (<em>compute-bound</em>).</li><li><strong>Decode:</strong> Generates 1 token per forward pass per sequence. At batch size $B = 1$, every linear layer (<code>QKV</code>, <code>O</code>, <code>Gate/Up/Down</code> MLP, <code>LM Head</code>) performs a matrix-vector multiplication (GEMV), reading $W$ bytes of model weights from HBM to perform $\approx 2P$ FLOPs:</li></ul>
+<p>$$I_{\text{decode}}(B=1) \approx \frac{2P}{2P} = 1 \text{ FLOP/byte (in BF16/FP16)}$$ On an NVIDIA H100 SXM ($989\text{ TFLOP/s}$ BF16, $3.35\text{ TB/s}$ HBM3), the ridge point is $\frac{989 \times 10^{12}}{3.35 \times 10^{12}} \approx 295\text{ FLOPs/byte}$. At $B=1$, the GPU achieves $&lt;0.4\%$ Model FLOPs Utilization (MFU) because Tensor Cores spend &gt;99% of every step stalled waiting for weights to stream out of HBM.</p>
+<p>Batching $B$ independent decode requests together loads the model weights from HBM <strong>once</strong> per step and multiplies them against $B$ activation vectors simultaneously:</p>
+<p>$$I_{\text{decode}}(B) \approx \frac{2PB}{2P + 2 \cdot B \cdot d_{\text{act}} + S_{\text{KV\_read}}} \approx B \text{ FLOPs/byte (for small } B\text{)}$$</p>
+<p>In PyTorch terms, a single-request decode linear layer computes <code>y = x @ W.T</code> where <code>x</code> has shape <code>[1, d_model]</code> and <code>W</code> has shape <code>[d_out, d_model]</code>. Because <code>x</code> contains only one row, every weight in <code>W</code> must be streamed out of HBM just to perform a single multiply-add, leaving Tensor Cores idle over 99% of the step. When we batch $B$ requests into <code>X</code> of shape <code>[B, d_model]</code>, <code>X @ W.T</code> still reads <code>W</code> from HBM <strong>once</strong>, but reuses each loaded weight across $B$ rows—multiplying arithmetic intensity by $B$ while barely changing weight-transfer time.</p>
+<p>Up to the memory-capacity wall (KV Cache exhaustion) or the compute ridge point, increasing effective batch size $B_{\text{eff}}$ increases total system throughput ($\text{tokens/sec}$) almost linearly while barely changing per-step latency ($\text{ITL}$).</p>
+<p>The central systems challenge of LLM serving is <strong>maintaining high effective batch size $B_{\text{eff}}$ when requests arrive stochastically and have wildly heterogeneous prompt lengths ($L_{\text{in}}$) and unpredictable output lengths ($L_{\text{out}}$)</strong>.</p>
+<hr />
+<h2>2. Static Batching vs. Continuous (Iteration-Level) Batching</h2>
+<h3>2.1 Static Batching (Request-Level Scheduling)</h3>
+<p>In classical deep-learning inference (e.g., ResNet image classification or early FasterTransformer/Triton static batching), the scheduler groups $B$ requests into a fixed rectangular tensor <code>[B, L_max]</code> (just as <code>torch.stack</code> requires uniform shapes across a batch) and <strong>cannot admit new requests or release finished requests until every request in the batch has emitted <code>&lt;EOS&gt;</code> or reached <code>max_tokens</code></strong>.</p>
+<p>This creates two severe sources of hardware waste:</p>
+<h4>A. Prompt Padding Waste</h4>
+<p>Because a dense batched prefill tensor requires a uniform sequence dimension, shorter prompts are right- or left-padded with <code>&lt;PAD&gt;</code> tokens up to $L_{\max}^{\text{in}} = \max_{i=1..B} L_i^{\text{in}}$:</p>
+<p>$$\text{Padding Tokens} = B \cdot \max_{i=1..B} L_i^{\text{in}} - \sum_{i=1}^{B} L_i^{\text{in}}$$</p>
+<p>Every <code>&lt;PAD&gt;</code> token participates in QKV projections, Attention matrix multiplications (where <code>attention_mask</code> only zeros out padding scores <em>after</em> <code>Q @ K.T</code> is already computed), MLP projections, and consumes KV Cache slots unless explicitly stripped.</p>
+<h4>B. EOS Bubble Waste (Straggler Problem)</h4>
+<p>During decode, requests finish at completely different steps. Suppose $B = 4$ requests enter together, and their true output lengths are $L_{\text{out}} = [12, 25, 40, 512]$.</p>
+<ul><li>Request 1 finishes at step 12, but its batch slot remains occupied and masked for the next <strong>500 steps</strong>!</li><li>Request 2 sits idle for <strong>487 steps</strong>; Request 3 sits idle for <strong>472 steps</strong>.</li><li>Meanwhile, new requests sitting in the ingress queue are blocked from entering the GPU until step 512 completes.</li></ul>
+<h4>Concrete Efficiency Calculation</h4>
+<p>For a static batch of $B$ requests, define effective token utilization $\eta_{\text{static}}$ as the ratio of useful computed tokens to total slot-iterations consumed across prefill and decode:</p>
+<p>$$\eta_{\text{static}} = \frac{\sum_{i=1}^{B} (L_i^{\text{in}} + L_i^{\text{out}})}{B \cdot \left(\max_{i} L_i^{\text{in}} + \max_{i} L_i^{\text{out}}\right)}$$</p>
+<p>Consider $B = 4$ requests with $(L_i^{\text{in}}, L_i^{\text{out}}) = \{(50, 10), (100, 30), (80, 50), (500, 400)\}$:</p>
+<ul><li>Useful tokens: $(50+10) + (100+30) + (80+50) + (500+400) = 60 + 130 + 130 + 900 = 1{,}220$ tokens.</li><li>Static slot-iterations: $4 \times (500 + 400) = 3{,}600$ slot-iterations.</li><li>$\eta_{\text{static}} = \frac{1{,}220}{3{,}600} = 33.9\%$. Two-thirds of the GPU's batch capacity is burned on padding and post-EOS bubbles!</li></ul>
+<hr />
+<h3>2.2 Continuous Batching (Iteration-Level / Orca-Style Scheduling)</h3>
+<p>Introduced by <strong>Orca</strong> (Yu et al., OSDI 2022) and refined by <strong>vLLM</strong> and <strong>SGLang</strong>, <strong>Continuous Batching</strong> changes the scheduling granularity from <strong>request-level</strong> to <strong>iteration-level</strong> (a single forward pass producing 1 token per active sequence):</p>
+<ol><li><strong>Immediate Exit:</strong> The instant Request $i$ emits <code>&lt;EOS&gt;</code> (or a stop sequence / <code>max_tokens</code>), its KV Cache blocks are freed at the end of that exact iteration, and its slot is immediately reclaimed.</li><li><strong>Immediate Admission:</strong> At the start of the very next iteration, the scheduler packs newly arrived requests from the <code>waiting</code> queue into the active batch alongside ongoing decode requests.</li><li><strong>Zero Padding via Selective Batching &amp; Ragged Tensors:</strong></li></ol>
+<p>Why can requests at completely different sequence positions (e.g., Req A at decode step 42, Req B at decode step 310, Req C prefilling 128 tokens) run in a <strong>single forward pass</strong>? Because of a structural property of the Transformer architecture:</p>
+<ul><li><strong>Token-Independent Operators (95%+ of FLOPs &amp; weights):</strong> <code>Embedding</code>, <code>RMSNorm</code>, <code>QKV Projection</code>, <code>RoPE</code> (using an explicit per-token <code>position_ids</code> vector), <code>Output Projection</code>, <code>SwiGLU MLP</code>, and <code>LM Head</code> treat every token independently. Instead of a padded 3D tensor <code>[3, 128, d_model]</code>, the engine concatenates all active tokens along the sequence axis into a <strong>flattened, zero-padding 2D ragged tensor</strong> of shape <code>[total_scheduled_tokens, d_model]</code> (here <code>1 + 1 + 128 = 130</code> rows), accompanied by <code>position_ids = [42, 310, 0, 1, ..., 127]</code> so <code>RoPE</code> applies the exact positional rotation to each token.</li><li><strong>Sequence-Dependent Operator (Attention only):</strong> Only Attention needs to know which tokens belong to which request and where each request's KV Cache resides. Modern attention kernels (FlashAttention <code>varlen</code>, PagedAttention, FlashInfer) accept ragged metadata—such as <code>cu_seqlens_q = [0, 1, 2, 130]</code> (cumulative query lengths marking sequence boundaries inside the flat 2D tensor), <code>seq_lens</code>, and <code>block_tables</code>—so they execute attention per sequence without rectangular padding.</li></ul>
+<p>In our earlier example, once Req 1 finishes at step 10, a new request enters at step 11. Effective slot utilization $\eta_{\text{continuous}}$ approaches <strong>95%–100%</strong> whenever the queue has pending work, typically yielding <strong>2x to 10x higher throughput</strong> under realistic ShareGPT/chat length distributions (which follow heavy-tailed log-normal or Pareto distributions).</p>
+<hr />
+<h3>2.3 Static Batching vs. Continuous Batching Execution Timeline</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Q as Request Queue
+    participant Sched as Scheduler
+    participant GPU as GPU Worker
+
+    Note over Q,GPU: Static Batching (Request-Level Synchronization)
+    Q-&gt;&gt;Sched: Req1 (L_out=2), Req2 (L_out=4) arrive
+    Sched-&gt;&gt;GPU: Batch [Req1, Req2] Prefill (Req1 padded to max L_in)
+    GPU--&gt;&gt;Sched: Step 1 tokens (Req1, Req2)
+    GPU--&gt;&gt;Sched: Step 2 tokens (Req1=EOS, Req2)
+    Note right of Q: Req3 arrives here (must wait!)
+    Sched-&gt;&gt;GPU: Step 3 [Req1=PAD_BUBBLE, Req2]
+    GPU--&gt;&gt;Sched: Step 3 token (Req2)
+    Sched-&gt;&gt;GPU: Step 4 [Req1=PAD_BUBBLE, Req2=EOS]
+    GPU--&gt;&gt;Sched: Step 4 Batch Complete -&gt; Finally admit Req3
+
+    Note over Q,GPU: Continuous Batching (Iteration-Level Scheduling)
+    Q-&gt;&gt;Sched: Req1 (L_out=2), Req2 (L_out=4) arrive
+    Sched-&gt;&gt;GPU: Iter 1 Packed Ragged [Req1, Req2]
+    GPU--&gt;&gt;Sched: Iter 1 outputs
+    Sched-&gt;&gt;GPU: Iter 2 Packed Ragged [Req1, Req2]
+    GPU--&gt;&gt;Sched: Iter 2 outputs (Req1=EOS -&gt; Free Req1 KV!)
+    Note right of Q: Req3 admitted immediately at Iter 3
+    Q-&gt;&gt;Sched: Pop Req3
+    Sched-&gt;&gt;GPU: Iter 3 Packed Ragged [Req2(decode), Req3(prefill)]
+    GPU--&gt;&gt;Sched: Iter 3 outputs (zero idle bubble)
+</div>
+<hr />
+<h2>3. Scheduler Queues and Request State Machine</h2>
+<p>A production continuous-batching scheduler (exemplified by vLLM's <code>Scheduler</code>, SGLang's <code>Scheduler</code>, and TensorRT-LLM's <code>BatchManager</code>) partitions all non-terminal requests across three logical queues based on <strong>where their KV Cache state currently lives</strong>:</p>
+<table><thead><tr><th>Queue</th><th>KV Cache Location</th><th>Execution Status</th><th>Transition Triggers</th></tr></thead><tbody><tr><td><strong><code>waiting</code></strong></td><td>None allocated (or discarded on recompute preemption)</td><td>Queued for Prefill</td><td>Enters on HTTP arrival; moves to <code>running</code> when KV blocks and token budget allow; returns here if preempted via <strong>recomputation</strong>.</td></tr><tr><td><strong><code>running</code></strong></td><td>Allocated in <strong>GPU HBM</strong> (VRAM)</td><td>Active in current/next iteration batch</td><td>Advances 1 token (decode) or $C$ tokens (chunked prefill) per step; moves to <code>finished</code> on EOS/<code>max_tokens</code>, or evicted to <code>waiting</code>/<code>swapped</code> if GPU KV blocks exhaust.</td></tr><tr><td><strong><code>swapped</code></strong></td><td>Offloaded to <strong>Host CPU RAM</strong> (pinned memory)</td><td>Suspended (paused)</td><td>Enters when evicted from <code>running</code> via <strong>CPU swap</strong>; prioritized to swap back into <code>running</code> once sufficient free GPU blocks accumulate.</td></tr></tbody></table>
+<h3>3.1 Scheduler State Transitions &amp; Preemption Flow</h3>
+<div class="mermaid">
+flowchart TD
+    Arrival[&quot;New Request Arrival&quot;] --&gt; Waiting[&quot;WAITING Queue\n(No GPU KV Blocks)&quot;]
+    Waiting --&gt;|&quot;Admit: free_blocks &gt;= needed_blocks\nand seqs &lt; max_num_seqs&quot;| Running[&quot;RUNNING Queue\n(KV Blocks in GPU HBM)&quot;]
+    Running --&gt;|&quot;Step Complete:\nEOS or max_tokens&quot;| Finished[&quot;FINISHED\n(Free GPU KV Blocks)&quot;]
+    Running --&gt;|&quot;Step Needs New Block\nAND free_blocks == 0&quot;| Preempt{&quot;Preemption Policy&quot;}
+    Preempt --&gt;|&quot;Recompute\n(Default for small/fast GPUs)&quot;| Reset[&quot;Discard KV Blocks\nConcat output to prompt\nReset computed_tokens = 0&quot;]
+    Reset --&gt; Waiting
+    Preempt --&gt;|&quot;CPU Swap\n(High-recompute / large KV)&quot;| SwapOut[&quot;Async D2H Copy KV Blocks\nto Pinned Host RAM&quot;]
+    SwapOut --&gt; Swapped[&quot;SWAPPED Queue\n(KV Blocks in CPU RAM)&quot;]
+    Swapped --&gt;|&quot;Free GPU Blocks\n&gt;= watermark + req_blocks&quot;| SwapIn[&quot;Async H2D Copy KV Blocks\nBack to GPU HBM&quot;]
+    SwapIn --&gt; Running
+</div>
+<hr />
+<h2>4. Step-by-Step Iteration Scheduling Loop</h2>
+<p>Unlike static batching, the scheduler executes a deterministic decision loop on the CPU <strong>before every single GPU forward pass</strong> (typically taking $50\text{–}500\,\mu\text{s}$, or overlapped asynchronously with GPU step $t-1$). The CPU acts as the orchestrator: it decides which token IDs to pack into the <code>[total_scheduled_tokens, d_model]</code> ragged tensor and which KV block pointers to pass to the GPU kernels.</p>
+<p>Let the engine enforce three hard capacity limits:</p>
+<ol><li>$B_{\max}$ (<code>max_num_seqs</code>): Maximum concurrent sequences in <code>running</code> (caps KV block-table metadata and CUDA kernel grid limits).</li><li>$T_{\max}$ (<code>max_num_batched_tokens</code>): Maximum total tokens (prefill + decode) packed into one forward pass (bounds peak activation VRAM of the <code>[total_scheduled_tokens, d_model]</code> tensors and caps per-step latency).</li><li>$N_{\text{free}}$ (<code>num_free_gpu_blocks</code>): Available physical KV blocks in the GPU block pool. Because KV blocks hold a fixed number of tokens (e.g., 16), a running decode request only consumes a new block when its length crosses a block boundary (<code>pos % 16 == 0</code>); if <code>N_free == 0</code> at that boundary, the scheduler must preempt the newest request (<code>running.pop()</code>, LIFO) because it has accumulated the least sunk work.</li></ol>
+<h3>4.1 Exact Per-Iteration <code>schedule()</code> Algorithm</h3>
+<pre><code>def schedule_iteration(waiting, running, swapped, kv_pool, max_num_seqs, max_num_batched_tokens):
+    scheduled_prefills = []
+    scheduled_decodes = []
+    preempted = []
+    token_budget = max_num_batched_tokens
+
+    # Phase 1: Schedule currently RUNNING sequences (decode-prioritizing)
+    # Process in arrival order (oldest first) so newest arrivals are preemption victims
+    new_running = []
+    for req in running:
+        if len(new_running) &gt;= max_num_seqs or token_budget &lt; 1:
+            break
+
+        # Check if appending 1 new token crosses a block boundary (pos % block_size == 0)
+        while not kv_pool.can_append_slot(req):
+            # GPU KV memory exhausted! Must preempt a victim.
+            if len(running) &gt; 1 and running[-1] != req:
+                victim = running.pop()  # LIFO victim: newest request
+                preempt_request(victim, kv_pool, waiting, swapped)
+                preempted.append(victim)
+            else:
+                # Self-preemption if req itself cannot fit even alone
+                preempt_request(req, kv_pool, waiting, swapped)
+                preempted.append(req)
+                req = None
+                break
+
+        if req is not None:
+            kv_pool.append_slot(req)
+            new_running.append(req)
+            scheduled_decodes.append(req)
+            token_budget -= 1
+
+    # Phase 2: Resume SWAPPED requests (only if no preemptions occurred this step)
+    if not preempted:
+        while swapped and len(new_running) &lt; max_num_seqs:
+            req = swapped[0]
+            if kv_pool.can_swap_in(req) and token_budget &gt;= 1:
+                swapped.popleft()
+                kv_pool.swap_in(req)  # Enqueue cudaMemcpyAsync H2D
+                kv_pool.append_slot(req)
+                new_running.append(req)
+                scheduled_decodes.append(req)
+                token_budget -= 1
+            else:
+                break
+
+    # Phase 3: Admit WAITING requests (Prefill) if blocks &amp; token budget remain
+    if not preempted and not swapped:
+        while waiting and len(new_running) &lt; max_num_seqs and token_budget &gt; 0:
+            req = waiting[0]
+            num_prompt_tokens = len(req.prompt_token_ids)
+            if num_prompt_tokens &gt; token_budget:
+                # Without chunked prefill, wait until enough budget is free
+                break
+            if kv_pool.can_allocate_prefill(req):
+                waiting.popleft()
+                kv_pool.allocate(req)
+                new_running.append(req)
+                scheduled_prefills.append(req)
+                token_budget -= num_prompt_tokens
+            else:
+                break
+
+    running[:] = new_running
+    return scheduled_prefills, scheduled_decodes</code></pre>
+<p>Notice the strict invariant enforced in <strong>Phase 2 &amp; Phase 3</strong>:</p>
+<ul><li>If <code>preempted</code> is non-empty (meaning GPU KV blocks hit 100% saturation during Phase 1), <strong>neither <code>swapped</code> nor <code>waiting</code> requests can be admitted</strong>, preventing thrashing/ping-ponging where Request A is evicted so Request B can immediately take its blocks and get evicted on the next step.</li><li>Furthermore, engines typically enforce a <strong>watermark</strong> (e.g., keep $10\%$ of GPU blocks free before allowing <code>waiting</code> admissions) so <code>running</code> decode sequences have headroom to grow for several steps without triggering immediate preemption.</li></ul>
+<hr />
+<h2>5. Request Preemption Mechanics: Recomputation vs. CPU Swapping</h2>
+<p>Because output lengths $L_{\text{out}}$ are unknown at admission time, a scheduler cannot reserve <code>max_model_len</code> KV blocks upfront without recreating static memory waste. Consequently, when many long-output requests grow simultaneously, <code>num_free_gpu_blocks</code> can hit <strong>0</strong> mid-generation.</p>
+<p>When a running request needs a new KV block and none are free, the scheduler must <strong>preempt</strong> a victim sequence (typically LIFO—the most recently admitted sequence, which has accumulated the least sunk work and preserves fairness for older requests). There are two recovery mechanisms:</p>
+<h3>5.1 Recomputation (Discard &amp; Re-Prefill)</h3>
+<ol><li>Free all physical GPU KV blocks held by the victim request.</li><li>Append the tokens generated so far ($y_1, \dots, y_t$) onto the victim's prompt:</li></ol>
+<p>$$\text{new\_prompt} = [x_1, \dots, x_{L_{\text{in}}}, y_1, \dots, y_t]$$</p>
+<ol><li>Reset <code>num_computed_tokens = 0</code> and push the victim back to the <strong>front</strong> of <code>waiting</code> (so it resumes before newer queued requests once space clears).</li><li>When re-admitted, the engine runs a single parallel <strong>prefill</strong> over all $L_{\text{in}} + t$ tokens to regenerate the KV Cache, then continues decoding token $y_{t+1}$.</li></ol>
+<h3>5.2 CPU Swapping (Offload &amp; Reload)</h3>
+<ol><li>Allocate matching <strong>pinned-RAM</strong> blocks in Host CPU memory. In PyTorch terms, this is analogous to <code>tensor.pin_memory()</code> followed by <code>.to("cuda", non_blocking=True)</code>: normal OS memory is <em>pageable</em> (the OS can move or swap it to disk), which prevents the GPU's Direct Memory Access (DMA) engine from copying it directly. Locking pages in physical RAM enables asynchronous DMA transfers over the PCIe bus without stalling the CPU.</li><li>Issue asynchronous GPU $\rightarrow$ CPU DMA copies (<code>cudaMemcpyAsync(..., cudaMemcpyDeviceToHost)</code>) on a dedicated CUDA copy stream for every KV block of the victim, overlapping the transfer with active GPU compute.</li><li>Free the GPU physical blocks and move the request to <code>swapped</code>.</li><li>When GPU blocks free up later, issue <code>cudaMemcpyAsync(..., cudaMemcpyHostToDevice)</code> to restore the KV blocks and resume decoding from token $t+1$ without re-running the Transformer layers.</li></ol>
+<h3>5.3 Quantitative Break-Even Analysis: Recomputation vs. Swap</h3>
+<p>Which strategy is faster? Compare the <strong>PCIe round-trip transfer latency</strong> (swap-out + swap-in) against <strong>Prefill recomputation latency</strong>.</p>
+<p>Let:</p>
+<ul><li>$S_{\text{KV\_tok}}$ = KV Cache bytes per token (e.g., Llama-3-8B with GQA-8, 32 layers, $d_{\text{head}}=128$, BF16: $2 \times 32 \times 8 \times 128 \times 2 = 131{,}072\text{ bytes} = 128\text{ KB/tok}$).</li><li>$L$ = total sequence length at preemption ($L_{\text{in}} + t$).</li><li>$\text{BW}_{\text{PCIe}}$ = effective bidirectional/unidirectional PCIe DMA throughput (e.g., PCIe Gen4 x16 $\approx 25\text{ GB/s}$, PCIe Gen5 x16 $\approx 50\text{ GB/s}$).</li><li>$P_{\text{active}}$ = active model parameters (e.g., $8\times 10^9$ for Llama-3-8B).</li><li>$F_{\text{eff}}$ = effective GPU prefill compute throughput (e.g., H100 at 60% MFU $\approx 600\text{ TFLOP/s}$).</li></ul>
+<p><strong>1. Total Swap Latency (D2H + H2D):</strong></p>
+<p>$$T_{\text{swap}}(L) = \frac{2 \cdot L \cdot S_{\text{KV\_tok}}}{\text{BW}_{\text{PCIe}}}$$</p>
+<p>For Llama-3-8B at $L = 4{,}096$ tokens on PCIe Gen4 ($25\text{ GB/s}$):</p>
+<ul><li>KV size $= 4{,}096 \times 128\text{ KB} = 512\text{ MB} = 0.5\text{ GB}$.</li><li>$T_{\text{swap}} = \frac{2 \times 0.5\text{ GB}}{25\text{ GB/s}} = 40\text{ ms}$.</li></ul>
+<p><strong>2. Total Recomputation Latency (Compute-Bound Prefill):</strong></p>
+<p>$$T_{\text{recompute}}(L) \approx \frac{2 \cdot P_{\text{active}} \cdot L}{F_{\text{eff}}}$$</p>
+<p>For Llama-3-8B on H100 ($600\text{ TFLOP/s}$):</p>
+<ul><li>Prefill FLOPs $= 2 \times 8\times 10^9 \times 4{,}096 = 65.5\text{ TFLOPs}$.</li><li>$T_{\text{recompute}} = \frac{65.5\text{ TFLOPs}}{600\text{ TFLOP/s}} \approx 109\text{ ms}$. (On an A100 at $200\text{ TFLOP/s}$ effective, $T_{\text{recompute}} \approx 328\text{ ms}$.)</li></ul>
+<p>Wait—why does <strong>vLLM V1</strong> (and SGLang) default to <strong>Recomputation</strong> rather than CPU Swap?</p>
+<ol><li><strong>Attention dominates only at ultra-long contexts; linear layers scale linearly with $L$</strong>, AND if GPU compute has spare capacity or <strong>Chunked Prefill</strong> interleaves recomputation into decode batches, recomputation requires <strong>zero pinned host RAM reservation</strong>, <strong>zero PCIe bus contention</strong> (which otherwise stalls tensor loading/networking/other requests), and <strong>zero synchronization complexity</strong>.</li><li><strong>GQA / MLA shrinks $S_{\text{KV\_tok}}$ dramatically, OR conversely on smaller GPUs / older PCIe Gen3 ($12\text{ GB/s}$) / huge 70B models:</strong> Notice for <strong>Llama-3-70B</strong> ($80$ layers, GQA-8 $\implies 320\text{ KB/tok}$) on a single H100 (or TP=4):</li></ol>
+<ul><li>Recomputation FLOPs scale by $9\times$ ($70\text{B}$ vs $8\text{B}$), whereas KV size scales by only $2.5\times$ ($80$ layers vs $32$ layers)!</li><li>Even more critically: during <code>recompute</code>, the sequence stays in <code>waiting</code> and consumes compute FLOPs from other running requests, whereas <code>swap</code> consumes PCIe bandwidth in parallel with GPU compute (if asynchronous)—<em>unless</em> host RAM itself saturates or multiple victims contend on the single PCIe root complex.</li></ul>
+<ol><li><strong>Failure Mode — Swapping Deadlock / Thrashing:</strong> If the CPU swap pool fills up or if <code>swap_in</code> + <code>swap_out</code> happen back-to-back under oscillating memory pressure ("preemption oscillation"), PCIe bandwidth becomes the bottleneck and ITL spikes across the entire batch. Production schedulers guard against this with <strong>admission watermarks</strong> and <strong>recomputation fallback</strong>.</li></ol>
+<hr />
+<h2>6. Scheduling Policy Trade-Offs: TTFT vs. ITL</h2>
+<p>Two primary latency Service Level Objectives (SLOs) govern interactive LLM serving:</p>
+<ul><li><strong>TTFT (Time To First Token):</strong> Latency from request arrival to emission of token $y_1$ (dominated by queue wait time + prefill compute).</li><li><strong>ITL (Inter-Token Latency) / TPOT (Time Per Output Token):</strong> Latency between consecutive generated tokens $y_k \to y_{k+1}$ during decode.</li></ul>
+<p>Scheduling policy directly trades these two metrics off against each other:</p>
+<h3>6.1 FCFS (First-Come, First-Served) / Prefill-Prioritizing</h3>
+<ul><li><strong>Behavior:</strong> Newly arrived prompts are admitted to prefill immediately ahead of queued decode iterations whenever KV memory allows (or batched as whole prompts).</li><li><strong>Impact on TTFT:</strong> Minimizes TTFT for incoming requests—no waiting behind long running decodes if memory exists.</li><li><strong>Impact on ITL (Generation Stalls):</strong> Catastrophic for ITL tail latency ($P99$). If a 4,096-token prompt arrives and runs a monolithic prefill on the GPU for $150\text{ ms}$, every single active decode request in the batch pauses for $150\text{ ms}$, causing an instantaneous ITL spike from $15\text{ ms} \to 165\text{ ms}$ (visible "stuttering" in streaming UIs).</li></ul>
+<h3>6.2 Decode-Prioritizing (vLLM V0 Default)</h3>
+<ul><li><strong>Behavior:</strong> Existing <code>running</code> decode requests are always scheduled first (Phase 1); <code>waiting</code> prefills only run when spare KV blocks and batch slots exist, and prefills are bounded by <code>max_num_batched_tokens</code>.</li><li><strong>Impact on ITL:</strong> Protects running decodes from premature eviction and minimizes generation interruptions once a request has started streaming.</li><li><strong>Impact on TTFT:</strong> Under high arrival load ($\rho \to 1$), newly arrived requests sit in <code>waiting</code> until existing decodes finish and free slots/blocks, inflating TTFT tail latency ($P95/P99$). Moreover, if a monolithic prefill <em>does</em> run, it still stalls the decode step unless sliced.</li></ul>
+<h3>6.3 Summary Matrix of Scheduler Policies</h3>
+<table><thead><tr><th>Policy</th><th>TTFT ($P99$)</th><th>ITL ($P99$)</th><th>Throughput</th><th>Key Failure Mode</th></tr></thead><tbody><tr><td><strong>Static Batching</strong></td><td>Very High (waits for batch formation + tail)</td><td>Low inside batch, huge bubbles at boundaries</td><td>Low (20%–40% utilization)</td><td>Padding + EOS straggler bubbles</td></tr><tr><td><strong>FCFS / Prefill-First</strong></td><td>Low (fast admission)</td><td><strong>High / Spiky</strong> (prefill stalls active decodes)</td><td>High</td><td>Generation stalls; KV exhaustion forces frequent preemption</td></tr><tr><td><strong>Decode-First (No Chunking)</strong></td><td>Moderate–High under load</td><td>Moderate (still stalls on huge single prefills)</td><td>High</td><td>Head-of-line blocking for long prompts; TTFT starvation</td></tr><tr><td><strong>Decode-First + Chunked Prefill</strong> <em>(Stage 5)</em></td><td>Balanced &amp; Predictable</td><td><strong>Low &amp; Smooth</strong> (step time capped by chunk budget)</td><td>Highest (piggybacks memory-bound decodes onto compute-bound prefills)</td><td>Slight prefill overhead from repeated KV reads across chunks</td></tr></tbody></table>
+<blockquote><strong>System Design Takeaway:</strong> Continuous batching solves EOS bubbles and padding waste, while queue state transitions (<code>waiting</code> / <code>running</code> / <code>swapped</code>) prevent OOM crashes under unknown output lengths. However, <strong>monolithic prefills still couple TTFT and ITL</strong>—the exact motivation for <strong>Chunked Prefill</strong> and <strong>Prefill/Decode Disaggregation</strong> covered in Stages 5 and 9.</blockquote>
+<hr />
+<h2>Navigation</h2>
+<ul><li><a href="./README.html">Stage 4 Overview</a></li><li><strong>Next:</strong> <a href="./02-paged-memory-management-pagedattention.html">02 — Paged Memory Management &amp; PagedAttention</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

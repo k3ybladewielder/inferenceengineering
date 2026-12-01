@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — Context Reuse: Automatic Prefix Caching &amp; RadixAttention — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>01 — Context Reuse: Automatic Prefix Caching &amp; RadixAttention</h1>
+<p><a href="./README.html">← Stage 5 Overview</a> · <a href="../../README.html">Main Docs</a> · <a href="../../syllabus.html">Syllabus</a> · <a href="./02-hybrid-scheduling-chunked-prefill.html">Next: Chunked Prefill →</a></p>
+<hr />
+<p>When serving Large Language Models (LLMs), different users and multi-turn conversations often send requests that start with the exact same opening text—such as system instructions or shared documents. This lesson explains how inference engines save and reuse the intermediate Key and Value tensors from those shared openings so the GPU does not have to recompute them anew on every request.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<ul><li><strong>Token &amp; Token ID:</strong> The basic unit of text processed by an LLM (a word, subword, or punctuation mark), mapped to an integer called a <strong>token ID</strong>.</li><li><strong>Autoregressive Generation &amp; Logits:</strong> LLMs generate text one token at a time, feeding each new token back in as input for the next step. At the end of each step, the model outputs <strong>logits</strong>—raw scores for every possible next token in its vocabulary—to pick the next token.</li><li><strong>Transformer Layer ($L$), Hidden State, Weights, &amp; Model Dimension ($d_{\text{model}}$):</strong> An LLM is a stack of $L$ repeating processing blocks called <strong>layers</strong>. Each token is represented inside the model as a list of numbers (a vector) of length $d_{\text{model}}$ called a <strong>hidden state</strong>, which is transformed by the model's learned numerical parameters (<strong>weights</strong>).</li><li><strong>Self-Attention, Query ($Q$), Key ($K$), Value ($V$), &amp; Causal Attention:</strong> Inside each layer, <strong>self-attention</strong> lets each token gather context from earlier tokens using three projected vectors: <strong>Query ($Q$)</strong> (what the token is looking for), <strong>Key ($K$)</strong> (a label describing what the token contains), and <strong>Value ($V$)</strong> (the actual information passed along if matched). The dot-product similarity between queries and keys forms the <strong>attention score matrix ($QK^\top$)</strong>. <strong>Causal attention</strong> enforces that token $t$ can only look at tokens $0 \dots t$, never future tokens.</li><li><strong>Linear Projections &amp; MLP:</strong> A <strong>linear projection</strong> multiplies token vectors by a weight matrix to produce $Q$, $K$, $V$, or the attention output ($O$). An <strong>MLP (Multi-Layer Perceptron)</strong> is the feed-forward neural network sub-block in each layer (with up, gate, and down projections) that processes each token independently.</li><li><strong>KV Cache (Key-Value Cache):</strong> Storing previously computed $K$ and $V$ vectors in GPU memory so they do not have to be recalculated when generating subsequent tokens or handling later turns.</li><li><strong>VRAM / HBM (High Bandwidth Memory):</strong> The ultra-fast memory chips mounted directly alongside the GPU processor (often referred to as <strong>VRAM</strong> or <strong>HBM</strong>).</li><li><strong>GEMM (General Matrix Multiply) &amp; Tensor Cores:</strong> A <strong>GEMM</strong> is a dense 2D matrix-by-matrix multiplication—the core operation behind linear projections and MLPs. <strong>Tensor Cores</strong> are specialized hardware units on modern GPUs (such as the NVIDIA H100 SXM5) built to run GEMMs at massive speed.</li><li><strong>FLOPs, TFLOPS, BF16, &amp; MFU:</strong> A <strong>FLOP</strong> is a single floating-point arithmetic operation (e.g., one multiply or add); <strong>TFLOPS</strong> means trillions of FLOPs per second. <strong>BF16 (Brain Float 16)</strong> is a 16-bit number format commonly used to store LLM weights and activations. <strong>MFU (Model FLOPs Utilization)</strong> is the percentage of a GPU's theoretical peak TFLOPS actually achieved by useful model math.</li><li><strong>Compute-Bound vs. Memory-Bandwidth-Bound:</strong> A workload is <strong>compute-bound</strong> when speed is limited by how fast Tensor Cores can do math, and <strong>memory-bandwidth-bound</strong> when speed is limited by how fast weights and KV cache bytes can be fetched from HBM.</li><li><strong>Prefill, Decode, &amp; TTFT (Time-to-First-Token):</strong> <strong>Prefill</strong> is the initial phase that processes all input prompt tokens in parallel (compute-bound). <strong>Decode</strong> is the generation phase that produces one new token per step per request while reading all weights and cached KV data from HBM (memory-bandwidth-bound). <strong>TTFT</strong> is the delay from when a user sends a prompt until the first output token arrives.</li><li><strong>LoRA (Low-Rank Adaptation) Adapter:</strong> A small, swappable set of fine-tuning weights added on top of a base model to customize its behavior for a specific task or user.</li><li><strong>Prefix Caching &amp; APC (Automatic Prefix Caching):</strong> Saving and reusing the KV cache of identical starting token sequences (<strong>prefixes</strong>) across requests so the engine only computes the new ending tokens (<strong>delta suffix</strong>).</li><li><strong>PagedAttention, Block ($B$), <code>block_table</code>, Zero-Copy, &amp; <code>ref_count</code>:</strong> <strong>PagedAttention</strong> divides KV cache memory into fixed-size chunks called <strong>blocks</strong> (each holding $B$ tokens, e.g., $16$ or $32$) stored non-contiguously in VRAM, mapped by a per-request list called a <strong><code>block_table</code></strong>. Multiple requests sharing a prefix point directly to the same physical VRAM block without copying bytes (<strong>zero-copy</strong>), and a reference counter (<strong><code>ref_count</code></strong>) tracks how many active requests rely on that block so it is never overwritten while in use.</li><li><strong>Hash Function, Chained (Merkle-Style) Hashing, XXH3, SHA-256, &amp; SipHash:</strong> A <strong>hash function</strong> maps variable-length data (such as a block of token IDs) to a compact fixed-size fingerprint. <strong>Chained hashing</strong> feeds block $i-1$'s hash into block $i$'s hash calculation so a block matches <em>only</em> if the entire preceding prefix matches. <strong>XXH3</strong> is an ultra-fast non-cryptographic hash accelerated by CPU vector instructions (<strong>AVX2</strong> on x86, <strong>NEON</strong> on ARM); <strong>SHA-256</strong> is a slower, cryptographically collision-resistant hash; <strong>SipHash</strong> is Python's built-in <code>hash()</code>.</li><li><strong>Namespace Salt / Cache Salt (<code>extra_keys</code> / <code>cache_salt</code>):</strong> Extra metadata mixed into a block's hash (e.g., LoRA adapter ID, multimodal image content hash, or a per-tenant secret <code>cache_salt</code>) to prevent different contexts or tenants from falsely sharing cached blocks or leaking timing information.</li><li><strong>LRU (Least Recently Used) Eviction:</strong> A memory-reclamation rule that removes the unpinned cached block that has gone the longest without being accessed.</li><li><strong>Trie, Radix Tree (Patricia Trie), Path Compression, RadixAttention, &amp; LPM:</strong> A <strong>trie</strong> is a tree where paths from the root represent prefixes. A <strong>Radix Tree</strong> applies <strong>path compression</strong> by merging chains of single-child nodes into one edge labeled with a multi-token span. <strong>RadixAttention</strong> (used by SGLang) stores KV cache pages in a dynamic Radix Tree, while <strong>LPM (Longest-Prefix-Match) Scheduling</strong> prioritizes waiting requests that share the longest already-cached prefix so they run before that prefix is evicted.</li><li><strong>FlashAttention / FlashInfer, SWA, SSM, &amp; Cache Thrashing:</strong> <strong>FlashAttention</strong> and <strong>FlashInfer</strong> are high-speed GPU kernels that compute attention without writing the huge $QK^\top$ matrix to HBM. <strong>SWA (Sliding Window Attention)</strong> restricts each token to attend only to the last $W$ tokens. <strong>SSM (State Space Models, e.g., Mamba)</strong> compress history into a fixed-size recurrent state matrix $S_t$ updated in-place rather than an append-only KV cache. <strong>Cache thrashing</strong> happens when cached data is repeatedly evicted and recomputed because requests arrive in an order that exceeds cache capacity.</li></ul>
+<hr />
+<h2>1. The Physics of Redundant Prefill in Multi-Turn &amp; Agentic Workloads</h2>
+<p>During autoregressive LLM serving, request execution splits into two phases with opposite hardware bottlenecks:</p>
+<ol><li><strong>Prefill:</strong> Processes all $N_{\text{prompt}}$ input tokens in parallel. In PyTorch terms, all token embeddings are stacked into a single matrix of shape <code>[N_prompt, d_model]</code>, so linear projections ($Q, K, V, O$, and MLP up/gate/down) execute as large dense matrix multiplications (<code>[N_prompt, d_model] @ [d_model, d_out]</code>). Because the GPU performs many math operations for every weight byte loaded from memory, prefill is <strong>compute-bound</strong> on Tensor Cores; its latency scales roughly linearly with $N_{\text{prompt}}$ (and quadratically $O(N_{\text{prompt}}^2)$ in the attention score matrix $QK^\top$ at ultra-long contexts).</li><li><strong>Decode:</strong> Generates 1 token per sequence per forward pass. With $B$ active requests, the input matrix has shape <code>[B, d_model]</code> (typically a thin matrix), yet the GPU must still stream all model weights and all cached KV blocks from HBM for every single step. Because data movement dominates arithmetic, decode is <strong>memory-bandwidth-bound</strong>.</li></ol>
+<p>In real production traffic, requests rarely start from an empty, unique context:</p>
+<ul><li><strong>System Prompts &amp; Tool Schemas:</strong> Enterprise agents prepend $2\text{K}$–$16\text{K}$ tokens of instructions, JSON schemas, and safety policies to <em>every</em> API call.</li><li><strong>Few-Shot / In-Context Learning:</strong> Static exemplars ($1\text{K}$–$8\text{K}$ tokens) precede variable user queries.</li><li><strong>Multi-Turn Conversations &amp; Tool-Calling Loops:</strong> A 10-turn agent trajectory sends $[P_0, U_1, A_1, T_1, U_2, A_2, \dots, U_{10}]$. Without prefix caching, Turn 10 recomputes the KV tensors of turns $1\dots 9$ all over again.</li><li><strong>Tree-of-Thoughts / Best-of-$N$ / Beam Search:</strong> Multiple candidate continuations branch from an identical root prompt.</li></ul>
+<p>Because Transformer attention is <strong>causal</strong> (each token $t$ is masked from seeing any token $&gt; t$, so row $t$ of the attention output depends <em>only</em> on rows $0 \dots t$), the Key and Value tensors $K_l[0:P], V_l[0:P]$ at every layer $l \in [0, L-1]$ for a prefix of length $P$ are <strong>pure, deterministic functions of the prefix tokens $[t_0, t_1, \dots, t_{P-1}]$</strong> (plus model weights and active LoRA adapter ID). Changing or appending tokens after position $P-1$ cannot retroactively alter $K_l[0:P]$ or $V_l[0:P]$. Therefore, if those KV tensors are retained in memory and keyed by the exact prefix identity, any subsequent request sharing the first $P$ tokens skips prefill computation for $[0, P)$ entirely and computes only the <strong>delta suffix</strong> $[P, N_{\text{prompt}})$.</p>
+<h3>Quantitative TTFT Collapse</h3>
+<p>Let $\text{FLOP}_{\text{prefill}}(N) \approx 2 \cdot P_{\text{active}} \cdot N + 4 \cdot L \cdot d_{\text{model}} \cdot N^2$ (for dense models with $P_{\text{active}}$ parameters, $L$ layers, and attention term when $N$ is large). On an NVIDIA H100 SXM5 ($989\text{ TFLOPS}$ BF16 peak, ~70% Model FLOPs Utilization during prefill $\approx 692\text{ TFLOPS}$ effective) running a 70B dense model:</p>
+<ul><li><strong>No Prefix Caching ($N = 16{,}384$ tokens):</strong></li></ul>
+<p>$$\text{Compute} \approx 2 \times 70 \times 10^9 \times 16{,}384 \approx 2.29 \times 10^{15}\text{ FLOPs} \implies \text{TTFT} \approx \frac{2.29 \times 10^{15}}{6.92 \times 10^{14}} \approx 3.31\text{ s}$$</p>
+<ul><li><strong>With Prefix Caching ($P = 16{,}000$ cached, $\Delta = 384$ new tokens):</strong></li></ul>
+<p>$$\text{Compute} \approx 2 \times 70 \times 10^9 \times 384 + \text{attention}(\Delta \times 16{,}384) \approx 5.4 \times 10^{13}\text{ FLOPs} \implies \text{TTFT} \approx 78\text{ ms}$$</p>
+<p>Prefix reuse achieves a <strong>$\sim 42\times$ reduction in TTFT</strong> and frees $3.23\text{ s}$ of Tensor Core occupancy for other requests.</p>
+<hr />
+<h2>2. Paradigm A: Block-Hash Automatic Prefix Caching (vLLM APC)</h2>
+<p>vLLM builds prefix reuse directly atop <strong>PagedAttention</strong>, where KV memory is partitioned into fixed-size physical blocks of $B$ tokens (typically $B = 16$ or $B = 32$ tokens per block). Instead of allocating one giant contiguous <code>torch.empty(S, H_kv, d_head)</code> tensor per request—which fragments memory and prevents sharing—the engine pre-allocates one global KV pool tensor of shape <code>[num_blocks, B, H_kv, d_head]</code> per layer. Each sequence's logical KV cache is simply an ordered list of integer indices into that global pool (<code>block_table</code>, e.g., <code>[42, 87, 103]</code>). Because <code>block_table</code> is just a list of pointers, two requests can include the same physical block ID <code>42</code> in their <code>block_table</code> without copying a single byte of tensor data (<strong>zero-copy sharing</strong>).</p>
+<h3>2.1 Why Naive Block Hashing Fails (The False-Match Hazard)</h3>
+<p>Suppose block size $B = 16$ and two requests contain the same 16 tokens <code>"def solve(x): ..."</code> at block index 1 (tokens $16\dots 31$), but <strong>different</strong> tokens at block index 0 (tokens $0\dots 15$).</p>
+<ul><li><strong>Request A:</strong> <code>[System_Prompt_Math (0..15)] [def solve(x): ... (16..31)]</code></li><li><strong>Request B:</strong> <code>[System_Prompt_SQL  (0..15)] [def solve(x): ... (16..31)]</code></li></ul>
+<p>Because self-attention is contextual, the hidden states—and thus the Key/Value projections—at positions $16\dots 31$ depend heavily on positions $0\dots 15$. If block 1 were hashed solely from its local 16 token IDs <code>H(tokens[16:32])</code>, Request B would falsely hit Request A's block 1 and attend over corrupted KV states conditioned on <code>[System_Prompt_Math]</code>!</p>
+<h3>2.2 Chained (Merkle-Style) Block Hashing</h3>
+<p>To enforce <strong>exact causal prefix equivalence</strong>, vLLM APC computes each block's cache key as a <strong>cryptographic or high-entropy chained hash</strong> incorporating the hash of the preceding block:</p>
+<p>$$\text{hash}_0 = H\big(\text{NONE},\ \text{tokens}[0:B],\ \text{extra\_keys}\big)$$ $$\text{hash}_i = H\big(\text{hash}_{i-1},\ \text{tokens}[iB : (i+1)B],\ \text{extra\_keys}\big)$$</p>
+<p>Where <code>extra_keys</code> (the <strong>namespace salt</strong>) prevents cross-contamination across non-equivalent execution contexts:</p>
+<ul><li><strong>LoRA Adapter ID / Hash:</strong> Different LoRA weights produce different $K/V$ projections for identical tokens.</li><li><strong>Multimodal Image/Audio Content Hashes:</strong> Placeholder image tokens (e.g., <code>&lt;image&gt;</code>) share identical token IDs across different images; the perceptual/content digest of the multimodal embedding patch falling inside block $i$ must be hashed into <code>extra_keys</code>.</li><li><strong>Cache Salt / Tenant Isolation:</strong> Optional per-tenant cryptographic salt (<code>cache_salt</code>) to prevent cross-tenant timing side-channel attacks (where an attacker probes TTFT to infer whether another user queried a sensitive prefix).</li><li><strong>Prompt Embedding / Soft Prompt Hash:</strong> Any non-token input embeddings overlapping the block.</li></ul>
+<blockquote>[!IMPORTANT]<br /><strong>Full-Block Granularity Requirement:</strong> In vLLM APC, a block can only be inserted into the prefix hash table (<code>cached_blocks: Dict[BlockHash, PhysicalBlock]</code>) once it is <strong>completely filled</strong> with $B$ tokens. A partially filled tail block of $r \in [1, B-1]$ tokens has variable length and continues mutating during decode; hashing partial blocks would either create unbounded unaligned fragments or mutate keys in-place. Thus, if a prompt is $100$ tokens with $B = 16$, blocks $0\dots 5$ ($96$ tokens) are cached and matched, while the remaining $4$ tokens sit in an uncached tail block and are recomputed on the next turn (until enough tokens accumulate to seal block $6$).</blockquote>
+<h3>2.3 Hash Function Choice: SHA-256 vs. XXH3</h3>
+<p>Earlier vLLM versions used <code>hash()</code> (Python's SipHash, unstable across processes and slow for large blocks) or <code>SHA-256</code>. At 100K+ tokens/sec, hashing every 16-token block with SHA-256 creates measurable CPU scheduler overhead. Modern vLLM uses <strong>XXH3 (64-bit or 128-bit)</strong> or <strong>SHA-256</strong> (configurable via <code>--prefix-caching-hash-algo</code>):</p>
+<ul><li><strong>XXH3-128:</strong> Vectorized (AVX2/NEON), runs at $&gt;30\text{ GB/s}$ per CPU core (~$5\text{ ns}$ per 16-token block), collision probability $\approx 2^{-128}$ (negligible).</li><li><strong>SHA-256:</strong> Cryptographically collision-resistant ($2^{-256}$) when untrusted tenants could theoretically craft hash-collision inputs to poison shared caches, though slower (~$100$–$300\text{ ns}$ per block).</li></ul>
+<h3>2.4 Lookup &amp; Allocation Mechanics in vLLM</h3>
+<ol><li><strong>Sequential Prefix Walk:</strong> When a request arrives with tokens $T[0:N]$, the scheduler slices $T$ into $\lfloor N/B \rfloor$ full blocks and computes <code>hash_0, hash_1, ...</code> sequentially in Python/C++ before launching any GPU kernel.</li><li><strong>Contiguous Prefix Hit Rule:</strong> Lookup checks <code>cached_blocks</code> from $i = 0$ upward and stops at the <strong>first miss</strong> at block index $k$. Because each hash chains from the previous block (<code>hash_{i} = H(hash_{i-1}, ...)</code>), a miss at block $k$ means every subsequent chained hash <code>hash_{k+1}</code> will also differ from any unrelated prefix, and leaf-first eviction guarantees that an earlier prefix <code>[0..k]</code> is never evicted while <code>[0..k+1]</code> remains cached. Thus, a single sequential walk from $i = 0$ safely identifies the exact longest cached prefix <code>[0 : kB)</code> and marks only <code>[kB : N)</code> for GPU prefill computation.</li><li><strong>Copy-on-Write / Refcount Pinning:</strong> Hit blocks $[0 \dots k-1]$ have their <code>ref_count</code> incremented (analogous to Python's reference counter keeping a shared <code>torch.Tensor</code> storage alive) and are appended directly to the request's <code>block_table</code>. Their physical VRAM frames are shared zero-copy across all concurrent requests using that prefix, and the memory allocator cannot overwrite them while <code>ref_count &gt; 0</code>.</li><li><strong>Edge Case — Last Token Logit Requirement:</strong> If <strong>100%</strong> of the prompt hits in cache ($N = kB$, all blocks cached), skipping the forward pass entirely would leave the engine with no <code>logits[:, -1, :]</code> tensor for token $N-1$ from which to sample the <em>first</em> generated token! Therefore, vLLM (and SGLang) intentionally recomputes at least the <strong>final 1 token</strong> (or final partial block) whenever the entire prompt is an exact cached match, ensuring the model executes one forward pass to emit <code>logits[N-1]</code>.</li></ol>
+<hr />
+<h2>3. Paradigm B: Dynamic Prefix Trees (SGLang RadixAttention)</h2>
+<p>While vLLM treats the KV cache as an unordered hash map of fixed-size $B$-token blocks, <strong>SGLang's RadixAttention</strong> maintains an explicit <strong>compressed prefix trie (Radix Tree)</strong> directly over token sequences.</p>
+<h3>3.1 Compressed Trie Structure (Path Compression)</h3>
+<p>In a standard trie, each edge represents 1 token, creating $N$ pointer-chasing hops for a prompt of length $N$. A <strong>Radix Tree (Patricia Trie)</strong> compresses any unbranched chain of single-child nodes into a single edge labeled with a variable-length <strong>token span</strong> $T[a:b]$ and its corresponding array of KV cache slot/page indices:</p>
+<ul><li><strong>Node (<code>TreeNode</code>):</strong></li><li><code>children: Dict[TokenID, TreeNode]</code> (keyed by the <em>first</em> token of the child's edge span, or a sub-block tuple)</li><li><code>parent: TreeNode</code></li><li><code>edge_tokens: List[int]</code> (the sequence of tokens on the incoming edge from <code>parent</code>)</li><li><code>kv_indices: Tensor[int32]</code> (physical KV pool slot/page IDs corresponding to <code>edge_tokens</code>)</li><li><code>lock_ref: int</code> (reference count of currently executing requests pinning this subtree)</li><li><code>last_access_time: float</code> (monotonic timestamp for LRU eviction)</li></ul>
+<h3>3.2 Dynamic Operations: Match, Split, Insert, and Evict</h3>
+<p>Unlike fixed-block APC, a RadixTree operates at <strong>token-level (or page-aligned sub-span) granularity</strong>, eliminating internal fragmentation on partial tail blocks:</p>
+<ol><li><strong>Longest-Prefix Match (<code>match_prefix(tokens)</code>):</strong></li></ol>
+<p>Starting at <code>root</code>, look up <code>children[tokens[pos]]</code>. Compare <code>edge_tokens</code> against <code>tokens[pos:]</code> to find the longest common prefix length $m$:</p>
+<ul><li>If $m == \text{len}(\text{edge\_tokens})$: consume the entire edge, collect <code>node.kv_indices</code>, advance <code>pos += m</code>, and descend into <code>node</code>.</li><li>If $0 &lt; m &lt; \text{len}(\text{edge\_tokens})$: <strong>Edge Split!</strong> A new request diverges mid-edge (e.g., two agents share 513 tokens of a 600-token edge and diverge at token 514). The tree splits <code>node</code> into:</li><li><code>new_mid_node</code> with <code>edge_tokens[:m]</code> and <code>kv_indices[:m]</code></li><li><code>node</code> updated to <code>edge_tokens[m:]</code> and <code>kv_indices[m:]</code> as a child of <code>new_mid_node</code>.</li></ul>
+<p>The request hits all $m$ tokens without waiting for $B$-token block alignment!</p>
+<ol><li><strong>Insertion (<code>insert(tokens, kv_indices)</code>):</strong></li></ol>
+<p>After a request completes prefill/decode for the delta suffix, the newly computed <code>(tokens[pos:], kv_indices[pos:])</code> are attached as a new leaf node under the last matched/split node.</p>
+<ol><li><strong>Tree-Structured LRU Eviction:</strong></li></ol>
+<p>Because a RadixTree explicitly encodes parent-child dependencies, eviction <strong>only targets unlocked leaf nodes (<code>len(children) == 0</code> and <code>lock_ref == 0</code>)</strong> ordered by oldest <code>last_access_time</code>. Evicting a leaf cleanly reclaims its <code>kv_indices</code> back to the free memory pool, and if its parent now has 0 children and <code>lock_ref == 0</code>, the parent becomes an evictable leaf. This structurally guarantees that a parent prefix is never evicted before its descendants.</p>
+<h3>3.3 Cache-Aware Request Scheduling (Longest-Prefix-First)</h3>
+<p>In a flat FIFO queue, if Request 1 (prefix <code>A</code>) and Request 3 (prefix <code>A</code>) are separated by Request 2 (prefix <code>B</code>), executing <code>[1, 2, 3]</code> may force <code>A</code> to be evicted during <code>2</code> and recomputed for <code>3</code>.</p>
+<p>Because SGLang maintains the global RadixTree in the scheduler, it implements <strong>Cache-Aware Scheduling (Longest-Shared-Prefix / LPM Scheduling)</strong>:</p>
+<ol><li>For every waiting request in the queue, compute <code>matched_len = radix_tree.match_prefix(req.tokens)</code> (read-only traversal without modifying the tree).</li><li>Sort or prioritize waiting requests by descending <code>matched_len</code> (subject to starvation-prevention aging bounds so short/uncached requests are not starved indefinitely).</li><li><strong>Result:</strong> Requests sharing common prefixes (e.g., batch evaluation prompts, multi-agent trees, system-prompt cohorts) naturally coalesce into the same execution wave <em>while their shared prefix is hot in VRAM</em>, maximizing cache hit rate and minimizing thrashing.</li></ol>
+<hr />
+<h2>4. Architectural Comparison: vLLM APC vs. SGLang RadixTree</h2>
+<table><thead><tr><th>Dimension</th><th>vLLM Automatic Prefix Caching (APC)</th><th>SGLang RadixAttention (RadixTree)</th></tr></thead><tbody><tr><td><strong>Index Structure</strong></td><td>Flat hash table (<code>Dict[ChainedBlockHash, PhysicalBlock]</code>)</td><td>Compressed prefix trie (<code>RadixTree</code> of variable-length spans)</td></tr><tr><td><strong>Granularity</strong></td><td>Fixed block size $B$ (e.g., 16 or 32 tokens); partial tail block uncached</td><td>Token-level (or sub-block page) granularity via dynamic edge splitting</td></tr><tr><td><strong>Prefix Identity Guarantee</strong></td><td>Chained Merkle-style hash <code>H(prev_hash, tokens, salt)</code></td><td>Explicit tree path from <code>root</code> to <code>node</code></td></tr><tr><td><strong>Memory Fragmentation</strong></td><td>Up to $B - 1$ uncached prefix tokens per divergence point</td><td>Zero prefix-boundary waste (down to 1 token, or FlashInfer page size)</td></tr><tr><td><strong>Lookup Complexity</strong></td><td>$O(\lceil N / B \rceil)$ hash computations + $O(1)$ hash lookups</td><td>$O(\text{tree depth} + \text{matched tokens})$ span comparisons</td></tr><tr><td><strong>Eviction Ordering</strong></td><td>Refcount = 0 + LRU heap (must track leaf-first or block timestamps)</td><td>Structural leaf-only LRU (<code>children == 0 &amp;&amp; lock_ref == 0</code>)</td></tr><tr><td><strong>Scheduler Synergy</strong></td><td>Typically FCFS / priority; hash lookup happens at block allocation</td><td>Native Longest-Prefix-Match (LPM) scheduling across waiting queue</td></tr><tr><td><strong>Best Workload Fit</strong></td><td>Fixed/aligned system prompts, large multi-turn blocks, simple PagedAttention integration</td><td>Tree-of-Thoughts, branching agents, structured SGLang programs, arbitrary divergence points</td></tr></tbody></table>
+<h3>Structural Comparison Diagram</h3>
+<div class="mermaid">
+flowchart TD
+    subgraph VLLM[&quot;vLLM APC: Chained Block-Hash Table (Block Size B = 16)&quot;]
+        direction TB
+        VT0[&quot;Tokens 0..15 + Salt&quot;] --&gt; VH0[&quot;H0 = XXH3(NONE, T0..15, Salt)&quot;]
+        VH0 --&gt; VT1[&quot;Tokens 16..31&quot;] --&gt; VH1[&quot;H1 = XXH3(H0, T16..31, Salt)&quot;]
+        VH1 --&gt; VT2[&quot;Tokens 32..37 (Partial: 6 tokens)&quot;] --&gt; VSkip[&quot;Uncached Tail (Recomputed)&quot;]
+        VH0 --&gt; VMap[&quot;Hash Table: H0 -&gt; PhysBlock 42&quot;]
+        VH1 --&gt; VMap2[&quot;Hash Table: H1 -&gt; PhysBlock 87&quot;]
+    end
+
+    subgraph SGLANG[&quot;SGLang RadixAttention: Compressed Prefix Trie&quot;]
+        direction TB
+        Root[&quot;Root Node (ref=0)&quot;] --&gt;|&quot;Edge: System Prompt (0..500), KV Slots 0..500&quot;| Mid[&quot;Split Node (ref=2, LRU=t2)&quot;]
+        Mid --&gt;|&quot;Edge: Agent Tool A (501..612), KV Slots 501..612&quot;| LeafA[&quot;Leaf A (ref=0, Evictable)&quot;]
+        Mid --&gt;|&quot;Edge: Agent Tool B (501..589), KV Slots 700..788&quot;| LeafB[&quot;Leaf B (ref=1, Pinned)&quot;]
+    end
+</div>
+<hr />
+<h2>5. End-to-End Execution Timeline: Multi-Turn Agent Prefix Hit</h2>
+<p>Consider a multi-turn coding agent on Turn 4:</p>
+<ul><li><strong>Turn 1–3 Cached Prefix:</strong> $12{,}000$ tokens (<code>System + Tools + Repo Context + Turns 1-3</code>).</li><li><strong>Turn 4 Delta Suffix:</strong> $256$ tokens (<code>Tool Output + User Follow-up</code>).</li><li>Assume block size $B = 16$: $12{,}000 / 16 = 750$ full blocks hit in VRAM; $256 / 16 = 16$ new blocks allocated for the delta suffix.</li></ul>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as &quot;Agent Client&quot;
+    participant Sched as &quot;Engine Scheduler&quot;
+    participant Index as &quot;Prefix Index (APC / RadixTree)&quot;
+    participant Alloc as &quot;KV Block Allocator&quot;
+    participant GPU as &quot;GPU Compute (Prefill / Attn)&quot;
+
+    Client-&gt;&gt;Sched: Submit Turn 4 (12,256 tokens)
+    Sched-&gt;&gt;Index: Match longest cached prefix (hashes 0..765 or trie walk)
+    Index--&gt;&gt;Sched: Hit 750 blocks (12,000 tokens), Miss 256 suffix tokens
+    Sched-&gt;&gt;Alloc: Pin 750 hit blocks (ref_count++) and allocate 16 new blocks
+    Alloc--&gt;&gt;Sched: Block Table [B0..B749 (shared), B750..B765 (new)]
+    Note over Sched,GPU: Compute ONLY delta suffix (Q length = 256, KV length = 12,256)
+    Sched-&gt;&gt;GPU: Launch Prefill Kernel (q_tokens=256, block_table=B0..B765)
+    GPU-&gt;&gt;GPU: Project Q,K,V for tokens 12,000..12,255 only
+    GPU-&gt;&gt;GPU: Write new K,V into B750..B765
+    GPU-&gt;&gt;GPU: Causal Attention Q[12000..12255] x KV[0..12255] via Paged/FlashAttn
+    GPU--&gt;&gt;Sched: Sample Token 12,256 (TTFT ~65ms instead of ~2.4s)
+    Sched-&gt;&gt;Index: Insert newly sealed blocks B750..B765 into prefix index
+    Sched--&gt;&gt;Client: Stream Token 12,256 and begin Decode Loop
+</div>
+<h3>Critical Edge Cases &amp; Failure Modes</h3>
+<ol><li><strong>Non-Deterministic Numeric Divergence Across Hit vs. Recompute:</strong></li></ol>
+<p>Floating-point addition is not strictly associative. Computing KV tensors for tokens <code>[0..12000]</code> in a single batch vs. reusing cached KV tensors computed in an earlier batch of different size (or different Tensor Core tile split) can produce $10^{-3}$ BF16 rounding differences, occasionally flipping greedy/near-tie token choices. Systems requiring bitwise reproducibility must keep batch-invariant kernels or disable cross-batch prefix reuse.</p>
+<ol><li><strong>Sliding Window Attention (SWA) &amp; Hybrid State (Mamba/SSM/Linear Attention):</strong></li></ol>
+<ul><li>For <strong>SWA</strong> (e.g., Mistral), tokens beyond window $W$ do not attend to older tokens, <em>however</em> layer $l$ still depends on layer $l-1$ across $L \cdot W$ effective receptive field; chained hashing still holds, though evicted older blocks outside the window may not be needed if a sequence only decodes forward.</li><li>For <strong>Hybrid SSM/Transformer models</strong> (e.g., Jamba, Qwen3-Next/Linear Attention), the recurrent SSM state $S_t$ is a fixed-size matrix overwritten in-place at each token rather than an append-only KV sequence. Unless periodic <strong>state checkpoints</strong> are snapshotted at block boundaries, prefix reuse cannot roll back an in-place mutated SSM state to an earlier branch point!</li></ul>
+<ol><li><strong>Cache Pollution by Single-Use Long Prompts:</strong></li></ol>
+<p>Inserting every 100K-token one-off document immediately evicts heavily reused 4K system prompts unless governed by <strong>admission policies and cost-aware eviction</strong> (covered in <a href="./05-management-policies-eviction.html">05 — Management Policies &amp; Eviction</a>).</p>
+<hr />
+<h2>Navigation</h2>
+<ul><li><a href="./README.html">← Stage 5 Overview</a></li><li><strong>Next:</strong> <a href="./02-hybrid-scheduling-chunked-prefill.html">02 — Hybrid Scheduling: Chunked Prefill →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

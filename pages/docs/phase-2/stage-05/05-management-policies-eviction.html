@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — Management Policies: Pinning, Admission, Eviction &amp; Anti-Thrashing — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>05 — Management Policies: Pinning, Admission, Eviction &amp; Anti-Thrashing</h1>
+<p><a href="./04-offloading-hierarchy.html">← Previous: Offloading Hierarchy</a> · <a href="./README.html">Stage 5 Overview</a> · <a href="../../README.html">Main Docs</a> · <a href="../../syllabus.html">Syllabus</a></p>
+<hr />
+<p>When GPU memory, system RAM, and solid-state drives all fill up with cached conversation history, the server must decide which blocks to keep, which to demote, and which to discard. This lesson explains the rules that protect active requests from data corruption, prevent one-off batch jobs from flushing shared prompts, and stop memory tiers from thrashing.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<ul><li><strong>KV Cache &amp; Memory Tiers (Tier 1 VRAM, Tier 2 Pinned RAM, Tier 3 NVMe):</strong> Saved Key-Value attention blocks stored across three levels: <strong>Tier 1</strong> (fast GPU <strong>VRAM / HBM</strong>), <strong>Tier 2</strong> (page-locked <strong>Pinned Host RAM</strong> connected over <strong>PCIe</strong>), and <strong>Tier 3</strong> (<strong>NVMe SSD</strong> flash storage).</li><li><strong>Prefill, Decode, TTFT, ITL, QPS, &amp; SLA:</strong> <strong>Prefill</strong> processes input prompts; <strong>Decode</strong> generates output tokens one by one. <strong>TTFT</strong> is time-to-first-token; <strong>ITL</strong> is inter-token latency; <strong>QPS</strong> is queries per second; and <strong>SLA (Service Level Agreement)</strong> is the latency target promised to users.</li><li><strong>Async DMA (<code>d2h_stream</code>, <code>h2d_stream</code>), <code>cudaEvent_t</code>, <code>io_uring</code>, &amp; <code>cuFile</code>:</strong> Background hardware transfers moving blocks between VRAM and RAM (<strong>D2H</strong> = Device-to-Host spill; <strong>H2D</strong> = Host-to-Device prefetch) or between RAM/GPU and NVMe (<strong><code>io_uring</code></strong>, <strong><code>cuFile</code></strong>). A <strong><code>cudaEvent_t</code> (<code>dma_fence</code>)</strong> is a GPU completion marker checked via <code>cudaEventQuery(...) == cudaSuccess</code> to verify a transfer has finished.</li><li><strong>Chained-Hash APC, RadixTree, &amp; Leaf-First Invariant:</strong> Prefix-caching indexes where later blocks depend on earlier blocks. Under the <strong>leaf-first invariant</strong>, deeper (end-of-sequence) blocks must be evicted before earlier (shared root) blocks so parent prefixes are never orphaned.</li><li><strong>Reference-Counted Pinning (<code>ref_count</code>, <code>dma_pin</code>) &amp; Sequence Preemption:</strong> Each physical block tracks a <strong><code>ref_count</code></strong> (number of active requests plus active DMA transfers using it). Any block with <code>ref_count &gt; 0</code> is <strong>pinned</strong> and cannot be evicted. If 100% of VRAM is pinned by running requests (<code>free_blocks == 0</code>), the scheduler must perform <strong>sequence preemption</strong>—pausing and swapping/recomputing a lower-priority running request to free its blocks.</li><li><strong><code>dirty_in_vram</code> &amp; Clean-First Eviction:</strong> <code>dirty_in_vram</code> is a boolean flag indicating a VRAM block has not yet been backed up to Tier 2 RAM or Tier 3 NVMe. <strong>Clean-first eviction</strong> prefers dropping blocks where <code>dirty_in_vram == false</code> because they can be freed immediately with zero PCIe write traffic.</li><li><strong>LRU, LFU, W-TinyLFU, &amp; Scan Resistance:</strong> <strong>LRU (Least Recently Used)</strong> evicts the oldest unaccessed block (fast $O(1)$ via a doubly-linked list + hash map, but fails <strong>scan resistance</strong> when a large one-off prompt flushes out hot shared prompts). <strong>LFU (Least Frequently Used)</strong> evicts the least-accessed block; <strong>W-TinyLFU (Windowed TinyLFU)</strong> uses decaying frequency counts so old popularity spikes fade over time.</li><li><strong>GDSF, HiCache, LMCache, MoE, &amp; Session TTL Lease:</strong> <strong>GDSF (Greedy-Dual-Size-Frequency)</strong>, <strong>SGLang HiCache</strong>, and <strong>LMCache</strong> are cost-aware policies that weigh hit frequency, byte size, and recomputation cost (especially high for large dense or <strong>MoE, Mixture-of-Experts</strong>, models). A <strong>Session TTL (Time-To-Live) lease</strong> protects an active user's blocks across <strong>bimodal inter-turn gaps</strong> (short tool pauses vs. longer human reading pauses).</li><li><strong>Admission Control, Ghost Cache, Write Amplification, DWPD, &amp; IOPS:</strong> <strong>Admission control</strong> decides whether a newly created block should be cached in lower tiers at all, preventing <strong>NVMe write amplification</strong> (excessive flash writes that wear out SSD endurance, measured in <strong>DWPD, Drive Writes Per Day</strong>) and wasted <strong>IOPS</strong> (input/output operations per second). A <strong>Ghost Cache</strong> (or compact <strong>Bloom filter</strong>) stores only tiny 64-bit hashes of recently seen blocks so a prefix is written to NVMe only on its second sighting (<strong>Write-on-Second-Hit</strong>).</li><li><strong>Cache Thrashing, Working Set ($W_{\text{active}}$), &amp; Watermark Hysteresis:</strong> <strong>Cache thrashing</strong> occurs when the active data (<strong>working set $W_{\text{active}}$</strong>) exceeds tier capacity, causing blocks to ping-pong endlessly between tiers. <strong>High/low watermark hysteresis</strong> starts background spilling at a high threshold (e.g., 90% full) and stops at a lower threshold (e.g., 80% full) to batch transfers and leave burst headroom.</li><li><strong>Anti-Oscillation (<code>pin_boost</code>), Backpressure ($B_{\max}$), &amp; Consistent Hashing:</strong> <strong>Anti-oscillation</strong> detects blocks reloaded within a cooldown window $\Delta t_{\text{osc}}$ and boosts their priority (<code>pin_boost</code>) or applies <strong>scheduler backpressure</strong> (lowering max concurrent batch size $B_{\max}$). <strong>Consistent hashing</strong> routes repeat turns of a session to the same GPU replica (<strong>sticky sessions</strong>) so its cached prefix stays warm.</li></ul>
+<hr />
+<h2>1. Why Naive Cache Replacement Fails in Hierarchical LLM Serving</h2>
+<p>In traditional CPU/web caching (e.g., Redis, Linux Page Cache), every cache miss incurs a relatively uniform penalty, objects are independent, and objects are immutable once inserted. <strong>KV cache management violates all three assumptions</strong>:</p>
+<ol><li><strong>In-Flight Mutability &amp; Pinning:</strong> Blocks belonging to currently running requests or active async DMA transfers (<code>d2h_stream</code> / <code>h2d_stream</code>) <strong>cannot</strong> be evicted regardless of age.</li><li><strong>Structural Prefix Dependencies:</strong> In chained-hash APC or RadixTrees, evicting an early block (<code>[0..15]</code>) renders every descendant block (<code>[16..16000]</code>) mathematically unreachable or orphaned unless leaf-first invariants hold.</li><li><strong>Heterogeneous Miss Cost:</strong> Recomputing a deep $32\text{K}$-token prefix costs $\sim 3\text{–}6\text{ s}$ of Tensor Core compute, whereas recomputing a $64$-token suffix costs $&lt;2\text{ ms}$. Similarly, reloading a block from Pinned RAM takes $\sim 3\ \mu\text{s/token}$ vs. recomputing at $\sim 120\ \mu\text{s/token}$.</li><li><strong>Severe Thrashing &amp; SSD Wear:</strong> Under oversubscribed multi-tenant load, naive LRU promotes every single-use prompt into every tier, evicting hot shared system prompts and burning NVMe write endurance.</li></ol>
+<hr />
+<h2>2. Reference-Counted Pinning of In-Flight Blocks</h2>
+<p>Every physical KV block descriptor (<code>BlockMeta</code>) maintains an explicit reference counter (<code>ref_count</code>) and state flags before it is ever eligible for eviction or tier migration:</p>
+<pre><code>struct BlockMeta {
+    uint32_t phys_id;
+    uint64_t prefix_hash;
+    uint32_t ref_count;       // Active sequences + active DMA operations pinning this block
+    uint32_t prefix_depth;    // Token offset / block index in sequence (cost proxy)
+    uint64_t last_access_ns;  // Monotonic timestamp of last hit/creation
+    uint32_t hit_frequency;   // Decaying access count (for LFU / TinyLFU)
+    Tier     tier;            // VRAM | PINNED_RAM | NVME | FREED
+    bool     dirty_in_vram;   // True if not yet backed up to RAM/NVMe
+    cudaEvent_t dma_fence;    // Non-null while async H2D/D2H copy is in flight
+};</code></pre>
+<h3>Pinning Invariants</h3>
+<p>Think of <code>ref_count</code> like Python's internal object reference counter: as long as at least one active request or background DMA copy holds a reference to a physical KV block, the memory manager is forbidden from reclaiming or overwriting that slice of GPU memory.</p>
+<ul><li><strong>Sequence Execution Pin (<code>ref_count &gt;= 1</code>):</strong></li></ul>
+<p>When a request matches 500 cached prefix blocks and allocates 10 new blocks, all 510 blocks have <code>ref_count += 1</code>. Even if a sequence takes 15 seconds to stream 500 output tokens, its blocks are <strong>strictly pinned</strong> (<code>ref_count &gt; 0</code>) and excluded from the eviction queue.</p>
+<ul><li><strong>Async DMA Pin (<code>dma_fence</code> / <code>dma_pin</code>):</strong></li></ul>
+<p>While <code>d2h_stream</code> is copying a block from VRAM to Pinned RAM—or while <code>h2d_stream</code> is prefetching into a VRAM slot—the block's <code>ref_count</code> remains $\ge 1$ (or <code>dma_in_flight = true</code>). Only after <code>cudaEventQuery(dma_fence) == cudaSuccess</code> confirms the hardware copy has finished does the background manager decrement the pin and transition the block to <code>Evictable</code> (or <code>Offloaded</code>).</p>
+<ul><li><strong>Preemption Exception:</strong></li></ul>
+<p>If VRAM becomes 100% pinned by active running sequences (e.g., all active requests grew longer via decode and hit <code>free_blocks == 0</code>), <strong>eviction cannot free any <code>ref_count == 0</code> blocks</strong>. The scheduler must trigger <strong>sequence preemption</strong> (pausing and swapping out or discarding-to-recompute the lowest-priority <em>running</em> request, releasing its <code>ref_count</code>, and returning its blocks to the free pool).</p>
+<hr />
+<h2>3. Block Lifecycle State Machine</h2>
+<p>A physical KV block transitions through well-defined states governed by <code>ref_count</code>, cache residency, and DMA completion fences:</p>
+<div class="mermaid">
+stateDiagram-v2
+    [*] --&gt; Freed: Pool Initialized
+
+    Freed --&gt; Active: Allocate for Prefill / Decode (ref_count = 1)
+    Active --&gt; Active: Shared Hit by Concurrent Req (ref_count += 1)
+    Active --&gt; Cached: Last Active Req Completes or Releases (ref_count == 0)
+
+    Cached --&gt; Active: Cache Hit on New Req (ref_count += 1)
+    Cached --&gt; Evictable: Demotion Triggered (VRAM Watermark Exceeded)
+
+    Evictable --&gt; Active: Late Hit Before Reclaim (Rescued, ref_count = 1)
+    Evictable --&gt; Offloading: Spill Selected (Pin DMA Fence, Launch D2H / io_uring)
+    Evictable --&gt; Freed: Drop Without Spill (Low Value / Already Backed in Tier 2 or 3)
+
+    Offloading --&gt; Offloaded: cudaEvent / io_uring Complete (Resides in RAM or NVMe)
+    Offloaded --&gt; Prefetching: Hit in Tier 2 or Tier 3 (Allocate VRAM, Launch H2D / cuFile)
+    Prefetching --&gt; Active: Prefetch Fence Complete (Resident in VRAM, ref_count = 1)
+    Offloaded --&gt; Freed: Evicted from Lowest Tier (TTL Expired or Tier Full)
+</div>
+<hr />
+<h2>4. Eviction Policies: From Classic LRU/LFU to Cost-Aware Policies</h2>
+<p>When a tier's free block count drops below its low-watermark threshold, the eviction engine selects victim blocks from the <code>ref_count == 0</code> pool (enforcing <strong>leaf-first ordering</strong> in prefix trees/chains so parent blocks outlive their children).</p>
+<h3>4.1 Least Recently Used (LRU)</h3>
+<ul><li><strong>Rule:</strong> Evict the unpinned leaf block with the smallest <code>last_access_ns</code>.</li><li><strong>Strength:</strong> $O(1)$ using a doubly-linked list + hash map; naturally adapts to recency shifts in multi-turn conversations.</li><li><strong>Weakness:</strong> Completely blind to frequency and recomputation cost. A single-use $64\text{K}$-token batch summarization job flushes $4{,}000$ blocks through VRAM and <strong>evicts a $4\text{K}$ system prompt used by 500 QPS of interactive traffic</strong> ("scan resistance failure").</li></ul>
+<h3>4.2 Least Frequently Used (LFU) &amp; Windowed TinyLFU (W-TinyLFU)</h3>
+<ul><li><strong>Rule:</strong> Evict blocks with the lowest access frequency <code>hit_frequency</code> (with exponential decay or periodic halving so stale old spikes don't stick forever).</li><li><strong>Strength:</strong> Immune to one-off long-prompt scans; pins shared system prompts and popular RAG documents in Tier 1 VRAM.</li><li><strong>Weakness:</strong> Slow to react when a hot workload shifts, and pure LFU ignores <em>how expensive</em> a block is to regenerate.</li></ul>
+<h3>4.3 Priority-Aware / Cost-Aware Eviction (GDSF / Depth- &amp; Tier-Aware Scoring)</h3>
+<p>Modern LLM serving caches (inspired by <strong>Greedy-Dual-Size-Frequency</strong>, <strong>SGLang HiCache</strong>, and <strong>LMCache</strong>) score each candidate victim block $b$ by its <strong>expected net utility per byte</strong>—balancing hit probability, recomputation/reload savings, and session liveness:</p>
+<p>$$\text{Score}(b) = \text{TierPriority}(b) \times \frac{f_{\text{decay}}(b) \cdot \big(C_{\text{recompute}}(b) - C_{\text{reload}}(b)\big)}{\text{Size}(b)} + \alpha \cdot \text{SessionTTL}(b)$$</p>
+<p>Key domain-specific factors inside $\text{Score}(b)$:</p>
+<ol><li><strong>Prefix Depth &amp; Leaf-First Penalty:</strong></li></ol>
+<p>In causal Transformers, prefix block $0$ has <strong>higher fan-out value</strong> than block $500$ (thousands of branches share <code>[0..15]</code>, whereas <code>[8000..8015]</code> may belong to one branch). Even more practically, if block $i$ is missing, blocks $&gt; i$ cannot be used as a prefix! Thus, eviction <strong>strictly evicts deeper leaf blocks first</strong>, naturally keeping shallow shared roots hot.</p>
+<ol><li><strong>Recompute Cost vs. Reload Latency:</strong></li></ol>
+<ul><li>A block belonging to a compute-heavy MoE/large-dense model ($C_{\text{recompute}}$ high) or already backed up in Pinned RAM ($C_{\text{reload}}$ tiny, already <code>dirty_in_vram == false</code>) has lower marginal loss if evicted from VRAM to RAM, compared to a clean drop where no RAM/NVMe backup exists.</li><li><strong>Clean-First Eviction:</strong> Prefer evicting VRAM blocks that <strong>already have an identical copy in Tier 2 RAM</strong> (<code>dirty_in_vram == false</code>), because freeing them requires <strong>0 PCIe write bandwidth</strong>!</li></ul>
+<ol><li><strong>Active Session TTL / Multi-Turn Lease:</strong></li></ol>
+<p>Interactive chat/agent users exhibit <strong>bimodal inter-turn gaps</strong> (human reading time $5\text{–}60\text{ s}$, or tool execution time $0.5\text{–}10\text{ s}$). Assigning an explicit <strong>Session TTL lease</strong> (or tenant SLA tier: e.g., <code>realtime-agent</code> vs. <code>batch-eval</code>) protects an active user's recent conversation state in Tier 2 RAM while aggressively demoting expired or batch-only sessions to Tier 3 / Freed.</p>
+<hr />
+<h2>5. Admission Policies: Stopping Pollution at the Gate</h2>
+<p>Eviction decides <em>what leaves</em>; <strong>admission control</strong> decides <em>whether a newly computed block deserves to enter a tier at all</em>. Unconditional "write-all-to-all-tiers" causes <strong>PCIe saturation and NVMe write amplification</strong>.</p>
+<ol><li><strong>Two-Hit / Probationary Admission (Bloom Filter / Ghost Cache):</strong></li></ol>
+<ul><li>Do <strong>not</strong> spill newly computed single-turn blocks to NVMe (or even Tier 2 RAM) on first sight.</li><li>Maintain a tiny in-memory <strong>Ghost Cache</strong> (essentially a lightweight Python <code>dict</code> or ring buffer storing only the 64-bit <code>prefix_hash</code> + timestamp—just $\sim 8\text{ B}$ per block instead of $32\text{ KiB}$–$2.5\text{ MiB}$ of actual KV tensors, a $4{,}000\times$–$300{,}000\times$ smaller metadata footprint!).</li><li>Only when a prefix hash is seen a <strong>second time</strong> (a "ghost hit", proving reuse!) is it admitted into the persistent NVMe SSD tier (<strong>Write-on-Second-Hit</strong>). This cuts NVMe write traffic by <strong>$50\%\text{–}80\%$</strong>, preserving SSD endurance (DWPD) and PCIe bandwidth for hot prefetches.</li></ul>
+<ol><li><strong>Decode-Tail Filtering:</strong></li></ol>
+<ul><li>During decode, generated output tokens are rarely shared across different users unless it's a multi-turn session continuing the exact transcript. Batch/stateless completions (<code>n_turns == 1</code>, <code>stream_complete</code>) can mark generated output blocks as <strong>non-cacheable (<code>no_admit</code>)</strong> or bypass Tier 3 persistence unless a multi-turn <code>session_id</code> is declared.</li></ul>
+<ol><li><strong>Minimum Prefix Length / Compute-Ratio Gate:</strong></li></ol>
+<ul><li>Avoid offloading tiny $16$-token tails to NVMe where SSD random IOPS + metadata overhead exceeds the $&lt;1\text{ ms}$ cost of recomputing $16$ tokens. Only offload contiguous chunks $\ge N_{\min}$ (e.g., $\ge 256$ tokens / $\ge 4\text{ MB}$).</li></ul>
+<hr />
+<h2>6. Preventing Cache Thrashing Across Memory Tiers</h2>
+<p><strong>Cache thrashing</strong> occurs when the active working set $W_{\text{active}}$ exceeds a tier's capacity $C_{\text{tier}}$, causing blocks to continuously ping-pong (<code>VRAM → RAM → VRAM</code> or <code>RAM → NVMe → RAM</code>) so the system spends more PCIe/I/O bandwidth moving blocks than doing useful inference.</p>
+<h3>Four Engineering Defenses Against Multi-Tier Thrashing</h3>
+<ol><li><strong>High/Low Watermark Hysteresis:</strong></li></ol>
+<p>Never run eviction synchronously one block at a time at $100\%$ utilization. Configure two thresholds per tier—for example:</p>
+<ul><li><code>VRAM_HIGH_WATERMARK = 90%</code> (background async spill starts demoting coldest unpinned blocks)</li><li><code>VRAM_LOW_WATERMARK = 80%</code> (background spill stops, leaving a $10\%$ headroom buffer for incoming burst prefills).</li></ul>
+<p>Hysteresis batches DMA spills into large contiguous sweeps and absorbs sudden allocation spikes without blocking the scheduler.</p>
+<ol><li><strong>Bandwidth-Budgeted Offloading (PCIe Admission Throttling):</strong></li></ol>
+<p>Cap background D2H spill throughput (e.g., $\le 30\%$ of available PCIe bandwidth) and give <strong>H2D Prefetch strict priority</strong> over D2H Spill. If PCIe is saturated by prefetches, drop lowest-value unpinned VRAM blocks cleanly (<code>Evictable -&gt; Freed</code>) rather than queueing an unbounded backlog of D2H spills that steals PCIe bandwidth from active requests!</p>
+<ol><li><strong>Thrash Detection via Reload-Before-Cooldown (Anti-Oscillation):</strong></li></ol>
+<p>If a block is demoted from VRAM to RAM and then immediately prefetched back into VRAM within a short cooldown window $\Delta t_{\text{osc}}$ (e.g., $&lt; 500\text{ ms}$), flag it as <strong>thrashing-hot</strong> (<code>pin_boost</code>) and pause offloading of its cohort, OR shrink admitted batch concurrency ($B_{\max}$) via scheduler backpressure so the active working set fits inside Tier 1 VRAM.</p>
+<ol><li><strong>Cache-Aware Request Routing / Sticky Sessions:</strong></li></ol>
+<p>Across multiple GPU replicas, consistent hashing on <code>(prefix_hash[:k], session_id)</code> routes turn $t+1$ back to the <strong>same GPU node</strong> whose Tier 1/Tier 2 already holds the prefix—preventing $N$ replicas from duplicating and thrashing the same $W_{\text{active}}$ independently.</p>
+<hr />
+<h2>7. Oversubscribed Multi-Tenant Load: Thrashing vs. Priority-Aware Management</h2>
+<p>Consider an oversubscribed GPU ($30\text{ GB}$ KV VRAM) serving two concurrent workloads:</p>
+<ul><li><strong>Tenant A (Interactive Agent Cohort):</strong> $10\text{ GB}$ shared system/tool prefix + active multi-turn sessions (<code>high frequency</code>, <code>strict ITL/TTFT SLA</code>).</li><li><strong>Tenant B (One-Off Batch Summarizer):</strong> Streams unique $25\text{ GB}$ documents once (<code>zero reuse</code>, <code>low priority</code>).</li></ul>
+<div class="mermaid">
+sequenceDiagram
+    participant TenantA as &quot;Tenant A (Hot Agent Prefix, 10 GB)&quot;
+    participant TenantB as &quot;Tenant B (One-Off 25 GB Batch)&quot;
+    participant Naive as &quot;Naive LRU + Unconditional Spill&quot;
+    participant Smart as &quot;Priority Admission + Ghost Cache + Hysteresis&quot;
+
+    Note over TenantA,Naive: Scenario 1: Cache Thrashing (Naive LRU)
+    TenantA-&gt;&gt;Naive: Request A1 (Hits 10 GB hot prefix in VRAM)
+    TenantB-&gt;&gt;Naive: Stream unique 25 GB doc (Exceeds 30 GB VRAM)
+    Naive-&gt;&gt;Naive: Evict Tenant A&#x27;s 10 GB hot prefix -&gt; Spill to RAM/NVMe!
+    TenantA-&gt;&gt;Naive: Request A2 arrives -&gt; MISS in VRAM!
+    Naive-&gt;&gt;Naive: Reload 10 GB over PCIe (evicting Tenant B mid-stream!)
+    Note over Naive: Ping-ponging saturates PCIe &amp; spikes TTFT/ITL for everyone!
+
+    Note over TenantA,Smart: Scenario 2: Priority-Aware Admission &amp; Anti-Thrashing
+    TenantA-&gt;&gt;Smart: Request A1 (10 GB prefix: high frequency -&gt; Pinned/High Score in VRAM)
+    TenantB-&gt;&gt;Smart: Stream unique 25 GB doc
+    Smart-&gt;&gt;Smart: Ghost Cache check: Tenant B prefix seen 1st time -&gt; Bypass Tier 3 NVMe!
+    Smart-&gt;&gt;Smart: Watermark eviction keeps Tenant A&#x27;s high-score blocks in VRAM
+    Smart-&gt;&gt;Smart: Evict Tenant B&#x27;s older unpinned chunks as sliding window advances
+    TenantA-&gt;&gt;Smart: Request A2 arrives -&gt; 100% VRAM HIT (0 PCIe traffic, TTFT ~40ms)
+</div>
+<hr />
+<h2>Navigation</h2>
+<ul><li><a href="./04-offloading-hierarchy.html">← Previous: Offloading Hierarchy</a></li><li><a href="./README.html">Stage 5 Overview</a></li><li><a href="../../README.html">Main Documentation Index</a> · <a href="../../syllabus.html">Complete Syllabus</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

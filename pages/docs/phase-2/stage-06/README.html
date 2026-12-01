@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stage 6: Quantization &amp; Compression at Scale — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>Stage 6: Quantization &amp; Compression at Scale</h1>
+<p><strong>Phase 2 — Serving Engines, Memory &amp; Compression</strong></p>
+<p><a href="../../README.html">← Back to Documentation Index</a> · <a href="../../syllabus.html">Complete Syllabus</a></p>
+<hr />
+<h2>Stage Overview</h2>
+<p>Large Language Model inference operates across two fundamentally distinct physical regimes: <strong>memory-bandwidth-bound autoregressive decode</strong> (where every generated token forces the GPU to stream gigabytes of weights from HBM into SRAM/registers for minimal arithmetic) and <strong>compute-bound prefill</strong> (where long input prompts saturate Tensor Core matrix multiply-accumulate throughput).</p>
+<p><strong>Quantization and compression</strong> directly attack both bottlenecks—and reduce total VRAM footprint so larger models fit onto fewer, cheaper GPUs—by lowering the bit-width and structural density of weights and activations. However, naive rounding destroys LLM accuracy due to emergent channel-wise activation outliers, uneven weight salience, and hardware-format mismatches.</p>
+<p>Stage 6 covers the end-to-end physics, algorithms, silicon execution paths, and scientific validation of model compression at scale:</p>
+<ol><li><strong>Bit-Level Formats &amp; Scaling Mathematics:</strong> How low-precision floating-point (<code>FP8</code>, <code>FP4</code>, <code>NF4</code>, <code>MXFP4</code>/<code>MXFP8</code>) and integer (<code>INT8</code>, <code>INT4</code>) formats trade dynamic range for mantissa precision, and how scaling granularities govern metadata overhead and GEMM inner-loop fusion.</li><li><strong>Outliers &amp; Post-Training Calibration:</strong> Why models above ~6.7B parameters exhibit extreme channel-wise activation outliers, and how <code>SmoothQuant</code>, <code>AWQ</code>, and <code>GPTQ</code> solve this mathematically via scale migration, salience protection, and second-order Hessian error compensation.</li><li><strong>Silicon Execution Physics (<code>W4A16</code> vs. <code>W8A8</code>):</strong> Why weight-only register dequantization (<code>Marlin</code>) dominates small-batch decode while native 8-bit Tensor Core execution (<code>FP8</code>/<code>INT8</code>) dominates prefill and large batches—including an exact Roofline crossover derivation.</li><li><strong>Structured Sparsity &amp; Pruning:</strong> How NVIDIA <code>2:4</code> Sparse Tensor Cores store compressed nonzero blocks with 2-bit metadata indices, how <code>Wanda</code> and <code>SparseGPT</code> prune without retraining, and why sparsity interacts non-trivially with low-bit quantization on the Roofline.</li><li><strong>Scientific Quality Evaluation:</strong> Why sliding-window perplexity is necessary but insufficient, how logit KL divergence exposes distribution shifts invisible to <code>argmax</code>, and how <code>lm-evaluation-harness</code>, tool-calling, and Needle-in-a-Haystack tests prevent silent catastrophic degradation.</li></ol>
+<hr />
+<h2>Topic Index</h2>
+<table><thead><tr><th>#</th><th>Topic</th><th>Core Concepts</th></tr></thead><tbody><tr><td><strong>01</strong></td><td><a href="./01-numerical-representation.html"><strong>Numerical Representation</strong></a></td><td>FP8 (E4M3/E5M2), FP4 (E2M1), NF4, OCP MXFP4/MXFP8 (E8M0), Symmetric/Asymmetric INT8/INT4, Scaling Granularities</td></tr><tr><td><strong>02</strong></td><td><a href="./02-outliers-and-calibration.html"><strong>Outliers &amp; Calibration</strong></a></td><td>Emergent Activation Outliers (&gt;6.7B), SmoothQuant Scale Migration, AWQ Salience Scaling, GPTQ Inverse Hessian Compensation</td></tr><tr><td><strong>03</strong></td><td><a href="./03-hardware-execution-w4a16-vs-w8a8.html"><strong>Hardware Execution</strong></a></td><td>W4A16 On-the-Fly Register Dequantization (Marlin) vs. W8A8 Native Tensor Core MMA, Roofline Crossover Batch Size $B^*$</td></tr><tr><td><strong>04</strong></td><td><a href="./04-sparsity-and-pruning.html"><strong>Sparsity &amp; Pruning</strong></a></td><td>NVIDIA 2:4 Structured Sparsity, 2-bit Metadata Overhead, Wanda &amp; SparseGPT, Combining 2:4 with INT4/FP8</td></tr><tr><td><strong>05</strong></td><td><a href="./05-scientific-quality-evaluation.html"><strong>Scientific Quality Evaluation</strong></a></td><td>Sliding-Window Perplexity (WikiText-2/C4), Logit KL Divergence, <code>lm-evaluation-harness</code> (MMLU/GSM8K/HumanEval/IFEval), Hidden Failure Modes</td></tr></tbody></table>
+<hr />
+<h2>Stage Architecture Map</h2>
+<div class="mermaid">
+flowchart LR
+    A[&quot;01 Numerical Formats (FP8, FP4, NF4, MXFP4, INT4/8)&quot;] --&gt; B[&quot;02 Calibration &amp; Outliers (SmoothQuant, AWQ, GPTQ)&quot;]
+    B --&gt; C[&quot;03 Hardware Execution (W4A16 Marlin vs W8A8 MMA)&quot;]
+    B --&gt; D[&quot;04 Sparsity &amp; Pruning (2:4 Sparse TC, Wanda, SparseGPT)&quot;]
+    C --&gt; E[&quot;05 Scientific Evaluation (PPL, KL-Div, Harness, NIAH)&quot;]
+    D --&gt; E
+</div>
+<hr />
+<h2>Navigation</h2>
+<ul><li><strong>Up:</strong> <a href="../../README.html">Documentation Index</a> | <a href="../../syllabus.html">Complete Syllabus</a></li><li><strong>Previous Stage:</strong> <a href="../stage-05/README.html">← Stage 5: KV Cache &amp; Memory Hierarchies</a></li><li><strong>Start Reading:</strong> <a href="./01-numerical-representation.html">01 — Numerical Representation</a></li><li><strong>Next Stage:</strong> <a href="../../phase-3/stage-07/README.html">Stage 7: Speculative Decoding &amp; Advanced Parallelism →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

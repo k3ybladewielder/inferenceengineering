@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Distributed MoE Systems Engineering — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>04 — Distributed MoE Systems Engineering</h1>
+<blockquote><strong>Navigation:</strong> <a href="./03-kv-state-transport.html">Prev: 03 — KV State Transport</a> | <a href="./README.html">Stage 9 Index</a> | <strong>Next:</strong> <a href="./05-cluster-sizing-and-pd-ratio.html">05 — Cluster Sizing &amp; P/D Ratio</a></blockquote>
+<p>Modern frontier AI models save compute by activating only a small fraction of their neural network weights for each word they process, spreading specialized sub-networks across dozens of GPUs. This document explains how GPUs route tokens across the network to those sub-networks without stalling on slow CPUs, uneven traffic spikes, or idle compute cores.</p>
+<hr />
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every model architecture detail, GPU kernel technique, and networking primitive used in this document is defined below in dependency order:</p>
+<h3>1. Mixture-of-Experts (MoE) &amp; Parallelism</h3>
+<ul><li><strong>Mixture-of-Experts (MoE), Routed Experts ($E$), &amp; Top-$K$ Gating:</strong> Instead of one giant feed-forward network (FFN) per layer, an MoE layer has $E$ smaller <strong>routed experts</strong> (e.g., 256). A small <strong>gating network</strong> (<code>Softmax(W_g x_i)</code>) scores each token $x_i$ and activates only the top-$k$ experts (e.g., $k=8$), keeping per-token math (<strong>FLOPs</strong>) low despite huge total parameter counts.</li><li><strong>SwiGLU FFN (<code>Gate + Up</code> $\to$ <code>SiLU</code> $\to$ <code>Down</code>) &amp; Residual Connection:</strong> Each expert is a neural-network block that applies <code>Gate</code> and <code>Up</code> linear projections, a <code>SiLU</code> activation, and a <code>Down</code> projection. A <strong>residual connection</strong> adds the layer's original input directly to its output.</li><li><strong>Data Parallelism (DP), Tensor Parallelism (TP), &amp; Expert Parallelism (EP, $N_{\text{EP}}$):</strong> <strong>DP</strong> runs independent attention batches on different GPUs; <strong>TP</strong> splits matrices across GPUs; <strong>EP</strong> shards the $E$ experts across $N_{\text{EP}}$ GPUs ($E / N_{\text{EP}}$ experts per GPU) because 256+ experts exceed a single server's <strong>HBM</strong> (High Bandwidth Memory).</li><li><strong>FP8, BF16, FP32, &amp; Scale Factors:</strong> <strong>FP8</strong> (1 byte/number) halves token size compared to <strong>BF16</strong> (2 bytes/number) using small per-block <strong>scale factors</strong>; final weighted sums often use <strong>FP32</strong> (4 bytes) or BF16 for numerical accuracy.</li></ul>
+<h3>2. All-to-All Communication &amp; DeepEP Kernels</h3>
+<ul><li><strong><code>All-to-All</code> Dispatch &amp; Combine:</strong> Because a token's top-$k$ experts may live on any GPU, <strong>Dispatch</strong> sends each token over the network to the GPUs hosting its chosen experts, and <strong>Combine</strong> returns the expert outputs to the originating GPU for weighted summation.</li><li><strong>Why <code>ncclAlltoAll</code> / <code>ncclAlltoAllv</code> Stalls:</strong> NVIDIA's standard collective library (<strong>NCCL</strong>) provides <code>ncclAlltoAllv</code> for variable-size exchanges, but it requires the host CPU to know exact peer token counts in advance—forcing an extra <code>AllGather</code> + GPU-to-CPU <code>cudaMemcpy</code> synchronization stall before communication can start.</li><li><strong>DeepEP, Node-Limited Routing, NVLink, &amp; RDMA:</strong> <strong>DeepEP</strong> (DeepSeek Expert Parallelism) replaces NCCL with two GPU-native kernels. In Prefill, it exploits <strong>node-limited routing</strong> (capping each token to at most $M$ server nodes) to send <strong>at most 1 copy</strong> per target node over inter-node <strong>RDMA</strong> (direct NIC-to-memory network transfers), then broadcasts locally inside the node over ultra-fast <strong>NVLink</strong>.</li><li><strong>IBGDA (InfiniBand GPUDirect Async), NVSHMEM, <code>RDMA Put</code>, WQE, Doorbell, &amp; PCIe MMIO:</strong> In low-latency Decode, DeepEP uses <strong>IBGDA</strong> via <strong>NVSHMEM</strong>: GPU <strong>SMs</strong> (Streaming Multiprocessors) write RDMA work descriptors (<strong>WQEs</strong>) and ring the NIC's <strong>Doorbell</strong> directly via <strong>PCIe MMIO</strong> (Memory-Mapped I/O), bypassing the host CPU completely to write tokens directly into remote GPU memory (<code>RDMA Put</code>).</li></ul>
+<h3>3. Load Skew, Capacity Factor, &amp; Dropless Kernels</h3>
+<ul><li><strong>Auxiliary Load-Balancing Loss, Zipfian Skew, &amp; Straggler:</strong> Training uses an <em>auxiliary load-balancing loss</em> to encourage even expert usage, but real inference traffic exhibits <strong>Zipfian skew</strong> (a few "hot" experts receive most tokens—e.g., code or JSON boilerplate). Because <code>All-to-All Combine</code> is a synchronous barrier, all GPUs wait on the slowest <strong>straggler</strong> GPU.</li><li><strong>Capacity Factor ($CF$), Token Dropping, &amp; Padding Waste:</strong> Early MoE systems capped each expert's buffer at $CF \times \text{average load}$. Small $CF$ silently <strong>drops</strong> excess tokens (corrupting inference outputs); large $CF$ <strong>pads</strong> tensors with zeros (wasting HBM, network bandwidth, and FLOPs).</li><li><strong>Dropless MoE, MegaBlocks, <code>cub::DeviceScan::ExclusiveSum</code>, &amp; Grouped GEMM:</strong> <strong>Dropless MoE</strong> (e.g., <em>MegaBlocks</em>) avoids dropping and padding. A fast GPU prefix sum (<code>ExclusiveSum</code>) computes contiguous offsets to pack tokens by local expert ID (<code>gather</code>/<code>scatter</code>), and a single persistent <strong>Grouped GEMM</strong> kernel (in <strong>CUTLASS</strong> or <strong>Triton</strong>) executes variable-height matrix multiplications <code>(M_e, N, K)</code> across SMs, rounding <code>M_e</code> only up to the <strong>Tensor Core</strong> tile multiple.</li></ul>
+<h3>4. Expert Replication &amp; Compute/Communication Overlap</h3>
+<ul><li><strong>EPLB (Expert Parallelism Load Balancer), Logical Experts ($E$) vs. Physical Slots ($S &gt; E$), EMA, &amp; LPT Bin Packing:</strong> <strong>EPLB</strong> eliminates stragglers without dropping tokens by provisioning extra <strong>physical expert slots</strong> ($S &gt; E$), tracking hot experts via an <strong>EMA (Exponential Moving Average)</strong> of token counts, replicating hot experts across GPUs, and balancing slots via <strong>LPT (Longest-Processing-Time-First)</strong> bin packing.</li><li><strong>MFU &amp; Dual-Microbatch Ping-Pong (Two-Batch Overlap / TBO):</strong> <strong>MFU (Model FLOPs Utilization)</strong> drops when Tensor Cores sit idle during <code>All-to-All</code>. <strong>TBO</strong> splits a batch into Micro-Batch A and B across <strong><code>ComputeStream</code></strong> and <strong><code>CommStream</code></strong> so one micro-batch computes Attention/GEMM while the other transfers over the network.</li><li><strong>CUDA Green Contexts, <code>sm_count</code>, <code>CUDA_DEVICE_MAX_CONNECTIONS</code>, &amp; <code>cudaStreamWaitEvent</code>:</strong> <strong>CUDA Green Contexts</strong> (or explicit <code>sm_count</code> grid limits) reserve dedicated SMs for <code>CommStream</code> so GEMM does not starve communication. Setting <code>CUDA_DEVICE_MAX_CONNECTIONS &gt;= 8</code> prevents CUDA from serializing <code>ComputeStream</code> and <code>CommStream</code> onto one hardware queue, while <code>cudaStreamWaitEvent</code> synchronizes them on the GPU.</li></ul>
+<hr />
+<h2>1. Expert Parallelism &amp; All-to-All Mechanics</h2>
+<p>Frontier Mixture-of-Experts (MoE) architectures—such as DeepSeek-V3 (671B total parameters, 37B active, 256 routed experts, top-$k = 8$), Qwen3-235B-A22B, and Mixtral-8x22B—decouple model capacity (total parameter count) from per-token FLOPs. However, running 671B parameters in FP8 (~671 GB of weights alone, before KV Cache and activations) exceeds the HBM of a single 8x H100 server (640 GB total), requiring multi-node deployment.</p>
+<p>While Attention can use Data Parallelism (DP) or Tensor Parallelism (TP), replicating 256 experts on every node wastes massive HBM and forces skinny memory-bound GEMVs during Decode. <strong>Expert Parallelism (EP)</strong> shards the $E$ routed experts across $N_{\text{EP}}$ GPUs ($E / N_{\text{EP}}$ experts per GPU). Unlike a dense PyTorch MLP where every token in <code>x</code> (<code>[T_local, H]</code>) multiplies against the same local weights, EP transforms the FFN block into a <strong>dynamic, data-dependent <code>All-to-All</code> distributed routing problem</strong>: each token must travel over the network to the specific GPU holding its chosen experts, run the FFN there, and return.</p>
+<p>In an MoE layer with $E$ routed experts distributed across $N_{\text{EP}}$ GPUs (typically $N_{\text{EP}} = 16, 32, 64,$ or up to $320$ in large-scale deployments), each GPU processes a local batch of $T_{\text{local}}$ tokens from its Attention/DP group.</p>
+<h3>The 4-Stage Distributed MoE Execution Cycle</h3>
+<ol><li><strong>Gating / Top-$K$ Routing:</strong></li></ol>
+<p>Each GPU computes gating logits $s_i = \text{Softmax}(W_g x_i)$ and selects the top-$k$ expert IDs $\{e_{i,1}, \dots, e_{i,k}\}$ and weights $\{g_{i,1}, \dots, g_{i,k}\}$ for every local token $x_i \in \mathbb{R}^H$.</p>
+<ol><li><strong><code>All-to-All</code> Dispatch:</strong></li></ol>
+<p>Each GPU scatters its $T_{\text{local}}$ tokens to the remote GPUs hosting the selected experts.</p>
+<ul><li><strong>Traffic Volume:</strong> Without deduplication, each token of size $H \cdot b_{\text{dtype}}$ bytes is sent up to $k$ times—yielding $T_{\text{local}} \cdot k \cdot H \cdot b_{\text{dtype}}$ bytes transmitted per GPU per layer. (FP8 quantization of hidden states <em>before</em> Dispatch cuts this wire volume by <strong>50%</strong> relative to BF16: e.g., $H=7168 \implies 7\text{ KB/token}$ in FP8 + ~128 B scale factors).</li></ul>
+<ol><li><strong>Local Grouped GEMM (Expert FFN):</strong></li></ol>
+<p>Each GPU executes SwiGLU FFN (<code>Gate + Up</code> $\to$ SiLU $\to$ <code>Down</code>) across all tokens received for each of its $E / N_{\text{EP}}$ local experts.</p>
+<ol><li><strong><code>All-to-All</code> Combine:</strong></li></ol>
+<p>Each GPU sends the computed expert output vectors back to the originating GPU, which performs the weighted reduction: $$y_i = \sum_{j=1}^{k} g_{i,j} \cdot \text{Expert}_{e_{i,j}}(x_i)$$</p>
+<h3>Why Standard <code>ncclAlltoAll</code> Fails &amp; How DeepEP-Style Kernels Solve It</h3>
+<p>Using generic <code>ncclAlltoAll</code> / <code>ncclAlltoAllv</code> (the backend behind <code>torch.distributed.all_to_all</code>) for MoE inference introduces crippling bottlenecks:</p>
+<ul><li><strong>Metadata Synchronization Stall:</strong> In MoE, the number of tokens routed to each peer GPU varies dynamically every step. <code>ncclAlltoAllv</code> requires the host CPU to know exact <code>sendcounts</code>/<code>recvcounts</code> up front—forcing an extra <code>AllGather</code> + GPU-to-CPU <code>cudaMemcpy</code> synchronization stall (equivalent to calling <code>.cpu()</code> in PyTorch on every layer) before <code>AlltoAll</code> can even launch!</li><li><strong>Lack of Node-Level Deduplication:</strong> If 3 of a token's top-8 experts live on Node 4, naive token-level <code>AlltoAll</code> sends 3 identical copies of that token across the slow InfiniBand fabric to Node 4.</li><li><strong>Host Launch &amp; Ring Latency:</strong> NCCL kernel launch + host proxy threads add ~15–30 µs per collective, intolerable during Decode (where $60\text{ layers} \times 2\text{ collectives} = 120$ barriers would burn 3.6+ ms just on launch jitter).</li></ul>
+<p><strong>DeepEP (DeepSeek Expert Parallelism)</strong> replaces NCCL with two purpose-built GPU-native communication kernels:</p>
+<ol><li><strong>High-Throughput Kernel (Prefill &amp; Large-Batch):</strong></li></ol>
+<ul><li><strong>Hierarchical Two-Level Routing (NVLink + RDMA):</strong> Instead of sending $k$ copies over InfiniBand, a GPU sends <strong>at most 1 copy</strong> of token $x_i$ over RDMA to each distinct target <strong>node</strong> (DeepSeek-V3 enforces <em>node-limited routing</em>, capping each token to at most $M = 4$ nodes out of 8+ nodes!). Once the single copy arrives at the target node's receiving GPU, <strong>NVLink (450–900 GB/s)</strong> broadcasts it locally to all peer GPUs on that node hosting the other selected experts. This reduces inter-node RDMA bandwidth by <strong>$2\times\text{–}4\times$</strong>.</li><li><strong>Zero Host Sync:</strong> Token counts are exchanged via asymmetric RDMA atomics directly in GPU memory without CPU involvement.</li></ul>
+<ol><li><strong>Low-Latency Kernel (Decode, Small Batch):</strong></li></ol>
+<ul><li>Uses <strong>IBGDA (InfiniBand GPUDirect Async)</strong> via NVSHMEM: GPU SMs construct RDMA WQEs and ring ConnectX NIC doorbells <strong>directly from CUDA threads</strong> via PCIe MMIO, completely bypassing the host CPU!</li><li>Writes FP8-quantized tokens directly into pre-allocated asymmetric per-expert receive slots on remote GPUs (<code>RDMA Put</code> + atomic counter increment), eliminating intermediate staging copies and achieving <strong>~150–200 µs</strong> end-to-end <code>All-to-All</code> latency across 32–64 GPUs.</li><li><strong>Combine Quantization / Precision:</strong> Combine returns BF16 (or FP32-accumulated) vectors to preserve numerical accuracy during the final weighted sum.</li></ul>
+<hr />
+<h2>2. Expert Load Imbalance &amp; Straggler Physics</h2>
+<p>Because <code>All-to-All Combine</code> is a <strong>synchronous barrier</strong>, every GPU in the EP group must wait until the slowest GPU finishes its local Expert GEMMs:</p>
+<p>$$T_{\text{MoE\_step}} = T_{\text{dispatch}} + \max_{r \in \{0 \dots N_{\text{EP}}-1\}} T_{\text{GEMM}}(r) + T_{\text{combine}}$$</p>
+<p>In theory, auxiliary load-balancing loss during training encourages uniform routing ($\bar{n} = \frac{k \cdot T}{E}$ tokens per expert). In <strong>real inference traffic</strong>, routing exhibits severe <strong>heavy-tailed Zipfian skew</strong>:</p>
+<ul><li><strong>Domain &amp; Token Clustering:</strong> Code repositories, JSON schemas, multilingual prompts, or repetitive boilerplate trigger specific specialized experts repeatedly. A single batch of 256 requests might send 40% of tokens to just 10% of experts.</li><li><strong>Straggler Amplification:</strong></li><li>In <strong>Prefill</strong> ($T_{\text{global}} = 32,768$, $E = 256$, $k=8 \implies$ mean $1,024$ tokens/expert): If a "hot" GPU receives $4\times$ average load ($4,096$ tokens on its local experts while peers receive $600$), those $N_{\text{EP}}-1$ peer GPUs sit <strong>75% idle</strong> waiting at the Combine barrier.</li><li>In <strong>Decode</strong> ($B = 64$ per GPU): A GPU holding cold experts may receive $0\text{–}2$ tokens (purely memory-bandwidth-bound on weight reads, loading only 1–2 experts from HBM), while a GPU holding multiple hot experts receives tokens hitting <strong>all</strong> its local experts, forcing full HBM reads of every local expert matrix and inflating ITL by $2\times\text{–}3\times$.</li></ul>
+<hr />
+<h2>3. Capacity Factor: Token Dropping vs. Dropless Kernels (MegaBlocks)</h2>
+<p>Historically, distributed MoE training (GShard, Switch Transformer) bounded straggler variance using a static <strong>Capacity Factor ($CF$)</strong>:</p>
+<p>$$\text{Capacity}_{\text{expert}} = \left\lceil CF \cdot \frac{k \cdot T_{\text{global}}}{E} \right\rceil$$</p>
+<h3>Why Fixed Capacity Factor Fails in Production Inference</h3>
+<ul><li><strong>Token Dropping ($CF = 1.0\text{–}1.25$):</strong> Any tokens routed to expert $e$ beyond $\text{Capacity}_{\text{expert}}$ are silently <strong>dropped</strong> (their expert output is zeroed, passing only the residual connection). While this caps max GEMM time and allows static fixed-shape tensors, dropping tokens during inference causes <strong>non-deterministic accuracy degradation</strong> (a request's output changes depending on what other tenants' prompts happen to share the batch!). In reasoning and code generation, dropping even 2% of tokens can corrupt syntax or math derivations.</li><li><strong>Padding Waste ($CF \ge 2.0$):</strong> Setting $CF$ high enough to avoid drops forces every expert tensor to be padded with zeros up to $\text{Capacity}_{\text{expert}}$, wasting $2\times$ HBM capacity, $2\times$ PCIe/IB transfer volume, and $2\times$ Tensor Core FLOPs multiplying zeros.</li></ul>
+<h3>Dropless MoE Kernels (MegaBlocks &amp; Grouped GEMM)</h3>
+<p>In naive PyTorch, executing variable-sized expert batches either requires padding every expert to a fixed 3D tensor <code>[E_local, Capacity, H]</code> (wasting FLOPs and HBM) or running a Python <code>for e in range(E_local)</code> loop of small <code>torch.matmul</code> calls (incurring heavy kernel-launch overhead). Production inference engines eliminate both problems using <strong>Dropless MoE execution</strong>:</p>
+<ol><li><strong>Prefix-Sum Permutation (<code>gather</code> / <code>scatter</code>):</strong></li></ol>
+<p>Given dynamic per-expert token counts $[c_0, c_1, \dots, c_{E_{\text{local}}-1}]$, a fast GPU <code>cub::DeviceScan::ExclusiveSum</code> computes exact contiguous start offsets <code>offsets[e]</code>. Tokens are permuted in HBM into a dense, <strong>zero-padding</strong> packed buffer sorted by local expert ID.</p>
+<ol><li><strong>Variable-Length Grouped GEMM (MegaBlocks / CUTLASS <code>GroupedGemm</code> / Triton):</strong></li></ol>
+<p>Instead of launching $E_{\text{local}}$ separate small GEMM kernels (which incurs huge launch overhead) or padding to uniform shapes, a <strong>single persistent Grouped GEMM kernel</strong> schedules variable numbers of thread-block tiles <code>(M_e, N, K)</code> across the GPU's SMs—where <code>M_e = c_e</code> is the exact token count of expert $e$ rounded up only to the Tensor Core tile multiple (e.g., 16 or 64)!</p>
+<ul><li><strong>Zero tokens dropped</strong> (exact mathematical equivalence to unbatched inference).</li><li><strong>Zero wasted inter-node communication</strong> (only actual routed tokens traverse the fabric).</li><li><strong>Trade-off:</strong> Output buffers must be sized for worst-case local accumulation (or dynamically bound by total local batch $\sum c_e \le k \cdot T_{\text{global}}$), and extreme load skew still creates stragglers—which must be solved via <strong>Expert Replication</strong>.</li></ul>
+<hr />
+<h2>4. Redundant Replication of Hot Experts (EPLB)</h2>
+<p>To eliminate stragglers <em>without</em> dropping tokens, systems like DeepSeek-V3 deploy <strong>EPLB (Expert Parallelism Load Balancer)</strong>—decoupling <strong>logical experts</strong> ($E$) from <strong>physical expert slots</strong> ($S &gt; E$), much like replicating a hot shard across multiple servers in a distributed database:</p>
+<h3>How EPLB Works</h3>
+<ol><li><strong>Over-Provisioned Physical Slots:</strong></li></ol>
+<p>Suppose a model has $E = 256$ logical experts distributed across $N_{\text{EP}} = 64$ GPUs. Instead of placing strictly $256 / 64 = 4$ experts per GPU, we allocate <strong>$S = 320$ physical slots</strong> (5 slots per GPU = 25% redundant capacity).</p>
+<ol><li><strong>Workload Telemetry (EMA Load Tracking):</strong></li></ol>
+<p>The serving engine tracks an Exponential Moving Average (EMA) of token counts $w_e$ routed to each logical expert $e \in [0, 255]$ over a sliding window (e.g., every 100–1,000 steps or minutes).</p>
+<ol><li><strong>Redundant Replica Allocation:</strong></li></ol>
+<p>Hot experts receive multiple physical replicas proportional to their load. For example, if Expert <code>e=17</code> receives $4\times$ average traffic, EPLB allocates <strong>4 physical replicas</strong> of <code>e=17</code> across 4 different GPUs/nodes, reducing per-replica load to $1\times$.</p>
+<ol><li><strong>Hierarchical Bin-Packing (Node-Level $\to$ GPU-Level):</strong></li></ol>
+<p>EPLB solves a two-stage balanced partitioning problem:</p>
+<ul><li><em>Stage 1 (Inter-Node):</em> Packs groups of logical experts onto nodes so total node traffic is balanced and co-activated experts stay co-located to exploit node-limited routing.</li><li><em>Stage 2 (Intra-Node):</em> Replicates hottest experts within/across nodes and assigns physical slots to individual GPUs using greedy Longest-Processing-Time-First (LPT) bin packing so every GPU has nearly identical expected token count $\sum_{s \in \text{GPU}_r} \mathbb{E}[c_s]$.</li></ul>
+<ol><li><strong>Replica Selection During Dispatch:</strong></li></ol>
+<p>When a token routes to logical expert <code>e=17</code>, the Dispatch kernel deterministically (by source GPU rank affinity—preferring an intra-node replica if one exists!—or round-robin/hash modulo <code>num_replicas</code>) picks one of the physical replicas, balancing both <strong>compute load</strong> and <strong>inter-node RDMA traffic</strong>.</p>
+<div class="mermaid">
+flowchart TD
+    Tokens[&quot;Incoming Token Batch (Local GPU)&quot;] --&gt; Gate[&quot;Router / Top-K Gate (Selects Logical Experts)&quot;]
+    Gate --&gt; EPLBMap[&quot;EPLB Replica Selector (Affinity / Round-Robin over Physical Slots)&quot;]
+    
+    subgraph Telemetry[&quot;EPLB Control Loop (Async EMA)&quot;]
+        Stats[&quot;Per-Expert Token Counters&quot;] --&gt; Planner[&quot;Hierarchical Greedy Packer + Replica Placer&quot;]
+        Planner -.-&gt;|&quot;Periodic Weight Sync / Slot Remap&quot;| EPLBMap
+    end
+
+    EPLBMap --&gt;|&quot;Logical e=17 (Hot) split across 4 Replicas&quot;| Dispatch[&quot;DeepEP All-to-All Dispatch (NVLink + IBGDA RDMA)&quot;]
+
+    subgraph EPCluster[&quot;EP Cluster (Physical Expert Slots S &gt; E)&quot;]
+        subgraph GPU0[&quot;GPU 0&quot;]
+            S0[&quot;Slot 0: Expert 17 (Replica A)&quot;]
+            S1[&quot;Slot 1: Expert 42&quot;]
+        end
+        subgraph GPU1[&quot;GPU 1&quot;]
+            S2[&quot;Slot 2: Expert 17 (Replica B)&quot;]
+            S3[&quot;Slot 3: Expert 99&quot;]
+        end
+        subgraph GPUN[&quot;GPU N&quot;]
+            S4[&quot;Slot 4: Expert 17 (Replica C)&quot;]
+            S5[&quot;Slot 5: Expert 201&quot;]
+        end
+    end
+
+    Dispatch --&gt; GPU0
+    Dispatch --&gt; GPU1
+    Dispatch --&gt; GPUN
+
+    GPU0 --&gt; GEMM0[&quot;Dropless Grouped GEMM&quot;]
+    GPU1 --&gt; GEMM1[&quot;Dropless Grouped GEMM&quot;]
+    GPUN --&gt; GEMMN[&quot;Dropless Grouped GEMM&quot;]
+
+    GEMM0 --&gt; Combine[&quot;DeepEP All-to-All Combine (Weighted Sum)&quot;]
+    GEMM1 --&gt; Combine
+    GEMMN --&gt; Combine
+    Combine --&gt; Out[&quot;Layer Output Hidden States&quot;]
+</div>
+<hr />
+<h2>5. Compute / Communication Overlap: Dual-Microbatch Ping-Pong</h2>
+<p>Even with DeepEP and EPLB, <code>All-to-All Dispatch</code> and <code>All-to-All Combine</code> over an inter-node fabric take significant wall-clock time (~30–50% of an unpipelined layer step). In naive sequential execution:</p>
+<pre><code>[ Attention ] -&gt; [ AllToAll Dispatch (Tensor Cores IDLE!) ] -&gt; [ Expert GEMM ] -&gt; [ AllToAll Combine (Tensor Cores IDLE!) ]</code></pre>
+<p>During both <code>Dispatch</code> and <code>Combine</code>, <strong>100% of Tensor Cores sit idle</strong>, tanking Model FLOPs Utilization (MFU).</p>
+<h3>Dual-Microbatch Ping-Pong Pipeline (Two-Batch Overlap / TBO)</h3>
+<p>As pioneered in <strong>DeepSeek-V3</strong> (and adopted in SGLang/vLLM TBO), the incoming batch of tokens <code>[B, H]</code> is split along the batch/sequence dimension into <strong>two independent micro-batches: Micro-Batch A and Micro-Batch B (<code>[B/2, H]</code> each)</strong>, executed concurrently across two CUDA streams (<code>ComputeStream</code> and <code>CommStream</code>) so the NIC transfers one micro-batch while the Tensor Cores compute on the other:</p>
+<ol><li><strong>Stage 1 (Prefill/Decode Start):</strong> <code>ComputeStream</code> executes <strong>Attention</strong> for Micro-Batch A.</li><li><strong>Stage 2 (Ping):</strong> <code>CommStream</code> launches <strong><code>All-to-All Dispatch</code> for Micro-Batch A</strong> over NVLink/RDMA <strong>simultaneously while</strong> <code>ComputeStream</code> executes <strong>Attention for Micro-Batch B</strong>.</li><li><strong>Stage 3 (Pong):</strong> Once A's Dispatch arrives, <code>ComputeStream</code> executes <strong>Expert Grouped GEMM for Micro-Batch A</strong> <strong>simultaneously while</strong> <code>CommStream</code> launches <strong><code>All-to-All Dispatch</code> for Micro-Batch B</strong>.</li><li><strong>Stage 4 (Pipeline Steady State):</strong> <code>CommStream</code> launches <strong><code>All-to-All Combine</code> for Micro-Batch A</strong> (plus Layer $l+1$ Attention for A once combined) <strong>simultaneously while</strong> <code>ComputeStream</code> executes <strong>Expert Grouped GEMM for Micro-Batch B</strong>!</li></ol>
+<h3>Hardware Constraints for True Overlap</h3>
+<ul><li><strong>SM Partitioning (Avoiding Kernel Starvation):</strong> DeepEP communication kernels still require a small number of GPU SMs (typically 16–24 SMs out of 132 on an H100) to execute FP8 packing, NVLink copies, and RDMA doorbell ringing. If the concurrent Grouped GEMM grabs all 132 SMs, the communication kernel stalls waiting for SM slots—destroying overlap! Production engines cap GEMM SM occupancy (via <strong>CUDA Green Contexts</strong> or explicit <code>sm_count</code> grid limits in CUTLASS/Triton, e.g., reserving 20 SMs for <code>CommStream</code> and 112 SMs for <code>ComputeStream</code>).</li><li><strong>Stream Serialization Prevention (<code>CUDA_DEVICE_MAX_CONNECTIONS</code>):</strong> Setting <code>CUDA_DEVICE_MAX_CONNECTIONS=1</code> (used in training to preserve strict AllReduce order) serializes separate CUDA streams onto a single hardware work queue, <strong>breaking overlap</strong>. Disaggregated/MoE inference requires multi-connection queues (<code>&gt;= 8</code>) or explicit CUDA events (<code>cudaStreamWaitEvent</code>) between <code>ComputeStream</code> and <code>CommStream</code>.</li><li><strong>Attention-Before-MoE Weight &amp; Activation Trade-off:</strong> Splitting into two micro-batches halves the GEMM $M$-dimension per micro-batch; therefore TBO improves throughput during <strong>Prefill</strong> and <strong>large-batch Decode</strong> ($B \ge 64$), where halving $M$ still keeps Tensor Cores saturated, while at tiny batch sizes ($B \le 8$) single-batch low-latency <code>IBGDA</code> is preferred to avoid doubling GEMM weight reads from HBM!</li></ul>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Comp as &quot;ComputeStream (112 SMs: Tensor Cores)&quot;
+    participant Comm as &quot;CommStream (20 SMs: DeepEP NVLink + IBGDA)&quot;
+    participant Net as &quot;Interconnect Fabric (NVSwitch + IB RDMA)&quot;
+
+    Note over Comp,Net: Layer l Execution with Dual-Microbatch Ping-Pong
+    Comp-&gt;&gt;Comp: MicroBatch A: Attention + Gate (Layer l)
+    
+    par Overlap Slot 1: Dispatch A while Computing Attn B
+        Comp-&gt;&gt;Comp: MicroBatch B: Attention + Gate (Layer l)
+    and
+        Comp--&gt;&gt;Comm: Signal A ready for Dispatch
+        Comm-&gt;&gt;Net: MicroBatch A: AllToAll Dispatch
+    end
+
+    par Overlap Slot 2: Expert GEMM A while Dispatching B
+        Net--&gt;&gt;Comp: MicroBatch A tokens arrived
+        Comp-&gt;&gt;Comp: MicroBatch A: Dropless Grouped GEMM (Experts)
+    and
+        Comp--&gt;&gt;Comm: Signal B ready for Dispatch
+        Comm-&gt;&gt;Net: MicroBatch B: AllToAll Dispatch
+    end
+
+    par Overlap Slot 3: Combine A while Computing Expert GEMM B
+        Comp--&gt;&gt;Comm: Signal A expert outputs ready
+        Comm-&gt;&gt;Net: MicroBatch A: AllToAll Combine
+    and
+        Net--&gt;&gt;Comp: MicroBatch B tokens arrived
+        Comp-&gt;&gt;Comp: MicroBatch B: Dropless Grouped GEMM (Experts)
+    end
+
+    par Overlap Slot 4: Layer l+1 Attn A while Combining B
+        Net--&gt;&gt;Comp: MicroBatch A combined -&gt; Layer l+1 Attention
+        Comp-&gt;&gt;Comp: MicroBatch A: Attention + Gate (Layer l+1)
+    and
+        Comp--&gt;&gt;Comm: Signal B expert outputs ready
+        Comm-&gt;&gt;Net: MicroBatch B: AllToAll Combine
+    end
+</div>
+<hr />
+<blockquote><strong>Navigation:</strong> <a href="./03-kv-state-transport.html">Prev: 03 — KV State Transport</a> | <a href="./README.html">Stage 9 Index</a> | <strong>Next:</strong> <a href="./05-cluster-sizing-and-pd-ratio.html">05 — Cluster Sizing &amp; P/D Ratio</a></blockquote>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

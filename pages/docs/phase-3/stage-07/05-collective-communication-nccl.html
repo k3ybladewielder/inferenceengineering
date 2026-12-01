@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05. Collective Communication (NCCL) — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>05. Collective Communication (NCCL)</h1>
+<p><a href="./04-specialized-parallelism-ep-and-sp.html">Previous: Specialized Parallelism (EP &amp; SP)</a> | <a href="./README.html">Stage 7 Index</a> | <a href="../../syllabus.html">Complete Syllabus</a></p>
+<p>Splitting a model across multiple GPUs means those chips must constantly exchange partial results over wires and switches. This guide breaks down the physics of GPU-to-GPU communication, the exact data movement of every collective operation, and why hardware wiring dictates which parallelism strategy works in production.</p>
+<hr />
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every hardware component, networking protocol, and collective communication primitive referenced in this document is defined below in dependency order:</p>
+<ul><li><strong>Rank ($N$ Ranks), Tensor, BF16, HBM, &amp; SM:</strong> A <strong>rank</strong> is an individual GPU process in a group of $N$ participating GPUs. A <strong>tensor</strong> is a multi-dimensional array of numbers (here stored in <strong>BF16</strong>, 2 bytes per number). <strong>HBM</strong> (High-Bandwidth Memory) is the GPU's fast on-package memory; an <strong>SM</strong> (Streaming Multiprocessor) is a GPU compute core cluster.</li><li><strong>Prefill, Decode, &amp; ITL:</strong> <strong>Prefill</strong> processes the prompt in parallel (moving large megabyte-scale tensors); <strong>Decode</strong> generates one token at a time (moving tiny kilobyte-scale tensors); <strong>ITL</strong> (Inter-Token Latency) is the real-world time between consecutive generated tokens.</li><li><strong>Egress, Ingress, &amp; Unidirectional vs. Bidirectional Bandwidth:</strong> <strong>Egress</strong> is data leaving a GPU; <strong>ingress</strong> is data arriving at a GPU. <strong>Unidirectional bandwidth</strong> ($BW_{\text{link}}$, in GB/s) is the one-way transfer rate; <strong>bidirectional bandwidth</strong> is send + receive combined.</li><li><strong>Hockney $\alpha\text{--}\beta$ Performance Model ($\alpha_{\text{lat}}, k_{\text{steps}}, V_{\text{link}}$):</strong> Models communication time as $k_{\text{steps}} \cdot \alpha_{\text{lat}} + V_{\text{link}} / BW_{\text{link}}$, separating <strong>latency-bound</strong> small messages (governed by per-hop handshake latency $\alpha_{\text{lat}}$ and sequential step count $k_{\text{steps}}$) from <strong>bandwidth-bound</strong> large messages (governed by bytes transmitted $V_{\text{link}}$ divided by $BW_{\text{link}}$).</li><li><strong>NCCL &amp; Collective Primitives (<code>ReduceScatter</code>, <code>AllGather</code>, <code>AllReduce</code>, <code>AllToAll</code>, <code>Broadcast</code>):</strong> <strong>NCCL</strong> (NVIDIA Collective Communications Library) coordinates multi-GPU data exchanges:</li><li><strong><code>ReduceScatter</code></strong>: Sums tensors element-wise across all $N$ ranks and leaves each rank $r$ with only its unique $1/N$ reduced slice.</li><li><strong><code>AllGather</code></strong>: Collects unique $1/N$ slices from all ranks so every rank holds the full concatenated tensor.</li><li><strong><code>AllReduce</code></strong>: Sums tensors across all $N$ ranks and gives every rank the full sum (bandwidth-optimal Ring <code>AllReduce</code> = <code>ReduceScatter</code> + <code>AllGather</code>).</li><li><strong><code>AllToAll</code> (and <code>AllToAllv</code>)</strong>: Personalized exchange where each rank sends a distinct chunk to every other rank (<code>AllToAllv</code> supports variable chunk sizes), with zero reduction math.</li><li><strong><code>Broadcast</code></strong>: Copies a tensor from one root rank to all other $N-1$ ranks.</li><li><strong>Algorithm Bandwidth (<code>algbw</code>) vs. Bus Bandwidth (<code>busbw</code>):</strong> <strong><code>algbw</code></strong> ($S / t$) divides tensor size by elapsed time; <strong><code>busbw</code></strong> scales <code>algbw</code> by $2\frac{N-1}{N}$ (for <code>AllReduce</code>) to reflect actual link bytes moved, enabling fair comparison against raw hardware bandwidth.</li><li><strong>Full Bisection Bandwidth, Root Complex, &amp; NUMA (QPI/UPI):</strong> <strong>Full bisection bandwidth</strong> means any half of the GPUs can talk to the other half simultaneously at full link speed. A <strong>PCIe root complex</strong> connects motherboard PCIe slots to a CPU; <strong>NUMA</strong> (Non-Uniform Memory Access) over <strong>QPI/UPI</strong> refers to slower cross-socket links between two CPUs on one server board.</li><li><strong>NCCL Algorithms (Ring, Double Binary Tree, NVLS / SHARP):</strong> <strong>Ring</strong> passes chunks sequentially around a loop ($2(N-1)$ steps for <code>AllReduce</code>), optimal for large messages. <strong>Double Binary Tree</strong> uses two complementary spanning trees ($2\log_2 N$ steps), optimal for small messages and multi-node clusters. <strong>NVLS (NVLink SHARP)</strong> uses <strong>SHARP</strong> (Scalable Hierarchical Aggregation and Reduction Protocol) <strong>ALUs</strong> (Arithmetic Logic Units) inside <strong>NVSwitch ASICs</strong> (custom switch chips) to sum vectors in-flight and <strong>multicast</strong> (one-to-many simultaneous send) the result in 1 hop.</li><li><strong>Oneshot / Twoshot P2P <code>AllReduce</code> &amp; <code>cudaIpcMemHandle</code>:</strong> Custom GPU kernels (in vLLM / TRT-LLM) that bypass NCCL for tiny decode tensors by mapping peer buffers via <strong><code>cudaIpcMemHandle</code></strong> (CUDA Inter-Process Communication) so a single SM kernel reads peers directly over NVLink.</li><li><strong>NCCL Protocols (LL, LL128, Simple):</strong> <strong>LL</strong> (Low Latency) packs 4B data + 4B polling flag into 8B atomic writes (50% link efficiency, lowest latency); <strong>LL128</strong> packs 120B data + 8B flag into 128B packets (93.75% efficiency); <strong>Simple</strong> sends full chunks with a separate <strong>memory fence</strong> (ordering barrier) for ~100% efficiency on large tensors.</li><li><strong>Interconnect Fabrics (PCIe, NVLink, InfiniBand NDR, GPUDirect RDMA, RoCEv2):</strong> <strong>PCIe Gen4/Gen5 x16</strong> are standard motherboard lanes. <strong>NVLink 4.0/5.0 + NVSwitch</strong> are ultra-fast intra-node GPU fabrics (inside SXM/HGX/DGX servers, up to 72 GPUs in Blackwell NVL72). <strong>InfiniBand (IB) NDR (400 Gbps)</strong> uses <strong>GPUDirect RDMA</strong> so a <strong>NIC</strong> (Network Interface Card) reads/writes GPU HBM directly across nodes. <strong>RoCEv2 (400 GbE)</strong> is Ethernet RDMA, sensitive to <strong>ECN</strong> (Explicit Congestion Notification) and <strong>PFC</strong> (Priority Flow Control) under <code>AllToAll</code> bursts.</li><li><strong>Parallelism Strategies (TP, PP, DP, EP, SP):</strong> <strong>TP</strong> (Tensor Parallelism), <strong>PP</strong> (Pipeline Parallelism), <strong>DP</strong> (Data Parallelism), <strong>EP</strong> (Expert Parallelism), and <strong>SP</strong> (Sequence Parallelism) are the multi-GPU model-splitting patterns covered in Topics 3–4.</li></ul>
+<hr />
+<h2>1. The Physics of Distributed Collectives: Hockney Model</h2>
+<p>Every collective operation across $N$ GPUs moving a tensor of size $S$ bytes is bounded by two fundamental physical parameters (the <strong>Hockney $\alpha\text{--}\beta$ performance model</strong>): $$T_{\text{comm}}(S, N) = k_{\text{steps}}(N) \cdot \alpha_{\text{lat}} + \frac{V_{\text{link}}(S, N)}{BW_{\text{link}}}$$ where:</p>
+<ul><li><strong>$\alpha_{\text{lat}}$ (Per-hop latency):</strong> Kernel launch + synchronization + wire propagation + protocol handshake latency ($\sim 1\text{--}3\,\mu\text{s}$ over NVLink, $\sim 5\text{--}15\,\mu\text{s}$ over PCIe or RDMA InfiniBand).</li><li><strong>$BW_{\text{link}}$ (Unidirectional link bandwidth per GPU):</strong> Effective payload bandwidth per rank ($25\text{--}50\text{ GB/s}$ PCIe, $450\text{ GB/s}$ NVLink 4.0, $50\text{ GB/s}$ IB NDR).</li><li><strong>$k_{\text{steps}}(N)$:</strong> Number of sequential communication steps (governs <strong>small-message latency-bound decode</strong>, e.g., $S = 16\text{ KB}$).</li><li><strong>$V_{\text{link}}(S, N)$:</strong> Total bytes transmitted by each GPU over its egress link (governs <strong>large-message bandwidth-bound prefill / AllToAll</strong>, e.g., $S = 128\text{ MB}$).</li></ul>
+<p>Understanding the exact split between <strong>latency-bound ($S \to \text{KB}$)</strong> and <strong>bandwidth-bound ($S \to \text{MB}$)</strong> collectives explains nearly every distributed LLM serving bottleneck. Just as downloading a 1 KB JSON API response is dominated by network round-trip handshake time ($\alpha_{\text{lat}}$) while downloading a 10 GB dataset is dominated by link speed ($BW_{\text{link}}$), a tiny $16\text{ KB}$ decode <code>AllReduce</code> spends almost all its time on $k_{\text{steps}} \cdot \alpha_{\text{lat}}$, whereas a $128\text{ MB}$ prefill <code>AllReduce</code> spends almost all its time on $V_{\text{link}} / BW_{\text{link}}$. Think of sending a single-page letter versus shipping a 10-ton freight container: the letter's delivery time is dominated by fixed postal handling and routing hops ($k_{\text{steps}} \cdot \alpha_{\text{lat}}$), whereas the freight container's time is dominated by highway capacity ($V_{\text{link}} / BW_{\text{link}}$). In PyTorch <code>torch.distributed</code>, calling <code>dist.all_reduce</code> during decode moves a tiny <code>16 KB</code> tensor (a letter), whereas calling it during long-context prefill moves tens of megabytes (a freight container).</p>
+<hr />
+<h2>2. NCCL Primitives &amp; Exact Data Movement Formulas</h2>
+<p>Let $N$ be the number of participating ranks and $S$ be the tensor byte size (specifically, the size of the full input tensor on each rank for <code>AllReduce</code>/<code>ReduceScatter</code>/<code>Broadcast</code>/<code>AllToAll</code>, or the size of the full <em>reconstructed</em> output tensor for <code>AllGather</code>).</p>
+<h3>2.1 <code>ReduceScatter</code></h3>
+<ul><li><strong>Semantics:</strong> Think of <code>ReduceScatter</code> as <code>sum(tensors, dim=0)</code> followed by <code>torch.chunk(..., N)[rank]</code>. Each rank $r$ starts with a buffer of size $S$ bytes partitioned into $N$ chunks of size $S / N$. It sums element-wise across all ranks, leaving <strong>only chunk $r$</strong> of size $S / N$ (reduced) on rank $r$.</li><li><strong>Optimal Ring Data Movement:</strong></li></ul>
+<p>In a logical ring of $N$ GPUs, it takes $N - 1$ sequential ring steps; in each step, every GPU sends one chunk of size $S / N$ bytes to its right neighbor and accumulates the chunk received from its left neighbor. $$V_{\text{ReduceScatter}} = (N - 1) \cdot \frac{S}{N} = \mathbf{\frac{N - 1}{N} S \text{ bytes}}$$</p>
+<h3>2.2 <code>AllGather</code></h3>
+<ul><li><strong>Semantics:</strong> Think of <code>AllGather</code> as <code>torch.cat([shard_0, ..., shard_{N-1}])</code> replicated onto every GPU. Each rank $r$ starts with a unique shard of size $S / N$ bytes. After the collective, every rank holds the complete concatenated buffer of size $S$ bytes.</li><li><strong>Optimal Ring Data Movement:</strong></li></ul>
+<p>Takes $N - 1$ ring steps; each step forwards one chunk of size $S / N$ bytes around the ring without reduction. $$V_{\text{AllGather}} = (N - 1) \cdot \frac{S}{N} = \mathbf{\frac{N - 1}{N} S \text{ bytes}}$$</p>
+<h3>2.3 <code>AllReduce</code></h3>
+<ul><li><strong>Semantics:</strong> Each rank $r$ starts with a buffer of size $S$ bytes. After the collective, every rank holds the element-wise reduction (e.g., <code>SUM</code>) of all $N$ buffers, also of size $S$ bytes.</li><li><strong>Optimal Ring Data Movement (<code>ReduceScatter</code> + <code>AllGather</code>):</strong></li></ul>
+<p>A bandwidth-optimal Ring <code>AllReduce</code> executes <strong>1 <code>ReduceScatter</code> phase</strong> ($N-1$ steps) followed immediately by <strong>1 <code>AllGather</code> phase</strong> ($N-1$ steps), totaling $2(N - 1)$ steps: $$V_{\text{AllReduce}} = \frac{N - 1}{N} S + \frac{N - 1}{N} S = \mathbf{2 \frac{N - 1}{N} S \text{ bytes}}$$ As $N$ grows, per-GPU traffic approaches $2S$ bytes regardless of $N$—making Ring <code>AllReduce</code> <strong>bandwidth-optimal</strong>!</p>
+<ul><li><em>Bus Bandwidth (<code>busbw</code>) vs. Algorithm Bandwidth (<code>algbw</code>):</em> NCCL benchmarks report $\text{algbw} = S / t$ and $\text{busbw} = \text{algbw} \cdot 2\frac{N-1}{N}$. Only $\text{busbw}$ should be compared against raw hardware link bandwidth!</li></ul>
+<h3>2.4 <code>AllToAll</code> (and <code>AllToAllv</code>)</h3>
+<ul><li><strong>Semantics:</strong> Personalized all-to-all exchange. Each rank $r$ starts with $S$ bytes divided into $N$ distinct chunks $[X_{r,0}, \dots, X_{r,N-1}]$ of size $S/N$ each, and sends chunk $X_{r, j}$ exclusively to rank $j$.</li><li><strong>Exact Data Movement:</strong></li></ul>
+<p>Rank $r$ keeps its own local slice $X_{r,r}$ ($S/N$ bytes) in local memory and transmits the remaining $N - 1$ slices over the fabric: $$V_{\text{AllToAll}} = \mathbf{\frac{N - 1}{N} S \text{ bytes}}$$ <em>Crucial Caveat:</em> Unlike <code>AllReduce</code>, <code>AllToAll</code> performs <strong>zero in-network reduction</strong> and requires <strong>full bisection bandwidth</strong>! If $N$ GPUs share a bottlenecked switch or PCIe root complex, <code>AllToAll</code> suffers severe congestion because $N(N-1)$ flows cross the fabric simultaneously.</p>
+<h3>2.5 <code>Broadcast</code></h3>
+<ul><li><strong>Semantics:</strong> One root rank holds $S$ bytes and replicates it identically to all other $N - 1$ ranks.</li><li><strong>Data Movement &amp; Latency:</strong></li><li>Naive star/linear send from root costs $(N-1)S$ egress bytes on root (catastrophic bottleneck).</li><li><strong>Tree / Pipelined Ring Broadcast:</strong> Pipelining $K$ chunks over a ring or binary tree moves $\approx S + \frac{N-1}{K} S \to \mathbf{S \text{ bytes}}$ per link in $O(\log N)$ latency steps (tree) or $N-1$ pipeline steps (ring).</li></ul>
+<h3>2.6 Summary Table of NCCL Primitives</h3>
+<table><thead><tr><th>Primitive</th><th>Input per Rank</th><th>Output per Rank</th><th>Bytes Sent per GPU ($V_{\text{link}}$)</th><th>Sequential Steps (Ring / Tree)</th><th>Primary LLM Inference Role</th></tr></thead><tbody><tr><td><strong><code>ReduceScatter</code></strong></td><td>$S$</td><td>$S / N$</td><td>$\frac{N-1}{N} S$</td><td>$N - 1$ (Ring)</td><td>End of Row-Parallel Linear in Megatron Sequence Parallelism</td></tr><tr><td><strong><code>AllGather</code></strong></td><td>$S / N$</td><td>$S$</td><td>$\frac{N-1}{N} S$</td><td>$N - 1$ (Ring)</td><td>Start of Col-Parallel Linear in SP; MoE metadata gather</td></tr><tr><td><strong><code>AllReduce</code></strong></td><td>$S$</td><td>$S$</td><td>$2 \frac{N-1}{N} S$</td><td>$2(N-1)$ (Ring) / $2\log_2 N$ (Tree)</td><td>TP synchronization after Attention $W_O$ &amp; MLP $W_2$</td></tr><tr><td><strong><code>AllToAll</code></strong></td><td>$S$</td><td>$S$</td><td>$\frac{N-1}{N} S$ (uniform)</td><td>$N - 1$ (Direct P2P / Mesh)</td><td>MoE Expert Parallelism dispatch/combine; Ulysses SP</td></tr><tr><td><strong><code>Broadcast</code></strong></td><td>$S$ (root)</td><td>$S$ (all)</td><td>$\sim S$ (pipelined)</td><td>$O(\log_2 N)$ (Tree)</td><td>Weight distribution, control metadata, rank-0 sampling sync</td></tr></tbody></table>
+<hr />
+<h2>3. NCCL Algorithms &amp; Protocols: Ring vs. Tree vs. NVLS</h2>
+<p>NCCL dynamically selects both an <strong>Algorithm</strong> (topology schedule) and a <strong>Protocol</strong> (synchronization/buffering mode) based on tensor byte size $S$, rank count $N$, and detected NVSwitch/IB hardware.</p>
+<h3>3.1 Algorithms: Ring vs. Tree vs. NVLS (NVLink SHARP)</h3>
+<ol><li><strong>Ring Algorithm:</strong></li></ol>
+<ul><li><strong>Mechanism:</strong> $N$ GPUs arranged in a unidirectional/bidirectional ring.</li><li><strong>Latency Steps:</strong> $2(N - 1)$ for <code>AllReduce</code> (grows <strong>linearly</strong> with $N$: $14$ hops for $N=8$, $126$ hops for $N=64$!).</li><li><strong>Bandwidth:</strong> Optimal $2\frac{N-1}{N} S$ bytes per GPU.</li><li><strong>Best Regime:</strong> <strong>Large messages ($S \ge \text{several MB}$)</strong> where bandwidth dominates latency (e.g., long-context Prefill <code>AllReduce</code>).</li></ul>
+<ol><li><strong>Double Binary Tree Algorithm:</strong></li></ol>
+<ul><li><strong>Mechanism:</strong> Constructs two complementary spanning trees (so leaf nodes of Tree 1 are internal nodes of Tree 2, keeping all GPU links busy) with a <code>Reduce</code> up-pass to root followed by a <code>Broadcast</code> down-pass.</li><li><strong>Latency Steps:</strong> <strong>$2 \log_2 N$</strong> (grows <strong>logarithmically</strong> with $N$: only $6$ hops for $N=8$, $12$ hops for $N=64$!).</li><li><strong>Bandwidth:</strong> Slightly less link-balanced at small $N$ than Ring, though asymptotically $2S$.</li><li><strong>Best Regime:</strong> <strong>Small-to-medium messages ($S \le 256\text{ KB}$)</strong> and <strong>multi-node clusters</strong>, where $O(\log N)$ latency beats Ring's $O(N)$ hop count!</li></ul>
+<ol><li><strong>NVLS (NVLink SHARP — Hardware In-Switch Reduction):</strong></li></ol>
+<ul><li><strong>Availability:</strong> Hopper/Blackwell HGX/DGX nodes equipped with <strong>NVSwitch 3.0 / 4.0</strong> (which include embedded <strong>SHARP</strong> arithmetic ALUs directly inside the NVSwitch ASICs).</li><li><strong>Mechanism:</strong> Instead of GPUs passing chunks around a software ring or tree:</li></ul>
+<ol><li>Every GPU sends its $S$ bytes <strong>directly in one shot</strong> into the NVSwitch fabric (<code>Multicast</code> / <code>Reduce</code> to switch).</li><li>The <strong>NVSwitch hardware ASIC sums all $N$ vectors in flight</strong> inside the switch silicon.</li><li>The NVSwitch <strong>multicasts</strong> the exact reduced $S$-byte result back to all $N$ GPUs simultaneously!</li></ol>
+<ul><li><strong>Data Movement:</strong> Per-GPU link traffic drops from $2\frac{N-1}{N}S$ ($\approx 1.75S$ at $N=8$) down to <strong>$1\times S$ egress + $1\times S$ ingress</strong> (nearly <strong>2x higher effective algorithm bandwidth</strong> and <strong>1-hop latency</strong>!).</li><li><strong>Custom Oneshot / Twoshot AllReduce (vLLM / TRT-LLM):</strong> For tiny decode tensors ($S \le 256\text{ KB}$) even without NVLS, inference engines bypass NCCL entirely and run custom <strong>P2P Direct NVLink <code>AllReduce</code> kernels</strong> (every GPU reads all peers' buffers via <code>cudaIpcMemHandle</code> / NVLink load/store instructions in a <strong>single SM kernel</strong>, eliminating ring hop latency down to $\sim 1.5\text{--}3\,\mu\text{s}$!).</li></ul>
+<h3>3.2 NCCL Transport Protocols: LL vs. LL128 vs. Simple</h3>
+<table><thead><tr><th>NCCL Protocol</th><th>Synchronization Mechanism</th><th>Effective Link Utilization</th><th>Per-Hop Latency</th><th>Selected For</th></tr></thead><tbody><tr><td><strong>LL (Low Latency)</strong></td><td>Embeds 4-byte data + 4-byte flag together in 8-byte atomic writes (polling flag, zero memory barriers)</td><td><strong>50%</strong> (half the bits are sync flags)</td><td>Lowest ($\sim 1\,\mu\text{s}$)</td><td>Tiny decode tensors ($S \lesssim 32\text{ KB}$)</td></tr><tr><td><strong>LL128 (Low Latency 128B)</strong></td><td>Uses 128-byte NVLink/PCIe cache-line packets (120B payload + 8B flag)</td><td><strong>93.75%</strong> ($15/16$)</td><td>Very Low ($\sim 1.5\text{--}2\,\mu\text{s}$)</td><td>Small-to-medium tensors over NVLink ($32\text{ KB} \text{--} 1\text{ MB}$)</td></tr><tr><td><strong>Simple</strong></td><td>Full chunk transfer + separate memory fence / flag notification</td><td><strong>~100%</strong></td><td>Higher ($\sim 4\text{--}10\,\mu\text{s}$)</td><td>Large prefill / weight transfers ($S \ge 1\text{ MB}$)</td></tr></tbody></table>
+<hr />
+<h2>4. Interconnect Topology Impact on Per-Token ITL Latency</h2>
+<h3>4.1 Hardware Fabric Specifications</h3>
+<table><thead><tr><th>Interconnect Fabric</th><th>Scope</th><th>Unidirectional BW (per GPU)</th><th>Typical Latency ($\alpha_{\text{lat}}$)</th><th>Notes</th></tr></thead><tbody><tr><td><strong>PCIe Gen4 x16</strong></td><td>Intra-node (CPU-routed / PCIe switch)</td><td>$31.5\text{ GB/s}$ ($\sim 25\text{ GB/s}$ eff.)</td><td>$10\text{--}20\,\mu\text{s}$</td><td>Often crosses NUMA/CPU root complex if P2P disabled</td></tr><tr><td><strong>PCIe Gen5 x16</strong></td><td>Intra-node</td><td>$63.0\text{ GB/s}$ ($\sim 52\text{ GB/s}$ eff.)</td><td>$8\text{--}15\,\mu\text{s}$</td><td>High <code>AllReduce</code> hop penalty; weak for $\text{TP}=8$ decode</td></tr><tr><td><strong>NVLink 4.0 + NVSwitch (H100 SXM)</strong></td><td>Intra-node (8 GPUs all-to-all)</td><td><strong>$450\text{ GB/s}$</strong> ($900\text{ GB/s}$ bidir)</td><td><strong>$1\text{--}3\,\mu\text{s}$</strong></td><td>Non-blocking full bisection + NVLS hardware SHARP</td></tr><tr><td><strong>NVLink 5.0 + NVSwitch (B200)</strong></td><td>Intra-node (up to 72 GPUs NVL72)</td><td><strong>$900\text{ GB/s}$</strong> ($1.8\text{ TB/s}$ bidir)</td><td><strong>$1\text{--}2\,\mu\text{s}$</strong></td><td>Extends single-domain TP/EP across 72 Blackwell GPUs</td></tr><tr><td><strong>InfiniBand NDR (400 Gbps)</strong></td><td>Inter-node (GPUDirect RDMA)</td><td><strong>$50\text{ GB/s}$</strong></td><td><strong>$5\text{--}15\,\mu\text{s}$</strong> (NIC + switch hops)</td><td>Essential for multi-node PP, Ring Attn, and wide EP</td></tr><tr><td><strong>RoCEv2 (400 GbE)</strong></td><td>Inter-node (Ethernet RDMA)</td><td>$50\text{ GB/s}$</td><td>$10\text{--}30\,\mu\text{s}$</td><td>Sensitive to ECN/PFC congestion under <code>AllToAll</code> bursts</td></tr></tbody></table>
+<h3>4.2 Quantitative Calculation: Why TP Over PCIe/IB Destroys Decode ITL</h3>
+<p>Consider serving <strong>Llama-3-70B</strong> ($L = 80$ layers, $d = 8192$, BF16) at batch size $B = 1$ across $\text{TP} = 8$ GPUs:</p>
+<ul><li><strong>Payload per <code>AllReduce</code>:</strong> $S = B \cdot d \cdot 2\text{ bytes} = 1 \cdot 8192 \cdot 2 = \mathbf{16\text{ KB}}$. This is tiny—smaller than a single L1 CPU cache!</li><li><strong>Number of <code>AllReduce</code> barriers per generated token:</strong> $2 \times L = \mathbf{160}$ (one after Attention <code>O_proj</code>, one after MLP <code>Down_proj</code> in each of the 80 layers).</li><li><strong>HBM weight read time per token (compute/HBM baseline on 8x H100):</strong></li></ul>
+<p>Each GPU reads $140\text{ GB} / 8 = 17.5\text{ GB}$ at $3.35\text{ TB/s} \implies T_{\text{compute+HBM}} \approx \mathbf{5.2\text{ ms}}$. Because $S = 16\text{ KB}$ is so small, bandwidth transfer time is negligible; total communication time is dominated almost entirely by <strong>network round-trip latency</strong> ($\alpha_{\text{lat}}$) repeated 160 times per token.</p>
+<p>Now evaluate <code>AllReduce</code> overhead across three topologies (assuming 160 barriers):</p>
+<ol><li><strong>8x H100 SXM (NVLink 4.0 + Custom Oneshot/NVLS):</strong></li></ol>
+<ul><li>Per-<code>AllReduce</code> latency $\approx 3\text{--}5\,\mu\text{s}$ (at $16\text{ KB}$, bandwidth time $\frac{16\text{ KB}}{450\text{ GB/s}} = 0.035\,\mu\text{s}$ is negligible—<strong>100% latency-bound!</strong>).</li><li>Total TP communication overhead per token: $160 \times 4\,\mu\text{s} \approx \mathbf{0.64\text{ ms}}$ ($\sim 11\%$ overhead).</li><li><strong>Total ITL:</strong> $5.2 + 0.64 \approx \mathbf{5.84\text{ ms}}$ ($\sim 171\text{ tokens/s}$).</li></ul>
+<ol><li><strong>8x H100 PCIe Gen5 (No NVLink, Ring over PCIe Switches/Root Complex):</strong></li></ol>
+<ul><li>Standard NCCL Ring <code>AllReduce</code> requires $2(N-1) = 14$ sequential hops! At $\sim 10\,\mu\text{s}$ per PCIe hop (or $25\,\mu\text{s}$ across NUMA QPI/UPI CPU socket hops):</li><li>Per-<code>AllReduce</code> latency $\approx 40\text{--}120\,\mu\text{s}$ (Tree reduces hops to $6$, still $\sim 35\text{--}70\,\mu\text{s}$).</li><li>Total TP communication overhead per token: $160 \times 60\,\mu\text{s} \approx \mathbf{9.6\text{ ms}}$ (up to $20\text{ ms}$ across dual-socket NUMA!).</li><li><strong>Total ITL:</strong> $5.2 + 9.6 = \mathbf{14.8\text{ ms}}$ (communication consumes <strong>65% of every token</strong>, completely erasing multi-GPU latency gains—PCIe nodes should prefer <strong>PP</strong> or <strong>TP=2/4 within same root complex</strong>!).</li></ul>
+<ol><li><strong>8 GPUs Across 2 Nodes Over InfiniBand NDR (Cross-Node TP=8):</strong></li></ol>
+<ul><li>Even with GPUDirect RDMA Tree <code>AllReduce</code>, cross-node IB switch hops + PCIe-to-NIC traversals add $\sim 25\text{--}50\,\mu\text{s}$ per <code>AllReduce</code>.</li><li>$160 \times 35\,\mu\text{s} \approx \mathbf{5.6\text{ ms}}$ pure network stall per token (doubling ITL), and worse under network jitter/tail latency.</li><li><strong>Production Rule of Thumb:</strong> Never span <strong>TP</strong> across node boundaries (unless using rack-scale NVLink domains like GB200 NVL72). Keep <strong>TP strictly inside NVLink/NVSwitch domains</strong>, and scale <strong>across nodes</strong> using <strong>Pipeline Parallelism (PP)</strong>, <strong>Data Parallelism (DP)</strong>, <strong>Ring Attention</strong>, or <strong>overlapped MoE Expert Parallelism (EP)</strong>.</li></ul>
+<hr />
+<h2>5. Collective Transformations &amp; Ring Execution Diagrams</h2>
+<h3>5.1 Comparing <code>AllReduce</code> (<code>ReduceScatter</code> + <code>AllGather</code>) and <code>AllToAll</code></h3>
+<div class="mermaid">
+flowchart TD
+    subgraph AR [&quot;AllReduce via ReduceScatter + AllGather (4 GPUs, Tensor Size S)&quot;]
+        AR_In[&quot;Initial State: Every GPU r holds full partial vector [A_r, B_r, C_r, D_r] (S bytes)&quot;]
+        AR_RS[&quot;Phase 1: ReduceScatter (Moves (N-1)/N * S bytes) -&gt; Each GPU holds 1/4th reduced sum&quot;]
+        AR_Mid[&quot;GPU 0: Sum(A) | GPU 1: Sum(B) | GPU 2: Sum(C) | GPU 3: Sum(D)&quot;]
+        AR_AG[&quot;Phase 2: AllGather (Moves (N-1)/N * S bytes) -&gt; Broadcasts each 1/4th sum to all&quot;]
+        AR_Out[&quot;Final State: Every GPU holds full [Sum(A), Sum(B), Sum(C), Sum(D)] (2*(N-1)/N * S total)&quot;]
+        AR_In --&gt; AR_RS --&gt; AR_Mid --&gt; AR_AG --&gt; AR_Out
+    end
+
+    subgraph A2A [&quot;AllToAll Personalized Exchange (4 GPUs, Tensor Size S)&quot;]
+        A2A_In[&quot;Initial State: GPU r holds chunks destined for each peer [X_r0, X_r1, X_r2, X_r3]&quot;]
+        A2A_Ex[&quot;Single Direct Exchange (Moves (N-1)/N * S bytes, Zero Reduction Math)&quot;]
+        A2A_Out[&quot;Final State: GPU j holds [X_0j, X_1j, X_2j, X_3j] (Transpose of Ranks x Chunks)&quot;]
+        A2A_In --&gt; A2A_Ex --&gt; A2A_Out
+    end
+</div>
+<h3>5.2 Ring <code>AllReduce</code> Step-by-Step Execution Across 4 GPUs</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant G0 as &quot;GPU 0&quot;
+    participant G1 as &quot;GPU 1&quot;
+    participant G2 as &quot;GPU 2&quot;
+    participant G3 as &quot;GPU 3&quot;
+
+    Note over G0,G3: Initial Buffers Partitioned into 4 Chunks [c0, c1, c2, c3] of size S/4 each
+    Note over G0,G3: Phase 1 - ReduceScatter (N - 1 = 3 Ring Steps)
+
+    par RS Step 1 (Send chunk r, Accumulate into chunk (r-1) mod 4)
+        G0-&gt;&gt;G1: Send c0(0)
+        G1-&gt;&gt;G2: Send c1(1)
+        G2-&gt;&gt;G3: Send c2(2)
+        G3-&gt;&gt;G0: Send c3(3)
+    end
+    Note over G0,G3: GPUs add received chunk into local chunk (e.g. GPU 1 now has c0(0+1))
+
+    par RS Step 2 (Forward newly accumulated chunk)
+        G0-&gt;&gt;G1: Send c3(3+0)
+        G1-&gt;&gt;G2: Send c0(0+1)
+        G2-&gt;&gt;G3: Send c1(1+2)
+        G3-&gt;&gt;G0: Send c2(2+3)
+    end
+
+    par RS Step 3 (Final accumulation completes 1 full sum per GPU)
+        G0-&gt;&gt;G1: Send c2(2+3+0)
+        G1-&gt;&gt;G2: Send c3(3+0+1)
+        G2-&gt;&gt;G3: Send c0(0+1+2)
+        G3-&gt;&gt;G0: Send c1(1+2+3)
+    end
+    Note over G0,G3: Complete Sums Owned: GPU 0 has Sum(c1), GPU 1 has Sum(c2), GPU 2 has Sum(c3), GPU 3 has Sum(c0)
+
+    Note over G0,G3: Phase 2 - AllGather (N - 1 = 3 Ring Steps, Copy Only)
+    par AG Step 1
+        G0-&gt;&gt;G1: Send Sum(c1)
+        G1-&gt;&gt;G2: Send Sum(c2)
+        G2-&gt;&gt;G3: Send Sum(c3)
+        G3-&gt;&gt;G0: Send Sum(c0)
+    end
+    par AG Step 2
+        G0-&gt;&gt;G1: Send Sum(c0)
+        G1-&gt;&gt;G2: Send Sum(c1)
+        G2-&gt;&gt;G3: Send Sum(c2)
+        G3-&gt;&gt;G0: Send Sum(c3)
+    end
+    par AG Step 3
+        G0-&gt;&gt;G1: Send Sum(c3)
+        G1-&gt;&gt;G2: Send Sum(c0)
+        G2-&gt;&gt;G3: Send Sum(c1)
+        G3-&gt;&gt;G0: Send Sum(c2)
+    end
+    Note over G0,G3: Every GPU now holds full [Sum(c0), Sum(c1), Sum(c2), Sum(c3)] | Total = 2*(3/4)*S = 1.5*S bytes/GPU
+</div>
+<hr />
+<p><a href="./04-specialized-parallelism-ep-and-sp.html">Previous: Specialized Parallelism (EP &amp; SP)</a> | <a href="./README.html">Stage 7 Index</a> | <a href="../../syllabus.html">Complete Syllabus</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

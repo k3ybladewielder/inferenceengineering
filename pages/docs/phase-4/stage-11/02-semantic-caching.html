@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — Semantic Caching — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>02 — Semantic Caching</h1>
+<p><a href="./01-dynamic-routing-and-model-cascading.html">← Previous: 01 — Dynamic Routing &amp; Model Cascading</a> | <a href="./README.html">Stage 11 Overview</a> | <a href="./03-session-aware-and-prefix-routing.html">Next: 03 — Session-Aware &amp; Prefix Routing →</a></p>
+<hr />
+<p>Exact-match web caches rarely hit on natural-language prompts because users phrase the same question in slightly different ways. This document explains how AI gateways use dense vector embeddings, in-memory similarity indexes, strict verification guardrails, and tenant-scoped invalidation to serve repeated intents in milliseconds with zero GPU compute.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<ul><li><strong>Exact Byte Caching &amp; <code>SHA-256</code>:</strong> Traditional caching that keys responses on an exact cryptographic hash (<code>SHA-256</code>) of the raw input string, missing paraphrased requests.</li><li><strong>Dense Vector Embedding &amp; Semantic Caching:</strong> An <strong>embedding</strong> maps text into a fixed-length numerical vector in $\mathbb{R}^d$ representing its meaning. <strong>Semantic Caching</strong> indexes these vectors so paraphrased prompts can match previously answered requests without running GPU prefill or decode.</li><li><strong>TTFT &amp; E2E Latency:</strong> <strong>TTFT (Time to First Token)</strong> is the delay until the first output token arrives; <strong>E2E (End-to-End) Latency</strong> is the total time until the response finishes.</li><li><strong>ANN (Approximate Nearest Neighbor):</strong> Search algorithms that find the closest vectors in a dataset in sublinear time with minimal accuracy loss, avoiding an exhaustive $O(N)$ scan.</li><li><strong>RAG (Retrieval-Augmented Generation) &amp; PII:</strong> <strong>RAG</strong> injects retrieved external documents into a prompt at query time. <strong>PII (Personally Identifiable Information)</strong> is sensitive user or tenant data that must never leak across organizational boundaries.</li><li><strong>Bi-Encoder vs. Cross-Encoder (and NLI):</strong> A <strong>bi-encoder</strong> embeds a single prompt independently into a vector so cached entries can be pre-indexed. A <strong>cross-encoder</strong> processes a <code>(query, candidate)</code> pair together through full attention—ideal for borderline <strong>NLI (Natural Language Inference)</strong> entailment verification, but $O(N)$ and too slow for primary search.</li><li><strong>Matryoshka Representation Learning (MRL):</strong> A training method that packs the most informative features into the leading dimensions of an embedding so vectors can be truncated (e.g., $d=768 \to 256$) to save RAM and compute.</li><li><strong>ONNX Runtime, TensorRT, INT8 Quantization, &amp; AVX-512 VNNI:</strong> <strong>ONNX Runtime</strong> executes models exported to the open ONNX format, often using <strong>INT8 static quantization</strong> (8-bit integers) accelerated on CPUs by <strong>AVX-512 VNNI</strong> vector instructions. <strong>TensorRT</strong> compiles and runs quantized models on GPU <strong>Tensor Cores</strong>. <strong>Sequence unpadding</strong> and <strong>micro-batching</strong> avoid wasted compute on padding tokens and amortize weight loads across concurrent requests.</li><li><strong>L2 Normalization, Cosine Similarity, SIMD, &amp; FMA:</strong> <strong>L2 normalization</strong> scales a vector by its Euclidean length ($\|u\|_2$) to unit length $1$. <strong>Cosine similarity</strong> measures the angle between two vectors; on unit-length vectors, it reduces to a dot product executed via <strong>SIMD</strong> (Single Instruction, Multiple Data) <strong>FMA</strong> (Fused Multiply-Add) CPU instructions.</li><li><strong>HNSW (Hierarchical Navigable Small World) &amp; SQ8:</strong> <strong>HNSW</strong> is an in-memory multi-layer proximity graph (like a skip list) enabling $O(\log N)$ ANN search, controlled by <code>M</code> (edges per node), <code>efConstruction</code> (build beam width), and <code>efSearch</code> (query beam width). <strong>SQ8 (Scalar Quantization)</strong> compresses <code>float32</code> coordinates (4 bytes) to <code>int8</code> (1 byte) for $4\times$ RAM savings. <strong>Filtered HNSW</strong> avoids dead-end graph traversals or empty top-$k$ results when combining vector search with tenant filters.</li><li><strong>IVF-PQ (Inverted File with Product Quantization) &amp; ADC:</strong> <strong>IVF</strong> clusters $\mathbb{R}^d$ into $K$ Voronoi cells (<code>nlist</code>) and searches only the nearest <code>nprobe</code> cells. <strong>PQ</strong> splits each vector into $m$ sub-vectors and encodes each chunk as a 1-byte centroid ID. <strong>ADC (Asymmetric Distance Computation)</strong> precomputes a small query-to-centroid distance table so candidate scoring takes $m$ table lookups.</li><li><strong>Anisotropy (Narrow Cone Phenomenon):</strong> A property of transformer embeddings where unrelated sentences in the same domain already share $0.55\text{–}0.75$ cosine similarity, forcing semantic caches to operate at strict $0.98+$ thresholds.</li><li><strong>Lexical, Literal, &amp; Polarity Guardrails:</strong> Deterministic post-search checks verifying that numbers, dates, code identifiers, and negation words (<code>not</code>, <code>never</code>, <code>disable</code> vs. <code>enable</code>) match before serving a cached hit.</li><li><strong>SSE (Server-Sent Events):</strong> An HTTP streaming format (<code>data: {...}\n\n</code> + <code>data: [DONE]\n\n</code>) that cached hits must replay when a client requests <code>stream=true</code>.</li><li><strong>TTL &amp; Corpus Snapshot Versioning:</strong> <strong>TTL (Time-to-Live)</strong> bounds how long cached entries remain valid. <strong>Corpus snapshot versioning</strong> (<code>corpus_version</code> / <code>doc_id:etag</code>) invalidates stale RAG answers in $O(1)$ when source documents update.</li><li><strong>Anaphora / Coreference &amp; Contextual Query Rewriting:</strong> <strong>Anaphora</strong> refers to pronouns or references (<code>"Why did it crash?"</code>) that depend on prior conversation turns and must be resolved (or bypassed) before semantic caching.</li></ul>
+<hr />
+<h2>1. Motivation: The Fastest, Cheapest Token Is the One Never Generated</h2>
+<p>Traditional web caches key on exact byte equality (<code>SHA-256(URL + query_params)</code>). For natural-language LLM workloads, exact byte caching routinely achieves $&lt;5\%$ hit rates because users express identical intents with minor lexical drift:</p>
+<ul><li><code>"How do I reset my Kubernetes kubeconfig context?"</code></li><li><code>"how to reset kubeconfig context in k8s?"</code></li></ul>
+<p><strong>Semantic Caching</strong> replaces exact string equality with dense vector similarity over prompt embeddings, cutting end-to-end latency from <strong>$800\text{–}4,000\text{ ms}$</strong> (GPU prefill + decode) down to <strong>$3\text{–}10\text{ ms}$</strong> (CPU/GPU embedding + in-memory ANN lookup) and eliminating <strong>$100\%$ of GPU compute cost</strong> for cache hits.</p>
+<p>However, naive semantic caching is a notorious source of silent production bugs: returning stale RAG facts, leaking cross-tenant PII, or inverting answers on single-word negations (<code>"not"</code>, <code>"without"</code>, <code>"$100"</code> vs <code>"$1000"</code>). A production semantic cache therefore requires <strong>sub-5 ms embedding inference</strong>, <strong>cache-friendly ANN indexing</strong>, <strong>strict threshold calibration</strong>, <strong>deterministic lexical/entity guardrails</strong>, and <strong>context-aware invalidation</strong>.</p>
+<hr />
+<h2>2. Sub-5 ms Low-Latency Embedding Models</h2>
+<p>For the semantic cache to reduce TTFT, the combined embedding + vector search + guardrail pipeline must complete well under <strong>$10\text{ ms}$</strong> (ideally <strong>$3\text{–}7\text{ ms}$</strong>), leaving ample headroom below typical GPU TTFT ($100\text{–}500\text{ ms}$). Just as <code>F.cosine_similarity</code> compares two PyTorch embedding vectors, an in-memory Approximate Nearest Neighbor index compares the incoming prompt vector against millions of cached vectors in sub-millisecond time—provided a deterministic guardrail verifies that negations or numbers did not flip the meaning:</p>
+<h3>2.1 Bi-Encoder Architecture &amp; Quantized Execution</h3>
+<p>Semantic caching uses <strong>bi-encoders</strong> (embedding prompt $p$ independently into $\mathbb{R}^d$) rather than cross-encoders (which require running full self-attention over every pair $(p, c_i)$ in the cache and are $O(N)$ per lookup).</p>
+<ul><li><strong>Model Selection:</strong> Compact transformer encoders ($22\text{M–}110\text{M}$ params, $6\text{–}12$ layers), such as <code>all-MiniLM-L6-v2</code> (22M, $d=384$), <code>bge-small-en-v1.5</code> (33M, $d=384$), or <code>nomic-embed-text-v1.5</code> with <strong>Matryoshka Representation Learning (MRL)</strong>—which concentrates the highest-variance semantic information in the leading dimensions so embeddings can be truncated from $d=768 \to 256$ with minimal recall drop while cutting RAM and dot-product latency by <strong>$3\times$</strong>.</li><li><strong>ONNX Runtime / TensorRT Acceleration:</strong></li><li><strong>Static Quantization (INT8):</strong> Quantizing linear projections and attention matmuls to INT8 on <strong>AVX-512 VNNI</strong> CPUs (or FP16/INT8 Tensor Cores via TensorRT on a sidecar GPU) reduces model weight traffic and yields <strong>$1.8\text{–}3.5\text{ ms}$</strong> per short prompt ($32\text{–}128$ tokens) in C++/Rust (<code>ort</code> / <code>onnxruntime</code>).</li><li><strong>Sequence Unpadding &amp; Dynamic Batching:</strong> Even a $2\text{ ms}$ micro-batch window (<code>max_batch_size=16</code>) amortizes weight loads across concurrent gateway requests.</li><li><strong>L2 Normalization at Write/Query Time:</strong></li></ul>
+<p>Pre-normalizing vectors to unit length ($\hat{u} = \frac{u}{\|u\|_2}$) reduces Cosine Similarity to a single SIMD inner product (dot product): $$\cos(u, v) = \frac{\langle u, v \rangle}{\|u\|_2 \|v\|_2} = \langle \hat{u}, \hat{v} \rangle = \sum_{i=1}^{d} \hat{u}_i \hat{v}_i$$ On AVX-512, a 384-dimensional <code>float32</code> dot product takes $384 / 16 = 24$ FMA instructions ($\sim 10\text{–}15\text{ ns}$).</p>
+<hr />
+<h2>3. In-Memory Vector Stores &amp; Index Internals</h2>
+<p>Once the query vector $\hat{q} \in \mathbb{R}^d$ is computed, the gateway searches $N$ cached entries ($N = 10^5\text{–}10^8$).</p>
+<h3>3.1 HNSW (Hierarchical Navigable Small World Graphs)</h3>
+<p><strong>HNSW</strong> is the dominant in-memory Approximate Nearest Neighbor (ANN) structure for low-latency semantic caches. It constructs a multi-layer proximity graph analogous to a probabilistic skip list:</p>
+<ul><li><strong>Layer Hierarchy:</strong> Layer $L_{\max}$ is extremely sparse (long-range "highway" edges); Layer $0$ contains every cached vector with dense local edges.</li><li><strong>Search Mechanics ($O(\log N)$):</strong> Query enters at the top layer's entry point, greedily hops to neighbors closer to $\hat{q}$ until reaching a local minimum, drops to Layer $l-1$ using that node as the new entry point, and at Layer $0$ executes a best-first beam search maintaining a dynamic candidate priority queue of size <code>efSearch</code>.</li><li><strong>Key Tuning Parameters:</strong></li><li><code>M</code> ($16\text{–}48$): Maximum bidirectional links per node on upper layers ($2M$ on Layer $0$). Higher <code>M</code> improves recall on high-dimensional data at linear RAM cost.</li><li><code>efConstruction</code> ($100\text{–}400$): Beam width during index insertion (higher = better graph connectivity, slower writes).</li><li><code>efSearch</code> ($32\text{–}128$): Beam width at query time—directly trades latency ($0.3\text{–}2\text{ ms}$) for recall.</li><li><strong>Exact RAM Footprint:</strong></li></ul>
+<p>$$\text{Bytes}_{\text{HNSW}} \approx N \times \Big( 4 \cdot d_{\text{fp32}} + 8 \cdot M_{\text{avg}} \Big) + \text{payload\_metadata}$$ For $N = 10^6$ vectors at $d=384$ (<code>float32</code>) and $M=16$ ($M_{\text{avg}} \approx 32$ bidirectional <code>uint32</code>/<code>uint64</code> links including Layer 0): $$10^6 \times (1,536 + 256) \approx 1.79\text{ GB RAM}$$ Using <strong>Scalar Quantization (SQ8 / INT8)</strong> shrinks vector storage $4\times$ to $384\text{ bytes/vec}$ with $&lt;0.5\%$ recall loss at high similarity thresholds.</p>
+<ul><li><strong>Filtered HNSW Pitfall:</strong> If a tenant filter matches only $0.5\%$ of nodes (<code>tenant_id = "acme"</code>), naive <strong>post-filtering</strong> retrieves top-$k$ global matches and discards $99.5\%$ (returning zero results!), while naive <strong>pre-filtering</strong> breaks HNSW graph connectivity because skipped nodes act as dead ends. Modern engines (Qdrant, Redis, Milvus) solve this using <strong>filterable HNSW</strong> (dynamic traversal over matching subgraphs / ACORN / fallback to brute-force SIMD scan when selectivity $&lt; 1\%$).</li></ul>
+<h3>3.2 IVF-PQ (Inverted File with Product Quantization)</h3>
+<p>When cache size scales to $10^7\text{–}10^9$ entries and RAM becomes prohibitive for uncompressed HNSW:</p>
+<ol><li><strong>IVF (Coarse Quantizer):</strong> Partition $\mathbb{R}^d$ into $K$ Voronoi cells via $k$-means (<code>nlist</code>, e.g., $4,096\text{–}65,536$ centroids). At query time, probe only the closest <code>nprobe</code> cells ($8\text{–}64$).</li><li><strong>PQ (Fine Compression):</strong> Split each $d$-dimensional vector into $m$ contiguous sub-vectors of dimension $d/m$ (e.g., $d=384, m=48 \implies 8$-dim chunks). Quantize each sub-vector to its nearest of $256$ sub-centroids, storing a single <strong>1-byte code</strong> ($48\text{ bytes/vector}$ instead of $1,536\text{ bytes}$ — <strong>$32\times$ compression</strong>!).</li><li><strong>Asymmetric Distance Computation (ADC):</strong> Precompute a tiny $[m \times 256]$ distance table between the query sub-vectors and all centroids once per query, reducing candidate scoring to $m$ table lookups and additions.</li></ol>
+<ul><li><strong>Trade-Off for Semantic Caching:</strong> PQ introduces quantization noise ($\pm 0.02\text{–}0.04$ cosine error). Because semantic caching requires <strong>$\ge 0.98$ cosine precision</strong>, IVF-PQ must always include a <strong>re-ranking step</strong> (<code>refine</code> using exact INT8/FP16 vectors from RAM/SSD for the top-50 PQ candidates) to prevent false positives.</li></ul>
+<h3>3.3 Production Vector Store Comparison</h3>
+<table><thead><tr><th>Engine</th><th>Core Index / Architecture</th><th>Latency ($1\text{M}$ vecs)</th><th>Filtering &amp; Multi-Tenancy</th><th>Best Fit for AI Gateway</th></tr></thead><tbody><tr><td><strong>Redis Stack (RediSearch)</strong></td><td>In-memory HNSW + FLAT; single-shard event loop or clustered</td><td>$0.5\text{–}2.5\text{ ms}$</td><td>Hybrid pre-filter / HNSW; native Redis TTL (<code>EXPIRE</code>) per key</td><td>Ultra-low-latency L2 cache co-located with Rate Limiter state</td></tr><tr><td><strong>Qdrant</strong></td><td>Rust-native HNSW + <code>mmap</code> + SQ8/Binary Quantization</td><td>$1.0\text{–}4.0\text{ ms}$</td><td>Custom <strong>tenant-aware HNSW</strong> subgraphs (zero cross-tenant leakage)</td><td>High-scale multi-tenant SaaS gateways with rich metadata filters</td></tr><tr><td><strong>Milvus / Zilliz</strong></td><td>Distributed Knowhere C++ engine (HNSW, IVF-PQ, DiskANN)</td><td>$2.0\text{–}8.0\text{ ms}$</td><td>Partition keys + bitset pre-filtering; decoupled object storage</td><td>Massive enterprise caches ($10^8+$ entries) shared across regions</td></tr></tbody></table>
+<hr />
+<h2>4. Cosine Similarity Threshold Calibration &amp; Guardrails</h2>
+<h3>4.1 Why <code>0.85</code> Fails and <code>0.98+</code> Is Required</h3>
+<p>A common mistake is setting the cache threshold to <code>0.80</code> or <code>0.85</code> (standard RAG retrieval thresholds). In <strong>RAG</strong>, retrieving a slightly adjacent chunk at <code>0.82</code> is helpful context; in <strong>Semantic Caching</strong>, returning a cached final answer directly replaces LLM reasoning—a single false positive delivers a completely wrong answer to the user.</p>
+<p>Furthermore, transformer embedding spaces exhibit <strong>anisotropy</strong> (the <em>narrow cone phenomenon</em>): rather than spreading uniformly across the unit hypersphere, embeddings of arbitrary English sentences within the same domain cluster into a narrow cone and already share a baseline cosine similarity of <strong>$0.55\text{–}0.75$</strong>. Consequently, subtle adversarial or factual perturbations sit dangerously high on the cosine scale:</p>
+<table><thead><tr><th>Query A</th><th>Query B (Perturbed)</th><th>Typical Cosine (<code>bge-small</code> / <code>MiniLM</code>)</th><th>Safe to Serve Cache?</th></tr></thead><tbody><tr><td><code>"How do I enable TLS 1.3 in Nginx?"</code></td><td><code>"Configure TLS 1.3 on Nginx"</code></td><td><strong><code>0.978</code></strong></td><td>Yes (True Positive)</td></tr><tr><td><code>"How do I delete my billing account?"</code></td><td><code>"How do I NOT delete my billing account?"</code></td><td><strong><code>0.956</code></strong></td><td><strong>NO (Negation Flip)</strong></td></tr><tr><td><code>"What is the API rate limit on Pro tier?"</code></td><td><code>"What is the API rate limit on Enterprise tier?"</code></td><td><strong><code>0.964</code></strong></td><td><strong>NO (Entity Swap)</strong></td></tr><tr><td><code>"Convert 100 USD to EUR"</code></td><td><code>"Convert 1000 USD to EUR"</code></td><td><strong><code>0.987</code></strong></td><td><strong>NO (Numeric Literal Swap)</strong></td></tr><tr><td><code>"Explain Python GIL in 2 sentences"</code></td><td><code>"Explain Python GIL in 2000 words"</code></td><td><strong><code>0.961</code></strong></td><td><strong>NO (Constraint Change)</strong></td></tr></tbody></table>
+<p>Notice the last two rows: even <strong><code>0.987</code></strong> cosine similarity is <strong>not sufficient alone</strong> when numeric literals (<code>100</code> vs <code>1000</code>), units, dates, code identifiers, or negation particles differ!</p>
+<h3>4.2 Multi-Stage Verification &amp; Hybrid Guardrail Pipeline</h3>
+<p>To achieve near-zero false-positive rates ($&lt;0.01\%$) while maximizing recall on genuine paraphrases, production semantic caches enforce a <strong>layered pipeline</strong>:</p>
+<div class="mermaid">
+flowchart TD
+    Req[&quot;Incoming Request (Tenant + Params + Messages)&quot;] --&gt; MultiTurn{&quot;1. Cacheable Intent and Turn-0 Check?&quot;}
+    MultiTurn --&gt;|&quot;Time-Sensitive / Tool Output / Unresolved Anaphora&quot;| Miss[&quot;Bypass Cache -&gt; Route to LLM&quot;]
+    MultiTurn --&gt;|&quot;Cacheable&quot;| L1[&quot;2. Exact L1 Hash Lookup (SHA-256 Canonical Prompt + Model + Temp)&quot;]
+    L1 --&gt;|&quot;L1 Hit (&lt;0.2 ms)&quot;| Hit[&quot;Serve Cached Response&quot;]
+    L1 --&gt;|&quot;L1 Miss&quot;| Embed[&quot;3. ONNX INT8 Bi-Encoder (&lt;4 ms) -&gt; Unit Vector q&quot;]
+    Embed --&gt; HNSW[&quot;4. Tenant-Scoped HNSW Lookup (top_k=5, filter: tenant_id + doc_ver)&quot;]
+    HNSW --&gt; Sim{&quot;5. Cosine Similarity &gt;= 0.98?&quot;}
+    Sim --&gt;|&quot;&lt; 0.98&quot;| Miss
+    Sim --&gt;|&quot;&gt;= 0.98&quot;| Guard1[&quot;6a. Numeric / Date / Code-ID Exact Match Guardrail&quot;]
+    Guard1 --&gt;|&quot;Mismatch (e.g. 100 vs 1000)&quot;| Miss
+    Guard1 --&gt;|&quot;All Literals Match&quot;| Guard2[&quot;6b. Negation &amp; Polarity Token Diff (not, no, never, disable vs enable)&quot;]
+    Guard2 --&gt;|&quot;Polarity Flip Detected&quot;| Miss
+    Guard2 --&gt;|&quot;Passed&quot;| Guard3[&quot;6c. Entity / Keyword Overlap or Tiny NLI Check&quot;]
+    Guard3 --&gt;|&quot;Contradiction / Entity Swap&quot;| Miss
+    Guard3 --&gt;|&quot;Verified Safe Hit&quot;| Hit
+</div>
+<h4>Concrete Guardrail Implementation Rules</h4>
+<ol><li><strong>L1 Canonical Exact Hash (<code>&lt;0.2 ms</code>):</strong> Normalize whitespace, lowercase outside quotes/code, and compute <code>SHA-256(tenant_id | model_id | temperature_bucket | system_prompt_hash | doc_version | canonical_user_prompt)</code>. Handles identical automated retries and polling loops with zero embedding compute.</li><li><strong>Numeric, Temporal &amp; Identifier Invariance:</strong> Extract all numbers, currencies, versions (<code>v1.2</code>, <code>TLS 1.3</code>), UUIDs, URLs, and backticked identifiers from both query $Q$ and candidate $C$ via regex. Require <code>extract_literals(Q) == extract_literals(C)</code>. If <code>100</code> $\ne$ <code>1000</code>, immediately reject the cache hit even at cosine <code>0.992</code>.</li><li><strong>Negation &amp; Modal Polarity Gate:</strong> Extract negation and antonym pairs (<code>not</code>, <code>n't</code>, <code>never</code>, <code>without</code>, <code>except</code>, <code>disable</code>, <code>enable</code>, <code>allow</code>, <code>deny</code>, <code>increase</code>, <code>decrease</code>). Any asymmetric presence between $Q$ and $C$ forces a cache miss.</li><li><strong>Borderline NLI Cross-Encoder (Optional Tier for <code>0.94–0.98</code>):</strong> For prompts falling in the gray zone (<code>0.94 &lt;= cos &lt; 0.98</code>), an ultra-tiny DeBERTa NLI classifier (~$3\text{ ms}$ on the top-1 pair) verifies bidirectional entailment ($Q \iff C$) rather than mere topical relatedness.</li></ol>
+<hr />
+<h2>5. Cache Hit vs. Miss Execution Timeline</h2>
+<p>A critical systems detail on a cache <strong>miss</strong> is keeping the cache write-back <strong>strictly off the critical response path</strong> (asynchronous background write) so cache indexing never adds latency to TTFT or E2E generation. Conversely, on a cache <strong>hit</strong> for a streaming client (<code>stream=true</code>), the gateway must replay the cached response as valid <strong>Server-Sent Events (SSE)</strong> frames (<code>data: {"choices": [{"delta": ...}]}\n\n</code> + <code>data: [DONE]\n\n</code>) to preserve wire-protocol compatibility.</p>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as &quot;Client App&quot;
+    participant GW as &quot;AI Gateway&quot;
+    participant Emb as &quot;ONNX Embedder&quot;
+    participant Vec as &quot;Qdrant / Redis HNSW&quot;
+    participant LLM as &quot;Inference Replica&quot;
+
+    Note over Client,Vec: &quot;Scenario A: Verified Semantic Cache Hit (&lt;10 ms)&quot;
+    Client-&gt;&gt;GW: &quot;POST /v1/chat/completions (stream=true)&quot;
+    GW-&gt;&gt;Emb: &quot;Encode canonical query (INT8 ONNX)&quot;
+    Emb--&gt;&gt;GW: &quot;384-d unit vector (3.1 ms)&quot;
+    GW-&gt;&gt;Vec: &quot;HNSW search (tenant=acme, doc_ver=v42, top_k=3)&quot;
+    Vec--&gt;&gt;GW: &quot;Candidate C (cosine=0.986, 1.4 ms)&quot;
+    GW-&gt;&gt;GW: &quot;Run literal + negation guardrails (0.2 ms) -&gt; PASS&quot;
+    GW--&gt;&gt;Client: &quot;Replay cached answer as SSE chunks (TTFT ~5 ms, $0 GPU)&quot;
+
+    Note over Client,LLM: &quot;Scenario B: Semantic Cache Miss + Async Write-Back&quot;
+    Client-&gt;&gt;GW: &quot;POST /v1/chat/completions (stream=true)&quot;
+    GW-&gt;&gt;Emb: &quot;Encode query (3.1 ms)&quot;
+    GW-&gt;&gt;Vec: &quot;HNSW search -&gt; max cosine=0.961 (guardrail fail: 2024 vs 2025)&quot;
+    GW-&gt;&gt;LLM: &quot;Forward prompt to Inference Engine&quot;
+    LLM--&gt;&gt;GW: &quot;Stream SSE tokens (TTFT 240 ms, E2E 1.8 s)&quot;
+    GW--&gt;&gt;Client: &quot;Forward live SSE tokens&quot;
+    GW-)Vec: &quot;Async background upsert (vector + canonical text + TTL + doc_ver)&quot;
+</div>
+<hr />
+<h2>6. TTL, Context-Based Invalidation &amp; Namespace Isolation</h2>
+<h3>6.1 TTL &amp; Temporal Cacheability Filtering</h3>
+<p>Not all prompts should be cached, and cached entries do not live forever:</p>
+<ul><li><strong>Volatile Intent Rejection:</strong> Queries referencing mutable world state (<code>"today"</code>, <code>"latest"</code>, <code>"current price"</code>, <code>"status of pod X"</code>) or requests with <code>temperature &gt; 0.3</code> / explicit <code>cache_control: no-store</code> must bypass caching entirely.</li><li><strong>Tiered TTLs:</strong> Static knowledge/documentation queries receive long TTLs ($24\text{ h–}7\text{ d}$), whereas operational summaries receive short TTLs ($5\text{–}60\text{ min}$). Notice that Redis expires HNSW keys natively via <code>EXPIRE</code>, while standalone vector DBs require either periodic sweep jobs over a <code>expires_at</code> integer payload filter (<code>expires_at &gt; now_ts</code>) during HNSW traversal.</li></ul>
+<h3>6.2 RAG Document Version Invalidation</h3>
+<p>In Retrieval-Augmented Generation (RAG), a cached answer depends not only on the user's question $Q$, but on the exact retrieved knowledge state $\mathcal{D}_t$:</p>
+<ul><li><strong>Corpus Snapshot Versioning:</strong> Include <code>corpus_version</code> or <code>index_generation_id</code> in the vector metadata filter (<code>filter: corpus_version == current_v</code>). Updating a single HR policy or API specification bumps <code>corpus_version</code> (or per-document <code>doc_id:etag</code> tags), <strong>instantly invalidating stale answers in $O(1)$</strong> without scanning or deleting millions of vectors synchronously!</li><li><strong>Granular Document Tagging:</strong> Store <code>source_doc_hashes: ["doc_12:a9f1", "doc_88:3c02"]</code> on cached RAG answers. When <code>doc_12</code> is re-indexed, invalidate only the cache entries referencing <code>doc_12</code> via a reverse secondary index (<code>doc_id -&gt; set[cache_key]</code>).</li></ul>
+<h3>6.3 Tenant &amp; User-ID Namespace Isolation (Security Boundary)</h3>
+<p><strong>Cross-tenant semantic cache poisoning is a severe data-breach vector.</strong> If Tenant A asks <code>"Summarize our Q3 revenue risks"</code> (which injects Tenant A's proprietary RAG context or system prompt) and the cache matches Tenant B asking <code>"Summarize our Q3 revenue risks"</code>, Tenant B receives Tenant A's confidential financial data!</p>
+<ul><li><strong>Mandatory Partitioning Key:</strong> Every vector lookup and L1 exact hash <strong>must</strong> be strictly scoped by <code>(tenant_id, user_role_acl, system_prompt_hash, model_id)</code>.</li><li><strong>Physical vs. Logical Isolation:</strong> In Qdrant/Milvus, use native <code>tenant_id</code> shard/payload partitioning; in Redis, prefix keys and index per-tenant namespaces (or mandatory <code>TAG</code> pre-filter <code>@tenant_id:{acme}</code>). Never allow fallback to a global unpartitioned index unless the prompt is explicitly flagged as <code>public_knowledge=true</code> with zero tenant-specific context.</li></ul>
+<hr />
+<h2>7. Multi-Turn Conversation Pitfalls</h2>
+<p>Caching single-turn FAQ prompts is straightforward; caching multi-turn conversations fails catastrophically if implemented naively:</p>
+<ol><li><strong>The Anaphora / Coreference Trap:</strong></li></ol>
+<p>Turn 2 of a conversation is frequently context-dependent: <code>"Why did it crash?"</code>, <code>"Rewrite that in Rust"</code>, or <code>"Summarize the third point"</code>. Embedding only the last user message maps <code>"Why did it crash?"</code> to an arbitrary unrelated conversation's explanation!</p>
+<ul><li><strong>Rule 1 (Turn-0 Fast Path):</strong> Only embed the standalone user message when <code>len(messages) == 1</code> (excluding static system prompt).</li></ul>
+<ol><li><strong>History Dilution &amp; Exponential Hit-Rate Collapse:</strong></li></ol>
+<p>If you concatenate all previous turns <code>[u1, a1, u2, a2, u3]</code> into a single string for embedding, two problems occur:</p>
+<ul><li>Embeddings truncate at 512 tokens, silently dropping <code>u3</code> (the actual question!) at the end of a long history.</li><li>Slight variations in <code>a1</code> or <code>a2</code> cause combinatorial divergence, dropping hit rates toward $0\%$.</li></ul>
+<ol><li><strong>Production Mitigation Patterns for Multi-Turn Caching:</strong></li></ol>
+<ul><li><strong>Contextual Query Rewriting (De-contextualization):</strong> For high-value support bots, use a fast small model or heuristic to resolve pronouns (<code>"Why did it crash?"</code> $\to$ <code>"Why did the PostgreSQL WAL writer crash?"</code>) before cache lookup—though this adds $30\text{–}80\text{ ms}$, making it worthwhile mainly when the downstream target is an expensive 405B/reasoning model.</li><li><strong>Exact Prefix + Turn-Window Hashing:</strong> For deterministic automated multi-step agent loops (e.g., CI triage workflows following identical tool-output state transitions), hash the canonical state prefix + current turn (<code>SHA-256(system + tool_history)</code>) as a metadata partition filter, and embed only the final <code>user</code> turn.</li></ul>
+<hr />
+<p><a href="./01-dynamic-routing-and-model-cascading.html">← Previous: 01 — Dynamic Routing &amp; Model Cascading</a> | <a href="./README.html">Stage 11 Overview</a> | <a href="./03-session-aware-and-prefix-routing.html">Next: 03 — Session-Aware &amp; Prefix Routing →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

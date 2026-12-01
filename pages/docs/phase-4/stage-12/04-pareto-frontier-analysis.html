@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Pareto Frontier Analysis — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>04 — Pareto Frontier Analysis</h1>
+<p><a href="./03-scientific-benchmarking-methodology.html">← Scientific Benchmarking Methodology</a> · <a href="./README.html">Stage 12 Overview</a> · <a href="../../README.html">Main Docs</a> · <a href="../../syllabus.html">Syllabus</a> · <a href="./05-engineering-technical-communication.html">Next: Engineering Technical Communication →</a></p>
+<hr />
+<p>In production LLM serving, optimizing for a single number—such as raw tokens per second or lowest latency—always breaks another critical requirement like cost or user responsiveness. This guide shows how to evaluate competing hardware and software configurations together using Service Level Agreement (SLA) constraints and multi-objective Pareto analysis.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Every technical term, optimization concept, and hardware acronym used in this document is defined below in dependency order:</p>
+<ul><li><strong>Latency Metrics (<code>TTFT</code>, <code>ITL</code>, <code>TPOT</code>) &amp; Throughput ($\Theta_{\text{GPU}}$):</strong> <strong>TTFT (Time to First Token)</strong> is the wait before the first output token appears; <strong>ITL (Inter-Token Latency)</strong> is the gap between every consecutive token; <strong>TPOT (Time Per Output Token)</strong> is the average decode time per token; and <strong>Throughput per GPU ($\Theta_{\text{GPU}}$)</strong> is total output tokens generated per second divided by the number of GPUs. <strong>P99</strong> means 99% of requests are faster than that threshold.</li><li><strong>Batch Size ($B$), Arrival Rate ($\lambda$), &amp; MFU:</strong> <strong>Batch size ($B$)</strong> is the number of requests processed together per step; <strong>arrival rate ($\lambda$)</strong> is the average number of incoming requests per second in an open-loop Poisson workload. <strong>Model FLOPs Utilization (MFU)</strong> is the fraction of a GPU's peak theoretical math speed actually achieved.</li><li><strong>SLA, Feasibility Mask ($\Omega_{\text{SLA}}$), &amp; Goodput ($\Theta_{\text{good}}$):</strong> A <strong>Service Level Agreement (SLA)</strong> sets hard upper bounds on acceptable tail latency and error rates (e.g., $\text{P99 TTFT} \le 500\text{ ms}$, $\text{P99 TPOT} \le 50\text{ ms}$, $0\%$ errors). <strong>SLA masking ($\Omega_{\text{SLA}}$)</strong> discards any configuration that violates these bounds as infeasible. <strong>Goodput ($\Theta_{\text{good}}$)</strong> is the maximum sustained throughput achieved <em>strictly within</em> the SLA mask.</li><li><strong>Utilization ($\rho$), Little's Law ($L = \lambda W$), &amp; M/G/1 Queuing:</strong> <strong>Utilization ($\rho = \lambda / \mu$)</strong> is the ratio of incoming request rate $\lambda$ to maximum server capacity $\mu$. <strong>Little's Law</strong> states that average requests in the system ($L$) equal arrival rate ($\lambda$) times average wait time ($W$). Under <strong>M/G/1</strong> queuing (Poisson arrivals, general service times), latency grows hyperbolically ($\propto \frac{1}{1-\rho}$) as $\rho \rightarrow 1$.</li><li>*<em>Multi-Objective Optimization, Pareto Dominance ($A \succ B$), &amp; Pareto Frontier ($\mathcal{P}^</em>$):<strong> When optimizing multiple competing goals simultaneously (cost, TTFT, TPOT, goodput), configuration $A$ </strong>strictly dominates<strong> $B$ ($A \succ B$) if $A$ is at least as good on every metric and strictly better on at least one. The </strong>Pareto Frontier ($\mathcal{P}^<em>$)</em>* is the set of all non-dominated configurations—those where you cannot improve one metric without worsening another.</li><li><strong>Pareto Knee, Min-Max Scaling, &amp; Utopia Point:</strong> The <strong>Pareto Knee</strong> is the "sweet spot" on the frontier where pushing throughput or cost slightly further causes a sharp spike in tail latency. It is found using <strong>min-max scaling</strong> (normalizing every metric to $[0, 1]$) and picking the point closest to the unattainable <strong>Utopia Point</strong> $\mathbf{0} = (0, \dots, 0)$ (zero cost, zero latency, maximum goodput).</li><li><strong>Parallelism Topologies ($TP$, $DP$, Disaggregated $P/D$) &amp; NVLink <code>AllReduce</code>:</strong> <strong>Tensor Parallelism ($TP$)</strong> splits each model layer across multiple GPUs, which speeds up single-request latency via combined HBM bandwidth but requires fast <strong>NVLink <code>AllReduce</code></strong> synchronization across GPUs twice per layer. <strong>Data Parallelism ($DP$)</strong> runs independent full copies (replicas) of the model. <strong>Disaggregated Prefill/Decode ($P/D$)</strong> separates prompt prefill and token decode onto dedicated GPU pools so prefill bursts never stall decode latency.</li><li><strong>Scheduler Knobs (<code>max_num_seqs</code>, <code>max_num_batched_tokens</code>), Prefix Caching (<code>Radix/APC</code>), &amp; Attention Kernels (<code>FlashInfer</code>, <code>FlashAttention-3</code>, <code>CUDA Graph</code>):</strong> <strong><code>max_num_seqs</code></strong> caps concurrent active sequences; <strong><code>max_num_batched_tokens</code></strong> caps total tokens processed per scheduler step (tuning prefill-decode interference). <strong>Radix/APC</strong> reuses KV cache for shared prompt prefixes, <strong>FlashInfer / FlashAttention-3</strong> are optimized GPU attention kernels, and <strong>CUDA Graphs</strong> replay pre-recorded GPU kernel sequences to remove CPU launch overhead.</li><li><strong>Quantization Precisions (<code>BF16</code>, <code>FP8 (E4M3)</code>, <code>W4A16</code>, <code>NVFP4</code>) &amp; Accuracy Gates (<code>MMLU</code>, <code>HumanEval</code>):</strong> <strong>BF16</strong> is 16-bit Brain Floating Point; <strong>FP8 (E4M3)</strong> is 8-bit floating point; <strong>W4A16 (AWQ/GPTQ)</strong> stores 4-bit weights unpacked to 16-bit activations; <strong>NVFP4</strong> is NVIDIA's 4-bit floating-point format. <strong>MMLU</strong> (general knowledge) and <strong>HumanEval</strong> (coding) are standard accuracy benchmarks used as quality gates to ensure quantization does not degrade model intelligence.</li><li><strong>GPU SKUs (<code>L40S</code>, <code>A100</code>, <code>H100-SXM</code>, <code>B200</code>), TCO, &amp; Diurnal Utilization ($U_{\text{prod}}$):</strong> Specific NVIDIA GPU models with different memory types (<strong>GDDR6</strong> on L40S vs. <strong>HBM2e/HBM3</strong> on A100/H100) and Tensor Core generations. <strong>TCO (Total Cost of Ownership)</strong> combines hardware purchase (<strong>CapEx</strong>) and operating power/datacenter costs (<strong>OpEx</strong>). <strong>Diurnal utilization ($U_{\text{prod}}$)</strong> accounts for real-world day/night traffic valleys (typically $0.65\text{–}0.80$).</li><li><strong>Canonical I:O Ratio, SUT, &amp; JSONL:</strong> The <strong>canonical Input:Output (I:O) ratio</strong> (e.g., <code>3:1</code> chat or <code>10:1</code> RAG) standardizes cost comparisons between prompt-heavy and generation-heavy workloads. <strong>SUT</strong> stands for <strong>System Under Test</strong> (the serving engine being benchmarked), and <strong>JSONL</strong> (JSON Lines) is the raw per-request telemetry log format.</li></ul>
+<hr />
+<h2>1. Multi-Objective Optimization in LLM Inference</h2>
+<p>In production inference engineering, <strong>there is no single scalar metric</strong> that defines a "best" serving configuration. Every architectural decision simultaneously trades off at least four competing objectives (plus model quality when quantization varies):</p>
+<ol><li><strong>Cost per 1M Tokens ($\text{USD} / 10^6\text{ tok}$):</strong> Minimizing unit compute cost.</li><li><strong>Time to First Token ($\text{TTFT}_{\text{P99}}$):</strong> Minimizing initial responsiveness latency.</li><li><strong>Inter-Token Latency / Decode Cadence ($\text{ITL}_{\text{P99}}, \text{TPOT}_{\text{P99}}$):</strong> Minimizing generation stutter and maximizing per-user reading speed.</li><li><strong>Total Throughput per GPU ($\Theta_{\text{GPU}}$, tok/s/GPU):</strong> Maximizing hardware density and capital efficiency.</li></ol>
+<p><strong>Why Single-Metric Optimization Fails:</strong></p>
+<ul><li>Minimizing <strong>TTFT / TPOT</strong> alone drives batch size $B \rightarrow 1$ and Tensor Parallelism $TP \rightarrow 8$: a single request gets $3\text{ ms}$ TPOT, but GPU MFU sits at $1\%$ and cost per 1M tokens explodes $10\text{–}30\times$.</li><li>Maximizing <strong>Raw Throughput</strong> alone drives batch size $B \rightarrow B_{\max}$ and arrival rate $\lambda \rightarrow \lambda_{\text{sat}}$: the GPU saturates at $95\%$ bandwidth/compute, <strong>but queuing delay pushes P99 TTFT to $8\text{–}30\text{ seconds}$ and decode contention pushes TPOT past $120\text{ ms}$</strong>, destroying interactive user experience.</li></ul>
+<hr />
+<h2>2. Goodput vs. Raw Throughput &amp; Hard SLA Masking</h2>
+<p>To prevent illusory throughput numbers, production evaluation replaces raw throughput with <strong>SLA-Constrained Goodput</strong>.</p>
+<h3>2.1 Defining the Feasibility Mask ($\Omega_{\text{SLA}}$)</h3>
+<p>Before comparing engines or hardware SKUs, define an explicit <strong>Service Level Agreement (SLA) constraint vector</strong> matched to the application tier:</p>
+<table><thead><tr><th>Workload Tier</th><th>$\text{P99 TTFT}$ Bound</th><th>$\text{P99 TPOT}$ Bound</th><th>$\text{P99 ITL}$ Bound</th><th>Error / Timeout Rate</th></tr></thead><tbody><tr><td><strong>Interactive Chat / IDE Copilot</strong></td><td>$\le 500\text{ ms}$</td><td>$\le 50\text{ ms}$ ($\ge 20\text{ tok/s}$)</td><td>$\le 100\text{ ms}$</td><td>$= 0.0\%$</td></tr><tr><td><strong>Voice / Real-Time Agent</strong></td><td>$\le 250\text{ ms}$</td><td>$\le 30\text{ ms}$ ($\ge 33\text{ tok/s}$)</td><td>$\le 60\text{ ms}$</td><td>$= 0.0\%$</td></tr><tr><td><strong>Async Batch / Offline Eval</strong></td><td>$\le 30{,}000\text{ ms}$</td><td>$\le 200\text{ ms}$ ($\ge 5\text{ tok/s}$)</td><td>$\le 500\text{ ms}$</td><td>$&lt; 0.1\%$</td></tr></tbody></table>
+<p><strong>Goodput ($\Theta_{\text{good}}$)</strong> is defined as the <strong>maximum sustained output (or total) token rate per GPU achieved strictly within $\Omega_{\text{SLA}}$</strong>: $$\Theta_{\text{good}}(c) = \begin{cases} \Theta_{\text{total}}(c) / N_{\text{GPU}}(c) &amp; \text{if } \text{P99\_TTFT}(c) \le \tau_{\text{TTFT}} \;\land\; \text{P99\_TPOT}(c) \le \tau_{\text{TPOT}} \;\land\; \text{Err}(c) = 0 \\ \text{INFEASIBLE (pruned)} &amp; \text{otherwise} \end{cases}$$</p>
+<p>Any configuration $c$ whose latency percentiles breach the SLA threshold is <strong>masked out as infeasible</strong>, regardless of how high its raw tok/s looks. In queuing terms, Little's Law ($L = \lambda W$) and M/G/1 response-time curves dictate that latency explodes hyperbolically ($\propto \frac{1}{1 - \rho}$) as utilization $\rho = \lambda / \mu \rightarrow 1$. Goodput typically peaks just before the inflection wall ($\rho \approx 0.70\text{–}0.85$).</p>
+<hr />
+<h2>3. Mathematical Formulation of the Pareto Frontier &amp; Knee</h2>
+<p>Consider the feasible configuration space $\mathcal{C}_{\text{feas}} \subseteq \mathcal{C}$ passing $\Omega_{\text{SLA}}$. In multi-objective optimization (familiar from hyperparameter sweeps in scikit-learn or Optuna), we cannot simply maximize tokens/sec without checking latency: every configuration maps to an objective vector to minimize: $$\mathbf{f}(c) = \big(\text{Cost\_per\_1M}(c),\; \text{P99\_TTFT}(c),\; \text{P99\_TPOT}(c),\; -\Theta_{\text{good}}(c)\big)$$ <em>(Equivalently, maximize $\Theta_{\text{good}}$ while minimizing Cost, TTFT, and TPOT; note that for a fixed GPU SKU and fixed $N_{\text{GPU}}$, $\text{Cost\_per\_1M}$ is inversely proportional to $\Theta_{\text{good}}$, reducing 4D to 3D—while across heterogeneous SKUs like L40S vs. H100 vs. B200, Cost and $\Theta_{\text{good}}$ remain independent axes!)</em></p>
+<h3>3.1 Pareto Dominance &amp; Non-Dominated Filtering</h3>
+<p>Configuration $A$ <strong>strictly dominates</strong> $B$ ($A \succ B$) if and only if: $$\forall m \in \{1 \dots M\},\quad f_m(A) \le f_m(B) \quad \text{and} \quad \exists k \in \{1 \dots M\},\quad f_k(A) &lt; f_k(B)$$</p>
+<p>The <strong>Pareto Frontier</strong> $\mathcal{P}^<em>$ is the subset of all feasible configurations not dominated by any other feasible point: $$\mathcal{P}^</em> = \{ c \in \mathcal{C}_{\text{feas}} \mid \nexists\, c' \in \mathcal{C}_{\text{feas}} \text{ such that } c' \succ c \}$$</p>
+<pre><code>import numpy as np
+
+def extract_pareto_frontier(points: np.ndarray) -&gt; np.ndarray:
+    &quot;&quot;&quot;
+    points: shape (N, M) where ALL M objectives are formatted for MINIMIZATION
+            e.g. [cost_per_1m, p99_ttft_ms, p99_tpot_ms, -goodput_tok_s]
+    Returns boolean mask of non-dominated Pareto-optimal points.
+    &quot;&quot;&quot;
+    n = points.shape[0]
+    is_pareto = np.ones(n, dtype=bool)
+    for i in range(n):
+        if not is_pareto[i]:
+            continue
+        # Point j dominates i if all objectives &lt;= and at least one strictly &lt;
+        dominates_i = np.all(points &lt;= points[i], axis=1) &amp; np.any(points &lt; points[i], axis=1)
+        if np.any(dominates_i):
+            is_pareto[i] = False
+    return is_pareto</code></pre>
+<h3>3.2 Identifying the Pareto-Optimal Knee</h3>
+<p>Along $\mathcal{P}^*$, engineers look for the <strong>Pareto Knee</strong>—the point of maximum marginal trade-off curvature where pushing throughput/cost slightly further incurs a disproportionate spike in tail latency:</p>
+<ul><li><strong>Normalized Utopia-Point Method:</strong> Normalize each objective $m$ across $\mathcal{P}^*$ to $[0, 1]$ via min-max scaling:</li></ul>
+<p>$$\tilde{f}_m(c) = \frac{f_m(c) - f_m^{\min}}{f_m^{\max} - f_m^{\min}}$$ The knee is the point minimizing Euclidean distance to the unattainable <strong>Utopia Point</strong> $\mathbf{0} = (0, 0, \dots, 0)$: $$c_{\text{knee}} = \arg\min_{c \in \mathcal{P}^*} \sqrt{\sum_{m=1}^{M} w_m \, \tilde{f}_m(c)^2}$$</p>
+<ul><li><strong>Discrete Curvature / Angle Method (2D):</strong> Sort $\mathcal{P}^<em>$ along Cost (or Goodput) and pick the interior point maximizing the acute reflex angle (or perpendicular distance to the secant line connecting the two extreme endpoints of $\mathcal{P}^</em>$).</li></ul>
+<hr />
+<h2>4. Sweeping the Inference Design Space</h2>
+<p>Constructing a true frontier requires systematically sweeping five orthogonal control knobs using the <strong>open-loop Poisson harness</strong> from <a href="./03-scientific-benchmarking-methodology.html">Topic 03</a>:</p>
+<table><thead><tr><th>Control Dimension</th><th>Typical Sweep Grid</th><th>Primary Physics Impact</th></tr></thead><tbody><tr><td><strong>Arrival Rate ($\lambda$)</strong></td><td>$\lambda \in [2, 4, 8, 12, 16, 20, \dots]\text{ req/s}$</td><td>Traces the utilization knee ($\rho \rightarrow 1$) and finds exact $\lambda_{\max}$ inside $\Omega_{\text{SLA}}$.</td></tr><tr><td><strong>Scheduler / Batching</strong></td><td><code>max_num_seqs</code> $\in \{32, 64, 128, 256\}$, <code>max_num_batched_tokens</code> $\in \{512, 2048, 8192\}$</td><td>Tunes prefill-decode interference: smaller <code>max_num_batched_tokens</code> protects P99 ITL at the cost of prefill TTFT.</td></tr><tr><td><strong>Parallelism Topology</strong></td><td>$TP \in \{1, 2, 4, 8\}$, $DP \in \{1, 2, 4\}$, Disaggregated P/D</td><td>Higher $TP$ cuts single-request TTFT &amp; TPOT via aggregate HBM bandwidth, but adds NVLink <code>AllReduce</code> overhead and lowers tok/s/GPU efficiency.</td></tr><tr><td><strong>Quantization Precision</strong></td><td><code>BF16</code>, <code>FP8 (E4M3)</code>, <code>W4A16 (AWQ/GPTQ)</code>, <code>NVFP4</code></td><td>Halving weight bytes shifts the entire frontier down-and-right ($2\times$ bandwidth efficiency + $2\times$ KV cache capacity), subject to an accuracy gate (e.g., $\le 1\%$ MMLU/HumanEval drop).</td></tr><tr><td><strong>Serving Engine</strong></td><td><code>vLLM</code>, <code>SGLang</code>, <code>TensorRT-LLM</code></td><td>Exposes scheduler overhead, Radix/APC efficiency, FlashInfer vs. FlashAttention-3 kernels, and CUDA Graph coverage.</td></tr></tbody></table>
+<h3>Concrete Example: Why $TP=2$ Beats $TP=4$ on Cost, While $TP=4$ Wins Strict Latency</h3>
+<p>Consider <strong>Llama-3.1-70B FP8</strong> ($70\text{ GB}$ weights) running on $8 \times \text{H100-SXM}$ ($80\text{ GB}$ each, $\$3.00/\text{GPU-hr}$):</p>
+<ul><li><strong>$TP = 1$:</strong> Infeasible ($70\text{ GB}$ weights leave only $10\text{ GB}$ for KV + activations, crashing on concurrency).</li><li><strong>$TP = 2$ ($2 \times \text{H100}$):</strong> $35\text{ GB}$ weights/GPU $\rightarrow$ $45\text{ GB}$ KV cache/GPU! Minimal AllReduce overhead ($1$ NVLink hop). Achieves <strong>$1{,}850\text{ tok/s}$ per GPU</strong> ($3{,}700\text{ tok/s}$ total) at $\lambda_{\max}$ with $\text{P99 TTFT} = 440\text{ ms}$, $\text{P99 TPOT} = 38\text{ ms}$. <strong>Cost = $\$0.45 / 1\text{M tokens}$</strong> (Pareto-optimal for cost!).</li><li><strong>$TP = 4$ ($4 \times \text{H100}$):</strong> $17.5\text{ GB}$ weights/GPU. Aggregate bandwidth doubles ($13.4\text{ TB/s}$), cutting <strong>P99 TTFT to $210\text{ ms}$ and P99 TPOT to $21\text{ ms}$</strong>, but NVLink AllReduce occurs twice per layer across 4 GPUs, yielding <strong>$1{,}420\text{ tok/s}$ per GPU</strong> ($5{,}680\text{ tok/s}$ total). <strong>Cost = $\$0.59 / 1\text{M tokens}$</strong> (Pareto-optimal for strict low-latency SLAs!).</li><li><strong>$TP = 8$ ($8 \times \text{H100}$):</strong> AllReduce latency + smaller per-GPU GEMM tiles drop per-GPU throughput to <strong>$980\text{ tok/s}$ per GPU</strong> ($\text{Cost} = \$0.85/1\text{M}$) while barely improving TPOT ($18\text{ ms}$). If SLA requires $\text{TPOT} \le 25\text{ ms}$, $TP=8$ is feasible but <strong>expensive</strong>; if a configuration achieves worse latency <em>and</em> higher cost than $TP=4$, it is <strong>strictly dominated</strong> and excluded from $\mathcal{P}^*$.</li></ul>
+<hr />
+<h2>5. Normalizing Cost per 1M Tokens Across GPU SKUs</h2>
+<p>Comparing raw tok/s between an L40S, an A100, an H100, and a B200 is meaningless without normalizing by hourly GPU price and effective production utilization.</p>
+<h3>5.1 Unit Economics Normalization Formula</h3>
+<p>Let $N_{\text{GPU}}$ be the tensor/pipeline-parallel GPU count per replica, $C_{\text{hourly}}$ be the standardized hourly cost per GPU (using a transparent pricing source: e.g., on-demand cloud list price or amortized 3-year TCO CapEx+OpEx), $\Theta_{\text{good}}$ be the SLA-compliant <strong>aggregate replica goodput</strong> (tokens/sec), and $U_{\text{prod}} \in (0, 1]$ be the realistic sustained diurnal utilization factor (typically $0.65\text{–}0.80$ after accounting for autoscaling headroom and off-peak valleys; $U_{\text{prod}} = 1.0$ for peak-capacity benchmark normalization):</p>
+<p>$$\text{Cost per 1M Tokens} = \frac{N_{\text{GPU}} \cdot C_{\text{hourly}}}{3{,}600 \cdot U_{\text{prod}} \cdot \Theta_{\text{good}}} \times 10^6$$</p>
+<p><strong>Cross-SKU Normalization Example (Llama-3.1-8B, Interactive SLA <code>P99 TTFT &lt;= 500ms, P99 TPOT &lt;= 50ms</code>, $U_{\text{prod}} = 1.0$):</strong></p>
+<table><thead><tr><th>GPU SKU</th><th>Hourly Rate ($C_{\text{hourly}}$)</th><th>Precision</th><th>SLA-Compliant Goodput ($\Theta_{\text{good}}$)</th><th>Cost / 1M Output Tokens</th><th>Pareto Status</th></tr></thead><tbody><tr><td><strong>1x L40S (48 GB GDDR6)</strong></td><td>$\$1.14 / \text{hr}$</td><td>FP8</td><td>$1{,}350\text{ tok/s}$</td><td>$\$0.235 / 1\text{M}$</td><td>Dominated on latency &amp; cost by H100 FP8</td></tr><tr><td><strong>1x A100-80GB SXM</strong></td><td>$\$1.80 / \text{hr}$</td><td>BF16 (no FP8 TC)</td><td>$1{,}600\text{ tok/s}$</td><td>$\$0.313 / 1\text{M}$</td><td><strong>Strictly Dominated</strong> (slower &amp; costlier)</td></tr><tr><td><strong>1x H100-80GB SXM</strong></td><td>$\$3.00 / \text{hr}$</td><td>FP8</td><td>$5{,}400\text{ tok/s}$</td><td><strong>$\$0.154 / 1\text{M}$</strong></td><td><strong>Pareto Optimal</strong> (cheapest &amp; fastest!)</td></tr></tbody></table>
+<p>Even though an H100 rents for <strong>$2.63\times$ more per hour</strong> than an L40S, its $3.35\text{ TB/s}$ HBM3 (vs. $864\text{ GB/s}$ GDDR6) and $1{,}979\text{ TFLOPS}$ FP8 Tensor Cores deliver <strong>$4.0\times$ higher SLA-compliant goodput</strong>, making the H100 <strong>$34\%$ cheaper per million tokens</strong>!</p>
+<h3>5.2 Input vs. Output Token Cost Attribution</h3>
+<p>On a shared-replica benchmark with prompt length $N_{\text{in}}$ and output length $N_{\text{out}}$, billing purely on total tokens ($\Theta_{\text{in}} + \Theta_{\text{out}}$) hides the massive compute asymmetry between prefill and decode:</p>
+<ul><li><strong>Prefill</strong> runs compute-bound at high MFU ($\sim 60\text{–}75\%$); <strong>Decode</strong> runs bandwidth-bound at low effective MFU ($\sim 5\text{–}20\%$ depending on batch size).</li><li>For rigorous cross-workload comparison, either:</li></ul>
+<ol><li>Report cost at an explicit <strong>canonical I:O ratio</strong> (e.g., <code>3:1</code> chat or <code>10:1</code> RAG), OR</li><li>Attribute GPU-seconds separately to prefill vs. decode (naturally exact in <strong>Disaggregated Prefill/Decode</strong> clusters, where $N_{\text{prefill\_GPUs}}$ prices input tokens and $N_{\text{decode\_GPUs}}$ prices output tokens independently—typically yielding a $3\times\text{–}8\times$ lower unit cost for input tokens than output tokens).</li></ol>
+<hr />
+<h2>6. Parameter-Sweep &amp; Pareto-Filtering Pipeline</h2>
+<div class="mermaid">
+flowchart TD
+    Grid[&quot;Design Matrix (Engine x Precision x TP x Batch Budget x Lambda)&quot;] --&gt; Bench[&quot;Open-Loop Poisson Benchmark Harness&quot;]
+    Bench --&gt; Raw[&quot;Raw JSONL Telemetry (TTFT, ITL, TPOT, Tok/s)&quot;]
+    Raw --&gt; Mask{&quot;Check SLA Gate (P99 TTFT &lt;= 500ms, P99 TPOT &lt;= 50ms, Err = 0)&quot;}
+    Mask --&gt;|&quot;Violates SLA&quot;| Prune[&quot;Discard as Infeasible (Non-Goodput)&quot;]
+    Mask --&gt;|&quot;Passes SLA&quot;| Norm[&quot;Normalize $/1M Tokens across GPU SKUs &amp; Utilization&quot;]
+    Norm --&gt; Pareto[&quot;Non-Dominated Sorting (Extract Pareto Frontier P*)&quot;]
+    Pareto --&gt; Knee[&quot;Compute Normalized Utopia Distance -&gt; Identify Pareto Knee&quot;]
+</div>
+<hr />
+<h2>7. Concurrency Sweep &amp; Pareto Curve Visualization</h2>
+<div class="mermaid">
+sequenceDiagram
+    participant Sweep as &quot;Sweep Controller&quot;
+    participant Harness as &quot;Open-Loop Poisson Driver&quot;
+    participant Engine as &quot;SUT (vLLM / SGLang / TRT-LLM)&quot;
+    participant Filter as &quot;SLA &amp; Pareto Analyzer&quot;
+
+    loop For each (Engine, TP, Precision) config
+        loop Sweep Lambda = 4, 8, 12, 16, 20... req/s
+            Sweep-&gt;&gt;Harness: &quot;Run 1000 ShareGPT requests at Lambda&quot;
+            Harness-&gt;&gt;Engine: &quot;Stream open-loop requests&quot;
+            Engine--&gt;&gt;Harness: &quot;Return SSE chunks + timestamps&quot;
+            Harness--&gt;&gt;Filter: &quot;Emit JSONL metrics (P99 TTFT, P99 TPOT, Tok/s)&quot;
+            alt P99 TTFT &lt;= 500ms AND P99 TPOT &lt;= 50ms
+                Filter-&gt;&gt;Filter: &quot;Record feasible Goodput + $/1M&quot;
+            else SLA Breached
+                Filter-&gt;&gt;Sweep: &quot;Stop increasing Lambda for this config (saturation reached)&quot;
+            end
+        end
+    end
+    Filter-&gt;&gt;Filter: &quot;Run Non-Dominated Filter -&gt; Output P* and Pareto Knee&quot;
+</div>
+<p>Below is an illustrative <strong>Cost per 1M Output Tokens vs. Goodput</strong> comparison across swept arrival rates for two serving engines on <code>4x H100 FP8</code> (<code>vLLM</code> upper curve vs. <code>TensorRT-LLM</code> lower curve):</p>
+<div class="mermaid">
+xychart-beta
+    title &quot;Cost per 1M Output Tokens vs. SLA-Compliant Goodput (4x H100 FP8)&quot;
+    x-axis &quot;Goodput per GPU (tok/s)&quot; [400, 800, 1200, 1600, 2000, 2400]
+    y-axis &quot;Cost ($ / 1M Output Tokens)&quot; 0.2 --&gt; 2.2
+    line [2.08, 1.04, 0.69, 0.52, 0.58, 1.45]
+    line [1.85, 0.92, 0.61, 0.46, 0.39, 0.44]
+</div>
+<p><em>Reading the curve:</em> As goodput rises from $400 \rightarrow 1{,}600\text{ tok/s/GPU}$, batch amortization drives unit cost down hyperbolically ($1/x$). Beyond <strong>$1{,}600\text{ tok/s/GPU}$</strong> on the upper engine (<code>vLLM</code>) and <strong>$2{,}000\text{ tok/s/GPU}$</strong> on the lower engine (<code>TensorRT-LLM</code>), queuing and prefill interference spike latency past the SLA gate—requiring extra replicas or throttling—bending cost sharply upward (<code>Pareto Knee</code> at $1{,}600$ and $2{,}000\text{ tok/s/GPU}$, respectively). Points to the right of the knee are <strong>strictly dominated</strong> (higher latency <em>and</em> higher effective cost).</p>
+<hr />
+<h2>Navigation</h2>
+<ul><li><strong>Previous:</strong> <a href="./03-scientific-benchmarking-methodology.html">← 03 — Scientific Benchmarking Methodology</a></li><li><strong>Up:</strong> <a href="./README.html">Stage 12 Overview</a> · <a href="../../README.html">Main Docs</a> · <a href="../../syllabus.html">Syllabus</a></li><li><strong>Next:</strong> <a href="./05-engineering-technical-communication.html">05 — Engineering Technical Communication →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

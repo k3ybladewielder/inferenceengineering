@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — Hybrid Scheduling: Chunked Prefill &amp; Mixed Batching — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>02 — Hybrid Scheduling: Chunked Prefill &amp; Mixed Batching</h1>
+<p><a href="./01-context-reuse-prefix-caching.html">← Previous: Prefix Caching</a> · <a href="./README.html">Stage 5 Overview</a> · <a href="./03-state-compression-kv-quantization.html">Next: KV Quantization →</a></p>
+<hr />
+<p>When an LLM server handles many users at once, a single huge incoming prompt can freeze the GPU for seconds and cause every other streaming user's text to stutter. This lesson explains how slicing long prompts into small pieces and mixing them with ongoing token generation keeps streaming smooth for everyone.</p>
+<h2>Core Concepts &amp; Terminology</h2>
+<ul><li><strong>Prefill, Decode, &amp; <code>&lt;EOS&gt;</code>:</strong> <strong>Prefill</strong> processes all input tokens of a new prompt in parallel. <strong>Decode</strong> generates one output token at a time per active request until the model emits a special stop token called <strong><code>&lt;EOS&gt;</code> (End-of-Sequence)</strong>.</li><li><strong>Continuous Batching (Iteration-Level Scheduling):</strong> A scheduling method where the server re-evaluates which requests are active on <em>every single forward-pass step (iteration)</em>, allowing new requests to join and finished requests to leave immediately without waiting for an entire batch to hit <code>&lt;EOS&gt;</code>.</li><li><strong>TTFT, ITL, $P_{99}$ ITL, &amp; SLA:</strong> <strong>TTFT (Time-to-First-Token)</strong> is how long a user waits for the first output token. <strong>ITL (Inter-Token Latency)</strong> is the gap between consecutive streamed tokens. <strong>$P_{99}$ ITL</strong> is the 99th-percentile (worst-case tail) gap, which must stay below a service's guaranteed <strong>SLA (Service Level Agreement)</strong> target.</li><li><strong>HBM3, SRAM, Registers, &amp; Tensor Cores:</strong> <strong>HBM3 (High Bandwidth Memory 3)</strong> is the GPU's main off-chip memory (e.g., $3.35\text{ TB/s}$ on an NVIDIA H100 SXM5). <strong>SRAM</strong> and <strong>registers</strong> are tiny, ultra-fast on-chip memories right next to the <strong>Tensor Cores</strong> (the GPU's dedicated matrix-multiplication hardware units).</li><li><strong>BF16, FP8, TFLOPS, MFU, &amp; Tensor Parallelism (TP):</strong> <strong>BF16</strong> (2 bytes/number) and <strong>FP8</strong> (1 byte/number) are compact floating-point formats. <strong>TFLOPS</strong> measures trillions of floating-point operations per second; <strong>MFU (Model FLOPs Utilization)</strong> is the fraction of peak TFLOPS achieved by useful model math. <strong>Tensor Parallelism (TP=2)</strong> splits a model's weight matrices across 2 GPUs so both compute each step together.</li><li><strong>GEMM, MMA Tiles, RMSNorm, Residual Add, &amp; MLP ($d_{\text{ffn}}$):</strong> A <strong>GEMM</strong> is a dense matrix multiplication executed in hardware blocks called <strong>MMA (Matrix Multiply-Accumulate) tiles</strong>. Inside each Transformer layer, tokens pass through <strong>RMSNorm</strong> (a lightweight normalization step), <strong>QKV</strong> and <strong>Output ($O$) projections</strong>, a <strong>Residual Add</strong> (adding the layer input back to its output), and an <strong>MLP</strong> feed-forward block whose intermediate width is $d_{\text{ffn}}$.</li><li><strong>Roofline Model, Arithmetic Intensity, &amp; Ridge Point ($I_{\text{ridge}}$):</strong> <strong>Arithmetic intensity</strong> is the ratio of math operations performed per byte of data read from HBM ($\text{FLOPs/byte}$). The <strong>Roofline Model</strong> plots performance against arithmetic intensity: below the hardware <strong>ridge point</strong> ($I_{\text{ridge}} = \text{Peak FLOP/s} \div \text{Peak HBM BW}$), the GPU is starved waiting on HBM reads; at or above $I_{\text{ridge}}$, Tensor Cores run at full speed.</li><li><strong>Chunked Prefill, <code>max_num_batched_tokens</code>, &amp; Speculative Decoding:</strong> <strong>Chunked Prefill</strong> splits a long prompt into smaller slices capped by a per-step token budget (<strong><code>max_num_batched_tokens</code></strong>) so decode steps are never blocked for seconds. <strong>Speculative decoding</strong> is an optional speedup where a small draft model guesses $k$ future tokens and the main model verifies $k+1$ tokens in one step. <strong>Pareto Point</strong> refers to an optimal trade-off where neither TTFT nor ITL can be improved without worsening the other.</li><li><strong>Ragged Tensor &amp; RoPE (<code>position_id</code>):</strong> A <strong>ragged (1D flattened) tensor</strong> packs tokens from different requests of unequal lengths end-to-end into one contiguous array without padding zeros. <strong>RoPE (Rotary Position Embeddings)</strong> encodes each token's order in its sequence using its integer <strong><code>position_id</code></strong>.</li><li><strong>PagedAttention, <code>block_table</code>, <code>slot_mapping</code>, &amp; <code>reshape_and_cache</code>:</strong> <strong>PagedAttention</strong> stores KV cache in fixed-size physical memory blocks mapped by a per-request <strong><code>block_table</code></strong>. Before attention runs, a fused GPU kernel (<strong><code>reshape_and_cache</code></strong>) uses a <strong><code>slot_mapping</code></strong> index array to scatter newly computed $K$ and $V$ vectors into their assigned physical blocks.</li><li><strong>Causal Mask (Top-Left vs. Bottom-Right Aligned):</strong> A <strong>causal mask</strong> prevents a token from attending to future tokens. When a query chunk of length <code>q_len</code> attends to a longer KV history of length <code>kv_len</code>, <strong>bottom-right alignment</strong> shifts the diagonal by <code>kv_len - q_len</code> so new query tokens still see all earlier cached tokens.</li><li><strong>Warp, Split-K, CTA, CSR Indexing, FlashAttention Varlen, &amp; FlashInfer:</strong> A <strong>warp</strong> is a group of 32 GPU threads executing together; a <strong>CTA (Cooperative Thread Array / thread block)</strong> is a larger group of warps sharing on-chip SRAM. <strong>Split-K</strong> parallelizes a single decode attention query across multiple warps along the sequence length and reduces the partial results. <strong>CSR (Compressed Sparse Row)</strong> uses offset arrays (<code>qo_indptr</code>, <code>kv_indptr</code>, <code>kv_page_indices</code>, <code>kv_last_page_len</code>) to describe variable-length (<strong>varlen</strong>) sequences in a ragged batch for kernels like <strong>FlashAttention-2/3</strong> (<code>flash_attn_varlen_func</code>) and <strong>FlashInfer</strong>, avoiding extra split/concat copies and <strong>CUDA kernel launch overhead</strong> (the CPU/driver cost of starting each GPU kernel).</li><li><strong>Activation Memory &amp; KV Read Amplification:</strong> <strong>Activation memory</strong> is temporary VRAM used to hold intermediate layer outputs during a forward pass. <strong>KV read amplification</strong> is the extra HBM read traffic caused when later prefill chunks repeatedly re-read earlier chunks' KV cache blocks. <strong>Adaptive chunk sizing</strong> dynamically enlarges chunks when no decode requests are waiting to reduce those repeated reads.</li></ul>
+<hr />
+<h2>1. The Prefill–Decode Interference Problem</h2>
+<p>Continuous batching (iteration-level scheduling) eliminates waiting until every request in a batch hits <code>&lt;EOS&gt;</code>, allowing new requests to join mid-generation. In a standard PyTorch <code>model(input_ids)</code> call, every sequence in the batch must finish the forward pass before sampling can emit the next token. Because prefill and decode have fundamentally incompatible compute durations, naive continuous batching still suffers from <strong>prefill-decode interference</strong>.</p>
+<h3>1.1 Why Unchunked Prefill Causes "Generation Stalls" (ITL Spikes)</h3>
+<p>Consider an LLM serving engine running on an H100 SXM5 (BF16 peak $989\text{ TFLOPS}$, HBM3 bandwidth $3.35\text{ TB/s}$) serving a 70B dense model ($140\text{ GB}$ weights in BF16 across 2×H100 TP=2, or FP8 across 1×H100):</p>
+<ul><li><strong>Steady-State Decode Batch ($B = 64$ active sequences):</strong></li></ul>
+<p>Each forward pass processes $64$ tokens (1 token per sequence). Arithmetic intensity is $\approx 64\text{ FLOPs/byte}$—far below the H100 ridge point ($\frac{989\text{ TFLOPS}}{3.35\text{ TB/s}} \approx 295\text{ FLOPs/byte}$). Reading $70\text{ GB}$ of FP8 weights plus KV cache takes roughly $25$–$35\text{ ms}$ per iteration. Thus, active streaming users observe a smooth <strong>Inter-Token Latency (ITL)</strong> of $\sim 30\text{ ms}$ ($\sim 33\text{ tokens/s}$).</p>
+<ul><li><strong>Arrival of a Long Prompt ($N_{\text{prompt}} = 16{,}384$ tokens):</strong></li></ul>
+<p>In a <strong>prefill-prioritizing</strong> or <strong>non-chunked</strong> scheduler (e.g., Sarathi's baseline / early Orca / vLLM v0 without chunked prefill), the scheduler either:</p>
+<ol><li><strong>Pauses all running decodes</strong> to run the $16{,}384$-token prefill solo, OR</li><li><strong>Bundles the entire $16{,}384$-token prefill</strong> into one giant batch with the 64 decode tokens.</li></ol>
+<p>In either case, executing $16{,}384$ prompt tokens requires $\sim 2 \times 70\times 10^9 \times 16{,}384 \approx 2.29 \times 10^{15}\text{ FLOPs}$. Even at $70\%$ MFU, that single forward step takes <strong>$1.65$–$3.3\text{ seconds}$</strong>!</p>
+<p>Every single decode client currently streaming tokens experiences a <strong>generation stall</strong>: their ITL jumps from $30\text{ ms}$ to $2{,}000+\text{ ms}$ ($P_{99}\text{ ITL}$ explodes by $60\times$–$100\times$), causing severe UI stutter and SLA violations.</p>
+<p>Conversely, if the scheduler strictly prioritizes decode over waiting prefills (<strong>decode-prioritizing</strong>), waiting requests starve indefinitely under sustained decode load, blowing up <strong>Time-to-First-Token (TTFT)</strong>.</p>
+<hr />
+<h2>2. Chunked Prefill: Token-Budgeted Hybrid Batching</h2>
+<p><strong>Chunked Prefill</strong> (introduced in <strong>Sarathi / Sarathi-Serve</strong> and adopted across <strong>vLLM</strong>, <strong>SGLang</strong>, and <strong>TensorRT-LLM</strong>) resolves the TTFT–ITL dilemma by decoupling <em>prompt length</em> from <em>iteration compute duration</em>.</p>
+<h3>2.1 Core Mechanism: Fixed <code>max_num_batched_tokens</code> Budget</h3>
+<p>Instead of treating a prefill of length $N_{\text{prompt}}$ as an indivisible atomic step, the scheduler slices any prompt longer than a configured token budget $T_{\text{budget}}$ (e.g., <code>max_num_batched_tokens = 512</code> or <code>2048</code>) into sequential chunks of size $c \le T_{\text{budget}}$.</p>
+<p>In <strong>every scheduler tick (iteration $t$)</strong>:</p>
+<ol><li><strong>Reserve Decode Slots First (Decode-Priority Allocation):</strong></li></ol>
+<p>Each of the $B_{\text{dec}}$ currently running decode sequences consumes exactly <strong>1 token</strong> from the iteration's token budget (or $k+1$ tokens if speculative decoding is active). $$T_{\text{rem}} = T_{\text{budget}} - B_{\text{dec}}$$</p>
+<ol><li><strong>Piggyback Prefill Chunks into Remaining Budget:</strong></li></ol>
+<p>If $T_{\text{rem}} &gt; 0$, the scheduler pulls tokens from the next queued prefill request(s): $$\text{chunk\_size} = \min\big(T_{\text{rem}},\ \text{req.remaining\_prefill\_tokens}\big)$$ Multiple short prefills can fill $T_{\text{rem}}$, or one long prefill takes a slice of size $T_{\text{rem}}$ and yields until iteration $t+1$.</p>
+<ol><li><strong>Construct One Unified Forward Batch:</strong></li></ol>
+<p>The engine concatenates all $B_{\text{dec}}$ decode tokens and all $M$ prefill-chunk tokens into a <strong>single flattened 1D ragged token tensor</strong> of length $T_{\text{batch}} = B_{\text{dec}} + \sum \text{chunk\_size} \le T_{\text{budget}}$.</p>
+<h3>2.2 Roofline Physics: "Free" Compute Piggybacking</h3>
+<p>Why does piggybacking prefill chunks onto a decode batch barely increase decode ITL? Look at the <strong>GPU Roofline Model</strong>:</p>
+<ul><li><strong>Ridge Point ($I_{\text{ridge}}$):</strong></li></ul>
+<p>$$I_{\text{ridge}} = \frac{\text{Peak Compute (FLOP/s)}}{\text{Peak HBM Bandwidth (Byte/s)}}$$ For an H100 SXM5:</p>
+<ul><li>BF16: $\frac{989 \times 10^{12}}{3.35 \times 10^{12}} \approx 295\text{ FLOPs/byte}$</li><li>FP8: $\frac{1979 \times 10^{12}}{3.35 \times 10^{12}} \approx 590\text{ FLOPs/byte}$</li><li><strong>Linear Layer Arithmetic Intensity ($I_{\text{GEMM}}$):</strong></li></ul>
+<p>For a GEMM $Y = XW$ with $T_{\text{batch}}$ tokens and weight matrix $W \in \mathbb{R}^{d_{\text{in}} \times d_{\text{out}}}$ in $b_{\text{w}}$ bytes/element: $$I_{\text{GEMM}} = \frac{2 \cdot T_{\text{batch}} \cdot d_{\text{in}} \cdot d_{\text{out}}}{b_{\text{w}} \cdot d_{\text{in}} \cdot d_{\text{out}} + b_{\text{act}} \cdot T_{\text{batch}} (d_{\text{in}} + d_{\text{out}})} \approx \frac{2 \cdot T_{\text{batch}}}{b_{\text{w}}}\quad (\text{when } d \gg T_{\text{batch}})$$</p>
+<p>In BF16 ($b_{\text{w}} = 2$ bytes):</p>
+<ul><li><strong>Pure Decode ($B_{\text{dec}} = 32$):</strong> $I_{\text{GEMM}} \approx 32\text{ FLOPs/byte}$. Tensor Cores sit at <strong>$\sim 10.8\%$ utilization</strong> ($32 / 295$); the GPU spends ~89% of its cycle budget stalled waiting on HBM weight fetches!</li><li><strong>Mixed Batch ($32\text{ decode} + 256\text{ prefill chunk} = 288\text{ tokens}$):</strong> $I_{\text{GEMM}} \approx 288\text{ FLOPs/byte} \approx I_{\text{ridge}}$.</li></ul>
+<p>Because weight matrices $W$ of shape <code>[d_in, d_out]</code> are already streamed from HBM into on-chip SRAM/registers once per forward step for the 32 decode tokens, processing an extra $256$ prefill tokens <strong>reuses those exact same fetched weights in SRAM/registers</strong>. Conceptually, once <code>W</code> is loaded onto the chip, multiplying <code>[288, d_in] @ [d_in, d_out]</code> takes nearly the same wall-clock time as <code>[32, d_in] @ [d_in, d_out]</code> until the GPU hits its compute ceiling (<code>I_ridge</code>). Therefore, adding $256$ prefill tokens saturates otherwise idle Tensor Cores while adding minimal marginal latency to the step—creating a <strong>compute-saturated ("stall-free") schedule</strong> where ITL stays bounded (e.g., $30$–$55\text{ ms}$) across all iterations!</p>
+<blockquote>[!TIP]<br /><strong>Tuning <code>max_num_batched_tokens</code>:</strong><br />* Setting <code>max_num_batched_tokens</code> near the hardware ridge point ($256$–$512$ for BF16, $512$–$1024$ for FP8 on H100) yields the best <strong>ITL vs. TTFT Pareto point</strong> for latency-sensitive interactive serving.<br />* Setting larger budgets ($2048$–$8192$) increases prefill throughput (fewer weight-read passes over a long prompt) at the expense of higher steady-state ITL per chunk step.</blockquote>
+<hr />
+<h2>3. Memory &amp; Attention-Kernel Implications</h2>
+<p>Mixing decode tokens (which each attend to 1 query against $S_i$ past KV tokens) and partial prefill chunks (which attend to $c$ queries against $S_{\text{prefix}} + c$ KV tokens) inside a <strong>single forward pass</strong> introduces non-trivial tensor-shape and kernel constraints.</p>
+<h3>3.1 Linear Projections vs. Attention Splitting</h3>
+<ol><li><strong>QKV, Output Projection, MLP, RMSNorm, Residual Add (Token-Independent):</strong></li></ol>
+<p>These operators act identically on every token regardless of whether it came from a prefill chunk or a decode sequence. Instead of padding sequences into a 3D <code>[B, max_seq_len, d_model]</code> PyTorch tensor (which wastes compute and memory on <code>&lt;pad&gt;</code> zeros), the engine packs all active tokens end-to-end into a 2D ragged matrix of shape <code>[T_batch, d_model]</code> and executes <strong>one fused GEMM</strong>—maximizing Tensor Core tile efficiency (<code>128x256</code> MMA tiles).</p>
+<ol><li><strong>RoPE (Rotary Position Embeddings):</strong></li></ol>
+<p>RoPE depends on each token's exact <code>position_id</code> (e.g., a decode token at position $4{,}091$, or a 3rd prefill chunk covering positions $[1024, 1535]$). Because tokens are flattened into <code>[T_batch, d_model]</code>, the fused RoPE kernel indexes a parallel 1D <code>positions[T_batch]</code> metadata array to apply the right rotation angle to each row.</p>
+<ol><li><strong>Self-Attention (Sequence-Dependent — Must Handle Asymmetric $L_q \neq L_{kv}$):</strong></li></ol>
+<p>Unlike initial unchunked prefill (where $L_q = L_{kv}$) or pure decode (where $L_q = 1, L_{kv} = S$), a <strong>chunked prefill step</strong> has: $$L_q = c \quad \text{and} \quad L_{kv} = S_{\text{prefix}} + c \quad (\text{with } S_{\text{prefix}} &gt; 0\text{ for chunk } \ge 2)$$</p>
+<h3>3.2 Causal Mask Offset with <code>q_seqlen &lt; kv_seqlen</code></h3>
+<p>In Chunk 2 of a 2048-token prompt with chunk size $512$:</p>
+<ul><li>Tokens $[0, 511]$ were already written into physical KV blocks during Chunk 1.</li><li>Chunk 2 passes query tokens $[512, 1023]$ ($L_q = 512$) and attends over KV positions $[0, 1023]$ ($L_{kv} = 1024$).</li><li>Query index $q_{\text{local}} \in [0, 511]$ corresponds to absolute sequence position $p = S_{\text{prefix}} + q_{\text{local}} = 512 + q_{\text{local}}$.</li><li>In standard PyTorch, <code>torch.tril(torch.ones(512, 1024))</code> aligns the diagonal at the <strong>top-left</strong> (<code>k &lt;= q_local</code>), which would restrict Chunk 2's first token ($q_{\text{local}} = 0$) to see only KV position <code>0</code> and blind it to <code>[1..511]</code>! Instead, the <strong>causal mask</strong> must allow query $q_{\text{local}}$ to attend to all KV positions $k \in [0, S_{\text{prefix}} + q_{\text{local}}]$—i.e., <strong>bottom-right aligned causal masking</strong> (standard in FlashAttention-2/3 via <code>causal=True</code> when <code>q_len &lt;= kv_len</code>, where the diagonal shifts right by <code>kv_len - q_len</code>).</li></ul>
+<h3>3.3 Write-Before-Read KV Cache Semantics &amp; Kernel Dispatch</h3>
+<p>Before attention executes at layer $l$, the newly projected $K_{\text{new}}, V_{\text{new}}$ for both the decode tokens and the prefill chunk tokens are scattered into their pre-allocated PagedAttention physical blocks via a fused <code>reshape_and_cache</code> kernel (using <code>slot_mapping[T_batch]</code>).</p>
+<p>For the attention phase itself, engines use one of two kernel strategies:</p>
+<ul><li><strong>Strategy A — Split Attention Dispatch (vLLM v0 / TensorRT-LLM):</strong></li></ul>
+<p>Split the output of the QKV projection along the token dimension into <code>prefill_qkv</code> and <code>decode_qkv</code>:</p>
+<ul><li>Route <code>decode_qkv</code> ($L_q = 1$) to <strong>PagedAttention</strong> (optimized for split-K / Warp-level reduction over high $L_{kv}$ with $L_q = 1$).</li><li>Route <code>prefill_qkv</code> ($L_q &gt; 1$) to <strong>FlashAttention Varlen (<code>flash_attn_varlen_func</code> with <code>block_table</code>)</strong> or <strong>Chunked Paged FlashAttention</strong>, reading prior chunks directly from paged KV blocks.</li><li>Concatenate the outputs back into $[T_{\text{batch}}, d_{\text{model}}]$ before the $O$-projection GEMM.</li><li><strong>Strategy B — Unified Ragged Paged Attention (FlashInfer / FlashAttention-3 Unified Kernel):</strong></li></ul>
+<p>Treat decode ($L_q = 1$) and prefill chunks ($L_q = c$) uniformly via a <strong>CSR-indexed ragged query descriptor</strong> (<code>qo_indptr</code>, <code>kv_indptr</code>, <code>kv_page_indices</code>, <code>kv_last_page_len</code>). A single unified kernel (or persistent CTA scheduler in FlashInfer) groups small-$L_q$ decode tiles and large-$L_q$ prefill tiles cleanly, avoiding extra split/concat memory copies and CUDA kernel launch overhead.</p>
+<h3>3.4 Memory Overhead &amp; Trade-offs of Chunked Prefill</h3>
+<ol><li><strong>Activation Memory Reduction:</strong></li></ol>
+<p>An unchunked $32\text{K}$-token prefill materializes intermediate MLP/norm/residual activations of shape $[32768, d_{\text{ffn}}]$—which for Llama-3-70B ($d_{\text{ffn}} = 28{,}672$, BF16) consumes $\sim 1.88\text{ GB}$ per activation buffer (multiple GBs peak!). Chunking at $T_{\text{budget}} = 512$ caps peak activation memory at $[512, 28672] \approx 29\text{ MB}$ (<strong>$64\times$ smaller activation footprint</strong>), freeing VRAM for more KV cache blocks.</p>
+<ol><li><strong>KV Read Amplification (Repeated Prefix Reads):</strong></li></ol>
+<p>Notice the subtle cost of chunking a long prompt of $N$ tokens into $K = N / c$ chunks:</p>
+<ul><li>Chunk 1 writes $c$ KV tokens and reads $c$ KV tokens.</li><li>Chunk 2 reads $2c$ KV tokens (re-reading Chunk 1's KV from HBM!).</li><li>Chunk $K$ reads $K \cdot c = N$ KV tokens.</li></ul>
+<p>Total KV cache bytes read from HBM across all $K$ chunks is: $$\text{KV\_Bytes\_Read} \propto \sum_{k=1}^{K} k \cdot c = \frac{K(K+1)}{2} c = \frac{N(N+c)}{2c}$$ With $N = 32{,}768$ and $c = 512$ ($K = 64$), the attention kernel reads Chunk 1's KV blocks $64$ times instead of $1$ time! At extreme contexts ($&gt;64\text{K}$), small chunk sizes ($c = 256$) shift attention from compute-bound to HBM-bandwidth-bound. Production schedulers counter this by dynamically scaling chunk sizes upward when no decode requests are waiting or when $S_{\text{prefix}}$ is large (<strong>Adaptive Chunk Sizing</strong>).</p>
+<ol><li><strong>First-Token Delay (Chunked Prefill TTFT Trade-off):</strong></li></ol>
+<p>A $16\text{K}$-token prompt cannot emit its first token until its <em>last</em> chunk completes. If decode concurrency $B_{\text{dec}}$ is high and $T_{\text{budget}}$ is small, $T_{\text{rem}}$ shrinks, stretching the prompt's TTFT across more iterations.</p>
+<hr />
+<h2>4. Mixed Batch Assembly Flowchart</h2>
+<div class="mermaid">
+flowchart TD
+    Start[&quot;Scheduler Tick (Iteration t)&quot;] --&gt; Init[&quot;Set remaining_budget = max_num_batched_tokens&quot;]
+    Init --&gt; DecLoop[&quot;Iterate Active Decode Requests&quot;]
+    DecLoop --&gt; CheckDec{&quot;Decode fits in remaining_budget?&quot;}
+    CheckDec --&gt;|&quot;Yes&quot;| AddDec[&quot;Append 1 token per decode req; remaining_budget -= 1&quot;]
+    CheckDec --&gt;|&quot;No (Budget Full)&quot;| Preempt[&quot;Defer / Preempt remaining decodes to next tick&quot;]
+    AddDec --&gt; PrefillCheck{&quot;remaining_budget &gt; 0 AND waiting/chunked prefills exist?&quot;}
+    Preempt --&gt; PrefillCheck
+    PrefillCheck --&gt;|&quot;No&quot;| Assemble[&quot;Assemble Ragged Batch (T_batch &lt;= max_num_batched_tokens)&quot;]
+    PrefillCheck --&gt;|&quot;Yes&quot;| Slice[&quot;chunk = min(remaining_budget, req.num_prompt_tokens - req.num_computed_tokens)&quot;]
+    Slice --&gt; AddPref[&quot;Append &#x27;chunk&#x27; tokens (positions: computed .. computed+chunk-1); remaining_budget -= chunk&quot;]
+    AddPref --&gt; UpdateProg[&quot;req.num_computed_tokens += chunk (Emit logit only if final chunk)&quot;]
+    UpdateProg --&gt; PrefillCheck
+    Assemble --&gt; Linear[&quot;Unified QKV + RoPE + Write-to-Paged-KV Kernel&quot;]
+    Linear --&gt; AttnDispatch{&quot;Attention Dispatch&quot;}
+    AttnDispatch --&gt;|&quot;q_len == 1 (Decode)&quot;| PagedAttn[&quot;PagedAttention (Attend over 0..S)&quot;]
+    AttnDispatch --&gt;|&quot;q_len &gt; 1 (Prefill Chunk)&quot;| FlashVarlen[&quot;Varlen Paged FlashAttention (Bottom-Right Causal Mask over 0..prefix+chunk)&quot;]
+    PagedAttn --&gt; PostAttn[&quot;Concat Outputs -&gt; Unified O-Proj + MLP -&gt; Sample Next Tokens&quot;]
+    FlashVarlen --&gt; PostAttn
+</div>
+<hr />
+<h2>5. Timeline Comparison: Unchunked Prefill vs. Chunked Prefill</h2>
+<p>The diagram below contrasts two concurrent clients: <strong>Client A</strong> (already decoding tokens $t_1, t_2, t_3, \dots$ smoothly at $30\text{ ms}$ ITL) and <strong>Client B</strong> (submitting a heavy $8{,}192$-token prompt at $t = 30\text{ ms}$).</p>
+<div class="mermaid">
+sequenceDiagram
+    participant ClientA as &quot;Decode Client A (Streaming)&quot;
+    participant ClientB as &quot;Prefill Client B (8192 tokens)&quot;
+    participant Unchunked as &quot;Naive Unchunked Scheduler&quot;
+    participant Chunked as &quot;Chunked Prefill Scheduler (Budget 512)&quot;
+
+    Note over ClientA,Unchunked: Scenario 1: Unchunked Prefill (Generation Stall)
+    Unchunked--&gt;&gt;ClientA: t=30ms Token 1 (ITL = 30ms)
+    ClientB-&gt;&gt;Unchunked: t=35ms Submit 8192-token prompt
+    Unchunked-&gt;&gt;Unchunked: Run full 8192-token prefill monopolizing GPU (~900ms)
+    Note over ClientA: Client A STALLED for ~900ms (ITL spike 30x!)
+    Unchunked--&gt;&gt;ClientB: t=935ms First Token (TTFT = 900ms)
+    Unchunked--&gt;&gt;ClientA: t=965ms Token 2 (ITL = 935ms!)
+
+    Note over ClientA,Chunked: Scenario 2: Chunked Prefill (Smooth Bounded ITL)
+    Chunked--&gt;&gt;ClientA: t=30ms Token 1 (ITL = 30ms)
+    ClientB-&gt;&gt;Chunked: t=35ms Submit 8192-token prompt (16 chunks of ~511)
+    loop Every ~45ms Iteration (16 Steps)
+        Chunked-&gt;&gt;Chunked: Forward Batch = 1 Decode (A) + 511 Prefill Chunk (B)
+        Chunked--&gt;&gt;ClientA: Emit next token smoothly (ITL ~ 45ms!)
+    end
+    Chunked--&gt;&gt;ClientB: t=755ms Final chunk finishes -&gt; First Token (TTFT ~ 720ms, 0 stalls)
+</div>
+<hr />
+<h2>Navigation</h2>
+<ul><li><a href="./01-context-reuse-prefix-caching.html">← Previous: Prefix Caching</a></li><li><a href="./README.html">Stage 5 Overview</a></li><li><a href="./03-state-compression-kv-quantization.html">Next: KV Cache Quantization →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

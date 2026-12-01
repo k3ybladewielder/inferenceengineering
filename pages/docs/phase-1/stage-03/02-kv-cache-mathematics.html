@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02. KV Cache Mathematics — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #1d4ed8;
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 740px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 0.875rem;
+  }
+  .top-links a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links a:hover { color: var(--accent); }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../index.html" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../../index.html">Roadmap</a>
+        <a href="../../../../pages/docs/syllabus.html">Syllabus</a>
+        <a href="../../../../pages/docs/schedule.html">Schedule</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>02. KV Cache Mathematics</h1>
+<p><a href="./01-inference-phase-anatomy-prefill-vs-decode.html">← 01. Inference Phase Anatomy</a> | <a href="./README.html">Stage 3 Overview</a> | <a href="./03-attention-memory-and-long-contexts.html">Next: 03. Attention Memory &amp; Long Contexts →</a></p>
+<p>As a language model generates a long response, it must remember every previous word without re-reading the entire conversation from scratch on every step. This document derives the exact memory formulas behind that memory buffer and compares the attention designs used by modern models to keep it from exhausting GPU memory.</p>
+<hr />
+<h2>Core Concepts &amp; Terminology</h2>
+<p>Each concept below is ordered so later definitions build only on earlier ones:</p>
+<ul><li><strong>Token &amp; Context Length ($S$):</strong> A <strong>token</strong> is the basic unit of text (word or sub-word) processed by a model; <strong>context length ($S$)</strong> is the total number of tokens in a sequence ($S_{\text{prompt}} + S_{\text{generated}}$).</li><li><strong>Transformer &amp; Layers ($n_{\text{layers}}$):</strong> A neural network built from $n_{\text{layers}}$ stacked blocks, each containing a <em>Self-Attention</em> sub-layer and a Feed-Forward Network.</li><li><strong>Hidden State ($x_t$) &amp; Model Dimension ($d_{\text{model}}$):</strong> The vector of length $d_{\text{model}}$ representing token $t$ as it flows from one layer to the next.</li><li><strong>Query ($Q$), Key ($K$), Value ($V$) &amp; Head Dimension ($d_{\text{head}}$):</strong> Inside Self-Attention, $x_t$ is multiplied by learned weight matrices ($W_Q, W_K, W_V$) to create <strong>Query</strong> (what token $t$ looks for), <strong>Key</strong> (what each token advertises), and <strong>Value</strong> (what content each token passes along) vectors, split across parallel attention <strong>heads</strong> of width $d_{\text{head}}$.</li><li><strong>Causal Self-Attention &amp; Softmax:</strong> Attention compares a Query $q_t$ against all past and current Keys $K_{1:t}$, divides by $\sqrt{d_{\text{head}}}$, applies <strong>softmax</strong> (turning raw scores into positive weights that sum to $1$), and takes a weighted sum of Values $V_{1:t}$. <strong>Causal masking</strong> prevents token $i$ from attending to future tokens $&gt; i$.</li><li><strong>Prefill vs. Decode:</strong> <strong>Prefill</strong> processes all prompt tokens in parallel in one pass; <strong>Decode</strong> generates one new token per step, feeding each new token back as input.</li><li><strong>HBM (High Bandwidth Memory, e.g., HBM3) &amp; VRAM:</strong> The main off-chip GPU memory (often called VRAM; e.g., 80 GB on an NVIDIA H100) holding model weights, activations, and cached tensors.</li><li><strong>KV (Key-Value) Cache:</strong> Stored Key and Value vectors $(k_i, v_i)$ saved in GPU HBM for all previously processed tokens so Decode only projects the single newest token instead of recomputing $K_{1:t}, V_{1:t}$ from scratch (which would turn $O(S^2)$ total work into $O(S^3)$).</li><li><strong>Numerical Precision ($b$ bytes/param: FP32, BF16, FP16, FP8, INT8):</strong> Storage size per number: <strong>FP32</strong> (4 bytes), <strong>BF16 / FP16</strong> (2 bytes), <strong>FP8</strong> (1 byte; E4M3 and E5M2 are 8-bit floating-point bit layouts), and <strong>INT8</strong> (1-byte integer).</li><li><strong>Binary vs. Decimal Units (KiB/MiB/GiB vs. KB/MB/GB) &amp; ECC:</strong> Binary units use powers of $2$ ($1\text{ KiB} = 1{,}024\text{ B}$, $1\text{ MiB} = 2^{20}\text{ B}$, $1\text{ GiB} = 2^{30}\text{ B}$); decimal units use powers of $10$ ($1\text{ GB} = 10^9\text{ B}$). <strong>ECC (Error-Correcting Code)</strong> reserves a small portion of VRAM to detect and repair hardware memory bit errors.</li><li><strong>MHA, MQA, and GQA (Attention Head Sharing Variants):</strong></li><li><strong>MHA (Multi-Head Attention):</strong> Every Query head has its own dedicated Key and Value head ($n_{\text{kv\_heads}} = n_{\text{q\_heads}}$).</li><li><strong>MQA (Multi-Query Attention):</strong> All Query heads share a single Key head and single Value head ($n_{\text{kv\_heads}} = 1$).</li><li><strong>GQA (Grouped-Query Attention):</strong> Query heads are split into $n_{\text{kv\_heads}}$ groups, where each group of $G = n_{\text{q\_heads}} / n_{\text{kv\_heads}}$ Query heads shares one Key and Value head.</li><li><strong>Tensor Parallelism (TP) &amp; TP Ranks:</strong> Splitting model layers across multiple GPUs (called <em>ranks</em>); if $\text{TP} &gt; n_{\text{kv\_heads}}$, KV heads must be duplicated across ranks instead of partitioned cleanly.</li><li><strong>Low-Rank Projection &amp; Latent Vector ($c_t^{KV}$):</strong> Compressing a high-dimensional vector into a compact intermediate ("latent") vector of size $d_c \ll n_h d_h$ via a down-projection matrix, then expanding back up when needed.</li><li><strong>RoPE (Rotary Position Embedding):</strong> An encoding that injects token position $t$ by multiplying Query and Key vectors by a position-dependent 2D rotation matrix $R_t$.</li><li><strong>MLA (Multi-Head Latent Attention) &amp; Matrix Absorption:</strong> DeepSeek's attention mechanism that jointly compresses $K$ and $V$ into one latent vector $c_t^{KV}$ plus a small <strong>decoupled RoPE key</strong> $k_t^R$. During Decode, <strong>matrix absorption</strong> uses matrix associativity to fold up-projection matrices ($W^{UK}, W^{UV}$) into $W_Q$ and $W_O$ so full $K^C, V^C$ tensors never need to be materialized in HBM.</li><li><strong>CUDA Context &amp; Activation Workspace:</strong> Baseline GPU memory reserved by the NVIDIA CUDA driver/runtime and temporary scratchpad buffers used during layer execution.</li></ul>
+<hr />
+<h2>1. Why the KV Cache Exists: Trading Memory for Quadratic Compute</h2>
+<p>In causal self-attention, a sequence of length $t$ requires each query vector $q_t$ to attend over all past and current keys $k_1, \dots, k_t$ and values $v_1, \dots, v_t$:</p>
+<p>$$\text{Attention}(q_t, K_{1:t}, V_{1:t}) = \text{softmax}\!\left(\frac{q_t K_{1:t}^T}{\sqrt{d_{\text{head}}}}\right) V_{1:t}$$</p>
+<p>Think of what happens in a naive PyTorch generation loop without caching: at every step $t$, you concatenate the new token onto the sequence <code>tokens = torch.cat([tokens, next_token], dim=1)</code> and call <code>model(tokens)</code> on the entire history <code>1..t</code>. That forces the model to re-run the linear projections $K_{1:t} = X_{1:t} W_K$ and $V_{1:t} = X_{1:t} W_V$ across all $t$ preceding tokens on every single step—turning an $O(S^2)$ total generation process into $O(S^3)$ compute.</p>
+<p>Because causal masking ensures that the hidden state $x_i$ (for $i &lt; t$) never depends on future tokens $x_{i+1}, \dots, x_t$, its projected Key vector $k_i$ and Value vector $v_i$ are <strong>mathematically immutable</strong> once computed during Prefill or an earlier Decode step. By saving $(k_i, v_i)$ in a persistent GPU HBM tensor—the <strong>KV Cache</strong>—and appending only the new token's slice <code>(k_t, v_t)</code> at each step, Decode only projects 1 token (<code>[B, 1, d_model] @ [d_model, d_kv]</code>) instead of $t$ tokens. This reduces per-step projection work from $O(t)$ to $O(1)$, trading <strong>VRAM capacity and HBM read bandwidth</strong> for massive FLOP savings.</p>
+<hr />
+<h2>2. Exact KV Cache Memory Equation</h2>
+<p>In PyTorch, the KV Cache for a single Transformer layer is a pair of tensors <code>(K_cache, V_cache)</code>, each with shape <code>[B, n_kv_heads, S, d_head]</code>. For a standard decoder-only Transformer with $n_{\text{layers}}$ blocks, $n_{\text{kv\_heads}}$ Key-Value attention heads per layer, head dimension $d_{\text{head}}$, and numerical precision of $b$ bytes per parameter ($\text{bytes\_per\_param}$), the exact KV Cache memory required per token is:</p>
+<p>$$\text{Bytes per Token} = 2 \times n_{\text{layers}} \times n_{\text{kv\_heads}} \times d_{\text{head}} \times \text{bytes\_per\_param}$$</p>
+<p>Each factor has an exact physical meaning:</p>
+<ul><li><strong>$2$</strong>: Stores two distinct tensors per token per layer—one <strong>Key ($K$)</strong> tensor and one <strong>Value ($V$)</strong> tensor.</li><li><strong>$n_{\text{layers}}$</strong>: Every Transformer layer maintains its own independent attention projection matrices ($W_K^{(l)}, W_V^{(l)}$) and therefore its own KV state.</li><li><strong>$n_{\text{kv\_heads}} \times d_{\text{head}}$</strong>: Total hidden width of the $K$ (or $V$) projection per token per layer. Crucially, this depends on $n_{\text{kv\_heads}}$, <strong>not</strong> $n_{\text{q\_heads}}$ or $d_{\text{model}}$.</li><li><strong>$\text{bytes\_per\_param}$ ($b$)</strong>: $2$ bytes for BF16/FP16, $1$ byte for FP8 (E4M3/E5M2) or INT8 (ignoring small per-head/per-token scaling factors), or $4$ bytes for FP32.</li></ul>
+<p>For a batch of $B$ active sequences, each of total context length $S = S_{\text{prompt}} + S_{\text{generated}}$, total KV Cache allocation is:</p>
+<p>$$\text{Total KV Cache Bytes} = B \times S \times 2 \times n_{\text{layers}} \times n_{\text{kv\_heads}} \times d_{\text{head}} \times \text{bytes\_per\_param}$$</p>
+<p><em>(Engineering note on units: Hardware memory capacities like "80 GB H100" are marketed in decimal GB ($10^9$ B) or actually equal $80\text{ GiB}$ on SXM5 ($80 \times 2^{30} \approx 85.9\text{ GB}$, though ~79.1–79.6 GiB is usable after ECC/driver reservation). Because token lengths are powers of two ($8\text{k} = 8{,}192$, $32\text{k} = 32{,}768$, $128\text{k} = 131{,}072$), we report both exact binary <strong>GiB</strong> ($2^{30}$ B) and decimal <strong>GB</strong> ($10^9$ B) in worked examples.)</em></p>
+<hr />
+<h2>3. Architectural Evolution: MHA, MQA, GQA, and MLA</h2>
+<p>Because KV Cache size scales linearly with $n_{\text{kv\_heads}} \times d_{\text{head}}$, modern LLM architectures aggressively compress the KV dimension while keeping the Query dimension rich.</p>
+<h3>3.1 Multi-Head Attention (MHA)</h3>
+<ul><li><strong>Design:</strong> Used in GPT-3, Llama-1, and Llama-2 7B/13B. Every Query head has its own dedicated Key and Value head:</li></ul>
+<p>$$n_{\text{kv\_heads}} = n_{\text{q\_heads}}, \quad d_{\text{kv}} = n_{\text{q\_heads}} \cdot d_{\text{head}} = d_{\text{model}}$$</p>
+<ul><li><strong>Impact:</strong> Maximum representational flexibility, but catastrophically large KV Cache per token. For a 70B-class model ($n_{\text{layers}}=80, n_h=64, d_h=128$), MHA consumes <strong>$2.5\text{ MiB}$ per token</strong>, limiting concurrency to just a few requests per GPU.</li></ul>
+<h3>3.2 Multi-Query Attention (MQA)</h3>
+<ul><li><strong>Design:</strong> Introduced by Shazeer (2019) and used in Falcon-40B/180B and PaLM. All $n_{\text{q\_heads}}$ Query heads share a <strong>single</strong> Key head and a <strong>single</strong> Value head:</li></ul>
+<p>$$n_{\text{kv\_heads}} = 1$$</p>
+<ul><li><strong>Impact:</strong> Shrinks KV Cache size and decode attention HBM bandwidth by a factor of $n_{\text{q\_heads}}$ (e.g., <strong>32x to 64x reduction</strong>).</li><li><strong>Trade-off:</strong> Can exhibit slight quality degradation or training instability at frontier scale compared to MHA, and restricts Tensor Parallelism (if $\text{TP} &gt; n_{\text{kv\_heads}}$, the single KV head must be replicated across TP ranks instead of sharded).</li></ul>
+<h3>3.3 Grouped-Query Attention (GQA)</h3>
+<ul><li><strong>Design:</strong> Introduced by Ainslie et al. (2023) and adopted across Llama-2 70B, Llama-3 (8B/70B/405B), Mistral, and Qwen2.5. Query heads are partitioned into $n_{\text{kv\_heads}}$ groups, where each KV head serves a group of $G = n_{\text{q\_heads}} / n_{\text{kv\_heads}}$ Query heads:</li></ul>
+<p>$$1 &lt; n_{\text{kv\_heads}} &lt; n_{\text{q\_heads}}, \quad \text{Compression Factor} = G = \frac{n_{\text{q\_heads}}}{n_{\text{kv\_heads}}}$$ In PyTorch terms, the KV Cache stores only <code>n_kv_heads</code> slices in HBM, and the attention kernel broadcasts each Key/Value head across its $G$ paired Query heads on the fly inside fast on-chip SRAM—never materializing a duplicated <code>n_q_heads</code> tensor in HBM.</p>
+<ul><li><strong>Impact:</strong> Achieves near-MHA model quality while shrinking KV Cache by $4\times$ to $8\times$ (e.g., $n_{\text{kv\_heads}} = 8$ allows clean sharding across up to $8$ GPUs under <strong>Tensor Parallelism</strong> ($\text{TP}=8$), where each GPU owns $1$ KV head and $n_q/8$ Query heads without replicating KV caches across GPUs).</li></ul>
+<h3>3.4 Multi-Head Latent Attention (MLA — DeepSeek-V2 / V3 / R1)</h3>
+<ul><li><strong>Design:</strong> Introduced in DeepSeek-V2 and scaled in DeepSeek-V3/R1 (671B MoE). Instead of projecting separate $K$ and $V$ tensors per head and caching them, MLA performs <strong>joint low-rank KV compression</strong> into a single compact latent vector $c_t^{KV} \in \mathbb{R}^{d_c}$ (where $d_c \ll n_h d_h$, e.g., $d_c = 512$ vs. $128 \times 128 = 16{,}384$):</li></ul>
+<p>$$c_t^{KV} = x_t W^{DKV}, \quad K_t^C = c_t^{KV} W^{UK}, \quad V_t^C = c_t^{KV} W^{UV}$$ Here $W^{DKV}$ is a down-projection matrix that compresses $x_t$ into the $512$-element latent vector, and $W^{UK}, W^{UV}$ are up-projection matrices that expand it back into full per-head Keys and Values.</p>
+<ul><li><strong>Decoupled RoPE:</strong> Rotary Position Embeddings (RoPE) inject a position-dependent rotation matrix $R_t$ between $q_t$ and $k_t$ ($q_t R_t K_j^T$). If RoPE were applied directly to $K_t^C = c_t^{KV} W^{UK}$, the position-dependent rotation $R_t$ would sit <em>between</em> $W^{UK}$ and $W_Q$, preventing us from merging $W^{UK}$ into $W_Q$ ahead of time. MLA solves this by splitting both Queries and Keys into a position-free <strong>content</strong> part ($C$) and a small shared <strong>decoupled RoPE</strong> key $k_t^R = \text{RoPE}(x_t W^{KR}) \in \mathbb{R}^{d_h^R}$ (e.g., $d_h^R = 64$, broadcast across all query heads), and concatenating them:</li></ul>
+<p>$$q_t = [q_t^C;\; q_t^R], \quad k_t = [K_t^C;\; k_t^R]$$</p>
+<ul><li><strong>Exact MLA KV Cache Bytes per Token:</strong> During inference, we cache <strong>only</strong> the compressed latent vector $c_t^{KV}$ and the decoupled RoPE key $k_t^R$ (never the decompressed $K_t^C, V_t^C$!):</li></ul>
+<p>$$\text{Bytes per Token}_{\text{MLA}} = n_{\text{layers}} \times (d_c + d_h^R) \times \text{bytes\_per\_param}$$ <em>(Notice there is <strong>no factor of 2</strong> because $c_t^{KV}$ jointly generates both $K^C$ and $V^C$!)</em></p>
+<ul><li><strong>Inference Matrix Absorption Trick:</strong> During Decode, MLA avoids materializing $K^C = c^{KV} W^{UK}$ and $V^C = c^{KV} W^{UV}$ in HBM by exploiting the associative property of matrix multiplication—$(AB)C = A(BC)$:</li></ul>
+<p>$$(q_t^C) (c_j^{KV} W^{UK})^T = \underbrace{(q_t^C (W^{UK})^T)}_{\text{absorbed into Query}} (c_j^{KV})^T$$ Because $q_t^C$ is a single decode vector, multiplying it by $(W^{UK})^T$ once before the attention loop lets the kernel dot-product directly against the compressed $c_j^{KV}$ entries in HBM. Similarly, $W^{UV}$ is absorbed into the output projection $W^O$. Consequently, the decode attention kernel reads <strong>only $d_c + d_h^R = 576$ scalars per token per layer</strong> from HBM—achieving a smaller KV Cache footprint than GQA while matching or exceeding full 128-head MHA quality.</p>
+<div class="mermaid">
+flowchart LR
+    X[&quot;Input Hidden State x_t (1 x d_model)&quot;] --&gt; MHA[&quot;MHA: K, V each (n_q x d_head) -&gt; Cache 2 * n_q * d_head&quot;]
+    X --&gt; GQA[&quot;GQA: K, V each (n_kv x d_head), G = n_q/n_kv -&gt; Cache 2 * n_kv * d_head&quot;]
+    X --&gt; MQA[&quot;MQA: K, V each (1 x d_head) -&gt; Cache 2 * d_head&quot;]
+    X --&gt; MLA[&quot;MLA: Joint Latent c_KV (d_c) + RoPE Key k_R (d_h_R) -&gt; Cache d_c + d_h_R&quot;]
+</div>
+<hr />
+<h2>4. Autoregressive KV Cache Read/Append Mechanics</h2>
+<p>During Decode step $t$ (when the sequence already has $S = S_p + t - 1$ tokens cached), every Transformer layer performs a strict <strong>append-then-read</strong> lifecycle on its KV Cache buffer:</p>
+<div class="mermaid">
+sequenceDiagram
+    participant Tok as Decode Token x_t
+    participant Proj as QKV Linear Layers
+    participant HBM as KV Cache in HBM3
+    participant Attn as Attention Kernel
+
+    Tok-&gt;&gt;Proj: Project single token (1 x d_model)
+    Proj--&gt;&gt;Attn: Output q_t (n_q x d_head)
+    Proj-&gt;&gt;HBM: Write k_t, v_t to slot index S (Append 1 token)
+    HBM-&gt;&gt;Attn: Stream all K_0..S and V_0..S from HBM (Read S + 1 tokens)
+    Attn-&gt;&gt;Attn: Compute scores q_t * K_0..S^T / sqrt(d_h) and softmax
+    Attn-&gt;&gt;Attn: Accumulate weighted sum over V_0..S
+    Attn--&gt;&gt;Tok: Output context vector (n_q x d_head) -&gt; O_proj
+</div>
+<p>Notice the asymmetry: at step $t$, only <strong>1 token</strong> is written to the KV Cache, while <strong>$S + 1$ tokens</strong> must be read from HBM across every layer. When $S$ reaches $32\text{k}\text{--}128\text{k}$, streaming the KV Cache dominates HBM bandwidth.</p>
+<hr />
+<h2>5. Worked Numerical Comparisons (8k, 32k, 128k Contexts)</h2>
+<p>Let us compute exact BF16 ($b = 2$ bytes) KV Cache footprints across four reference configurations:</p>
+<ol><li><strong>Llama-3 8B (GQA):</strong> $n_{\text{layers}}=32,\; n_{\text{q}}=32,\; n_{\text{kv}}=8,\; d_{\text{head}}=128$, static BF16 weights $\approx 16.06\text{ GB}$ ($14.96\text{ GiB}$).</li><li><strong>Llama-3 8B (Hypothetical MHA):</strong> Same architecture with $n_{\text{kv}}=32$ (for comparison).</li><li><strong>Llama-3 70B (GQA):</strong> $n_{\text{layers}}=80,\; n_{\text{q}}=64,\; n_{\text{kv}}=8,\; d_{\text{head}}=128$, static BF16 weights $\approx 141.1\text{ GB}$ ($131.4\text{ GiB}$).</li><li><strong>Llama-3 70B (Hypothetical MHA):</strong> Same architecture with $n_{\text{kv}}=64$ (for comparison).</li><li><strong>DeepSeek-V3 / R1 (MLA):</strong> $n_{\text{layers}}=61,\; n_{\text{q}}=128,\; d_c=512,\; d_h^R=64$, total weights $671\text{B}$ ($\sim 1{,}342\text{ GB}$ BF16 / $671\text{ GB}$ FP8).</li></ol>
+<h3>5.1 Exact Bytes per Token (BF16, $b = 2$)</h3>
+<ul><li><strong>Llama-3 8B (Hypothetical MHA):</strong></li></ul>
+<p>$$2 \times 32 \times 32 \times 128 \times 2 = 524{,}288\text{ B/tok} = 512.0\text{ KiB/tok} = 0.524\text{ MB/tok}$$</p>
+<ul><li><strong>Llama-3 8B (Actual GQA, $G=4$):</strong></li></ul>
+<p>$$2 \times 32 \times 8 \times 128 \times 2 = 131{,}072\text{ B/tok} = 128.0\text{ KiB/tok} = 0.131\text{ MB/tok}$$</p>
+<ul><li><strong>Llama-3 70B (Hypothetical MHA):</strong></li></ul>
+<p>$$2 \times 80 \times 64 \times 128 \times 2 = 2{,}621{,}440\text{ B/tok} = 2{,}560.0\text{ KiB/tok} = 2.50\text{ MiB/tok}\; (2.621\text{ MB/tok})$$</p>
+<ul><li><strong>Llama-3 70B (Actual GQA, $G=8$):</strong></li></ul>
+<p>$$2 \times 80 \times 8 \times 128 \times 2 = 327{,}680\text{ B/tok} = 320.0\text{ KiB/tok} = 0.328\text{ MB/tok}$$</p>
+<ul><li><strong>DeepSeek-V3 (MLA):</strong></li></ul>
+<p>$$61 \times (512 + 64) \times 2 = 70{,}272\text{ B/tok} = 68.625\text{ KiB/tok} = 0.0703\text{ MB/tok}$$</p>
+<p><em>(Compare DeepSeek-V3 MLA against an equivalent 61-layer, 128-head MHA model with $d_h=128$: $2 \times 61 \times 128 \times 128 \times 2 = 3{,}997{,}696\text{ B/tok} \approx 3.81\text{ MiB/tok}$. MLA reduces KV Cache by <strong>56.9x</strong>—or <strong>98.2%</strong>—relative to 128-head MHA!)</em></p>
+<h3>5.2 Footprint Across Context Lengths ($B = 1$)</h3>
+<table><thead><tr><th>Model &amp; Attention Type</th><th>Bytes / Token (BF16)</th><th>8k ($8{,}192$)</th><th>32k ($32{,}768$)</th><th>128k ($131{,}072$)</th></tr></thead><tbody><tr><td><strong>Llama-3 8B (MHA)</strong></td><td>$512.0\text{ KiB}$</td><td>$4.00\text{ GiB}$ ($4.29\text{ GB}$)</td><td>$16.00\text{ GiB}$ ($17.18\text{ GB}$)</td><td>$64.00\text{ GiB}$ ($68.72\text{ GB}$)</td></tr><tr><td><strong>Llama-3 8B (GQA-8)</strong></td><td>$128.0\text{ KiB}$</td><td>$1.00\text{ GiB}$ ($1.07\text{ GB}$)</td><td>$4.00\text{ GiB}$ ($4.29\text{ GB}$)</td><td>$16.00\text{ GiB}$ ($17.18\text{ GB}$)</td></tr><tr><td><strong>Llama-3 70B (MHA)</strong></td><td>$2{,}560.0\text{ KiB}$</td><td>$20.00\text{ GiB}$ ($21.47\text{ GB}$)</td><td>$80.00\text{ GiB}$ ($85.90\text{ GB}$)</td><td>$320.00\text{ GiB}$ ($343.60\text{ GB}$)</td></tr><tr><td><strong>Llama-3 70B (GQA-8)</strong></td><td>$320.0\text{ KiB}$</td><td>$2.50\text{ GiB}$ ($2.68\text{ GB}$)</td><td>$10.00\text{ GiB}$ ($10.74\text{ GB}$)</td><td>$40.00\text{ GiB}$ ($42.95\text{ GB}$)</td></tr><tr><td><strong>DeepSeek-V3 (MLA)</strong></td><td>$68.625\text{ KiB}$</td><td>$0.536\text{ GiB}$ ($0.58\text{ GB}$)</td><td>$2.145\text{ GiB}$ ($2.30\text{ GB}$)</td><td>$8.578\text{ GiB}$ ($9.21\text{ GB}$)</td></tr></tbody></table>
+<h3>5.3 Multi-Batch Scaling ($B = 1, 8, 32, 64$)</h3>
+<p>Multiplying by batch size $B$ exposes why <strong>KV Cache capacity—not model weights—dictates cluster sizing</strong> for long-context workloads:</p>
+<table><thead><tr><th>Model (BF16 KV)</th><th>Context $S$</th><th>$B = 1$</th><th>$B = 8$</th><th>$B = 32$</th><th>$B = 64$</th></tr></thead><tbody><tr><td><strong>Llama-3 8B (GQA)</strong></td><td><strong>8k</strong></td><td>$1.00\text{ GiB}$ ($1.07\text{ GB}$)</td><td>$8.00\text{ GiB}$ ($8.59\text{ GB}$)</td><td>$32.00\text{ GiB}$ ($34.36\text{ GB}$)</td><td>$64.00\text{ GiB}$ ($68.72\text{ GB}$)</td></tr><tr><td><strong>Llama-3 8B (GQA)</strong></td><td><strong>32k</strong></td><td>$4.00\text{ GiB}$ ($4.29\text{ GB}$)</td><td>$32.00\text{ GiB}$ ($34.36\text{ GB}$)</td><td>$128.00\text{ GiB}$ ($137.44\text{ GB}$)</td><td>$256.00\text{ GiB}$ ($274.88\text{ GB}$)</td></tr><tr><td><strong>Llama-3 8B (GQA)</strong></td><td><strong>128k</strong></td><td>$16.00\text{ GiB}$ ($17.18\text{ GB}$)</td><td>$128.00\text{ GiB}$ ($137.44\text{ GB}$)</td><td>$512.00\text{ GiB}$ ($549.76\text{ GB}$)</td><td>$1{,}024.0\text{ GiB}$ ($1.10\text{ TB}$)</td></tr><tr><td><strong>Llama-3 70B (GQA)</strong></td><td><strong>8k</strong></td><td>$2.50\text{ GiB}$ ($2.68\text{ GB}$)</td><td>$20.00\text{ GiB}$ ($21.47\text{ GB}$)</td><td>$80.00\text{ GiB}$ ($85.90\text{ GB}$)</td><td>$160.00\text{ GiB}$ ($171.80\text{ GB}$)</td></tr><tr><td><strong>Llama-3 70B (GQA)</strong></td><td><strong>32k</strong></td><td>$10.00\text{ GiB}$ ($10.74\text{ GB}$)</td><td>$80.00\text{ GiB}$ ($85.90\text{ GB}$)</td><td>$320.00\text{ GiB}$ ($343.60\text{ GB}$)</td><td>$640.00\text{ GiB}$ ($687.19\text{ GB}$)</td></tr><tr><td><strong>Llama-3 70B (GQA)</strong></td><td><strong>128k</strong></td><td>$40.00\text{ GiB}$ ($42.95\text{ GB}$)</td><td>$320.00\text{ GiB}$ ($343.60\text{ GB}$)</td><td>$1{,}280.0\text{ GiB}$ ($1.37\text{ TB}$)</td><td>$2{,}560.0\text{ GiB}$ ($2.75\text{ TB}$)</td></tr><tr><td><strong>DeepSeek-V3 (MLA)</strong></td><td><strong>32k</strong></td><td>$2.15\text{ GiB}$ ($2.30\text{ GB}$)</td><td>$17.16\text{ GiB}$ ($18.42\text{ GB}$)</td><td>$68.63\text{ GiB}$ ($73.69\text{ GB}$)</td><td>$137.25\text{ GiB}$ ($147.37\text{ GB}$)</td></tr><tr><td><strong>DeepSeek-V3 (MLA)</strong></td><td><strong>128k</strong></td><td>$8.58\text{ GiB}$ ($9.21\text{ GB}$)</td><td>$68.63\text{ GiB}$ ($73.69\text{ GB}$)</td><td>$274.50\text{ GiB}$ ($294.74\text{ GB}$)</td><td>$549.00\text{ GiB}$ ($589.48\text{ GB}$)</td></tr></tbody></table>
+<h3>5.4 Practical Capacity Consequence on an 80 GB H100</h3>
+<p>Suppose we deploy <strong>Llama-3 8B (BF16)</strong> on a single <strong>H100 80 GB</strong> GPU ($\approx 79.2\text{ GiB}$ usable):</p>
+<ul><li>Static model weights occupy $\approx 14.96\text{ GiB}$, and CUDA context + activation workspace take $\approx 4.24\text{ GiB}$, leaving <strong>$\mathbf{60.0\text{ GiB}}$</strong> for the KV Cache pool.</li><li><strong>Maximum Concurrent Requests ($B_{\max}$):</strong></li><li>At $S = 8\text{k}$ ($1.0\text{ GiB/req}$): $B_{\max} = \mathbf{60\text{ requests}}$.</li><li>At $S = 32\text{k}$ ($4.0\text{ GiB/req}$): $B_{\max} = \mathbf{15\text{ requests}}$.</li><li>At $S = 128\text{k}$ ($16.0\text{ GiB/req}$): $B_{\max} = \mathbf{3\text{ requests}}$!</li><li>Without GQA (if Llama-3 8B used MHA at $16.0\text{ GiB}$ per $32\text{k}$ request), a single 80 GB H100 could hold only <strong>3 requests at 32k</strong> and <strong>zero 128k requests</strong> ($64\text{ GiB} &gt; 60\text{ GiB}$).</li></ul>
+<hr />
+<p><strong>Navigation:</strong> <a href="./01-inference-phase-anatomy-prefill-vs-decode.html">← 01. Inference Phase Anatomy</a> | <a href="./README.html">Stage 3 Overview</a> | <a href="./03-attention-memory-and-long-contexts.html">Next: 03. Attention Memory &amp; Long Contexts →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>
