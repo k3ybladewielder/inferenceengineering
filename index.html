@@ -102,6 +102,23 @@
       color: var(--accent);
     }
 
+    .scroll-progress-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 2px;
+      background: transparent;
+      pointer-events: none;
+    }
+
+    .scroll-progress-bar {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.05s linear;
+    }
+
     /* Dot Navigation */
     .dot-nav {
       position: fixed;
@@ -622,6 +639,9 @@
         <a href="./pages/docs/schedule.html">24-Week Schedule</a>
       </nav>
     </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
   </header>
 
   <nav class="dot-nav" aria-label="Section navigation">
@@ -703,7 +723,7 @@
     </div>
 
     <footer>
-      <span>ds/inferenceengineering</span>
+      <span>inferenceengineering</span>
       <span>Progress is saved locally in your browser.</span>
     </footer>
   </main>
@@ -952,8 +972,9 @@
     }
 
     function updateProgressUI() {
-      const total = ROADMAP.reduce((acc, p) => acc + p.stages.length, 0);
-      const done = completed.size;
+      const validIds = new Set(ROADMAP.flatMap((p) => p.stages.map((s) => s.id)));
+      const total = validIds.size;
+      const done = [...completed].filter((id) => validIds.has(id)).length;
       const pct = total ? Math.round((done / total) * 100) : 0;
       progressStats.textContent = `${done} / ${total} stages completed (${pct}%)`;
       progressFill.style.width = `${pct}%`;
@@ -1154,6 +1175,31 @@
         observer.observe(sec);
       });
     }
+
+    function reloadFromStorage() {
+      completed = new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"));
+      renderRoadmap(getOpenIds());
+    }
+
+    window.addEventListener("pageshow", reloadFromStorage);
+    window.addEventListener("storage", (e) => {
+      if (e.key === STORAGE_KEY) reloadFromStorage();
+    });
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
 
     renderRoadmap();
     observeSections();
