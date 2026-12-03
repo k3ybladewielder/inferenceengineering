@@ -4,6 +4,21 @@ This project is a structured 24-week engineering curriculum and portfolio monore
 
 Its goal is to bridge low-level systems theory with 12 concrete, benchmarked engineering projects, validating every optimization empirically (latency, throughput, memory bandwidth, MFU, and unit economics).
 
+## Interactive Roadmap & Study Site
+
+You can browse the curriculum and track your study progress through the static interactive site at [`../index.html`](../index.html) (open it directly in a browser or serve the `inferenceengineering/` directory locally, e.g. `python3 -m http.server`):
+
+* **Synchronized Progress Tracking:** Mark stages as completed using checkboxes on the main roadmap (`index.html`), on any phase overview page (`pages/phase-*/index.html`), or at the top of each stage page (`pages/phase-*/stage-*.html`). Progress is persisted in your browser's `localStorage` and stays synchronized across pages and tabs.
+* **Filtering & Search:** Filter stages by completion status (`All`, `Pending`, `Completed`), search across topics and deliverables, and expand or collapse stage details.
+* **Scroll Reading Progress Bar:** Every HTML page (roadmap, phases, stages, and study guides) includes a top reading-progress bar that tracks scroll depth as you read.
+* **Rendered Study Guides:** All Markdown guides under `docs/` have corresponding HTML pages in `pages/docs/` with rendered LaTeX equations (KaTeX) and Mermaid architecture diagrams.
+
+<video src="./infe-eng-page2.mp4" controls playsinline width="100%">
+  <a href="./infe-eng-page2.mp4">Watch interactive site demo (infe-eng-page2.mp4)</a>
+</video>
+
+Demo file: [`infe-eng-page2.mp4`](./infe-eng-page2.mp4)
+
 ## Documentation Structure
 
 * [**Complete Syllabus (`syllabus.md`)**](./syllabus.md) — Full curriculum covering all 4 Phases, 12 Stages, core technical topics, study deliverables, and the 12 practical portfolio projects.
