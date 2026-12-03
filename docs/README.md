@@ -13,11 +13,7 @@ You can browse the curriculum and track your study progress through the static i
 * **Scroll Reading Progress Bar:** Every HTML page (roadmap, phases, stages, and study guides) includes a top reading-progress bar that tracks scroll depth as you read.
 * **Rendered Study Guides:** All Markdown guides under `docs/` have corresponding HTML pages in `pages/docs/` with rendered LaTeX equations (KaTeX) and Mermaid architecture diagrams.
 
-<video src="./infe-eng-page2.mp4" controls playsinline width="100%">
-  <a href="./infe-eng-page2.mp4">Watch interactive site demo (infe-eng-page2.mp4)</a>
-</video>
-
-Demo file: [`infe-eng-page2.mp4`](./infe-eng-page2.mp4)
+https://github.com/k3ybladewielder/inferenceengineering/raw/main/docs/infe-eng-page2.mp4
 
 ## Documentation Structure
 
