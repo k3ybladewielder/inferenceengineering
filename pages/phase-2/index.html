@@ -76,6 +76,59 @@
     text-decoration: none;
   }
   .top-links a:hover { color: var(--accent); }
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  .phase-progress-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 20px;
+    margin-bottom: 28px;
+  }
+  .progress-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .progress-title {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .progress-stats {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--text-secondary);
+  }
+  .progress-track {
+    width: 100%;
+    height: 6px;
+    background: var(--border);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    border-radius: 999px;
+    transition: width 0.25s ease;
+  }
   main {
     max-width: var(--max-width);
     margin: 0 auto;
@@ -162,19 +215,64 @@
     padding: 18px 20px;
     margin-bottom: 14px;
     background: var(--bg);
+    transition: border-color 0.15s ease, background-color 0.15s ease;
   }
-  .card a {
+  .card.is-done {
+    background: var(--surface);
+  }
+  .card-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .stage-checkbox {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 18px;
+    height: 18px;
+    min-width: 18px;
+    margin-top: 4px;
+    border: 1.5px solid #c4c4cc;
+    border-radius: 4px;
+    background: var(--bg);
+    cursor: pointer;
+    display: grid;
+    place-content: center;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+  .stage-checkbox:hover { border-color: var(--accent); }
+  .stage-checkbox:checked {
+    background: var(--done);
+    border-color: var(--done);
+  }
+  .stage-checkbox:checked::after {
+    content: "";
+    width: 5px;
+    height: 9px;
+    border: solid #ffffff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg) translate(-1px, -1px);
+  }
+  .card-link {
+    flex: 1;
+    min-width: 0;
     color: var(--text);
     text-decoration: none;
+    display: block;
   }
-  .card a:hover .card-title { color: var(--accent); }
+  .card-link:hover .card-title { color: var(--accent); }
+  .card-meta-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
   .card-meta {
     font-family: var(--font-mono);
     font-size: 12px;
     color: var(--text-secondary);
-    margin-bottom: 4px;
   }
-  .card-title {
+.card-title {
     font-family: var(--font-serif);
     font-size: 1.25rem;
     font-weight: 500;
@@ -240,6 +338,9 @@
         <a href="../../docs/schedule.md">Schedule</a>
       </nav>
     </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
   </header>
   <main>
     <div class="breadcrumb">
@@ -247,32 +348,51 @@
     </div>
     <h1>Serving Engines, Memory & Compression</h1>
     <p class="lead">Master production serving frameworks, optimize memory usage, and shrink models without destroying output quality.</p>
-    <h2>Stages in Phase 2</h2>
-    
-        <article class="card">
-          <a href="./stage-04.html">
-            <div class="card-meta">Stage 04</div>
-            <h3 class="card-title">Serving Engines & Constrained Decoding</h3>
-            <p class="card-desc">vLLM, SGLang, TGI, TensorRT-LLM internals, Continuous Batching, PagedAttention, and grammar-guided generation.</p>
-          </a>
-        </article>
-        
-
-        <article class="card">
-          <a href="./stage-05.html">
-            <div class="card-meta">Stage 05</div>
-            <h3 class="card-title">KV Cache & Memory Hierarchies</h3>
-            <p class="card-desc">Prefix Caching, Chunked Prefill, KV Cache quantization, and asynchronous GPU → CPU → SSD offloading.</p>
-          </a>
-        </article>
-        
-
-        <article class="card">
-          <a href="./stage-06.html">
-            <div class="card-meta">Stage 06</div>
-            <h3 class="card-title">Quantization & Compression at Scale</h3>
-            <p class="card-desc">FP4, FP8, INT8 formats, AWQ, GPTQ, SmoothQuant, 2:4 sparsity, and perplexity vs. latency evaluation.</p>
-          </a>
+    <section class="phase-progress-panel" aria-label="Phase 2 progress">
+      <div class="progress-header">
+        <span class="progress-title">Phase 2 Progress</span>
+        <span class="progress-stats" id="phase-progress-stats">0 / 3 stages completed (0%)</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="phase-progress-fill"></div>
+      </div>
+    </section>
+    <h2>Stages in Phase 2</h2>        <article class="card" data-stage-id="stage-04">
+          <div class="card-row">
+            <input type="checkbox" class="stage-checkbox" data-stage-id="stage-04" aria-label="Mark Stage 04 as completed" />
+            <a href="./stage-04.html" class="card-link">
+              <div class="card-meta-row">
+                <span class="card-meta">Stage 04</span>
+                <span class="badge">Pending</span>
+              </div>
+              <h3 class="card-title">Serving Engines & Constrained Decoding</h3>
+              <p class="card-desc">vLLM, SGLang, TGI, TensorRT-LLM internals, Continuous Batching, PagedAttention, and grammar-guided generation.</p>
+            </a>
+          </div>
+        </article>        <article class="card" data-stage-id="stage-05">
+          <div class="card-row">
+            <input type="checkbox" class="stage-checkbox" data-stage-id="stage-05" aria-label="Mark Stage 05 as completed" />
+            <a href="./stage-05.html" class="card-link">
+              <div class="card-meta-row">
+                <span class="card-meta">Stage 05</span>
+                <span class="badge">Pending</span>
+              </div>
+              <h3 class="card-title">KV Cache & Memory Hierarchies</h3>
+              <p class="card-desc">Prefix Caching, Chunked Prefill, KV Cache quantization, and asynchronous GPU → CPU → SSD offloading.</p>
+            </a>
+          </div>
+        </article>        <article class="card" data-stage-id="stage-06">
+          <div class="card-row">
+            <input type="checkbox" class="stage-checkbox" data-stage-id="stage-06" aria-label="Mark Stage 06 as completed" />
+            <a href="./stage-06.html" class="card-link">
+              <div class="card-meta-row">
+                <span class="card-meta">Stage 06</span>
+                <span class="badge">Pending</span>
+              </div>
+              <h3 class="card-title">Quantization & Compression at Scale</h3>
+              <p class="card-desc">FP4, FP8, INT8 formats, AWQ, GPTQ, SmoothQuant, 2:4 sparsity, and perplexity vs. latency evaluation.</p>
+            </a>
+          </div>
         </article>
         
     <div class="pager">
@@ -280,5 +400,72 @@
       <a href="./stage-04.html">Start Stage 04 →</a>
     </div>
   </main>
+  <script>
+    const STORAGE_KEY = "inference_engineering_roadmap_v1";
+    const cards = [...document.querySelectorAll(".card[data-stage-id]")];
+    const progressStats = document.getElementById("phase-progress-stats");
+    const progressFill = document.getElementById("phase-progress-fill");
+
+    function syncUI() {
+      const set = new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"));
+      let doneCount = 0;
+      cards.forEach((card) => {
+        const id = card.dataset.stageId;
+        const done = set.has(id);
+        if (done) doneCount += 1;
+        card.classList.toggle("is-done", done);
+        const cb = card.querySelector(".stage-checkbox");
+        if (cb) cb.checked = done;
+        const badge = card.querySelector(".badge");
+        if (badge) {
+          badge.textContent = done ? "Completed" : "Pending";
+          badge.classList.toggle("done", done);
+        }
+      });
+      const total = cards.length;
+      const pct = total ? Math.round((doneCount / total) * 100) : 0;
+      if (progressStats) {
+        progressStats.textContent = `${doneCount} / ${total} stages completed (${pct}%)`;
+      }
+      if (progressFill) {
+        progressFill.style.width = `${pct}%`;
+      }
+    }
+
+    cards.forEach((card) => {
+      const cb = card.querySelector(".stage-checkbox");
+      if (!cb) return;
+      cb.addEventListener("change", () => {
+        const set = new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"));
+        const id = card.dataset.stageId;
+        if (cb.checked) set.add(id);
+        else set.delete(id);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify([...set]));
+        syncUI();
+      });
+    });
+
+    window.addEventListener("pageshow", syncUI);
+    window.addEventListener("storage", (e) => {
+      if (e.key === STORAGE_KEY) syncUI();
+    });
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+    syncUI();
+  </script>
 </body>
 </html>
