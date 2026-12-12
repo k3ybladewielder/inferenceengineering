@@ -147,10 +147,6 @@ Because $\oplus$ is a **bijection** on $\{0..7\}$ (a one-to-one, reversible perm
 1. **Row-wise `cp.async` (16-byte write along `logical_chunk_col = 0..7` for a fixed `row`):** Every `logical_chunk_col` maps to a distinct `phys_chunk_col`, spanning all 32 banks cleanly -> **0 bank conflicts**, 16-byte aligned!
 2. **Column-wise / `ldmatrix` read (8 threads reading `row = 0..7` at fixed `logical_chunk_col`):** Each row maps to a distinct physical chunk (4 banks each) -> **0 bank conflicts**!
 
-### Visual Overview: Coalescing & XOR Swizzling
-
-![Kernel Memory Optimization](./png/02-kernel-memory-optimization.png)
-
 ```mermaid
 flowchart TD
     subgraph HBM_Access["HBM Global Memory Access (1 Warp = 32 Threads)"]
