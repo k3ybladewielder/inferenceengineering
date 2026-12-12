@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — 上下文复用：Automatic Prefix Caching 与 RadixAttention — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-2/stage-05/01-context-reuse-prefix-caching.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-05/01-context-reuse-prefix-caching.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-05/01-context-reuse-prefix-caching.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-05/01-context-reuse-prefix-caching.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01 — 上下文复用：<em>Automatic Prefix Caching</em> 与 <em>RadixAttention</em></h1>
+<p><a href="README.html">← 关卡 5 概览</a> · <a href="../../README.html">主文档</a> · <a href="../../syllabus.html">教学大纲</a> · <a href="02-hybrid-scheduling-chunked-prefill.html">下一篇：<em>Chunked Prefill</em> →</a></p>
+<hr />
+<p>在提供大语言模型（LLM）服务时，不同用户与多轮对话发送的请求往往以完全相同的起始文本开头——例如系统指令或共享文档。本节将阐明推理引擎如何保存并复用这些共享开头部分产生的中间 Key 与 Value 张量，使 GPU 无需在每次请求时从头重新计算。</p>
+<h2>核心概念与基础术语</h2>
+<ul><li><strong>Token 与 Token ID：</strong> LLM 处理文本的基本单元（词、子词或标点符号），映射为一个称为 <strong><em>token</em> ID</strong> 的整数。</li><li><strong>自回归生成（Autoregressive Generation）与 Logits：</strong> LLM 每次只生成一个 <em>token</em>，并将每个新生成的 <em>token</em> 重新送回输入端以供下一步使用。在每一步末尾，模型输出 <em><strong>logits</strong></em>——即词表中所有可能下一个 <em>token</em> 的原始分数——用以挑选下一个 <em>token</em>。</li><li><strong>Transformer 层（$L$）、隐藏状态（Hidden State）、权重与模型维度（$d_{\text{model}}$）：</strong> LLM 是由 $L$ 个重复处理模块（称为<strong>层</strong>）堆叠而成的网络。每个 <em>token</em> 在模型内部被表示为一个长度为 $d_{\text{model}}$ 的数值列表（向量），称为<strong>隐藏状态</strong>，由模型学习到的数值参数（<strong>权重</strong>）对其进行变换。</li><li><strong>自注意力（Self-Attention）、Query ($Q$)、Key ($K$)、Value ($V$) 与因果注意力（Causal Attention）：</strong> 在每一层内部，<strong>自注意力</strong>借助三个投影向量让每个 <em>token</em> 从更早的 <em>token</em> 中汇集上下文：<strong>Query ($Q$)</strong>（当前 <em>token</em> 在寻找什么）、<strong>Key ($K$)</strong>（描述该 <em>token</em> 包含什么内容的标签）以及 <strong>Value ($V$)</strong>（一旦匹配成功所传递的实际信息）。Query 与 Key 之间的点积相似度构成<strong>注意力分数矩阵（$QK^\top$）</strong>。<strong>因果注意力</strong>强制规定 <em>token</em> $t$ 只能看到位置 $0 \dots t$ 的 <em>token</em>，绝不能看到未来的 <em>token</em>。</li><li><strong>线性投影（Linear Projections）与 MLP：</strong> <strong>线性投影</strong>将 <em>token</em> 向量乘以权重矩阵，生成 $Q$、$K$、$V$ 或注意力输出（$O$）。**MLP（多层感知机）**是每层中独立处理每个 <em>token</em> 的前馈神经网络子模块（包含 up、gate 与 down 投影）。</li><li><strong>KV Cache（Key-Value Cache）：</strong> 将先前计算出的 $K$ 与 $V$ 向量保存在 GPU 显存中，从而在生成后续 <em>token</em> 或处理后续对话轮次时无需重新计算。</li><li><strong>VRAM / HBM（High Bandwidth Memory）：</strong> 直接紧邻 GPU 处理器封装的超高速显存芯片（常称为 <strong>VRAM</strong> 或 <strong>HBM</strong>）。</li><li><strong>GEMM（通用矩阵乘法）与 Tensor Cores：</strong> <strong>GEMM</strong> 是稠密的二维矩阵乘以矩阵运算——线性投影与 MLP 背后的核心算子。<strong>Tensor Cores</strong> 是现代 GPU（如 NVIDIA H100 SXM5）上专为高速执行 GEMM 而打造的专用硬件单元。</li><li><strong>FLOPs、TFLOPS、BF16 与 MFU：</strong> 一个 <strong>FLOP</strong> 指单次浮点算术运算（如一次乘法或加法）；<strong>TFLOPS</strong> 表示每秒万亿次 FLOP。**BF16（Brain Float 16）**是一种广泛用于存储 LLM 权重与激活值的 16 位数值格式。**MFU（Model FLOPs Utilization）**是 GPU 理论峰值 TFLOPS 中被有效模型数学计算实际利用的百分比。</li><li><strong>Compute-Bound vs. Memory-Bandwidth-Bound：</strong> 当速度受限于 <em>Tensor Cores</em> 的运算速率时，负载称为 <em><strong>compute-bound</strong></em>；当速度受限于从 HBM 获取权重与 <em>KV Cache</em> 字节的速率时，则称为 <em><strong>memory-bandwidth-bound</strong></em>。</li><li><strong>Prefill、Decode 与 TTFT（Time-to-First-Token）：</strong> <em><strong>Prefill</strong></em> 是并行处理全部输入提示词 <em>token</em> 的初始阶段（<em>compute-bound</em>）。<em><strong>Decode</strong></em> 是每步为每条请求生成一个新 <em>token</em> 的生成阶段，需要从 HBM 读取全部权重与缓存的 <em>KV</em> 数据（<em>memory-bandwidth-bound</em>）。<strong>TTFT</strong> 是从用户发送提示词到首个输出 <em>token</em> 到达之间的延迟。</li><li><strong>LoRA（Low-Rank Adaptation）适配器：</strong> 叠加在基础模型之上的一小组可热插拔微调权重，用于针对特定任务或用户定制模型行为。</li><li><strong>Prefix Caching 与 APC（Automatic Prefix Caching）：</strong> 跨请求保存并复用相同起始 <em>token</em> 序列（<strong>前缀 / <em>prefixes</em></strong>）的 <em>KV Cache</em>，使引擎只需计算新增的末尾 <em>token</em>（<strong>增量后缀 / <em>delta suffix</em></strong>）。</li><li><strong>PagedAttention、块（$B$）、<code>block_table</code>、Zero-Copy 与 <code>ref_count</code>：</strong> <em><strong>PagedAttention</strong></em> 将 <em>KV Cache</em> 显存划分为固定大小的<strong>块</strong>（每块容纳 $B$ 个 <em>token</em>，如 $16$ 或 $32$），非连续地存储在 VRAM 中，并由每条请求维护一张 <strong><code>block_table</code></strong> 列表进行映射。共享同一前缀的多条请求直接指向相同的物理 VRAM 块而无需拷贝字节（<em><strong>zero-copy</strong></em>），并由引用计数器（<strong><code>ref_count</code></strong>）追踪有多少活跃请求正在依赖该块，确保在使用期间不会被覆盖。</li><li><strong>哈希函数、链式（Merkle 风格）哈希、XXH3、SHA-256 与 SipHash：</strong> <strong>哈希函数</strong>将变长数据（如一块 <em>token</em> ID）映射为紧凑的定长指纹。<strong>链式哈希</strong>将第 $i-1$ 块的哈希值输入第 $i$ 块的哈希计算中，确保仅当整个前置前缀完全一致时才发生匹配。<strong>XXH3</strong> 是由 CPU 向量指令（x86 上的 <strong>AVX2</strong>、ARM 上的 <strong>NEON</strong>）加速的超高速非加密哈希；<strong>SHA-256</strong> 是较慢但具备密码学抗碰撞性的哈希；<strong>SipHash</strong> 是 Python 内置的 <code>hash()</code>。</li><li><strong>命名空间盐（Namespace Salt / Cache Salt：<code>extra_keys</code> / <code>cache_salt</code>）：</strong> 混入块哈希中的额外元数据（例如 LoRA 适配器 ID、多模态图像内容哈希或每租户秘密 <code>cache_salt</code>），防止不同上下文或租户之间错误共享缓存块或泄露时序信息。</li><li><strong>LRU（Least Recently Used）Eviction：</strong> 一种内存回收规则，移除距离上次被访问时间最久且未固定的缓存块。</li><li><strong>Trie、Radix Tree（Patricia Trie）、路径压缩、RadixAttention 与 LPM：</strong> **Trie（字典树）**中从根节点出发的路径代表前缀。<strong>Radix Tree（基数树）<strong>通过将单子节点链合并为标有多 <em>token</em> 跨度的单条边来实施</strong>路径压缩</strong>。<em><strong>RadixAttention</strong></em>（由 SGLang 使用）将 <em>KV Cache</em> 页存放在动态 Radix 树中，而 <strong>LPM（Longest-Prefix-Match，最长前缀匹配）调度</strong>优先调度与已缓存前缀共享长度最长的等待请求，确保它们在前缀被淘汰前执行。</li><li><strong>FlashAttention / FlashInfer、SWA、SSM 与 Cache Thrashing：</strong> <strong>FlashAttention</strong> 与 <strong>FlashInfer</strong> 是无需将巨大的 $QK^\top$ 矩阵写入 HBM 即可计算注意力的高速 GPU <em>kernel</em>。**SWA（Sliding Window Attention，滑动窗口注意力）**限制每个 <em>token</em> 仅关注最近的 $W$ 个 <em>token</em>。**SSM（State Space Models，状态空间模型，如 Mamba）**将历史压缩为固定大小的循环状态矩阵 $S_t$ 并就地更新，而非采用只追加的 <em>KV Cache</em>。<strong>Cache <em>thrashing</em></strong>（缓存抖动）发生在请求到达顺序导致工作集超出缓存容量、致使缓存数据反复被淘汰并重算时。</li></ul>
+<hr />
+<h2>1. 多轮与智能体负载中冗余 <em>Prefill</em> 的物理本质</h2>
+<p>在自回归 LLM <em>serving</em> 期间，请求执行分裂为两个硬件瓶颈完全相反的阶段：</p>
+<ol><li><strong>Prefill：</strong> 并行处理全部 $N_{\text{prompt}}$ 个输入 <em>token</em>。在 PyTorch 视角下，所有 <em>token</em> 嵌入被堆叠为形状 <code>[N_prompt, d_model]</code> 的单个矩阵，因此线性投影（$Q, K, V, O$ 以及 MLP up/gate/down）以大型稠密矩阵乘法（<code>[N_prompt, d_model] @ [d_model, d_out]</code>）的形式执行。由于 GPU 每从显存加载一字节权重都要执行大量数学运算，<em>prefill</em> 在 <em>Tensor Cores</em> 上是 <em><strong>compute-bound</strong></em> 的；其延迟大致随 $N_{\text{prompt}}$ 线性扩展（在超长上下文下注意力分数矩阵 $QK^\top$ 则呈二次方 $O(N_{\text{prompt}}^2)$ 扩展）。</li><li><strong>Decode：</strong> 每条序列每次 <em>forward pass</em> 仅生成 1 个 <em>token</em>。当有 $B$ 条活跃请求时，输入矩阵形状为 <code>[B, d_model]</code>（通常很瘦长），但 GPU 每一步仍须从 HBM 流式读取全部模型权重与全部缓存的 <em>KV</em> 块。由于数据搬运主导了计算耗时，<em>decode</em> 是 <em><strong>memory-bandwidth-bound</strong></em> 的。</li></ol>
+<p>在真实生产流量中，请求极少从空白、唯一的上下文开始：</p>
+<ul><li><strong>系统提示词与工具 <em>Schema</em>：</strong> 企业级智能体会在<em>每一次</em> API 调用前拼接 $2\text{K}$–$16\text{K}$ 个 <em>token</em> 的指令、JSON <em>schema</em> 与安全策略。</li><li><strong>少样本 / 上下文学习（In-Context Learning）：</strong> 静态示例（$1\text{K}$–$8\text{K}$ <em>token</em>）位于变动的用户提问之前。</li><li><strong>多轮对话与工具调用循环：</strong> 一条 10 轮智能体轨迹会发送 $[P_0, U_1, A_1, T_1, U_2, A_2, \dots, U_{10}]$。若没有 <em>prefix caching</em>，第 10 轮会把第 $1\dots 9$ 轮的 <em>KV</em> 张量全部重新算一遍。</li><li><strong>思维树（Tree-of-Thoughts）/ Best-of-$N$ / <em>Beam Search</em>：</strong> 多条候选续写路径从同一个根提示词分叉而出。</li></ul>
+<p>由于 <em>Transformer</em> 注意力是<strong>因果的（<em>causal</em>）</strong>（每个 <em>token</em> $t$ 都被掩码屏蔽，无法看到任何 $&gt; t$ 的 <em>token</em>，因此注意力输出的第 $t$ 行<em>仅</em>取决于第 $0 \dots t$ 行），长度为 $P$ 的前缀在每一层 $l \in [0, L-1]$ 的 Key 与 Value 张量 $K_l[0:P], V_l[0:P]$ <strong>纯粹是前缀 <em>token</em> $[t_0, t_1, \dots, t_{P-1}]$</strong>（加上模型权重与活跃 LoRA 适配器 ID）的<strong>确定性函数</strong>。修改或追加位置 $P-1$ 之后的 <em>token</em>，绝不可能回溯性地改变 $K_l[0:P]$ 或 $V_l[0:P]$。因此，只要将这些 <em>KV</em> 张量保留在显存中并以精确的前缀标识为键，任何后续共享前 $P$ 个 <em>token</em> 的请求都可以完全跳过 $[0, P)$ 的 <em>prefill</em> 计算，仅需计算<strong>增量后缀（<em>delta suffix</em>）</strong> $[P, N_{\text{prompt}})$。</p>
+<h3>定量 <em>TTFT</em> 坍缩效应</h3>
+<p>设 $\text{FLOP}_{\text{prefill}}(N) \approx 2 \cdot P_{\text{active}} \cdot N + 4 \cdot L \cdot d_{\text{model}} \cdot N^2$（针对具有 $P_{\text{active}}$ 参数、$L$ 层的稠密模型，当 $N$ 较大时计入注意力二次项）。在运行 70B 稠密模型的 NVIDIA H100 SXM5（BF16 峰值 $989\text{ TFLOPS}$，<em>prefill</em> 期间约 70% <em>MFU</em> $\approx 692\text{ TFLOPS}$ 有效算力）上：</p>
+<ul><li><strong>无 <em>Prefix Caching</em>（$N = 16{,}384$ <em>tokens</em>）：</strong></li></ul>
+<div class="math-block">$$\text{Compute} \approx 2 \times 70 \times 10^9 \times 16{,}384 \approx 2.29 \times 10^{15}\text{ FLOPs} \implies \text{TTFT} \approx \frac{2.29 \times 10^{15}}{6.92 \times 10^{14}} \approx 3.31\text{ s}$$</div>
+<ul><li><strong>开启 <em>Prefix Caching</em>（$P = 16{,}000$ 已缓存，$\Delta = 384$ 新 <em>token</em>）：</strong></li></ul>
+<div class="math-block">$$\text{Compute} \approx 2 \times 70 \times 10^9 \times 384 + \text{attention}(\Delta \times 16{,}384) \approx 5.4 \times 10^{13}\text{ FLOPs} \implies \text{TTFT} \approx 78\text{ ms}$$</div>
+<p>前缀复用带来了 <strong>$\sim 42\times$ 的 <em>TTFT</em> 降幅</strong>，并为其他请求腾出了 $3.23\text{ s}$ 的 <em>Tensor Core</em> 占用时间。</p>
+<hr />
+<h2>2. 范式 A：基于块哈希的 <em>Automatic Prefix Caching</em>（vLLM APC）</h2>
+<p>vLLM 将前缀复用直接构建在 <em><strong>PagedAttention</strong></em> 之上：<em>KV</em> 显存被切分为固定大小的物理块，每块包含 $B$ 个 <em>token</em>（通常 $B = 16$ 或 $B = 32$）。引擎不再为每条请求分配一块巨大的连续 <code>torch.empty(S, H_kv, d_head)</code> 张量（这会造成碎片并阻止共享），而是为每层预分配一个形状为 <code>[num_blocks, B, H_kv, d_head]</code> 的全局 <em>KV</em> 池张量。每条序列的逻辑 <em>KV Cache</em> 仅仅是指向该全局池的整数索引列表（<code>block_table</code>，例如 <code>[42, 87, 103]</code>）。因为 <code>block_table</code> 只是一张指针列表，两条请求可以在各自的 <code>block_table</code> 中包含同一个物理块 ID <code>42</code>，而无需拷贝哪怕一个字节的张量数据（<strong>零拷贝共享</strong>）。</p>
+<h3>2.1 为何朴素块哈希会失效（误匹配风险）</h3>
+<p>假设块大小 $B = 16$，两条请求在块索引 1（<em>token</em> $16\dots 31$）处包含完全相同的 16 个 <em>token</em> <code>&quot;def solve(x): ...&quot;</code>，但在块索引 0（<em>token</em> $0\dots 15$）处的 <em>token</em> <strong>不同</strong>：</p>
+<ul><li><strong>请求 A：</strong> <code>[System_Prompt_Math (0..15)] [def solve(x): ... (16..31)]</code></li><li><strong>请求 B：</strong> <code>[System_Prompt_SQL  (0..15)] [def solve(x): ... (16..31)]</code></li></ul>
+<p>由于自注意力具有上下文相关性，位置 $16\dots 31$ 的隐藏状态——进而其 Key/Value 投影——重度依赖于位置 $0\dots 15$。如果块 1 仅根据其局部 16 个 <em>token</em> ID 做哈希 <code>H(tokens[16:32])</code>，请求 B 就会错误命中请求 A 的块 1，并关注到在 <code>[System_Prompt_Math]</code> 条件下生成的被污染 <em>KV</em> 状态！</p>
+<h3>2.2 链式（Merkle 风格）块哈希</h3>
+<p>为强制确保<strong>精确的因果前缀等价性</strong>，vLLM APC 将每个块的缓存键计算为包含前一块哈希值的<strong>密码学或高熵链式哈希</strong>：</p>
+<div class="math-block">$$\text{hash}_0 = H\big(\text{NONE},\ \text{tokens}[0:B],\ \text{extra\_keys}\big)$$</div>
+<div class="math-block">$$\text{hash}_i = H\big(\text{hash}_{i-1},\ \text{tokens}[iB : (i+1)B],\ \text{extra\_keys}\big)$$</div>
+<p>其中 <code>extra_keys</code>（<strong>命名空间盐</strong>）用于防止非等价执行上下文之间的交叉污染：</p>
+<ul><li><strong>LoRA 适配器 ID / 哈希：</strong> 不同的 LoRA 权重会对相同的 <em>token</em> 产生不同的 $K/V$ 投影。</li><li><strong>多模态图像/音频内容哈希：</strong> 占位图像 <em>token</em>（例如 <code>&lt;image&gt;</code>）在不同图像间共享相同的 <em>token</em> ID；落入块 $i$ 内的多模态嵌入 <em>patch</em> 的感知/内容摘要必须混入 <code>extra_keys</code> 进行哈希。</li><li><strong>缓存盐 / 租户隔离：</strong> 可选的每租户密码学盐（<code>cache_salt</code>），用于防范跨租户时序侧信道攻击（攻击者通过探测 <em>TTFT</em> 推断其他用户是否查询过敏感前缀）。</li><li><strong>提示词嵌入 / 软提示词哈希：</strong> 与该块重叠的任何非 <em>token</em> 输入嵌入。</li></ul>
+<blockquote class="alert alert-important"><p><strong>IMPORTANT</strong> — <strong>整块粒度要求：</strong> 在 vLLM APC 中，一个块只有当其被 $B$ 个 <em>token</em> <strong>完全填满</strong>时，才能插入前缀哈希表（<code>cached_blocks: Dict[BlockHash, PhysicalBlock]</code>）。仅填充 $r \in [1, B-1]$ 个 <em>token</em> 的残缺尾部块长度可变，且在 <em>decode</em> 期间还会持续修改；对部分块做哈希要么产生无界且不对齐的碎片，要么导致键值就地变更。因此，若提示词长度为 $100$ 个 <em>token</em> 且 $B = 16$，块 $0\dots 5$（$96$ 个 <em>token</em>）会被缓存与匹配，而余下的 $4$ 个 <em>token</em> 留在未缓存的尾部块中，在下一轮被重新计算（直到累积足够 <em>token</em> 将块 $6$ 封存）。</p></blockquote>
+<h3>2.3 哈希函数选择：SHA-256 vs. XXH3</h3>
+<p>早期 vLLM 版本使用 <code>hash()</code>（Python 的 SipHash，跨进程不稳定且对大块较慢）或 <code>SHA-256</code>。在每秒 100K+ <em>token</em> 的吞吐下，用 SHA-256 对每个 16-<em>token</em> 块计算哈希会带来可观的 CPU 调度开销。现代 vLLM 使用 **XXH3（64 位或 128 位）**或 <strong>SHA-256</strong>（可通过 <code>--prefix-caching-hash-algo</code> 配置）：</p>
+<ul><li><strong>XXH3-128：</strong> 向量化实现（AVX2/NEON），单 CPU 核心吞吐 $&gt;30\text{ GB/s}$（每个 16-<em>token</em> 块约 $\sim 5\text{ ns}$），碰撞概率 $\approx 2^{-128}$（可忽略）。</li><li><strong>SHA-256：</strong> 在不可信租户理论上可能构造哈希碰撞输入以投毒共享缓存的场景下提供密码学抗碰撞性（$2^{-256}$），但速度较慢（每块约 $\sim 100$–$300\text{ ns}$）。</li></ul>
+<h3>2.4 vLLM 中的查找与分配机制</h3>
+<ol><li><strong>顺序前缀遍历：</strong> 当带有 <em>token</em> 序列 $T[0:N]$ 的请求到达时，调度器在启动任何 GPU <em>kernel</em> 之前，先在 Python/C++ 中将 $T$ 切分为 $\lfloor N/B \rfloor$ 个整块并顺序计算 <code>hash_0, hash_1, ...</code>。</li><li><strong>连续前缀命中规则：</strong> 查找过程从 $i = 0$ 向上检查 <code>cached_blocks</code>，并在块索引 $k$ 处<strong>首次未命中时停止</strong>。由于每个哈希都链自前一块（<code>hash_{i} = H(hash_{i-1}, ...)</code>），在块 $k$ 处未命中意味着后续所有链式哈希 <code>hash_{k+1}</code> 也必然与任意无关前缀不同，而叶节点优先淘汰机制保证了只要 <code>[0..k+1]</code> 仍在缓存中，更早的前缀 <code>[0..k]</code> 就绝不会被淘汰。因此，从 $i = 0$ 出发的单次顺序遍历即可安全地确定精确的最长已缓存前缀 <code>[0 : kB)</code>，并仅将 <code>[kB : N)</code> 标记为需要 GPU <em>prefill</em> 计算。</li><li><strong>写时复制 / 引用计数固定（Refcount Pinning）：</strong> 命中的块 $[0 \dots k-1]$ 会递增其 <code>ref_count</code>（类似于 Python 引用计数保活共享的 <code>torch.Tensor</code> 底层存储），并直接追加到请求的 <code>block_table</code> 中。它们的物理 VRAM 帧在所有使用该前缀的并发请求间零拷贝共享，且只要 <code>ref_count &gt; 0</code>，内存分配器就无法覆盖它们。</li><li><strong>边界情况——末尾 <em>Token</em> 的 <em>Logit</em> 需求：</strong> 如果提示词 <strong>100%</strong> 命中缓存（$N = kB$，所有块全部命中），若完全跳过 <em>forward pass</em>，引擎将没有 <em>token</em> $N-1$ 对应的 <code>logits[:, -1, :]</code> 张量来采样<em>第一个</em>生成 <em>token</em>！因此，每当整个提示词完全命中缓存时，vLLM（以及 SGLang）都会有意重算至少<strong>最后 1 个 <em>token</em></strong>（或最后一个部分块），确保模型执行一次 <em>forward pass</em> 以输出 <code>logits[N-1]</code>。</li></ol>
+<hr />
+<h2>3. 范式 B：动态前缀树（SGLang <em>RadixAttention</em>）</h2>
+<p>不同于 vLLM 将 <em>KV Cache</em> 视为定长 $B$-<em>token</em> 块的无序哈希映射，<strong>SGLang 的 <em>RadixAttention</em></strong> 直接在 <em>token</em> 序列上维护一棵显式的<strong>压缩前缀字典树（Radix Tree）</strong>。</p>
+<h3>3.1 压缩字典树结构（路径压缩）</h3>
+<p>在标准 Trie 中，每条边仅代表 1 个 <em>token</em>，一条长度为 $N$ 的提示词需要 $N$ 次指针追踪跳转。**Radix Tree（Patricia Trie）**将任何无分叉的单子节点链压缩为一条边，其上标注变长的 <strong><em>token</em> 跨度</strong> $T[a:b]$ 及对应的 <em>KV Cache</em> 槽位/页索引数组：</p>
+<ul><li><strong>节点（<code>TreeNode</code>）：</strong><ul><li><code>children: Dict[TokenID, TreeNode]</code>（以子节点边跨度的<em>第一个</em> <em>token</em> 或子块元组为键）</li><li><code>parent: TreeNode</code></li><li><code>edge_tokens: List[int]</code>（来自 <code>parent</code> 的入边上的 <em>token</em> 序列）</li><li><code>kv_indices: Tensor[int32]</code>（对应 <code>edge_tokens</code> 的物理 <em>KV</em> 池槽位/页 ID）</li><li><code>lock_ref: int</code>（当前正在固定该子树的运行中请求的引用计数）</li><li><code>last_access_time: float</code>（用于 <em>LRU eviction</em> 的单调时间戳）</li></ul></li></ul>
+<h3>3.2 动态操作：匹配、分裂、插入与淘汰</h3>
+<p>与定长块 APC 不同，<em>RadixTree</em> 以 <strong><em>token</em> 级（或页对齐子跨度）粒度</strong>运行，消除了残缺尾部块上的内部碎片：</p>
+<ol><li><strong>最长前缀匹配（<code>match_prefix(tokens)</code>）：</strong> 从 <code>root</code> 开始，查找 <code>children[tokens[pos]]</code>。将 <code>edge_tokens</code> 与 <code>tokens[pos:]</code> 比对，求出最长公共前缀长度 $m$：<ul><li>若 $m == \text{len}(\text{edge\_tokens})$：消耗整条边，收集 <code>node.kv_indices</code>，推进 <code>pos += m</code>，并下潜至 <code>node</code>。</li><li>若 $0 &lt; m &lt; \text{len}(\text{edge\_tokens})$：<strong>边分裂（Edge Split）！</strong> 新请求在边中途分叉（例如两个智能体共享某条 600-<em>token</em> 边的前 513 个 <em>token</em>，并在第 514 个 <em>token</em> 处分道扬镳）。树将 <code>node</code> 分裂为：<ul><li><code>new_mid_node</code>，持有 <code>edge_tokens[:m]</code> 与 <code>kv_indices[:m]</code></li><li><code>node</code> 更新为 <code>edge_tokens[m:]</code> 与 <code>kv_indices[m:]</code>，挂在 <code>new_mid_node</code> 之下作为子节点。 请求无需等待 $B$-<em>token</em> 块对齐即可命中全部 $m$ 个 <em>token</em>！</li></ul></li></ul></li><li><strong>插入（<code>insert(tokens, kv_indices)</code>）：</strong> 当请求完成增量后缀的 <em>prefill</em>/<em>decode</em> 后，新计算出的 <code>(tokens[pos:], kv_indices[pos:])</code> 会作为新的叶节点挂载到最后匹配或分裂出的节点之下。</li><li><strong>树结构化 LRU 淘汰：</strong> 由于 <em>RadixTree</em> 显式编码了父子依赖关系，淘汰<strong>仅针对未加锁的叶节点（<code>len(children) == 0</code> 且 <code>lock_ref == 0</code>）</strong>，按最早的 <code>last_access_time</code> 依次进行。淘汰一个叶节点会干净地将其 <code>kv_indices</code> 归还给空闲内存池；如果其父节点此时也变为 0 个子节点且 <code>lock_ref == 0</code>，则该父节点随之成为可淘汰的叶节点。这从结构上保证了父前缀绝不会在其后代之前被淘汰。</li></ol>
+<h3>3.3 缓存感知请求调度（最长前缀优先）</h3>
+<p>在扁平的 FIFO 队列中，如果请求 1（前缀 <code>A</code>）和请求 3（前缀 <code>A</code>）之间夹杂了请求 2（前缀 <code>B</code>），按 <code>[1, 2, 3]</code> 顺序执行可能会迫使 <code>A</code> 在执行 <code>2</code> 期间被淘汰，到 <code>3</code> 时又不得不重算。</p>
+<p>由于 SGLang 在调度器中维护了全局 <em>RadixTree</em>，它得以实现<strong>缓存感知调度（最长共享前缀 / <em>LPM</em> 调度）</strong>：</p>
+<ol><li>对队列中每条等待请求，计算 <code>matched_len = radix_tree.match_prefix(req.tokens)</code>（只读遍历，不修改树）。</li><li>按 <code>matched_len</code> 降序排序或优先调度等待请求（同时受防饥饿老化上限约束，确保短请求或未命中缓存的请求不会被无限期饿死）。</li><li><strong>效果：</strong> 共享公共前缀的请求（例如批量评测提示词、多智能体树、同系统提示词群组）自然汇聚到同一执行波次中，<em>趁着它们的共享前缀在 VRAM 中尚处于热状态时完成复用</em>，最大化缓存命中率并最小化 <em>thrashing</em>。</li></ol>
+<hr />
+<h2>4. 架构对比：vLLM APC vs. SGLang <em>RadixTree</em></h2>
+<table><thead><tr><th>维度</th><th>vLLM <em>Automatic Prefix Caching</em> (APC)</th><th>SGLang <em>RadixAttention</em> (<em>RadixTree</em>)</th></tr></thead><tbody><tr><td><strong>索引结构</strong></td><td>扁平哈希表（<code>Dict[ChainedBlockHash, PhysicalBlock]</code>）</td><td>压缩前缀字典树（变长跨度的 <code>RadixTree</code>）</td></tr><tr><td><strong>粒度</strong></td><td>固定块大小 $B$（如 16 或 32 <em>tokens</em>）；残缺尾部块不缓存</td><td>通过动态边分裂实现 <em>token</em> 级（或子块页）粒度</td></tr><tr><td><strong>前缀唯一性保证</strong></td><td>链式 Merkle 风格哈希 <code>H(prev_hash, tokens, salt)</code></td><td>从 <code>root</code> 到 <code>node</code> 的显式树路径</td></tr><tr><td><strong>内存碎片</strong></td><td>每个分叉点最多有 $B - 1$ 个未缓存前缀 <em>token</em></td><td>零前缀边界浪费（精确到 1 <em>token</em> 或 FlashInfer 页大小）</td></tr><tr><td><strong>查找复杂度</strong></td><td>$O(\lceil N / B \rceil)$ 次哈希计算 + $O(1)$ 哈希查找</td><td>$O(\text{树深度} + \text{匹配 token 数})$ 跨度比较</td></tr><tr><td><strong>淘汰顺序</strong></td><td>引用计数 = 0 + LRU 堆（需额外追踪叶优先或块时间戳）</td><td>结构化仅淘汰叶节点的 LRU（<code>children == 0 &amp;&amp; lock_ref == 0</code>）</td></tr><tr><td><strong>调度协同性</strong></td><td>常规为 FCFS / 优先级；哈希查找在块分配时发生</td><td>在等待队列中原生支持最长前缀匹配（<em>LPM</em>）调度</td></tr><tr><td><strong>最适工作负载</strong></td><td>固定/对齐的系统提示词、大型多轮对话块、简洁的 <em>PagedAttention</em> 集成</td><td><em>Tree-of-Thoughts</em>、分支智能体、结构化 SGLang 程序、任意分叉点</td></tr></tbody></table>
+<h3>结构对比图</h3>
+<div class="mermaid">
+flowchart TD
+    subgraph VLLM["vLLM APC: 链式块哈希表 (块大小 B = 16)"]
+        direction TB
+        VT0["Tokens 0..15 + Salt"] --&gt; VH0["H0 = XXH3(NONE, T0..15, Salt)"]
+        VH0 --&gt; VT1["Tokens 16..31"] --&gt; VH1["H1 = XXH3(H0, T16..31, Salt)"]
+        VH1 --&gt; VT2["Tokens 32..37 (部分块: 6 tokens)"] --&gt; VSkip["未缓存尾部 (重新计算)"]
+        VH0 --&gt; VMap["哈希表: H0 -&gt; PhysBlock 42"]
+        VH1 --&gt; VMap2["哈希表: H1 -&gt; PhysBlock 87"]
+    end
+
+    subgraph SGLANG["SGLang RadixAttention: 压缩前缀字典树"]
+        direction TB
+        Root["根节点 (ref=0)"] --&gt;|"边: 系统提示词 (0..500), KV 槽位 0..500"| Mid["分裂节点 (ref=2, LRU=t2)"]
+        Mid --&gt;|"边: 智能体工具 A (501..612), KV 槽位 501..612"| LeafA["叶节点 A (ref=0, 可淘汰)"]
+        Mid --&gt;|"边: 智能体工具 B (501..589), KV 槽位 700..788"| LeafB["叶节点 B (ref=1, 已固定)"]
+    end
+</div>
+<hr />
+<h2>5. 端到端执行时序：多轮智能体前缀命中</h2>
+<p>考虑一个多轮编程智能体执行到第 4 轮：</p>
+<ul><li><strong>第 1–3 轮已缓存前缀：</strong> $12{,}000$ <em>tokens</em>（<code>System + Tools + Repo Context + Turns 1-3</code>）。</li><li><strong>第 4 轮增量后缀：</strong> $256$ <em>tokens</em>（<code>Tool Output + User Follow-up</code>）。</li><li>设块大小 $B = 16$：VRAM 中命中 $12{,}000 / 16 = 750$ 个整块；为增量后缀新分配 $256 / 16 = 16$ 个块。</li></ul>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as "智能体客户端"
+    participant Sched as "引擎调度器"
+    participant Index as "前缀索引 (APC / RadixTree)"
+    participant Alloc as "KV 块分配器"
+    participant GPU as "GPU 计算 (Prefill / Attn)"
+
+    Client-&gt;&gt;Sched: 提交第 4 轮 (12,256 tokens)
+    Sched-&gt;&gt;Index: 匹配最长已缓存前缀 (哈希 0..765 或字典树遍历)
+    Index--&gt;&gt;Sched: 命中 750 块 (12,000 tokens), 未命中 256 后缀 tokens
+    Sched-&gt;&gt;Alloc: 固定 750 个命中块 (ref_count++) 并分配 16 个新块
+    Alloc--&gt;&gt;Sched: 块表 [B0..B749 (共享), B750..B765 (新分配)]
+    Note over Sched,GPU: 仅计算增量后缀 (Q 长度 = 256, KV 长度 = 12,256)
+    Sched-&gt;&gt;GPU: 启动 Prefill Kernel (q_tokens=256, block_table=B0..B765)
+    GPU-&gt;&gt;GPU: 仅对 tokens 12,000..12,255 投影 Q,K,V
+    GPU-&gt;&gt;GPU: 将新 K,V 写入 B750..B765
+    GPU-&gt;&gt;GPU: 通过 Paged/FlashAttn 计算因果注意力 Q[12000..12255] x KV[0..12255]
+    GPU--&gt;&gt;Sched: 采样 Token 12,256 (TTFT ~65ms 而非 ~2.4s)
+    Sched-&gt;&gt;Index: 将新封存的块 B750..B765 插入前缀索引
+    Sched--&gt;&gt;Client: 流式返回 Token 12,256 并开启 Decode 循环
+</div>
+<h3>关键边界情况与失效模式</h3>
+<ol><li><strong>命中 vs. 重算之间的非确定性数值偏差：</strong> 浮点加法不严格满足结合律。在某个批大小下一次性计算 <code>[0..12000]</code> 的 <em>KV</em> 张量，与复用先前在不同批大小（或不同 <em>Tensor Core tile</em> 切分）中算好的 <em>KV</em> 张量，可能会产生 $10^{-3}$ 量级的 BF16 舍入差异，偶尔会在贪心采样或近乎平局时翻转选出的 <em>token</em>。要求比特级可复现性的系统必须使用批不变（<em>batch-invariant</em>）<em>kernel</em>，或关闭跨 <em>batch</em> 前缀复用。</li><li><strong>滑动窗口注意力（SWA）与混合状态（Mamba/SSM/线性注意力）：</strong><ul><li>对于 <strong>SWA</strong>（如 Mistral），超出窗口 $W$ 的 <em>token</em> 虽不直接与较老 <em>token</em> 做注意力计算，但第 $l$ 层仍通过 $L \cdot W$ 的有效感受野依赖第 $l-1$ 层；链式哈希依然成立，不过若序列仅向前 <em>decode</em>，窗口之外被淘汰的较老块可能不再需要。</li><li>对于<strong>混合 SSM/Transformer 模型</strong>（如 Jamba、Qwen3-Next / Linear Attention），循环 SSM 状态 $S_t$ 是一个固定大小的矩阵，每步就地覆写更新，而非只追加的 <em>KV</em> 序列。除非在块边界周期性地拍摄<strong>状态快照检查点（<em>state checkpoints</em>）</strong>，否则前缀复用无法将就地修改的 SSM 状态回滚到更早的分叉点！</li></ul></li><li><strong>一次性长提示词造成的缓存污染：</strong> 除非受到<strong>准入策略与成本感知淘汰</strong>的约束（详见<a href="05-management-policies-eviction.html">05 — 管理策略与 <em>Eviction</em></a>），否则将每篇一次性 100K-<em>token</em> 文档立即塞入缓存会迅速冲刷掉高频复用的 4K 系统提示词。</li></ol>
+<hr />
+<h2>导航</h2>
+<ul><li><a href="README.html">← 关卡 5 概览</a></li><li><strong>下一篇：</strong> <a href="02-hybrid-scheduling-chunked-prefill.html">02 — 混合调度：<em>Chunked Prefill</em> →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

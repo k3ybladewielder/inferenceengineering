@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Execução em Hardware: W4A16 vs. W8A8 — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-2/stage-06/03-hardware-execution-w4a16-vs-w8a8.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-06/03-hardware-execution-w4a16-vs-w8a8.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-06/03-hardware-execution-w4a16-vs-w8a8.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-06/03-hardware-execution-w4a16-vs-w8a8.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03 — Execução em Hardware: <code>W4A16</code> vs. <code>W8A8</code></h1>
+<p><a href="02-outliers-and-calibration.html">← 02 — <em>Outliers</em> e Calibração</a> · <a href="README.html">Índice do Estágio 6</a> · <strong>Próximo:</strong> <a href="04-sparsity-and-pruning.html">04 — Esparsidade e <em>Pruning</em> →</a></p>
+<hr />
+<p>Escolher entre quantização de 4 bits e 8 bits não é apenas um <em>trade-off</em> de acurácia — depende de a GPU estar gargalada por mover pesos do modelo da memória ou por fazer matemática. Este documento deriva o limiar exato de <em>batch size</em> em que a matemática nativa de 8 bits ultrapassa a compressão de pesos de 4 bits e explica como <em>kernels</em> especializados de GPU executam ambos próximos aos limites do hardware.</p>
+<h2>Conceitos e Terminologia</h2>
+<p>Todos os termos técnicos, formatos numéricos, métricas <em>Roofline</em> e mecanismos de <em>kernel</em> de GPU usados neste documento são definidos abaixo em ordem de dependência:</p>
+<ol><li><strong>Regimes de Inferência e Sistemas de <em>Serving</em>:</strong><ul><li><strong><em>Prefill</em>, <em>Decode</em> e <em>Continuous Batching</em>:</strong> <em>Prefill</em> processa todos os <em>tokens</em> do <em>prompt</em> em paralelo; <em>decode</em> gera um <em>token</em> de saída por passo por usuário ativo. <em>Continuous batching</em> empacota <em>tokens</em> de múltiplas requisições concorrentes em um único <em>batch</em> de multiplicação matricial de tamanho $B$.</li><li><strong><code>vLLM</code>, <code>SGLang</code>, <code>TensorRT-LLM</code>, <code>DeepSeek-V3</code> e <code>MoE</code>:</strong> <em>Serving engines</em> de LLM amplamente usados (<code>vLLM</code>, <code>SGLang</code>, <code>TensorRT-LLM</code>), e <code>DeepSeek-V3</code>, um modelo <em>Mixture-of-Experts</em> (<code>MoE</code>) de fronteira que roteia <em>tokens</em> para sub-redes especializadas.</li><li><strong><em>GEMM</em>, Dimensão de Redução ($K$) e Epílogo:</strong> <em>General Matrix Multiply</em> ($Y = XW$ para $X \in \mathbb{R}^{B \times K}, W \in \mathbb{R}^{K \times N}$) somando ao longo da dimensão interna $K$. O epílogo é o passo final após o término do <em>loop</em> em $K$, onde escalas são aplicadas e saídas são gravadas.</li></ul></li><li><strong>Esquemas de Precisão e Operações de Quantização:</strong><ul><li><strong><code>FP32</code>, <code>FP16</code>, <code>BF16</code>, <code>FP8</code> (<code>E4M3</code>), <code>INT8</code>, <code>INT4</code>, <code>UINT4</code>, <code>FP4</code>, <code>MXFP8</code> e <code>MXFP4</code>:</strong> Formatos numéricos em ponto flutuante e inteiros de 32, 16, 8 e 4 bits (<code>MXFP8</code>/<code>MXFP4</code> usam escalas de bloco em hardware de 32 elementos).</li><li><strong><code>W4A16</code> vs. <code>W8A8</code>:</strong> Esquemas de largura em bits de peso/ativação (<code>W4A16</code> = pesos de 4 bits, ativações de 16 bits; <code>W8A8</code> = pesos de 8 bits, ativações de 8 bits).</li><li><strong>Tamanho de Grupo ($g=128$), Escala ($s_X, s_W$), <em>Zero-Point</em> ($z_w$), <code>RMSNorm</code> e <code>SwiGLU</code>:</strong> Escalonamento <em>group-wise</em> compartilha uma escala/<em>zero-point</em> a cada $g$ pesos ao longo de $K$; <code>RMSNorm</code> (normalização) e <code>SwiGLU</code> (ativação <em>MLP</em> com <em>gating</em>) são camadas <em>Transformer</em> imediatamente anteriores às projeções lineares.</li><li><strong>Dequantização vs. Quantização <em>Online</em> de Ativações (Estática vs. Dinâmica):</strong> Dequantização desempacota pesos de 4 bits para <code>FP16</code>/<code>BF16</code> antes da matemática; quantização <em>online</em> de ativações converte ativações $X$ para 8 bits em tempo de execução usando uma escala fixa pré-calibrada (<code>static per-tensor</code>) ou uma escala computada por linha de <em>token</em> <em>on-the-fly</em> (<code>dynamic per-token</code>).</li></ul></li><li><strong>Arquitetura da GPU e Modelo de Desempenho <em>Roofline</em>:</strong><ul><li><strong>Largura de Banda da <em>HBM</em> ($BW$), <em>L2 Cache</em>, <em>Shared Memory</em> (<code>SMEM</code>) e Registradores:</strong> A hierarquia de memória da GPU da memória principal fora do <em>chip</em> (<em>HBM</em>/<em>HBM3</em>) para a <em>L2 cache</em> <em>on-chip</em>, <code>SMEM</code> por bloco e registradores por <em>thread</em>.</li><li><strong><em>FLOPs</em>, <em>TFLOPS</em>, <em>TOPS</em> e Computação de Pico ($P_{16}, P_8$):</strong> Operações em ponto flutuante (<em>FLOPs</em>), trilhões de <em>FLOPs</em>/seg (<em>TFLOPS</em>) e trilhões de operações inteiras/seg (<em>TOPS</em>). $P_{16}$ e $P_8$ denotam o <em>throughput</em> de pico dos <em>Tensor Cores</em> de 16 bits e 8 bits.</li><li><strong><em>Arithmetic Intensity</em> ($I$), <em>Ridge Point</em> ($I_{\text{ridge}}$) e Modelo <em>Roofline</em>:</strong> <em>Arithmetic intensity</em> é <em>FLOPs</em> por <em>byte</em> movido da <em>HBM</em>. O <em>Ridge Point</em> ($P/BW$) separa a execução <em>memory-bound</em> da execução <em>compute-bound</em>; o modelo <em>Roofline</em> limita o tempo de <em>kernel</em> por $\max(\text{Tempo de Memória}, \text{Tempo de Computação})$.</li><li><strong><em>Compute Knee</em> ($B_{\text{knee}}$) e <em>Crossover Batch Size</em> ($B^*$):</strong> $B_{\text{knee}}$ é o <em>batch size</em> no qual um <em>kernel</em> atinge seu teto de computação; $B^*$ é o <em>batch size</em> no qual <code>W8A8</code> se torna mais rápido que <code>W4A16</code>.</li><li><strong>NVIDIA A100, H100 (<em>Hopper</em>) e B200 (<em>Blackwell</em>):</strong> Arquiteturas sucessivas de GPU de <em>data center</em> da NVIDIA.</li></ul></li><li><strong>Mecânicas de <em>Kernel</em> de GPU e Instruções de Baixo Nível:</strong><ul><li><strong><em>SM</em>, <em>Threadblock</em>, <em>Warp</em>, <em>Lane</em> e <em>Occupancy</em>:</strong> Um <em>Streaming Multiprocessor</em> (<em>SM</em>) é um agrupamento independente de computação da GPU (132 na H100); um <em>threadblock</em> roda em um <em>SM</em>; um <em>warp</em> são 32 <em>threads</em> (cada <em>thread</em> é uma "<em>lane</em>") executando em passo síncrono; <em>occupancy</em> mede quão bem <em>warps</em> ativos mantêm os <em>SMs</em> ocupados.</li><li><strong><code>cublasGemmEx</code> e <em>Marlin Kernel</em>:</strong> <code>cublasGemmEx</code> é a chamada padrão da biblioteca de multiplicação matricial da NVIDIA. <em>Marlin</em> é um <em>kernel</em> <code>W4A16</code> fusionado que dequantiza pesos <code>INT4</code> dentro de registradores sem escrever tensores <code>FP16</code> temporários na <em>HBM</em>.</li><li><strong>Fragmentos de <em>Tensor Core</em>, <code>HMMA</code> (<code>m16n8k16</code>), <code>IMMA</code> (<code>m16n8k32</code>) e <code>wgmma</code>:</strong> Instruções de multiplicação matricial em hardware: <code>HMMA</code> (ponto flutuante de 16 bits), <code>IMMA</code> (inteiro de 8 bits) e <code>wgmma</code> (<em>MMA</em> assíncrona de <em>warp-group</em> da <em>Hopper</em> lendo operandos direto da <code>SMEM</code>).</li><li><strong><code>LDG.E.128</code>, <code>ld.shared.v4.u32</code>, <code>shfl.sync</code> (<code>__shfl_xor_sync</code>) e <em>Bank Conflicts</em>:</strong> Leituras de memória vetorizadas de 128 bits (<code>LDG</code>/<code>ld.shared</code>), <em>shuffles</em> de registradores intra-<em>warp</em> (<code>shfl.sync</code>) e <em>bank conflicts</em> na <code>SMEM</code> (colisões de acesso que serializam <em>threads</em>).</li><li><strong><em>ALU</em>, <code>I2F.F16.S32</code>, <code>LOP3.B32</code> <em>Magic-Bias</em> (<code>0x6400</code>), <code>HSUB2</code>, <code>HFMA2</code>, <code>half2</code> e <code>ULP</code>:</strong> Unidades lógico-aritméticas (<em>ALU</em>) de <em>CUDA-core</em>; <code>I2F</code> é a instrução lenta de inteiro para <em>float</em>. <code>LOP3.B32</code> é uma instrução lógica bit a bit de 3 entradas que empacota <em>nibbles</em> <code>INT4</code> em <code>FP16</code> (<code>1024.0 + q</code> via hex <code>0x6400</code>, onde <em>ULP</em> = <code>1.0</code>), seguida por subtração <code>FP16</code> empacotada de 2 vias (<code>HSUB2</code>) e <em>fused multiply-add</em> (<code>HFMA2</code>) em registradores <code>half2</code>.</li><li><strong><code>cp.async</code> <em>Double-Buffering</em>, <code>TMA</code> e <em>Split-K</em>:</strong> Cópias assíncronas de <em>HBM</em> para <code>SMEM</code> (<code>cp.async</code> e o motor de hardware <code>TMA</code> da <em>Hopper</em>) que sobrepõem movimentação de dados à matemática; <em>Split-K</em> particiona a dimensão $K$ entre múltiplos <em>threadblocks</em> para que <em>batches</em> pequenos saturem todos os <em>SMs</em>.</li><li><strong>Acumulação Interna <code>FP22</code>:</strong> <em>Tensor Cores</em> <code>FP8</code> da <em>Hopper</em> truncam mantissas intermediárias de produto escalar para 14 bits (<code>FP22</code>) dentro de cada passo, exigindo promoção periódica para <code>FP32</code> em <em>CUDA-cores</em> em reduções longas.</li></ul></li></ol>
+<hr />
+<h2>1. Dois Regimes, Dois Paradigmas de Quantização</h2>
+<p>Um único esquema de quantização não pode otimizar simultaneamente o <strong><em>decode</em> de <em>batch</em> baixo</strong> e o <strong><em>prefill</em> de <em>batch</em> alto</strong>. Para entender o porquê, examine como uma projeção linear $Y = X W$ ($X \in \mathbb{R}^{B \times K}$, $W \in \mathbb{R}^{K \times N}$, onde $B$ é o total de <em>tokens</em> no <em>batch</em> da <em>GEMM</em> — sejam <em>tokens</em> de <em>prompt</em> no <em>prefill</em> ou requisições concorrentes no <em>decode</em> com <em>continuous batching</em>) é mapeada no silício da GPU:</p>
+<ul><li><strong><code>W4A16</code> (Quantização <em>Weight-Only</em>):</strong> Pesos são armazenados na <em>HBM</em> como inteiros/<em>floats</em> de 4 bits (<code>INT4</code>/<code>UINT4</code>/<code>FP4</code>), transmitidos para registradores <em>on-chip</em>, desempacotados e dequantizados <em><strong>on-the-fly</strong></em> para <code>FP16</code>/<code>BF16</code> usando <em>CUDA cores</em>, e multiplicados por ativações <code>FP16</code>/<code>BF16</code> dentro de <strong><em>Tensor Cores</em> de 16 bits</strong> (<code>HMMA</code>).<ul><li><strong>Benefício:</strong> Reduz pela metade o tráfego de pesos da <em>HBM</em> em relação a 8 bits (<code>~0.5</code> B/param vs. <code>1.0</code> B/param) e quadruplica a redução em relação a <code>FP16</code>.</li><li><strong>Teto:</strong> O <em>throughput</em> de computação permanece limitado ao <strong>pico dos <em>Tensor Cores</em> <code>FP16</code></strong> (mais ciclos de <em>ALU</em> de dequantização em registradores).</li></ul></li><li><strong><code>W8A8</code> (Quantização <em>Weight-Activation</em> <code>FP8</code> / <code>INT8</code>):</strong> Tanto pesos quanto ativações são armazenados/quantizados para 8 bits (<code>FP8 E4M3</code> ou <code>INT8</code>) e alimentados diretamente em <strong><em>Tensor Cores</em> nativos de 8 bits</strong> (<code>IMMA</code> / <code>FP8 wgmma</code>), que entregam <strong>2× o pico de <em>FLOP/s</em> matemáticos</strong> dos <em>Tensor Cores</em> <code>FP16</code>.<ul><li><strong>Benefício:</strong> Dobra o teto de computação dos <em>Tensor Cores</em> (ideal para <em>prefill</em> <em>compute-bound</em> e <em>decode</em> em <em>batch</em> grande).</li><li><strong>Piso:</strong> Lê <strong>2× mais <em>bytes</em> de peso</strong> da <em>HBM</em> do que <code>W4A16</code> (<code>1.0</code> B/param vs. <code>~0.516</code> B/param).</li></ul></li></ul>
+<hr />
+<h2>2. Derivação <em>Roofline</em>: <em>Crossover Batch Size</em> $B^*$</h2>
+<p>Vamos derivar a partir dos primeiros princípios o <em>batch size</em> exato de <em>tokens</em> $B^*$ em que <code>W8A8</code> ultrapassa <code>W4A16</code> em uma GPU moderna de <em>data center</em>.</p>
+<h3>2.1 Especificações de Hardware de Referência</h3>
+<table><thead><tr><th>Arquitetura de GPU</th><th>Largura de Banda <em>HBM</em> ($BW$)</th><th>Pico <em>Tensor Core</em> <code>FP16</code> ($P_{16}$)</th><th>Pico <em>Tensor Core</em> <code>FP8 / INT8</code> ($P_8$)</th><th><em>Ridge Point</em> <code>FP16</code> ($I_{\text{ridge}, 16} = P_{16}/BW$)</th><th><em>Ridge Point</em> <code>FP8/INT8</code> ($I_{\text{ridge}, 8} = P_8/BW$)</th></tr></thead><tbody><tr><td><strong>NVIDIA A100-80GB SXM</strong></td><td>$2.039\text{ TB/s}$</td><td>$312\text{ TFLOPS}$</td><td>$624\text{ TOPS}$ (<code>INT8</code>)</td><td><strong>$153.0\text{ FLOP/B}$</strong></td><td><strong>$306.0\text{ OP/B}$</strong></td></tr><tr><td><strong>NVIDIA H100 SXM5</strong></td><td>$3.350\text{ TB/s}$</td><td>$989\text{ TFLOPS}$</td><td>$1{,}979\text{ TFLOPS}$ (<code>FP8/INT8</code>)</td><td><strong>$295.2\text{ FLOP/B}$</strong></td><td><strong>$590.7\text{ FLOP/B}$</strong></td></tr><tr><td><strong>NVIDIA B200 SXM</strong></td><td>$8.000\text{ TB/s}$</td><td>$2{,}250\text{ TFLOPS}$</td><td>$4{,}500\text{ TFLOPS}$ (<code>FP8/INT8</code>)</td><td><strong>$281.3\text{ FLOP/B}$</strong></td><td><strong>$562.5\text{ FLOP/B}$</strong></td></tr></tbody></table>
+<p><em>(Todos os números de Tensor Cores são picos densos não esparsos; $P_8 = 2 P_{16}$.)</em></p>
+<h3>2.2 Equações de <em>Arithmetic Intensity</em> e Tempo de Execução</h3>
+<p>Para $Y = X W$ com $X \in \mathbb{R}^{B \times K}$ e $W \in \mathbb{R}^{K \times N}$ (correspondendo a <code>torch.matmul(X, W)</code> no PyTorch), calcular cada um dos $B \times N$ elementos de saída requer $K$ multiplicações e $K$ adições:</p>
+<div class="math-block">$$\text{Total FLOPs} = 2 B K N$$</div>
+<p>Para entender se essa multiplicação matricial é limitada pela largura de banda da memória <em>HBM</em> ou pela velocidade matemática do <em>Tensor Core</em>, contamos os <em>bytes</em> exatos transferidos da <em>HBM</em> para cada precisão (assumindo tamanho de grupo $g=128$ com escalas <code>FP16</code> para <code>W4A16</code>, e saída <code>BF16</code> $Y$ para ambos):</p>
+<ul><li><strong><code>W4A16</code> ($g=128$, <code>INT4</code> simétrico):</strong></li></ul>
+<div class="math-block">$$\text{Bytes}_{\text{W4A16}} = \underbrace{2 B K}_{X\text{ (FP16)}} + \underbrace{\left(0.5 + \frac{2}{128}\right) K N}_{W\text{ (0.5156 B/param)}} + \underbrace{2 B N}_{Y\text{ (FP16)}}$$</div>
+<ul><li><strong><code>W8A8</code> (<code>FP8</code> / <code>INT8</code>, escalas <em>per-token</em>/<em>per-channel</em>):</strong></li></ul>
+<div class="math-block">$$\text{Bytes}_{\text{W8A8}} = \underbrace{1 B K}_{X\text{ (8-bit)}} + \underbrace{1.0 K N}_{W\text{ (8-bit)}} + \underbrace{2 B N}_{Y\text{ (FP16/BF16)}} + \underbrace{4(B + N)}_{\text{escalas (desprezível)}}$$</div>
+<p>Sob o modelo <em>Roofline</em> padrão, a GPU sobrepõe transferências de memória e aritmética, de modo que a latência ideal do <em>kernel</em> $T(B)$ é limitada pelo gargalo que levar mais tempo — tempo de memória <em>HBM</em> ou tempo de computação do <em>Tensor Core</em> (onde o <em><strong>Ridge Point</strong></em> $I_{\text{ridge}} = P / BW$ é a razão exata de <em>FLOPs-per-byte</em> onde ambos os tempos são iguais):</p>
+<div class="math-block">$$T_{\text{W4A16}}(B) = \max\!\left( \frac{\text{Bytes}_{\text{W4A16}}}{BW}, \; \frac{2 B K N}{P_{16}} \right), \qquad T_{\text{W8A8}}(B) = \max\!\left( \frac{\text{Bytes}_{\text{W8A8}}}{BW}, \; \frac{2 B K N}{P_{8}} \right)$$</div>
+<h3>2.3 Derivando o Cruzamento Exato $B^*$</h3>
+<p>Primeiro, observe o regime assintótico onde $B \ll K, N$ (dimensões típicas de LLMs $K, N \in [4096, 28672]$, logo $2BK$ e $2BN$ são minúsculos comparados a $KN$ quando $B &lt; 500$):</p>
+<ol><li><strong>Em $B = 1$ (<em>Decode</em> de Requisição Única):</strong> Ambos os <em>kernels</em> são estritamente limitados por largura de banda de memória:</li></ol>
+<div class="math-block">$$\frac{T_{\text{W8A8}}(1)}{T_{\text{W4A16}}(1)} \approx \frac{1.0 \, K N}{0.5156 \, K N} \approx \mathbf{1.94\times}$$</div>
+<p><strong><code>W4A16</code> é quase 2× mais rápido que <code>W8A8</code>!</strong></p>
+<ol><li><strong><em>Compute Knee</em> para <code>W4A16</code> ($B_{\text{knee, W4A16}}$):</strong> <code>W4A16</code> faz a transição de <em>memory-bound</em> para <em>compute-bound</em> (teto do <em>Tensor Core</em> <code>FP16</code>) quando:</li></ol>
+<div class="math-block">$$\frac{2 B K N}{P_{16}} = \frac{0.5156 \, K N}{BW} \implies B_{\text{knee, W4A16}} = 0.2578 \cdot \frac{P_{16}}{BW} = 0.2578 \cdot I_{\text{ridge}, 16}$$</div>
+<ul><li>Na <strong>H100</strong>: $B_{\text{knee, W4A16}} \approx 0.2578 \times 295.2 \approx \mathbf{76\text{ tokens}}$.</li><li>Na <strong>A100</strong>: $B_{\text{knee, W4A16}} \approx 0.2578 \times 153.0 \approx \mathbf{39\text{ tokens}}$.</li></ul>
+<ol><li><strong><em>Compute Knee</em> para <code>W8A8</code> ($B_{\text{knee, W8A8}}$):</strong> <code>W8A8</code> permanece <em>memory-bound</em> muito mais tempo porque lê ~2× mais <em>bytes</em> de peso E tem pico de computação 2× maior $P_8 = 2 P_{16}$:</li></ol>
+<div class="math-block">$$\frac{2 B K N}{2 P_{16}} = \frac{1.0 \, K N}{BW} \implies B_{\text{knee, W8A8}} = \frac{P_{16}}{BW} = I_{\text{ridge}, 16}$$</div>
+<ul><li>Na <strong>H100</strong>: $B_{\text{knee, W8A8}} \approx \mathbf{295\text{ tokens}}$.</li><li>Na <strong>A100</strong>: $B_{\text{knee, W8A8}} \approx \mathbf{153\text{ tokens}}$.</li></ul>
+<ol><li><strong>O <em>Crossover Batch Size</em> $B^*$:</strong> Entre $B_{\text{knee, W4A16}}$ e $B_{\text{knee, W8A8}}$, a latência de <code>W4A16</code> cresce linearmente ($\frac{2BKN}{P_{16}}$) enquanto a latência de <code>W8A8</code> ainda está plana no teto da <em>HBM</em> ($\frac{1.0 KN}{BW}$). Igualá-las produz o cruzamento exato:</li></ol>
+<div class="math-block">$$\frac{2 B^* K N}{P_{16}} = \frac{1.0 \, K N}{BW} \implies \boxed{B^* = \frac{P_{16}}{2 \cdot BW} = \frac{1}{2} I_{\text{ridge}, 16}}$$</div>
+<p>Substituindo números concretos de hardware (e refinando com <em>bytes</em> de ativação $X, Y$ para $K = N = 8192$):</p>
+<ul><li><strong>Fórmula refinada incluindo tráfego de $X, Y$:</strong></li></ul>
+<div class="math-block">$$\frac{2 B^* K N}{P_{16}} = \frac{K N + B^*(K + 2N)}{BW} \implies B^* = \frac{K N}{\frac{2 K N}{I_{\text{ridge}, 16}} - (K + 2N)}$$</div>
+<ul><li><strong>Na NVIDIA H100 SXM5 ($I_{\text{ridge}, 16} = 295.2$):</strong><ul><li>Assintótico idealizado: $B^* \approx \frac{295.2}{2} \approx \mathbf{148\text{ tokens}}$.</li><li>Refinado ($K=N=8192$): $B^* \approx \mathbf{158\text{ tokens}}$.</li><li>Contabilizando o <em>overhead</em> de dequantização em registradores do <code>W4A16</code> (~10%–20% menor utilização alcançada de <code>HMMA</code> em $B$ médio) e o <em>overhead</em> de quantização dinâmica <code>FP8</code>: <strong>o cruzamento empírico na H100 tipicamente cai em torno de $B^* \in [96, 160]$ <em>tokens</em></strong>.</li></ul></li><li><strong>Na NVIDIA A100-80GB ($I_{\text{ridge}, 16} = 153.0$):</strong><ul><li>Assintótico idealizado: $B^* \approx \frac{153.0}{2} \approx \mathbf{76\text{ tokens}}$.</li></ul></li></ul>
+<ol><li><strong>Além de $B_{\text{knee, W8A8}}$ (<em>Prefill</em> e <em>Batches</em> Grandes, ex.: $B = 2048$):</strong> Ambos os <em>kernels</em> são estritamente <em>compute-bound</em>:</li></ol>
+<div class="math-block">$$\frac{T_{\text{W4A16}}(B)}{T_{\text{W8A8}}(B)} = \frac{P_8}{P_{16}} = \mathbf{2.0\times}$$</div>
+<p><strong><code>W8A8</code> é 2× mais rápido que <code>W4A16</code>!</strong></p>
+<h3>2.4 Comparação de Latência <em>Roofline</em> (<code>H100 SXM5</code>, $K=N=8192$)</h3>
+<div class="mermaid">
+xychart-beta
+    title "Tempo de Execução na H100 vs Batch Size B (W4A16 vs W8A8, Menor é Melhor)"
+    x-axis "Tokens no Batch B" ["1", "32", "76", "148", "295", "512", "1024"]
+    y-axis "Tempo Relativo (Normalizado para B=1 W8A8 = 1.0)" 0 --&gt; 4.0
+    line [0.52, 0.52, 0.52, 1.00, 2.00, 3.47, 6.94]
+    line [1.00, 1.00, 1.00, 1.00, 1.00, 1.74, 3.47]
+</div>
+<p><em>(Série 1 (subindo mais cedo): <code>W4A16 (Marlin)</code> atinge o teto de computação <code>FP16</code> em $B \approx 76$. Série 2 (plana por mais tempo): <code>W8A8 (FP8)</code> permanece memory-bound até $B \approx 295$. As curvas se cruzam em $B^* \approx 148$; além de $B = 295$, <code>W8A8</code> mantém uma vantagem permanente de 2.0× em velocidade.)</em></p>
+<hr />
+<h2>3. Por Dentro da Dequantização em Registradores <code>W4A16</code>: O <em>Kernel</em> <em>Marlin</em></h2>
+<p>Uma implementação ingênua em PyTorch de <code>W4A16</code> (<code>w_fp16 = dequantize(w_int4); y = x @ w_fp16</code>) desempacota pesos <code>INT4</code> em um tensor <code>FP16</code> temporário na <em>HBM</em> e então invoca <code>cublasGemmEx</code>. Isso é catastrófico para o desempenho: escrever $2KN$ <em>bytes</em> de pesos desempacotados na <em>HBM</em> e imediatamente ler $2KN$ <em>bytes</em> de volta <strong>aumenta</strong> o tráfego total da <em>HBM</em> para $4.5\text{ B/param}$ — mais do que o dobro do tráfego do <code>FP16</code> nativo!</p>
+<p><em>Engines</em> de produção <code>W4A16</code> (<code>vLLM</code>, <code>SGLang</code>, <code>TensorRT-LLM</code>) eliminam essa ida e volta à <em>HBM</em> usando <strong><em>kernels</em> fusionados de dequantização em registradores</strong>, exemplificados pelo <em><strong>Marlin</strong></em> (Frantar et al., 2024), que desempacota pesos diretamente dentro dos registradores <em>on-chip</em> da GPU e alcança quase os ideais ~3,8×–3,9× de aceleração sobre <code>FP16</code> em <em>batches</em> pequenos.</p>
+<h3>3.1 Quatro Pilares Arquiteturais do <em>Marlin</em></h3>
+<h4>1. Reempacotamento <em>Offline</em> de Pesos no <em>Layout</em> de Fragmento do <em>Tensor Core</em></h4>
+<p>Pesos <code>INT4</code> <em>row-major</em> padrão forçam <em>threads</em> em um <em>warp</em> a desempacotar <em>nibbles</em> com <em>stride</em> e embaralhar valores entre <em>lanes</em> via <em>shared memory</em> antes de emitir <code>mma.sync.aligned.m16n8k16.row.col.f16</code>.</p>
+<ul><li><strong>Solução do <em>Marlin</em>:</strong> <em>Offline</em> no momento do carregamento do modelo, o <em>Marlin</em> permuta e intercala cada <em>tile</em> de peso <code>16 × 64</code> na <strong>ordem exata de propriedade de registrador-<em>lane</em></strong> exigida pela instrução <code>HMMA</code> <code>m16n8k16</code> da NVIDIA!</li><li>Quando uma <em>thread</em> executa uma leitura global/compartilhada vetorizada de <code>128-bit</code> (<code>LDG.E.128</code> / <code>ld.shared.v4.u32</code>), os 32 pesos <code>INT4</code> que ela recebe <em>já estão posicionados</em> para seus próprios registradores de operando da matriz <code>B</code> do <code>HMMA</code> — <strong>zero <em>shuffles</em> intra-<em>warp</em> (<code>shfl.sync</code>) e zero <em>bank conflicts</em> na <em>shared memory</em></strong>.</li></ul>
+<h4>2. Desempacotamento Bit a Bit em Registradores Sem <code>i2f</code> (Truque <em>Magic-Bias</em> <code>LOP3</code>)</h4>
+<p>Converter um valor <code>INT4</code> $q \in [0, 15]$ para <code>FP16</code> usando instruções de hardware padrão de inteiro para <em>float</em> (<code>I2F.F16.S32</code>) trava no <em>pipeline</em> limitado de conversão da GPU. Em vez disso, <em>kernels</em> rápidos <code>W4A16</code> (originários de Kim et al. / FasterTransformer / Marlin) exploram a <strong>representação de bits <em>IEEE-754</em> <code>FP16</code></strong>:</p>
+<p>Lembre-se de que <code>FP16</code> tem 1 bit de sinal, 5 bits de expoente (viés = 15) e 10 bits de mantissa. O número <code>1024.0</code> em <code>FP16</code> tem expoente $15 + 10 = 25$ (<code>11001_2</code>) e mantissa zero: hex <strong><code>0x6400</code></strong>. Seu <em>ULP</em> (valor do bit menos significativo da mantissa) é exatamente <strong>$2^{10 - 10} = 1.0$</strong>!</p>
+<p>Portanto, colocar qualquer inteiro de 4 bits $q \in [0, 15]$ diretamente nos 4 bits mais baixos de <code>0x6400</code> produz o valor <code>FP16</code> exato $1024.0 + q$:</p>
+<ol><li>Extrai 2 pesos <code>UINT4</code> empacotados em um <code>uint32</code> para duas <em>lanes</em> de 16 bits de um registrador <code>half2</code> usando <strong><code>LOP3.B32</code></strong> (única instrução <em>LUT</em> bit a bit de 3 entradas combinando máscara + <code>OR</code> com constante mágica <code>0x64006400</code>):</li></ol>
+<pre><code class="language-text">   // Entrada reg_u32 contém 8 pesos empacotados de 4 bits: [w7 w6 w5 w4 w3 w2 w1 w0]
+   // Usar LOP3 (a &amp; 0x000F000F) | 0x64006400 produz dois valores FP16: [1024 + w4, 1024 + w0]</code></pre>
+<ol><li>Subtrai <code>1024.0</code> (ou <code>1024.0 + z_w</code> para fundir a remoção do <em>zero-point</em> assimétrico de graça!) via <strong><code>HSUB2</code></strong> (<code>sub.f16x2</code>), ou funde diretamente escala e <em>zero-point</em> em um único <strong><code>HFMA2</code></strong>:</li></ol>
+<div class="math-block">$$\hat{w} = s_w \cdot (1024 + q) - s_w \cdot (1024 + z_w)$$</div>
+<ol><li>Desempacota todos os 8 pesos <code>INT4</code> por <code>uint32</code> em 4 registradores <code>half2</code> (<code>8 × FP16</code>) em <strong>~6–8 instruções rápidas de <em>ALU</em>/<em>FMA</em></strong> — e crucialmente, executa essas instruções <code>LOP3</code>/<code>HFMA2</code> nos <em>CUDA-cores</em> <strong>concorrentemente</strong> enquanto o <em>pipeline</em> do <em>Tensor Core</em> executa o <em>tile</em> <code>HMMA</code> anterior!</li></ol>
+<h4>3. <em>Double-Buffering</em> Assíncrono <code>cp.async</code> e <em>Prefetch</em> de Escala de Grupo</h4>
+<p>Usando cópias assíncronas <em>global-to-shared</em> da <em>Ampere</em>/<em>Hopper</em> (<code>cp.async.ca.shared.global</code>), o <em>Marlin</em> mantém um <em>buffer</em> circular multi-estágio na <em>Shared Memory</em> (<code>SMEM</code>), sobrepondo transmissão de pesos da <em>HBM</em> do <em>tile</em> $t+2$, desempacotamento <code>SMEM</code> $\to$ registradores do <em>tile</em> $t+1$ e matemática de <em>Tensor Core</em> <code>HMMA</code> do <em>tile</em> $t$.</p>
+<h4>4. Redução Global <em>Split-K</em> para <em>Decode</em> em <em>Batch</em> Baixo</h4>
+<p>Em $B = 1 \dots 16$, uma <em>GEMM</em> <code>4096 × 4096</code> tem apenas $4096 / 64 = 64$ <em>tiles</em> de saída em $N$ — <em>threadblocks</em> insuficientes para saturar todos os <code>132</code> <em>SMs</em> de uma H100! O <em>Marlin</em> particiona a dimensão de redução $K$ entre múltiplos <em>threadblocks</em> (<em><strong>Split-K</strong></em>), permitindo que todos os 132 <em>SMs</em> transmitam fatias $K$ distintas da matriz de pesos concorrentemente e executem uma redução paralela determinística em <em>L2</em>/<em>SMEM</em> no epílogo.</p>
+<hr />
+<h2>4. Execução Nativa em <em>Tensor Cores</em> <code>W8A8</code> (<code>FP8</code> / <code>INT8</code>)</h2>
+<p>Quando o <em>batch size</em> $B &gt; B^*$, o <code>W8A8</code> nativo elimina completamente a dequantização em registradores e desbloqueia <strong>2× de <em>throughput</em> matemático nos <em>Tensor Cores</em></strong>.</p>
+<h3>4.1 Fusão da Quantização de Ativações</h3>
+<p>Diferente dos pesos (quantizados <em>offline</em>), ativações $X$ precisam ser quantizadas para <code>FP8</code>/<code>INT8</code> <em><strong>online</strong></em> antes de entrar na <em>GEMM</em>:</p>
+<ul><li><strong>Estática <em>per-tensor</em> (<code>FP8</code>/<code>INT8</code>):</strong> Usa uma escala fixa $s_X$ calibrada <em>offline</em>; o epílogo precedente do <code>RMSNorm</code>/<code>SwiGLU</code> simplesmente multiplica por $1/s_X$ e emite <code>FP8</code>/<code>INT8</code> diretamente para a <em>HBM</em>. Zero lançamentos extras de <em>kernel</em>, zero sincronização de redução, erro de quantização ligeiramente maior em <em>outliers</em>.</li><li><strong>Dinâmica <em>per-token</em> (<code>FP8</code>/<code>INT8</code>):</strong> Um <em>kernel</em> fusionado de <code>RMSNorm</code>/<code>SwiGLU</code> calcula $\max_k |x_{m, k}|$ ao longo da linha oculta em registradores/<em>warp-shuffle</em> (<code>__shfl_xor_sync</code>), deriva $s_X[m] = \max_k |x_{m,k}| / M_{\text{fmt}}$, quantiza a linha e escreve tanto o tensor de ativação de 8 bits quanto o vetor de escalas <code>FP32</code> $s_X \in \mathbb{R}^M$ em uma <strong>única passada pela <em>HBM</em></strong>.</li></ul>
+<h3>4.2 Nuances de Instruções de <em>Tensor Core</em> e Precisão de Acumulador</h3>
+<h4><code>INT8</code> (<code>IMMA</code> / <code>mma.sync.aligned.m16n8k32.s32.s8.s8.s32</code>)</h4>
+<ul><li>Multiplica <code>INT8 × INT8</code> nativamente e acumula somas exatas em registradores <strong><code>INT32</code></strong> (zero erro de arredondamento durante a redução em $K$!).</li><li>No epílogo (após o <em>loop</em> completo em $K$ terminar), converte <code>INT32</code> $\to$ <code>FP32</code> e multiplica pela escala de produto externo $s_X[m] \cdot s_W[n]$, convertendo para <code>BF16</code>/<code>FP16</code>.</li></ul>
+<h4><code>FP8</code> (<em>Hopper</em> <code>wgmma.mma_async.m64nNk32.f32.e4m3.e4m3</code> + <em>TMA</em>)</h4>
+<ul><li>O <strong><em>Tensor Memory Accelerator</em> (<em>TMA</em>)</strong> da <em>Hopper</em> copia <em>tiles</em> <code>FP8</code> de 8 bits da <em>HBM</em> diretamente para a <em>Shared Memory</em> de forma assíncrona sem gastar largura de banda de registradores.</li><li>A <em>Warp-group MMA</em> (<code>wgmma</code>) lê operandos direto da <code>SMEM</code> (poupando pressão no arquivo de registradores!) e multiplica <code>E4M3 × E4M3</code> a <strong>1979 <em>TFLOPS</em></strong> na H100.</li><li><strong>Detalhe Importante do Silício <em>Hopper</em> (acumulação interna <code>FP22</code>):</strong> Embora o registrador arquitetural de saída da <code>FP8 wgmma</code> da <em>Hopper</em> seja <code>FP32</code>, os acumuladores internos de produto escalar dos <em>Tensor Cores</em> <code>FP8</code> da <em>Hopper</em> da NVIDIA na verdade truncam mantissas intermediárias para <strong>14 bits (<code>FP22</code>: 1 sinal, 8 exp, 13+1 bits de mantissa)</strong> dentro de cada passo <em>MMA</em> de 32 elementos. Para <code>FP8</code> padrão <em>per-tensor</em>/<em>per-channel</em>, isso é benigno; contudo, para reduções longas sensíveis ou camadas <em>MoE</em> (ex.: DeepSeek-V3), os <em>kernels</em> promovem periodicamente acumuladores parciais <code>FP8</code> para <strong>registradores <code>FP32</code> em <em>CUDA-cores</em></strong> a cada $K_{\text{block}} = 128$ elementos para realizar acumulação exata de escala de bloco em <code>FP32</code>. (<em>Tensor Cores</em> de 5ª Geração da <em>Blackwell</em> corrigem isso com acumulação <code>FP32</code> de precisão total e <em>microscaling</em> nativo de bloco <code>MXFP8</code>/<code>MXFP4</code>.)</li></ul>
+<hr />
+<h2>5. Fluxogramas de Execução e Linhas do Tempo de <em>Kernels</em></h2>
+<h3>5.1 Dequantização em Registradores <code>W4A16</code> vs. <em>MMA</em> Nativo em <em>Tensor Cores</em> <code>W8A8</code></h3>
+<div class="mermaid">
+flowchart LR
+    subgraph W4A16["Caminho W4A16 (Ótimo para Decode, B &lt; B*)"]
+        H1["HBM: Pesos INT4 Empacotados (0.5B/param) + Escalas FP16 + X FP16"] --&gt; S1["SMEM: Buffer de Tile cp.async"]
+        S1 --&gt; R1["Registradores CUDA Core: Máscara LOP3 + Magic Bias 0x6400 + HFMA2"]
+        R1 --&gt; T1["Tensor Core FP16 (HMMA): Pico 989 TFLOPS na H100"]
+        T1 --&gt; O1["HBM: Saída FP16/BF16 Y"]
+    end
+
+    subgraph W8A8["Caminho W8A8 / FP8 (Ótimo para Prefill &amp; Batch Grande, B &gt; B*)"]
+        H2["HBM: Pesos FP8/INT8 (1.0B/param) + X Quantizado + Escalas"] --&gt; S2["SMEM: Buffer de Tile TMA / cp.async"]
+        S2 --&gt; T2["Tensor Core Nativo 8-bit (wgmma/IMMA): Pico 1979 TFLOPS na H100"]
+        T2 --&gt; E2["Epílogo: Escala Acc FP32/INT32 por s_X[m] * s_W[n]"]
+        E2 --&gt; O2["HBM: Saída FP16/BF16 Y"]
+    end
+</div>
+<h3>5.2 Linha do Tempo de <em>Pipeline</em> no Silício: <em>Marlin</em> <code>W4A16</code> vs. <em>Hopper</em> <code>FP8 W8A8</code></h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant HBM as "GPU HBM3 (3.35 TB/s)"
+    participant SMEM as "Shared Memory (SMEM)"
+    participant CUDA as "CUDA Core ALU / Registradores"
+    participant TC as "Pipeline Tensor Core"
+
+    Note over HBM,TC: Marlin W4A16 (Transmite 0.52 B/param -&gt; Dequant -&gt; HMMA)
+    HBM-&gt;&gt;SMEM: cp.async.128 carrega UINT32 reempacotado (8x INT4) + tile de escala FP16 k+1
+    SMEM-&gt;&gt;CUDA: Carrega UINT32 reempacotado direto no layout do operando B da MMA
+    CUDA-&gt;&gt;CUDA: Magic bias LOP3 0x6400 + HSUB2/HFMA2 desempacota 8x INT4 em 4x half2
+    CUDA-&gt;&gt;TC: Emite HMMA (m16n8k16) sobrepondo com ALU de dequant do próximo tile
+    TC--&gt;&gt;CUDA: Acumula em registradores FP32 (redução Split-K no epílogo)
+
+    Note over HBM,TC: Hopper FP8 W8A8 (Transmite 1.0 B/param -&gt; wgmma Direta)
+    HBM-&gt;&gt;SMEM: TMA async bulk load de pesos FP8 (W) e ativações FP8 (X)
+    SMEM-&gt;&gt;TC: wgmma.mma_async lê tiles FP8 direto da SMEM (2x FLOP/s)
+    TC--&gt;&gt;CUDA: Retorna tile acumulador FP32 após loop completo em K
+    CUDA-&gt;&gt;CUDA: Epílogo multiplica por s_X[m] * s_W[n] e converte para BF16
+</div>
+<hr />
+<p><a href="02-outliers-and-calibration.html">← 02 — <em>Outliers</em> e Calibração</a> · <a href="README.html">Índice do Estágio 6</a> · <strong>Próximo:</strong> <a href="04-sparsity-and-pruning.html">04 — Esparsidade e <em>Pruning</em> →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

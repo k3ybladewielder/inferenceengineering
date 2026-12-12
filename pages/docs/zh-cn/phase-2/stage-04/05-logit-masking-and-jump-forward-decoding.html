@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — Logit Masking 与 Jump-Forward Decoding — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-2/stage-04/05-logit-masking-and-jump-forward-decoding.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-04/05-logit-masking-and-jump-forward-decoding.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-04/05-logit-masking-and-jump-forward-decoding.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-04/05-logit-masking-and-jump-forward-decoding.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05 — <em>Logit Masking</em> 与 <em>Jump-Forward Decoding</em></h1>
+<p><a href="04-constrained-decoding-structured-outputs.html">上一篇：04 — <em>Constrained Decoding</em> 与结构化输出</a> | <a href="README.html">关卡 4 概览</a></p>
+<hr />
+<p>一旦文法识别器确定了当前步骤中哪些 <em>token</em> 是合法的，GPU 就必须在不因 CPU-GPU 传输而停顿、也不在可预测语法上浪费 <em>forward pass</em> 的前提下强制执行该规则。本模块将阐述 <em>bitmask</em> 如何在 GPU 显存中高效应用、采样顺序如何防止崩溃，以及如何通过 <em>Jump-Forward Decoding</em> 跳过确定性的 <em>schema</em> 模板字符。</p>
+<h2>核心概念与基础术语</h2>
+<p>本模块中使用的所有数学、GPU <em>kernel</em> 与解码概念均按依赖顺序定义如下：</p>
+<ul><li><strong>词表（$V$，$|V|$）、<code>LM Head</code> 与 Logits（$\mathbf{z}$）：</strong> <strong>词表</strong>是模型可生成的全部 $|V|$ 个 <em>token</em> 的集合（例如 Llama-3 中为 $128{,}256$）。<strong><code>LM Head</code></strong> 是输出原始未归一化分数（称为 <em><strong>logits</strong></em>，$\mathbf{z} \in \mathbb{R}^{|V|}$）的最终线性层。</li><li><strong>文法引擎、解析器状态（$q$）与有效性掩码（$\mathbf{m}$）：</strong> 文法识别器（模块 04 中的 DFA/PDA）追踪当前语法状态 $q$，并输出二值<strong>有效性掩码</strong> $\mathbf{m} \in \{0, 1\}^{|V|}$（<code>1</code> = 允许，<code>0</code> = 禁止）。</li><li><strong>Temperature（$T$）、Softmax、贪心 <code>argmax</code> 与多项式采样（<code>torch.multinomial</code>）：</strong> <strong>Softmax</strong> 将 <em>logits</em> 转换为总和为 $1.0$ 的概率。<strong>Temperature（$T &gt; 0$）<strong>在 Softmax 前缩放 <em>logits</em> 以控制随机性。<strong>贪心 <code>argmax</code></strong> 选取概率最高的单个 <em>token</em>，而</strong>多项式采样</strong>则按概率加权随机抽取 <em>token</em>。</li><li><strong>IEEE-754 <code>-INFINITY</code>、FP16/BF16 与 <code>NaN</code> 死状态：</strong> <strong><code>-INFINITY</code></strong> 是标准的 IEEE-754 负无穷（$\exp(-\infty) = 0$）。<strong>FP16/BF16</strong> 是 16 位浮点数（FP16 的有限最小值仅为 $-65{,}504$）。若所有 <em>token</em> 都被屏蔽（$\sum m_j = 0$，即<strong>死状态</strong>），Softmax 会产生 <strong><code>NaN</code></strong>（<em>Not a Number</em>），导致 GPU 采样崩溃。</li><li><strong>按位打包 <code>uint32</code> Bitmask vs. 稠密掩码：</strong> <em><strong>Bitmask</strong></em> 将 32 个 <em>token</em> 的有效性标志（每个占 1 比特）打包进单个 32 位无符号整数（<code>uint32</code>），体积比稠密 <code>float32</code> 掩码小 $32\times$。</li><li><strong>HBM、PCIe、Pinned Host Memory（<code>cudaHostAlloc</code>）、<code>cudaMemcpyAsync</code> 与 <code>cudaStreamSynchronize()</code>：</strong> <strong>HBM</strong> 是 GPU 显存；<strong>PCIe</strong> 是 CPU-GPU 总线；<em><strong>pinned memory</strong></em> 是页锁定的 CPU RAM，允许通过 <strong><code>cudaMemcpyAsync</code></strong> 执行非阻塞 <strong>H2D</strong>（<em>Host-to-Device</em>）传输。<strong><code>cudaStreamSynchronize()</code></strong> 会强制 CPU 暂停直至 GPU 完成任务，破坏异步重叠并推高 <strong>ITL</strong>（<em>Inter-Token Latency</em>）。</li><li><strong>CUDA Kernel、Grid、Block、Thread 与 <code>__restrict__</code>：</strong> 一个 <strong>CUDA <em>kernel</em></strong> 启动一个线程块（<strong>block</strong>）构成的网格（<strong>grid</strong>）；每个线程（<strong>thread</strong>）直接在 HBM 中处理一个 <code>uint32</code> 字（32 个 <em>token</em>），<code>__restrict__</code> 向编译器保证指针之间不存在内存重叠。</li><li><strong>采样流水线（Penalties、Top-$k$、Top-$p$ / Nucleus、非交换性）：</strong> <strong>Presence/frequency/repetition 惩罚项</strong>降低已生成 <em>token</em> 的权重；<strong>Top-$k$</strong> 仅保留概率最高的 $k$ 个 <em>token</em>；<strong>Top-$p$（<em>nucleus</em>）<strong>保留累积概率达到 $\ge p$ 的最小头部前缀。由于这些步骤具有</strong>非交换性</strong>（顺序不可互换），文法掩码必须运行在 Top-$k$ / Top-$p$ <em>之前</em>。</li><li><strong>信息熵（$H = 0$）与 Jump-Forward Decoding（单出度转移压缩）：</strong> <strong>信息熵（$H$）<strong>衡量不确定性；$H = 0$ 意味着只存在唯一一个合法的后续字符串（例如 <code>&quot;, &quot;currency&quot;: &quot;</code>）。<em><strong>Jump-Forward Decoding</strong></em> 将由</strong>出度为 1</strong> 的 DFA/CFG 状态构成的链（无分支、无提前 <code>&lt;EOS&gt;</code>）压缩为单个无需采样即可直接输出的确定性字符串 $S_{\text{det}}$。</li><li><strong>KV Cache、<code>RoPE</code>、<code>BlockManager</code> 与 Mini-Prefill（GEMM）：</strong> 即使跳过采样，后续 <em>token</em> 在计算注意力时仍必须能够看到带有准确 <strong><code>RoPE</code></strong>（<em>Rotary Position Embedding</em>）位置的 $S_{\text{det}}$。<em><strong>Mini-prefill</strong></em> 在 <strong><code>BlockManager</code></strong> 中分配 <em>KV</em> 块，并通过<strong>单次并行 GEMM <em>forward pass</em></strong>（仅读取 1 次 HBM 权重）处理全部 $k$ 个跳过的 <em>token</em>，替代 $k$ 次串行 <em>decode</em> 步。</li><li><strong>BPE 重分词（Retokenization）、Token Healing、<code>logprobs</code> 与 Ragged Attention（<code>FlashInfer</code>/<code>FlashAttention varlen</code>）：</strong> 由于 <strong>BPE</strong>（<em>Byte-Pair Encoding</em>）不满足同态性（$\text{encode}(A) + \text{encode}(B) \neq \text{encode}(A+B)$），<strong>后缀重分词 / <em>token healing</em></strong> 会在跳跃边界处重新合并 <em>token</em>（必要时回滚 1–2 个 <em>KV token</em>），避免出现分布外切分。<strong><code>logprobs</code></strong> 是逐 <em>token</em> 的对数概率，而 <em><strong>ragged attention</strong></em> 则在同一 <em>continuous batch</em> 中混合执行 $k$-<em>token</em> 的 <em>mini-prefill</em> 与 1-<em>token</em> 的 <em>decode</em>。</li></ul>
+<hr />
+<h2>1. <em>Softmax</em> 前 <em>Logit Masking</em> 数学原理</h2>
+<p>一旦文法引擎为当前解析器状态 $q$ 确定了二值有效性掩码 $\mathbf{m} \in \{0, 1\}^{|V|}$，采样器就会直接将约束施加在 <code>LM Head</code> 输出的原始未归一化 <em>logit</em> 向量 $\mathbf{z} \in \mathbb{R}^{|V|}$ 上：</p>
+<div class="math-block">$$\tilde{z}_i = \begin{cases} z_i &amp; \text{if } m_i = 1 \\ -\infty &amp; \text{if } m_i = 0 \end{cases}$$</div>
+<p>将 $\tilde{\mathbf{z}}$ 送入带 <em>temperature</em> 缩放的 Softmax（$T &gt; 0$）：</p>
+<div class="math-block">$$p_i = \frac{\exp(\tilde{z}_i / T)}{\sum_{j=1}^{|V|} \exp(\tilde{z}_j / T)} = \frac{m_i \cdot \exp(z_i / T)}{\sum_{j : m_j = 1} \exp(z_j / T)}$$</div>
+<p>由于 $\exp(-\infty) = 0$，每一个非法 <em>token</em> 获得的<strong>精确概率均为 $0$</strong>，永远不可能被多项式采样或贪心 <code>argmax</code> 选中。尤为关键的是，对于任意两个<em>合法</em> <em>token</em> $a, b$（$m_a = m_b = 1$），它们的相对概率比值被完整保留、毫发无损：</p>
+<div class="math-block">$$\frac{p_a}{p_b} = \exp\left(\frac{z_a - z_b}{T}\right)$$</div>
+<h3>数值边界情况与精度陷阱</h3>
+<ol><li><strong>为什么使用 $-\infty$ 而不是 <code>-1e4</code> 或 <code>-1e9</code>？</strong><ul><li>在 FP16/BF16 中使用 <code>-1e4</code> 并不总能令 $\exp(-10000) = 0$——当合法 <em>logits</em> 本身异常偏负或 <em>temperature</em> $T$ 很大时（例如 $T = 10 \implies -1000$），非法 <em>token</em> 仍可能获得非零概率。更糟糕的是，FP16 中的最大有限负数仅为 $-65{,}504$，因此 <code>-1e9</code> 无论如何都会溢出为 <code>-inf</code>（或者在某些 <em>kernel</em> 中引发溢出警告）。务必始终赋予精确的 IEEE-754 <code>-INFINITY</code>（Python 中的 <code>-math.inf</code> / CUDA 中的 <code>-INFINITY</code>）。</li></ul></li><li><strong>全屏蔽死状态（<code>NaN</code> 崩溃）：</strong><ul><li>如果 $\sum_{j} m_j = 0$（所有 <em>token</em> 都被屏蔽为 $-\infty$，成因可能是错误的正则表达式、不可达的接受状态，或在规则中途触及 <code>max_tokens</code>），数值稳定的 Softmax（<code>logits - logits.max()</code>）会计算出 $\max_j \tilde{z}_j = -\infty$，继而得到 $\exp(-\infty - (-\infty)) = \exp(\text{NaN}) = \text{NaN}$，导致 <code>torch.multinomial</code> 触发 CUDA 设备端断言崩溃！生产级采样器会显式断言 <code>bitmask.any()</code>，或在检测到死状态时回退为强制输出 <code>&lt;EOS&gt;</code>。</li></ul></li></ol>
+<hr />
+<h2>2. <em>Bitmask</em> 表示与施加开销（CPU vs. GPU <em>Kernel</em>）</h2>
+<p>在批大小为 $B$、词表大小 $|V| = 128{,}256$（Llama-3）或 $|V| = 151{,}936$（Qwen-2.5）的 <em>continuous batch</em> 上施加词表掩码，如果实现方式天真，会带来不可忽视的内存与 PCIe 带宽开销。</p>
+<h3>2.1 稠密浮点/布尔掩码 vs. 按位打包 <code>uint32</code> <em>Bitmask</em></h3>
+<table><thead><tr><th>表示方式（`B = 64,</th><th>V</th><th>= 128,256`）</th><th>每条序列字节数</th><th>每步整个 <em>Batch</em> 载荷</th><th>PCIe Gen4 (25 GB/s) 传输耗时</th></tr></thead><tbody><tr><td>稠密 <code>float32</code> 加法掩码（<code>0.0</code> / <code>-inf</code>）</td><td>$513.0\text{ KB}$</td><td>$32.83\text{ MB}$</td><td>$\sim 1.31\text{ ms}$ + 巨额 CPU 分配</td><td></td><td></td></tr><tr><td>稠密 <code>bool</code> 掩码（<code>1 byte/token</code>）</td><td>$128.3\text{ KB}$</td><td>$8.21\text{ MB}$</td><td>$\sim 0.33\text{ ms}$</td><td></td><td></td></tr><tr><td><strong>按位打包 <code>int32</code>/<code>uint32</code> <em>bitmask</em></strong>（<code>1 bit/token</code>）</td><td><strong>$16.03\text{ KB}$</strong></td><td><strong>$1.03\text{ MB}$</strong></td><td><strong>$\sim 41\,\mu\text{s}$</strong>（缩小 $32\times$！）</td><td></td><td></td></tr></tbody></table>
+<h3>2.2 CPU 掩码反模式 vs. GPU <em>Bitmask Kernel</em></h3>
+<p><strong>CPU 掩码陷阱：</strong> 如果引擎将 <em>logits</em> 从 GPU $\to$ CPU 拷贝回来（例如在 PyTorch 中调用 <code>logits.cpu()</code>），在 Python/NumPy 中执行掩码后再拷贝回 CPU $\to$ GPU，这会立即强制触发一次 <strong><code>cudaStreamSynchronize()</code></strong> 停顿——阻塞 CPU 直到所有已入队 GPU <em>kernel</em> 执行完毕——并且需要跨 PCIe 往返传输两遍 $B \times |V| \times 4\text{ bytes}$（$B=64$ 时约 $33\text{ MB}$），彻底阻断异步 CPU-GPU 重叠，往往为每个 <em>decode</em> 步增加 $3\text{–}10\text{ ms}$（使 <em>ITL</em> 翻倍！）。</p>
+<p><strong>生产级方案——融合 GPU <em>Bitmask Kernel</em>（XGrammar / FlashInfer / vLLM）：</strong></p>
+<ol><li>CPU 文法引擎不再为每个 <em>token</em> 存储 1 个 <code>bool</code>（1 字节）或 1 个 <code>float32</code>（4 字节），而是将 32 个布尔标志打包进单个 <code>uint32</code> 整数的 32 个比特位中——将 128,256 <em>token</em> 的掩码从 $513\text{ KB}$（<code>float32</code>）压缩到 <strong>$16.03\text{ KB}$</strong>。引擎把这个紧凑的 <code>[batch_size, ceil(|V| / 32)]</code> 数组写入 <em><strong>pinned host memory</strong></em>（<code>cudaHostAlloc</code>），随后发起单次非阻塞 <code>cudaMemcpyAsync</code> H2D 传输（$B=64$ 时约 $1\text{ MB}$）。</li><li>启动一个轻量级 CUDA <em>kernel</em>，网格配置为 <code>grid = (batch_size, ceil(|V| / (32 * BLOCK_THREADS)))</code>，每个 CUDA 线程直接在 HBM 中解包 1 比特（或每线程处理 1 个 <code>uint32</code> 字 = 32 个 <em>token</em>）：</li></ol>
+<pre><code class="language-cpp">// 融合 GPU Bitmask 施加 Kernel（1 个线程通过 1 个 uint32 字处理 32 个词表 logits）
+__global__ void apply_token_bitmask_kernel(
+    float* __restrict__ logits,          // [batch_size, vocab_size]
+    const uint32_t* __restrict__ bitmask, // [batch_size, ceil_div(vocab_size, 32)]
+    const int vocab_size,
+    const int bitmask_stride)
+{
+    const int seq_idx = blockIdx.x;
+    const int word_idx = blockIdx.y * blockDim.x + threadIdx.x;
+    const int base_token = word_idx * 32;
+    if (base_token &gt;= vocab_size) return;
+
+    const uint32_t mask_word = bitmask[seq_idx * bitmask_stride + word_idx];
+    // 快速路径：若全部 32 个 token 均合法 (0xFFFFFFFF)，完全跳过 HBM 写入！
+    if (mask_word == 0xFFFFFFFFu) return;
+
+    float* row_logits = logits + seq_idx * vocab_size;
+    #pragma unroll
+    for (int b = 0; b &lt; 32; ++b) {
+        const int tok = base_token + b;
+        if (tok &lt; vocab_size &amp;&amp; !((mask_word &gt;&gt; b) &amp; 1u)) {
+            row_logits[tok] = -INFINITY;
+        }
+    }
+}</code></pre>
+<p>在 H100（$3.35\text{ TB/s}$ HBM3）上，读写 <code>[64, 128256]</code> 个 float32 <em>logits</em>（$32.8\text{ MB}$）仅耗时：</p>
+<div class="math-block">$$T_{\text{mask\_kernel}} \approx \frac{32.8\text{ MB}}{3.35\text{ TB/s}} \approx 9.8\,\mu\text{s}$$</div>
+<p>并且 GPU-CPU 同步惩罚为 $0\text{ ms}$！（同时 <code>if (mask_word == 0xFFFFFFFFu) return;</code> 使同一混合 <em>batch</em> 中不受约束的序列能够完全跳过写操作。）</p>
+<hr />
+<h2>3. 与采样参数的交互（Temperature、Top-$k$、Top-$p$、惩罚项）</h2>
+<p><code>Sampler</code> 流水线内部各操作的<strong>执行顺序</strong>在数学上不满足交换律。把文法 <em>bitmask</em> 放在 Top-$k$ 或 Top-$p$ 之后，会导致静默的质量退化甚至直接崩溃。</p>
+<h3>3.1 证明为何文法掩码必须先于 Top-$k$ 和 Top-$p$</h3>
+<p>假设文法当前处于期望 JSON 左花括号 <code>{</code> 的状态（即 <code>m[&#x27;{&#x27;] = 1</code>，而所有日常对话 <em>token</em> 的 <code>m = 0</code>），模型未经掩码的前 5 高 <em>logits</em> 为： <code>[(&quot;Sure&quot;: 12.1), (&quot;Here&quot;: 11.8), (&quot;\n&quot;: 10.4), (&quot;</code>`<code>&quot;: 9.9), (&quot;The&quot;: 9.1), ..., (&quot;{&quot;: 4.2)]</code>。</p>
+<ul><li><strong>错误顺序（<code>Top-k=5</code> $\to$ <code>Grammar Mask</code>）：</strong><ol><li><code>Top-k=5</code> 仅保留 <code>{&quot;Sure&quot;, &quot;Here&quot;, &quot;\n&quot;, &quot;</code>`<code>&quot;, &quot;The&quot;}</code>，并将 <code>&quot;{&quot;: 4.2</code> 置为 $-\infty$。</li><li><code>Grammar Mask</code> 接着将剩余 5 个 <em>token</em> 也全部置为 $-\infty$。</li><li><strong>结果：</strong> $V$ 中所有 <em>token</em> 均变为 $-\infty$ $\implies$ <strong><code>NaN</code> 崩溃！</strong></li></ol></li><li><strong>错误顺序（<code>Top-p=0.9</code> $\to$ <code>Grammar Mask</code>）：</strong><ol><li>未掩码的概率分布给 <code>&quot;{&quot;: 4.2</code> 分配了 $0.0003$ 的概率，落在 $0.90$ 累积概率核（<em>nucleus</em>）之外。</li><li><code>Top-p</code> 将 <code>&quot;{&quot;</code> 剪枝为 $-\infty$。</li><li><code>Grammar Mask</code> 剪掉其余所有 <em>token</em> $\implies$ <strong><code>NaN</code> 崩溃！</strong></li></ol></li></ul>
+<h3>3.2 规范且正确的采样流水线顺序</h3>
+<ol><li><strong>Presence / Frequency / Repetition 惩罚项：</strong> 首先施加在原始 <em>logits</em> $z_i$ 上（使重复出现的合法 <em>token</em> 在硬约束前按比例受到惩罚）。</li><li><strong>文法 / FSM <em>Bitmasking</em>：</strong> 对所有 $m_i = 0$ 的位置置 $\tilde{z}_i = -\infty$。</li><li><strong>Temperature 缩放：</strong> 对 $T &gt; 0$ 计算 $\tilde{z}_i \leftarrow \tilde{z}_i / T$（在 $-\infty$ 上保持不变，因为 $-\infty / T = -\infty$）。若 $T = 0$，直接对 $\tilde{\mathbf{z}}$ 取 <code>argmax</code> 并结束。</li><li><strong>Softmax：</strong> 严格在 $m_i = 1$ 的子集上计算归一化的合法概率分布 $\mathbf{p}$。</li><li><strong>Top-$k$ 过滤：</strong> 仅保留概率最高的 $k$ 个<strong>合法</strong> <em>token</em>（上限自动受 $\min(k, |V_{\text{valid}}|)$ 约束，因此若只有 2 个合法 <em>token</em>，则两者都会保留）。</li><li><strong>Top-$p$（Nucleus）过滤：</strong> 将剩余合法 <em>token</em> 按概率降序排列，保留累积概率 $\ge p$ 的最小前缀（始终至少保留排名第 1 的合法 <em>token</em>，确保集合永不为空！），并重新归一化。</li><li><strong>多项式抽取：</strong> 按 $\mathbf{p}_{\text{filtered}}$ 采样 $t^* \sim \mathbf{p}_{\text{filtered}}$。</li></ol>
+<hr />
+<h2>4. <em>Jump-Forward Decoding</em>（确定性快进）</h2>
+<h3>4.1 生成可预测模板字符的开销</h3>
+<p>考虑生成一个匹配固定 <em>schema</em> 的 JSON 对象：</p>
+<pre><code class="language-json">{"transaction_id": "tx_98412", "currency": "USD", "status": "approved"}</code></pre>
+<p>仔细观察该字符/<em>token</em> 流：</p>
+<ul><li><code>{&quot;transaction_id&quot;: &quot;</code> $\to$ 仅由 <em>schema</em> 即可 <strong>100% 确定</strong>（熵 $H = 0$！）。</li><li><code>tx_98412</code> $\to$ 随机载荷（模型必须真正进行计算）。</li><li><code>&quot;, &quot;currency&quot;: &quot;</code> $\to$ <strong>100% 确定</strong>！</li><li><code>USD</code> $\to$ 随机枚举选择。</li><li><code>&quot;, &quot;status&quot;: &quot;</code> $\to$ <strong>100% 确定</strong>！</li><li><code>approved</code> $\to$ 随机枚举选择。</li><li><code>&quot;}</code> $\to$ <strong>100% 确定</strong>！</li></ul>
+<p>在标准的逐 <em>token</em> <em>constrained decoding</em> 中，<strong>每一个结构 <em>token</em></strong>——<code>{&quot;</code>、<code>transaction</code>、<code>_id</code>、<code>&quot;:</code>、<code> &quot;</code>、<code>&quot;,</code>、<code> currency</code>、<code>&quot;:</code>、<code> &quot;</code>……——都会触发一次<strong>独立的 <em>memory-bandwidth-bound</em> GPU <em>decode forward pass</em></strong>，从 HBM 完整读取一遍 $W$ GB 的模型权重，仅仅为了采样一个在掩码后概率为 $p = 1.0$ 的 <em>token</em>！在结构化 JSON 生成中，通常有 <strong>40% 到 60%</strong> 的 <em>decode</em> 步在文法约束下信息熵为零。</p>
+<h3>4.2 压缩 FSM 快进机制</h3>
+<p>由 SGLang 与 Guidance 率先落地的 <em><strong>Jump-Forward Decoding</strong></em>，将 DFA/CFG 内部的确定性链条折叠为无需采样的跳跃：</p>
+<ol><li><strong>单出度转移压缩（离线 / 编译期）：</strong> 在字节级 DFA $M = (Q, \Sigma, \delta, q_0, F)$ 中，识别任意一条满足如下条件的最大状态链 $q_0 \xrightarrow{c_1} q_1 \xrightarrow{c_2} \dots \xrightarrow{c_k} q_k$：链上每个中间状态 $q_0, \dots, q_{k-1}$ 的<strong>出度恰好为 1</strong>（仅有一个合法的下一字节，且 $q_0 \dots q_{k-1}$ 中没有任何一个是可以提前输出 <code>&lt;EOS&gt;</code> 的接受状态）。 将整条链替换为一条<strong>压缩跳跃边（<em>compressed jump edge</em>）</strong>：</li></ol>
+<div class="math-block">$$q_0 \xrightarrow{S_{\text{det}} = c_1 c_2 \dots c_k} q_k$$</div>
+<ol><li><strong>运行时快进：</strong> 解析器一旦进入 $q_0$：<ul><li>立即将 $S_{\text{det}}$ 直接写入请求的输出缓冲区，<strong>无需运行 <em>decode</em> 步或采样</strong>！</li><li>解析器状态直接跳转至 $q_k$（下一个模型真正拥有 $\ge 2$ 个合法选择的分支点）。</li></ul></li><li><strong>加速收益：</strong> 若一条回复跨 5 个字段共包含 40 个载荷 <em>token</em> 与 35 个确定性结构 <em>token</em>：<ul><li>标准 <em>constrained decoding</em>：<strong>75 次 GPU <em>forward pass</em></strong>（读取模型权重 75 次）。</li><li><em>Jump-forward decoding</em>：<strong>约 40 次 GPU <em>forward pass</em></strong>（<em>decode</em> 步数减少约 $\approx 1.88\times$，结构化记录的端到端延迟降低近 $2\times$！）。</li></ul></li></ol>
+<hr />
+<h2>5. 跳跃期间的 <em>KV Cache</em> 一致性与重分词陷阱</h2>
+<p>跳过 $S_{\text{det}}$ 的 <em>forward pass</em> 会引入一项严苛的数学要求：<strong>后续注意力层仍然需要在 <em>KV Cache</em> 中保有每一个被跳过 <em>token</em> $t_1, \dots, t_k$ 的精确 Key 与 Value 向量！</strong></p>
+<p>如果将 $S_{\text{det}}$ 从 <em>KV Cache</em> 中省去，模型就会丢失位置感知（<code>RoPE</code> 位置错位），在生成 <code>&quot;USD&quot;</code> 时也无法关注到前面的字段名 <code>&quot;currency&quot;: &quot;</code>。</p>
+<h3>5.1 解决 <em>KV</em> 一致性：批处理 <em>Mini-Prefill</em> vs. 串行 <em>Decode</em></h3>
+<p><em>Jump-Forward Decoding</em> 并非完全跳过 <em>Transformer</em> 计算（那样会漏掉 <code>&quot;, &quot;currency&quot;: &quot;</code> 的 Key/Value 向量并破坏后续注意力），而是将 <strong>$k$ 步串行 <em>memory-bound decode</em></strong> 转化为 <strong>1 次并行 <em>mini-prefill</em></strong>：</p>
+<ol><li>将 $S_{\text{det}}$ 分词为 $k$ 个 <em>token</em> ID $[t_1, t_2, \dots, t_k]$。</li><li>在 <code>BlockManager</code> 中一次性为全部 $k$ 个 <em>token</em> 分配 <em>KV</em> 槽位。</li><li>将这 $k$ 个 <em>token</em> 一并调度到<strong>紧接着的下一轮迭代</strong>中（<code>num_scheduled_tokens = k</code>，与 <em>continuous batch</em> 中的其他 <em>decode</em> / <em>chunked-prefill</em> 请求同行！）。</li><li>GPU 从 HBM 读取<strong>一次</strong>模型权重（通过 GEMM 并行计算全部 $k$ 个跳跃 <em>token</em> 的 QKV、RoPE、Attention 与 MLP，在分页 <em>KV</em> 池中填充它们精确的 K/V 向量，并仅返回最后一个 <em>token</em> $t_k$ 的 <em>logits</em> 用来采样 $t_{k+1}$！）。</li></ol>
+<div class="math-block">$$\text{Decode 代价: } k \times T_{\text{weight\_read}} \quad \Longrightarrow \quad \text{Jump-Forward Mini-Prefill: } 1 \times T_{\text{weight\_read}}$$</div>
+<h3>5.2 BPE 重分词（“<em>Token Healing</em>”）陷阱</h3>
+<p>跨 BPE <em>token</em> 边界跳跃字符串 $S_{\text{det}}$ 时存在一个微妙的边界情况：<strong>BPE 编码不满足同态性</strong>：</p>
+<div class="math-block">$$\text{encode}(A) + \text{encode}(B) \neq \text{encode}(A + B)$$</div>
+<p><strong>具体失效示例：</strong></p>
+<ul><li>假设模型刚刚生成了 <code>{&quot;user</code>，紧接着跳过了 <code>&quot;: &quot;</code>。</li><li>如果你天真地孤立对 <code>S_det = &#x27;&quot;: &quot;&#x27;</code> 分词，BPE 会产出 <code>[token(&#x27;&quot;:&#x27;), token(&#x27; &quot;&#x27;)]</code>。</li><li>等一下——如果模型在完整字符串 <code>&#x27;{&quot;user&quot;: &quot;Alice&#x27;</code> 上的规范 BPE 合并规则原本是将 <code>&#x27;&quot;: &quot;&#x27;</code> 合并成单个 <em>token</em> <code>token(&#x27;&quot;: &quot;&#x27;)</code>，或者将 <code>&#x27; &quot;&#x27; + &#x27;Alice&#x27;</code> 合并成 <code>token(&#x27; &quot;Alice&#x27;)</code> 呢？</li><li>向 <em>KV Cache</em> 塞入 <code>[token(&#x27;&quot;:&#x27;), token(&#x27; &quot;&#x27;)]</code> 会引入<strong>不自然的、分布外的 BPE 切分 <em>token</em></strong>，轻微改变注意力激活值，从而损害下游生成质量！</li></ul>
+<p><strong>生产引擎如何修复这一问题：</strong></p>
+<ol><li><strong>后缀重分词（SGLang）：</strong> 将 $S_{\text{det}}$ 拼接到已累积的字符串末尾，在最近的后缀边界上重新运行 BPE <em>tokenizer</em>（若发生跨边界合并，则在 <em>KV Cache</em> 中回滚 1–2 个末尾 <em>token</em>），并将规范重合并后的 <em>token</em> 作为 <em>mini-prefill</em> 分块进行调度。</li><li><strong>等待合并 / 安全前缀边界：</strong> 仅跳跃到保证不会与下一个未知载荷 <em>token</em> 合并的空白/标点边界为止，或者通过 <em>Token Healing</em> 掩码让模型自己采样边界 <em>token</em>。</li></ol>
+<h3>5.3 注意事项：<code>logprobs</code> 与 <em>Batch</em> 同步</h3>
+<ul><li>如果调用方为每个输出 <em>token</em> 请求了 <code>logprobs=True</code>，<em>mini-prefill</em> 会依据因果前缀移位一次性算出所有 $k$ 个跳跃 <em>token</em> 的精确对数概率——不会丢失任何信息！</li><li>在异构 <em>continuous batch</em> 中，将一条跳跃 $k=8$ 个 <em>token</em> 的请求与 63 条各自 <em>decode</em> 1 个 <em>token</em> 的请求混排，需要支持在同一 <em>forward pass</em> 内为请求 A 处理 <code>q_len = 8</code>、为请求 B..Z 处理 <code>q_len = 1</code> 的 <strong><em>Chunked Prefill</em> / <em>ragged attention kernel</em></strong>（<code>FlashInfer</code> / <code>FlashAttention varlen</code>）。</li></ul>
+<hr />
+<h2>6. <em>Logit Masking</em> 与 <em>Jump-Forward</em> 控制流</h2>
+<h3>6.1 决策逻辑流程图</h3>
+<div class="mermaid">
+flowchart TD
+    StepStart["进入请求 i 的第 t 步\n当前文法状态 q"] --&gt; CheckJump{"状态 q 是否具有\n出度 == 1 的链?"}
+
+    CheckJump --&gt;|"是 (确定性片段 S_det)"| Jump["直接输出 S_det\n推进文法状态 q -&gt; q_k"]
+    Jump --&gt; Retok["规范 BPE 重分词\n(若发生合并则回滚边界)"]
+    Retok --&gt; MiniPrefill["将 k 个跳跃 Token 调度为\n单步 Mini-Prefill\n(仅 1 次权重读取即填充 KV Cache)"]
+    MiniPrefill --&gt; SampleNext
+
+    CheckJump --&gt;|"否 (&gt;= 2 个合法分支)"| FetchMask["获取 16 KB uint32 Bitmask[q]\n(XGrammar / Outlines / llguidance)"]
+    FetchMask --&gt; H2D["异步 H2D 拷贝至 Pinned GPU 缓冲区"]
+    H2D --&gt; Forward["运行 GPU Forward Pass\n-&gt; 原始 Logits z[|V|]"]
+    Forward --&gt; Kernel["GPU Bitmask Kernel:\n将非法 z_i 置为 -INF"]
+    Kernel --&gt; SampleNext["Temperature -&gt; Softmax -&gt;\nTop-k -&gt; Top-p -&gt; 采样 t*"]
+    SampleNext --&gt; Advance["推进解析器状态 q' = delta(q, t*)"]
+</div>
+<h3>6.2 标准 <em>Constrained Decoding</em> vs. <em>Jump-Forward</em> 时序图</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Sched as 引擎调度器
+    participant FSM as 文法 / 跳跃引擎
+    participant GPU as GPU Worker
+
+    Note over Sched,GPU: 标准逐 Token Constrained Decoding (JSON 键前缀需 7 轮)
+    loop 7 个独立 Decode 步 (读取模型权重 7 次)
+        FSM-&gt;&gt;GPU: Step s - 拷贝 16 KB bitmask[q_s]
+        GPU-&gt;&gt;GPU: 读取 W GB 权重 + 掩码 logits + 采样 1 个确定性 token
+        GPU--&gt;&gt;FSM: 返回确定性 token (花括号、引号、name、冒号、引号)
+    end
+
+    Note over Sched,GPU: Jump-Forward Decoding (JSON 键前缀仅需 1 次 Mini-Prefill)
+    Sched-&gt;&gt;FSM: 查询状态 q0
+    FSM--&gt;&gt;Sched: 检测到单出度链 -&gt; 跳跃 S_det -&gt; 推进至 q_val
+    Sched-&gt;&gt;Sched: 将 S_det 分词 -&gt; [t1, t2, t3] (k=3 个 token)
+    Sched-&gt;&gt;GPU: 调度 1 次 Mini-Prefill [t1, t2, t3] + bitmask[q_val]
+    GPU-&gt;&gt;GPU: 仅读取 W GB 权重一次 -&gt; 填充 KV Cache -&gt; 在 q_val 掩码 logits -&gt; 采样值 token
+    GPU--&gt;&gt;FSM: 返回首个载荷 token (例如 Alice)
+</div>
+<hr />
+<h2>导航</h2>
+<ul><li><strong>上一篇：</strong> <a href="04-constrained-decoding-structured-outputs.html">04 — <em>Constrained Decoding</em> 与结构化输出</a></li><li><a href="README.html">关卡 4 概览</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

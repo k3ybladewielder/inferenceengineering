@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05. 集合通信（NCCL） — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-3/stage-07/05-collective-communication-nccl.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-07/05-collective-communication-nccl.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-07/05-collective-communication-nccl.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-07/05-collective-communication-nccl.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05. 集合通信（<code>NCCL</code>）</h1>
+<p><a href="04-specialized-parallelism-ep-and-sp.html">上一篇：专用并行策略（EP 与 SP）</a> | <a href="README.html">关卡 7 目录</a> | <a href="../../syllabus.html">完整教学大纲</a></p>
+<p>将模型切分到多张 GPU 上，意味着这些芯片必须不断地通过导线与交换机交换局部结果。本指南剖析 GPU 间通信的物理规律、每一种集合通信操作的精确数据搬运量，以及为什么硬件布线决定了生产环境中哪种并行策略能够奏效。</p>
+<hr />
+<h2>核心概念与术语</h2>
+<p>下文按依赖顺序定义了本文引用的全部硬件组件、网络协议与集合通信原语：</p>
+<ul><li><strong><em>Rank</em>（$N$ 个 <em>Ranks</em>）、张量（<em>Tensor</em>）、<em>BF16</em>、<em>HBM</em> 与 <em>SM</em>：</strong> <em><strong>rank</strong></em> 是参与通信的一组 $N$ 张 GPU 中的单个 GPU 进程。<strong>张量</strong>是数值的多维数组（此处以 <em><strong>BF16</strong></em> 存储，每个数 2 字节）。<em><strong>HBM</strong></em>（高带宽内存）是 GPU 封装内的超高速显存；<em><strong>SM</strong></em>（流式多处理器，<em>Streaming Multiprocessor</em>）是 GPU 计算核心簇。</li><li><strong><em>Prefill</em>、<em>Decode</em> 与 <em>ITL</em>：</strong> <em><strong>Prefill</strong></em> 并行处理提示词（搬运兆字节级的大张量）；<em><strong>Decode</strong></em> 一次生成一个 <em>token</em>（搬运千字节级的微小张量）；<em><strong>ITL</strong></em>（<em>Inter-Token Latency</em>）是相邻两个生成 <em>token</em> 之间的真实时间间隔。</li><li><strong>出向（<em>Egress</em>）、入向（<em>Ingress</em>）与单向 vs. 双向带宽：</strong> <em><strong>Egress</strong></em> 是离开 GPU 的数据；<em><strong>ingress</strong></em> 是到达 GPU 的数据。<strong>单向带宽（<em>unidirectional bandwidth</em>）</strong>（$BW_{\text{link}}$，单位 GB/s）是单方向传输速率；**双向带宽（<em>bidirectional bandwidth</em>）**是发送 + 接收之和。</li><li><strong><em>Hockney</em> $\alpha\text{--}\beta$ 性能模型（$\alpha_{\text{lat}}, k_{\text{steps}}, V_{\text{link}}$）：</strong> 将通信时间建模为 $k_{\text{steps}} \cdot \alpha_{\text{lat}} + V_{\text{link}} / BW_{\text{link}}$，从而将**延迟受限（<em>latency-bound</em>）<strong>的小消息（由每跳握手延迟 $\alpha_{\text{lat}}$ 与顺序步数 $k_{\text{steps}}$ 决定）与</strong>带宽受限（<em>bandwidth-bound</em>）**的大消息（由传输字节数 $V_{\text{link}}$ 除以 $BW_{\text{link}}$ 决定）区分开来。</li><li><strong><em>NCCL</em> 与集合通信原语（<code>ReduceScatter</code>、<code>AllGather</code>、<code>AllReduce</code>、<code>AllToAll</code>、<code>Broadcast</code>）：</strong> <em><strong>NCCL</strong></em>（<em>NVIDIA Collective Communications Library</em>）协调多 GPU 数据交换：<ul><li><strong><code>ReduceScatter</code></strong>：在全部 $N$ 个 <em>ranks</em> 上对张量逐元素求和，并让每个 <em>rank</em> $r$ 仅保留其唯一的 $1/N$ 归约切片。</li><li><strong><code>AllGather</code></strong>：从所有 <em>ranks</em> 收集各自的 $1/N$ 切片，使每个 <em>rank</em> 都持有完整拼接后的张量。</li><li><strong><code>AllReduce</code></strong>：在全部 $N$ 个 <em>ranks</em> 上对张量求和，并使每个 <em>rank</em> 获得完整总和（带宽最优的 <em>Ring</em> <code>AllReduce</code> = <code>ReduceScatter</code> + <code>AllGather</code>）。</li><li><strong><code>AllToAll</code>（以及 <code>AllToAllv</code>）</strong>：个性化交换，每个 <em>rank</em> 向其他每个 <em>rank</em> 发送不同的数据块（<code>AllToAllv</code> 支持变长块大小），零归约数学运算。</li><li><strong><code>Broadcast</code></strong>：将张量从一个根 <em>rank</em> 复制到其余所有 $N-1$ 个 <em>ranks</em>。</li></ul></li><li><strong>算法带宽（<code>algbw</code>）vs. 总线带宽（<code>busbw</code>）：</strong> <code>algbw</code>（$S / t$）将张量大小除以耗时；<code>busbw</code> 将 <code>algbw</code> 乘以 $2\frac{N-1}{N}$（针对 <code>AllReduce</code>）以反映链路上实际搬运的字节数，从而能够与原始硬件带宽进行公平对比。</li><li><strong>全对分带宽（<em>Full Bisection Bandwidth</em>）、<em>Root Complex</em> 与 <em>NUMA</em>（<em>QPI</em>/<em>UPI</em>）：</strong> <strong>全对分带宽</strong>意味着任意一半 GPU 都能同时以全链路速度与另一半 GPU 通信。<em><strong>PCIe root complex</strong></em> 将主板 <em>PCIe</em> 插槽连接到 CPU；通过 <strong><em>QPI</em>/<em>UPI</em></strong> 的 <em><strong>NUMA</strong></em>（非统一内存访问）指同一台服务器主板上两颗 CPU 之间较慢的跨插槽链路。</li><li><strong><em>NCCL</em> 算法（<em>Ring</em>、<em>Double Binary Tree</em>、<em>NVLS</em> / <em>SHARP</em>）：</strong> <em><strong>Ring</strong></em> 沿环路顺序传递数据块（<code>AllReduce</code> 需 $2(N-1)$ 步），对大消息最优。<em><strong>Double Binary Tree</strong></em> 使用两棵互补的生成树（$2\log_2 N$ 步），对小消息和多节点集群最优。<strong><em>NVLS</em>（<em>NVLink SHARP</em>）</strong> 利用 <em><strong>NVSwitch ASICs</strong></em>（专用交换芯片）内部的 <em><strong>SHARP</strong></em>（可扩展分层聚合与归约协议）<em><strong>ALUs</strong></em>（算术逻辑单元），在传输途中对向量求和并在 1 跳内<strong>组播（<em>multicast</em>）</strong>（一对多同时发送）结果。</li><li><strong><em>Oneshot</em> / <em>Twoshot</em> <em>P2P</em> <code>AllReduce</code> 与 <code>cudaIpcMemHandle</code>：</strong> 定制 GPU <em>kernels</em>（用于 vLLM / TRT-LLM），针对微小的 <em>decode</em> 张量完全绕过 <em>NCCL</em>，通过 <code>cudaIpcMemHandle</code>（CUDA 进程间通信）映射对等端缓冲区，使单个 <em>SM kernel</em> 直接经由 <em>NVLink</em> 读取对等端数据。</li><li><strong><em>NCCL</em> 协议（<em>LL</em>、<em>LL128</em>、<em>Simple</em>）：</strong> <em><strong>LL</strong></em>（低延迟，<em>Low Latency</em>）将 4B 数据 + 4B 轮询标志打包进 8B 原子写（50% 链路效率，最低延迟）；<em><strong>LL128</strong></em> 将 120B 数据 + 8B 标志打包进 128B 数据包（93.75% 效率）；<em><strong>Simple</strong></em> 发送完整数据块并配合独立的 <strong>内存屏障（<em>memory fence</em>）</strong>（排序栅栏），在大张量上实现 ~100% 效率。</li><li><strong>互联架构（<em>PCIe</em>、<em>NVLink</em>、<em>InfiniBand NDR</em>、<em>GPUDirect RDMA</em>、<em>RoCEv2</em>）：</strong> <em><strong>PCIe Gen4/Gen5 x16</strong></em> 是标准主板通道。<strong><em>NVLink 4.0/5.0</em> + <em>NVSwitch</em></strong> 是超高速节点内 GPU 互联（在 SXM/HGX/DGX 服务器内部，在 Blackwell NVL72 中最高可达 72 张 GPU）。<strong><em>InfiniBand (IB) NDR</em>（400 Gbps）</strong> 使用 <em><strong>GPUDirect RDMA</strong></em>，让 <em><strong>NIC</strong></em>（网卡）跨节点直接读写 GPU <em>HBM</em>。<strong><em>RoCEv2</em>（400 GbE）</strong> 是以太网 <em>RDMA</em>，在 <code>AllToAll</code> 突发流量下对 <em><strong>ECN</strong></em>（显式拥塞通知）和 <em><strong>PFC</strong></em>（基于优先级的流控）高度敏感。</li><li><strong>并行策略（<em>TP</em>、<em>PP</em>、<em>DP</em>、<em>EP</em>、<em>SP</em>）：</strong> <em>TP</em>（张量并行）、<em>PP</em>（流水线并行）、<em>DP</em>（数据并行）、<em>EP</em>（专家并行）和 <em>SP</em>（序列并行）是专题 3–4 介绍的多 GPU 模型切分模式。</li></ul>
+<hr />
+<h2>1. 分布式集合通信的物理规律：<em>Hockney</em> 模型</h2>
+<p>跨越 $N$ 张 GPU 搬运大小为 $S$ 字节张量的每一次集合通信操作，都受限于两个基本物理参数（<strong><em>Hockney</em> $\alpha\text{--}\beta$ 性能模型</strong>）：</p>
+<div class="math-block">$$T_{\text{comm}}(S, N) = k_{\text{steps}}(N) \cdot \alpha_{\text{lat}} + \frac{V_{\text{link}}(S, N)}{BW_{\text{link}}}$$</div>
+<p>其中：</p>
+<ul><li><strong>$\alpha_{\text{lat}}$（每跳延迟）：</strong> <em>Kernel launch</em> + 同步 + 导线传播 + 协议握手延迟（<em>NVLink</em> 上约 $1\text{--}3\,\mu\text{s}$，<em>PCIe</em> 或 <em>RDMA InfiniBand</em> 上约 $5\text{--}15\,\mu\text{s}$）。</li><li><strong>$BW_{\text{link}}$（每 GPU 单向链路带宽）：</strong> 每个 <em>rank</em> 的有效载荷带宽（<em>PCIe</em> 为 $25\text{--}50\text{ GB/s}$，<em>NVLink 4.0</em> 为 $450\text{ GB/s}$，<em>IB NDR</em> 为 $50\text{ GB/s}$）。</li><li><strong>$k_{\text{steps}}(N)$：</strong> 顺序通信步数（主导<strong>小消息延迟受限的 <em>decode</em></strong>，例如 $S = 16\text{ KB}$）。</li><li><strong>$V_{\text{link}}(S, N)$：</strong> 每张 GPU 通过其出向链路发送的总字节数（主导<strong>大消息带宽受限的 <em>prefill</em> / <code>AllToAll</code></strong>，例如 $S = 128\text{ MB}$）。</li></ul>
+<p>理解**延迟受限（$S \to \text{KB}$）<strong>与</strong>带宽受限（$S \to \text{MB}$）**集合通信之间的精确分界，几乎就能解释分布式 LLM <em>serving</em> 中的每一个瓶颈。就像下载一个 1 KB 的 JSON API 响应耗时主要由网络往返握手时间（$\alpha_{\text{lat}}$）主导，而下载一个 10 GB 的数据集耗时主要由链路速度（$BW_{\text{link}}$）主导一样，一次微小的 $16\text{ KB}$ <em>decode</em> <code>AllReduce</code> 几乎把全部时间花在 $k_{\text{steps}} \cdot \alpha_{\text{lat}}$ 上，而一次 $128\text{ MB}$ 的 <em>prefill</em> <code>AllReduce</code> 几乎把全部时间花在 $V_{\text{link}} / BW_{\text{link}}$ 上。可以把它想象成寄一封单页信件与运送一个 10 吨集装箱的区别：信件的送达时间由固定的邮政分拣与中转跳数（$k_{\text{steps}} \cdot \alpha_{\text{lat}}$）主导，而集装箱的时间由高速公路的通行能力（$V_{\text{link}} / BW_{\text{link}}$）主导。在 PyTorch <code>torch.distributed</code> 中，<em>decode</em> 期间调用 <code>dist.all_reduce</code> 搬运的是微小的 <code>16 KB</code> 张量（一封信），而长上下文 <em>prefill</em> 期间调用它搬运的则是几十兆字节（集装箱）。</p>
+<hr />
+<h2>2. <em>NCCL</em> 原语与精确数据搬运公式</h2>
+<p>设 $N$ 为参与的 <em>rank</em> 数量，$S$ 为张量字节大小（具体而言，对于 <code>AllReduce</code>/<code>ReduceScatter</code>/<code>Broadcast</code>/<code>AllToAll</code> 是每个 <em>rank</em> 上的完整输入张量大小，而对于 <code>AllGather</code> 则是<em>重建后</em>完整输出张量的大小）。</p>
+<h3>2.1 <code>ReduceScatter</code></h3>
+<ul><li><strong>语义：</strong> 可以把 <code>ReduceScatter</code> 想象成 <code>sum(tensors, dim=0)</code> 紧接 <code>torch.chunk(..., N)[rank]</code>。每个 <em>rank</em> $r$ 从一个大小为 $S$ 字节、被划分为 $N$ 个 $S/N$ 字节块的缓冲区开始。它在所有 <em>ranks</em> 上逐元素求和，并让 <em>rank</em> $r$ <strong>只保留第 $r$ 块</strong>（大小为 $S/N$ 字节的归约结果）。</li><li><strong>最优环状数据搬运量：</strong> 在由 $N$ 张 GPU 构成的逻辑环中，需要 $N - 1$ 个顺序环步；每一步中，每张 GPU 向其右邻居发送一个大小为 $S / N$ 字节的数据块，并将从左邻居收到的块累加进来。</li></ul>
+<div class="math-block">$$V_{\text{ReduceScatter}} = (N - 1) \cdot \frac{S}{N} = \mathbf{\frac{N - 1}{N} S \text{ bytes}}$$</div>
+<h3>2.2 <code>AllGather</code></h3>
+<ul><li><strong>语义：</strong> 可以把 <code>AllGather</code> 想象成 <code>torch.cat([shard_0, ..., shard_{N-1}])</code> 并复制到每张 GPU 上。每个 <em>rank</em> $r$ 从一个独有的 $S/N$ 字节分片开始。集合通信结束后，每个 <em>rank</em> 都持有大小为 $S$ 字节的完整拼接缓冲区。</li><li><strong>最优环状数据搬运量：</strong> 需要 $N - 1$ 个环步；每一步沿环转发一个大小为 $S / N$ 字节的块，不做归约计算。</li></ul>
+<div class="math-block">$$V_{\text{AllGather}} = (N - 1) \cdot \frac{S}{N} = \mathbf{\frac{N - 1}{N} S \text{ bytes}}$$</div>
+<h3>2.3 <code>AllReduce</code></h3>
+<ul><li><strong>语义：</strong> 每个 <em>rank</em> $r$ 从大小为 $S$ 字节的缓冲区开始。集合通信结束后，每个 <em>rank</em> 都持有全部 $N$ 个缓冲区的逐元素归约结果（例如 <code>SUM</code>），大小同样为 $S$ 字节。</li><li><strong>最优环状数据搬运量（<code>ReduceScatter</code> + <code>AllGather</code>）：</strong> 带宽最优的 <em>Ring</em> <code>AllReduce</code> 先执行 <strong>1 个 <code>ReduceScatter</code> 阶段</strong>（$N-1$ 步），紧接着执行 <strong>1 个 <code>AllGather</code> 阶段</strong>（$N-1$ 步），共计 $2(N - 1)$ 步：</li></ul>
+<div class="math-block">$$V_{\text{AllReduce}} = \frac{N - 1}{N} S + \frac{N - 1}{N} S = \mathbf{2 \frac{N - 1}{N} S \text{ bytes}}$$</div>
+<p>无论 $N$ 多大，每张 GPU 的流量都趋近于 $2S$ 字节——这使得 <em>Ring</em> <code>AllReduce</code> 达到<strong>带宽最优</strong>！</p>
+<ul><li><em>总线带宽（<code>busbw</code>）vs. 算法带宽（<code>algbw</code>）：</em> <em>NCCL</em> 基准测试报告 $\text{algbw} = S / t$ 以及 $\text{busbw} = \text{algbw} \cdot 2\frac{N-1}{N}$。只有 $\text{busbw}$ 才应该拿来与原始硬件链路带宽进行比较！</li></ul>
+<h3>2.4 <code>AllToAll</code>（以及 <code>AllToAllv</code>）</h3>
+<ul><li><strong>语义：</strong> 个性化全对全交换。每个 <em>rank</em> $r$ 从被划分为 $N$ 个不同数据块 $[X_{r,0}, \dots, X_{r,N-1}]$（每块 $S/N$ 字节）的 $S$ 字节缓冲区开始，并将数据块 $X_{r, j}$ 专程发送给 <em>rank</em> $j$。</li><li><strong>精确数据搬运量：</strong> <em>Rank</em> $r$ 将自己的本地分片 $X_{r,r}$（$S/N$ 字节）留在本地显存中，其余 $N - 1$ 个分片通过互联结构发送出去：</li></ul>
+<div class="math-block">$$V_{\text{AllToAll}} = \mathbf{\frac{N - 1}{N} S \text{ bytes}}$$</div>
+<p><em>关键警示：</em> 与 <code>AllReduce</code> 不同，<code>AllToAll</code> 执行<strong>零网络内归约</strong>，并且需要<strong>全对分带宽（<em>full bisection bandwidth</em>）</strong>！如果 $N$ 张 GPU 共享一个存在瓶颈的交换机或 <em>PCIe root complex</em>，<code>AllToAll</code> 会遭遇严重拥塞，因为 $N(N-1)$ 条数据流会同时穿越互联网络。</p>
+<h3>2.5 <code>Broadcast</code></h3>
+<ul><li><strong>语义：</strong> 一个根 <em>rank</em> 持有 $S$ 字节数据，并将其原样复制给其余全部 $N - 1$ 个 <em>ranks</em>。</li><li><strong>数据搬运量与延迟：</strong><ul><li>从根发起的朴素星型/线性发送会在根节点造成 $(N-1)S$ 出向字节的灾难性瓶颈。</li><li><strong>树形 / 流水线环状广播：</strong> 通过在环或二叉树上流水线化 $K$ 个分块，每条链路的搬运量降至 $\approx S + \frac{N-1}{K} S \to \mathbf{S \text{ bytes}}$，延迟步数为 $O(\log N)$（树）或 $N-1$ 个流水线步（环）。</li></ul></li></ul>
+<h3>2.6 <em>NCCL</em> 原语汇总表</h3>
+<table><thead><tr><th>原语</th><th>每 <em>Rank</em> 输入</th><th>每 <em>Rank</em> 输出</th><th>每 GPU 发送字节数（$V_{\text{link}}$）</th><th>顺序步数（<em>Ring</em> / <em>Tree</em>）</th><th>主要 LLM 推理角色</th></tr></thead><tbody><tr><td><strong><code>ReduceScatter</code></strong></td><td>$S$</td><td>$S / N$</td><td>$\frac{N-1}{N} S$</td><td>$N - 1$（<em>Ring</em>）</td><td><em>Megatron Sequence Parallelism</em> 中行并行线性层末尾</td></tr><tr><td><strong><code>AllGather</code></strong></td><td>$S / N$</td><td>$S$</td><td>$\frac{N-1}{N} S$</td><td>$N - 1$（<em>Ring</em>）</td><td><em>SP</em> 中列并行线性层起始；<em>MoE</em> 元数据收集</td></tr><tr><td><strong><code>AllReduce</code></strong></td><td>$S$</td><td>$S$</td><td>$2 \frac{N-1}{N} S$</td><td>$2(N-1)$（<em>Ring</em>） / $2\log_2 N$（<em>Tree</em>）</td><td>注意力 $W_O$ 与 <em>MLP</em> $W_2$ 之后的 <em>TP</em> 同步</td></tr><tr><td><strong><code>AllToAll</code></strong></td><td>$S$</td><td>$S$</td><td>$\frac{N-1}{N} S$（均匀）</td><td>$N - 1$（直连 <em>P2P</em> / <em>Mesh</em>）</td><td><em>MoE Expert Parallelism</em> <em>dispatch</em>/<em>combine</em>；<em>Ulysses SP</em></td></tr><tr><td><strong><code>Broadcast</code></strong></td><td>$S$（根）</td><td>$S$（全部）</td><td>$\sim S$（流水线）</td><td>$O(\log_2 N)$（<em>Tree</em>）</td><td>权重分发、控制元数据、<em>rank-0</em> 采样同步</td></tr></tbody></table>
+<hr />
+<h2>3. <em>NCCL</em> 算法与协议：<em>Ring</em> vs. <em>Tree</em> vs. <em>NVLS</em></h2>
+<p><em>NCCL</em> 会根据张量字节大小 $S$、<em>rank</em> 数量 $N$ 以及检测到的 <em>NVSwitch</em>/<em>IB</em> 硬件，动态选择<strong>算法</strong>（拓扑调度）与<strong>协议</strong>（同步/缓冲模式）。</p>
+<h3>3.1 算法：<em>Ring</em> vs. <em>Tree</em> vs. <em>NVLS</em>（<em>NVLink SHARP</em>）</h3>
+<ol><li><strong><em>Ring</em> 算法：</strong><ul><li><strong>机制：</strong> $N$ 张 GPU 排成单向/双向逻辑环。</li><li><strong>延迟步数：</strong> <code>AllReduce</code> 需 $2(N - 1)$ 步（随 $N$ <strong>线性</strong>增长：$N=8$ 时为 $14$ 跳，$N=64$ 时高达 $126$ 跳！）。</li><li><strong>带宽：</strong> 达到最优的每 GPU $2\frac{N-1}{N} S$ 字节。</li><li><strong>最佳适用区间：</strong> <strong>大消息（$S \ge \text{数 MB}$）</strong>，此时带宽主导延迟（例如长上下文 <em>Prefill</em> <code>AllReduce</code>）。</li></ul></li><li><strong><em>Double Binary Tree</em> 算法：</strong><ul><li><strong>机制：</strong> 构建两棵互补的生成树（使树 1 的叶节点成为树 2 的内部节点，从而让所有 GPU 链路保持忙碌），先执行向根汇集的 <code>Reduce</code> 上行过程，再执行向叶扩散的 <code>Broadcast</code> 下行过程。</li><li><strong>延迟步数：</strong> <strong>$2 \log_2 N$</strong>（随 $N$ <strong>对数</strong>增长：$N=8$ 时仅需 $6$ 跳，$N=64$ 时仅需 $12$ 跳！）。</li><li><strong>带宽：</strong> 在较小的 $N$ 上链路均衡度略逊于 <em>Ring</em>，但渐近仍为 $2S$。</li><li><strong>最佳适用区间：</strong> <strong>中小消息（$S \le 256\text{ KB}$）<strong>与</strong>多节点集群</strong>，此时 $O(\log N)$ 延迟胜过 <em>Ring</em> 的 $O(N)$ 跳数！</li></ul></li><li><strong><em>NVLS</em>（<em>NVLink SHARP</em> — 硬件交换机内归约）：</strong><ul><li><strong>硬件支持：</strong> 配备 <em><strong>NVSwitch 3.0 / 4.0</strong></em> 的 Hopper/Blackwell HGX/DGX 节点（在 <em>NVSwitch ASICs</em> 内部直接集成了 <em><strong>SHARP</strong></em> 算术 <em>ALUs</em>）。</li><li><strong>机制：</strong> GPU 无需再沿着软件环或软件树传递分块：<ol><li>每张 GPU <strong>一次性直接</strong>将其 $S$ 字节发送进 <em>NVSwitch</em> 交换结构（向交换机执行 <code>Multicast</code> / <code>Reduce</code>）。</li><li><strong><em>NVSwitch</em> 硬件 <em>ASIC</em> 在交换芯片硅片内部实时对全部 $N$ 个向量求和</strong>。</li><li><em>NVSwitch</em> 将精确归约后的 $S$ 字节结果同时**组播（<em>multicasts</em>）**回全部 $N$ 张 GPU！</li></ol></li><li><strong>数据搬运量：</strong> 每 GPU 链路流量从 $2\frac{N-1}{N}S$（$N=8$ 时约 $1.75S$）骤降至 <strong>$1\times S$ 出向 + $1\times S$ 入向</strong>（有效算法带宽接近翻倍，且达到 <strong>1 跳延迟</strong>！）。</li><li><strong>定制 <em>Oneshot</em> / <em>Twoshot</em> <code>AllReduce</code>（vLLM / TRT-LLM）：</strong> 对于微小的 <em>decode</em> 张量（$S \le 256\text{ KB}$），即使没有 <em>NVLS</em>，推理引擎也会完全绕过 <em>NCCL</em>，运行定制的 <strong>P2P 直连 <em>NVLink</em> <code>AllReduce</code> <em>kernels</em></strong>（每张 GPU 通过 <code>cudaIpcMemHandle</code> / <em>NVLink</em> 读写指令在<strong>单个 <em>SM kernel</em> 内</strong>直接读取全部对等端的缓冲区，将环跳延迟压低至约 $1.5\text{--}3\,\mu\text{s}$！）。</li></ul></li></ol>
+<h3>3.2 <em>NCCL</em> 传输协议：<em>LL</em> vs. <em>LL128</em> vs. <em>Simple</em></h3>
+<table><thead><tr><th><em>NCCL</em> 协议</th><th>同步机制</th><th>有效链路利用率</th><th>每跳延迟</th><th>适用场景</th></tr></thead><tbody><tr><td><strong><em>LL</em>（<em>Low Latency</em>）</strong></td><td>将 4 字节数据 + 4 字节标志共同嵌入 8 字节原子写中（轮询标志，零内存屏障）</td><td><strong>50%</strong>（一半比特是同步标志）</td><td>最低（$\sim 1\,\mu\text{s}$）</td><td>微小 <em>decode</em> 张量（$S \lesssim 32\text{ KB}$）</td></tr><tr><td><strong><em>LL128</em>（<em>Low Latency 128B</em>）</strong></td><td>使用 128 字节 <em>NVLink</em>/<em>PCIe</em> 缓存行数据包（120B 载荷 + 8B 标志）</td><td><strong>93.75%</strong>（$15/16$）</td><td>极低（$\sim 1.5\text{--}2\,\mu\text{s}$）</td><td><em>NVLink</em> 上的中小张量（$32\text{ KB} \text{--} 1\text{ MB}$）</td></tr><tr><td><em><strong>Simple</strong></em></td><td>完整分块传输 + 独立的内存屏障 / 标志通知</td><td><strong>~100%</strong></td><td>较高（$\sim 4\text{--}10\,\mu\text{s}$）</td><td>大型 <em>prefill</em> / 权重传输（$S \ge 1\text{ MB}$）</td></tr></tbody></table>
+<hr />
+<h2>4. 互联拓扑对单 <em>Token</em> <em>ITL</em> 延迟的影响</h2>
+<h3>4.1 硬件互联规格</h3>
+<table><thead><tr><th>互联结构</th><th>作用域</th><th>单向带宽（每 GPU）</th><th>典型延迟（$\alpha_{\text{lat}}$）</th><th>备注</th></tr></thead><tbody><tr><td><em><strong>PCIe Gen4 x16</strong></em></td><td>节点内（CPU 路由 / <em>PCIe</em> 交换机）</td><td>$31.5\text{ GB/s}$（有效约 $25\text{ GB/s}$）</td><td>$10\text{--}20\,\mu\text{s}$</td><td>若禁用 <em>P2P</em>，常需跨越 <em>NUMA</em>/CPU <em>root complex</em></td></tr><tr><td><em><strong>PCIe Gen5 x16</strong></em></td><td>节点内</td><td>$63.0\text{ GB/s}$（有效约 $52\text{ GB/s}$）</td><td>$8\text{--}15\,\mu\text{s}$</td><td><code>AllReduce</code> 跳数惩罚高；$\text{TP}=8$ <em>decode</em> 表现差</td></tr><tr><td><strong><em>NVLink 4.0</em> + <em>NVSwitch</em>（H100 SXM）</strong></td><td>节点内（8 张 GPU 全互联）</td><td><strong>$450\text{ GB/s}$</strong>（双向 $900\text{ GB/s}$）</td><td><strong>$1\text{--}3\,\mu\text{s}$</strong></td><td>无阻塞全对分带宽 + <em>NVLS</em> 硬件 <em>SHARP</em></td></tr><tr><td><strong><em>NVLink 5.0</em> + <em>NVSwitch</em>（B200）</strong></td><td>节点内（NVL72 最高 72 张 GPU）</td><td><strong>$900\text{ GB/s}$</strong>（双向 $1.8\text{ TB/s}$）</td><td><strong>$1\text{--}2\,\mu\text{s}$</strong></td><td>将单域 <em>TP</em>/<em>EP</em> 扩展至 72 张 Blackwell GPU</td></tr><tr><td><strong><em>InfiniBand NDR</em>（400 Gbps）</strong></td><td>跨节点（<em>GPUDirect RDMA</em>）</td><td><strong>$50\text{ GB/s}$</strong></td><td><strong>$5\text{--}15\,\mu\text{s}$</strong>（<em>NIC</em> + 交换机跳）</td><td>多节点 <em>PP</em>、<em>Ring Attn</em> 与宽 <em>EP</em> 的基石</td></tr><tr><td><strong><em>RoCEv2</em>（400 GbE）</strong></td><td>跨节点（以太网 <em>RDMA</em>）</td><td>$50\text{ GB/s}$</td><td>$10\text{--}30\,\mu\text{s}$</td><td>在 <code>AllToAll</code> 突发流量下对 <em>ECN</em>/<em>PFC</em> 拥塞敏感</td></tr></tbody></table>
+<h3>4.2 定量计算：为何跨 <em>PCIe</em>/<em>IB</em> 运行 <em>TP</em> 会摧毁 <em>Decode ITL</em></h3>
+<p>考虑在 $\text{TP} = 8$ 张 GPU 上以 <em>batch size</em> $B = 1$ 服务 <strong>Llama-3-70B</strong>（$L = 80$ 层，$d = 8192$，<em>BF16</em>）：</p>
+<ul><li><strong>每次 <code>AllReduce</code> 的载荷：</strong> $S = B \cdot d \cdot 2\text{ bytes} = 1 \cdot 8192 \cdot 2 = \mathbf{16\text{ KB}}$。这非常小——比单个 CPU L1 缓存还要小！</li><li><strong>每生成一个 <em>token</em> 的 <code>AllReduce</code> 屏障数：</strong> $2 \times L = \mathbf{160}$（80 层中每层在注意力 <code>O_proj</code> 后 1 次，在 <em>MLP</em> <code>Down_proj</code> 后 1 次）。</li><li><strong>每 <em>token</em> 的 <em>HBM</em> 权重读取时间（8x H100 上的计算/<em>HBM</em> 基线）：</strong> 每张 GPU 以 $3.35\text{ TB/s}$ 读取 $140\text{ GB} / 8 = 17.5\text{ GB} \implies T_{\text{compute+HBM}} \approx \mathbf{5.2\text{ ms}}$。由于 $S = 16\text{ KB}$ 极小，带宽传输时间可以忽略不计；总通信耗时几乎完全由每 <em>token</em> 重复 160 次的<strong>网络往返延迟</strong>（$\alpha_{\text{lat}}$）主导。</li></ul>
+<p>现在评估三种拓扑下的 <code>AllReduce</code> 开销（假设 160 次屏障）：</p>
+<ol><li><strong>8x H100 SXM（<em>NVLink 4.0</em> + 定制 <em>Oneshot</em>/<em>NVLS</em>）：</strong><ul><li>每次 <code>AllReduce</code> 延迟 $\approx 3\text{--}5\,\mu\text{s}$（在 $16\text{ KB}$ 时，带宽耗时 $\frac{16\text{ KB}}{450\text{ GB/s}} = 0.035\,\mu\text{s}$ 可忽略——<strong>100% 延迟受限！</strong>）。</li><li>每 <em>token</em> 的 <em>TP</em> 总通信开销：$160 \times 4\,\mu\text{s} \approx \mathbf{0.64\text{ ms}}$（仅约 $11\%$ 开销）。</li><li><strong>总 <em>ITL</em>：</strong> $5.2 + 0.64 \approx \mathbf{5.84\text{ ms}}$（约 $171\text{ tokens/s}$）。</li></ul></li><li><strong>8x H100 PCIe Gen5（无 <em>NVLink</em>，经 <em>PCIe</em> 交换机/<em>Root Complex</em> 走 <em>Ring</em>）：</strong><ul><li>标准 <em>NCCL Ring</em> <code>AllReduce</code> 需要 $2(N-1) = 14$ 个顺序跳数！按每 <em>PCIe</em> 跳约 $10\,\mu\text{s}$（若跨 <em>NUMA QPI</em>/<em>UPI</em> 双路 CPU 插槽则达 $25\,\mu\text{s}$）计算：</li><li>每次 <code>AllReduce</code> 延迟 $\approx 40\text{--}120\,\mu\text{s}$（<em>Tree</em> 可将跳数减至 $6$，仍需约 $35\text{--}70\,\mu\text{s}$）。</li><li>每 <em>token</em> 的 <em>TP</em> 总通信开销：$160 \times 60\,\mu\text{s} \approx \mathbf{9.6\text{ ms}}$（跨双路 <em>NUMA</em> 时高达 $20\text{ ms}$！）。</li><li><strong>总 <em>ITL</em>：</strong> $5.2 + 9.6 = \mathbf{14.8\text{ ms}}$（通信吞噬了每个 <em>token</em> <strong>65% 的时间</strong>，彻底抹杀多 GPU 延迟收益——<em>PCIe</em> 节点应优先选择 <em><strong>PP</strong></em> 或<strong>在同一 <em>root complex</em> 内做 $\text{TP}=2/4$</strong>！）。</li></ul></li><li><strong>跨 2 个节点共 8 张 GPU，通过 <em>InfiniBand NDR</em>（跨节点 <em>TP</em>=8）：</strong><ul><li>即使采用 <em>GPUDirect RDMA Tree</em> <code>AllReduce</code>，跨节点 <em>IB</em> 交换机跳跃 + <em>PCIe</em> 到 <em>NIC</em> 的往返仍会给每次 <code>AllReduce</code> 增加约 $25\text{--}50\,\mu\text{s}$。</li><li>$160 \times 35\,\mu\text{s} \approx \mathbf{5.6\text{ ms}}$ 的纯网络停滞时间（使 <em>ITL</em> 翻倍），在网络抖动与长尾延迟下表现更糟。</li><li><strong>生产黄金法则：</strong> 永远不要让 <em><strong>TP</strong></em> 跨越节点边界（除非使用 GB200 NVL72 这类机柜级 <em>NVLink</em> 域）。将 <strong><em>TP</em> 严格限制在 <em>NVLink</em>/<em>NVSwitch</em> 域内</strong>，而<strong>跨节点扩展</strong>则使用 <strong>流水线并行（<em>PP</em>）</strong>、<strong>数据并行（<em>DP</em>）</strong>、<em><strong>Ring Attention</strong></em> 或 <strong>计算重叠的 <em>MoE</em> 专家并行（<em>EP</em>）</strong>。</li></ul></li></ol>
+<hr />
+<h2>5. 集合通信变换与 <em>Ring</em> 执行流程图</h2>
+<h3>5.1 对比 <code>AllReduce</code>（<code>ReduceScatter</code> + <code>AllGather</code>）与 <code>AllToAll</code></h3>
+<div class="mermaid">
+flowchart TD
+    subgraph AR ["通过 ReduceScatter + AllGather 实现 AllReduce (4 GPUs, 张量大小 S)"]
+        AR_In["初始状态: 每张 GPU r 持有完整局部向量 [A_r, B_r, C_r, D_r] (S bytes)"]
+        AR_RS["阶段 1: ReduceScatter (搬运 (N-1)/N * S bytes) -&gt; 每张 GPU 持有 1/4 归约和"]
+        AR_Mid["GPU 0: Sum(A) | GPU 1: Sum(B) | GPU 2: Sum(C) | GPU 3: Sum(D)"]
+        AR_AG["阶段 2: AllGather (搬运 (N-1)/N * S bytes) -&gt; 将每份 1/4 总和广播给所有人"]
+        AR_Out["最终状态: 每张 GPU 持有完整 [Sum(A), Sum(B), Sum(C), Sum(D)] (总计 2*(N-1)/N * S)"]
+        AR_In --&gt; AR_RS --&gt; AR_Mid --&gt; AR_AG --&gt; AR_Out
+    end
+
+    subgraph A2A ["AllToAll 个性化交换 (4 GPUs, 张量大小 S)"]
+        A2A_In["初始状态: GPU r 持有发往各个对等端的块 [X_r0, X_r1, X_r2, X_r3]"]
+        A2A_Ex["单次直接交换 (搬运 (N-1)/N * S bytes, 零归约运算)"]
+        A2A_Out["最终状态: GPU j 持有 [X_0j, X_1j, X_2j, X_3j] (Ranks x Chunks 的转置)"]
+        A2A_In --&gt; A2A_Ex --&gt; A2A_Out
+    end
+</div>
+<h3>5.2 4 张 GPU 上 <em>Ring</em> <code>AllReduce</code> 的逐拍执行过程</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant G0 as "GPU 0"
+    participant G1 as "GPU 1"
+    participant G2 as "GPU 2"
+    participant G3 as "GPU 3"
+
+    Note over G0,G3: 初始缓冲区划分为 4 个分块 [c0, c1, c2, c3]，每块大小 S/4
+    Note over G0,G3: 阶段 1 - ReduceScatter (N - 1 = 3 个环步)
+
+    par RS Step 1 (发送块 r, 累加进块 (r-1) mod 4)
+        G0-&gt;&gt;G1: Send c0(0)
+        G1-&gt;&gt;G2: Send c1(1)
+        G2-&gt;&gt;G3: Send c2(2)
+        G3-&gt;&gt;G0: Send c3(3)
+    end
+    Note over G0,G3: 各 GPU 将收到的块累加到本地块中 (例如 GPU 1 现持有 c0(0+1))
+
+    par RS Step 2 (转发新累加的块)
+        G0-&gt;&gt;G1: Send c3(3+0)
+        G1-&gt;&gt;G2: Send c0(0+1)
+        G2-&gt;&gt;G3: Send c1(1+2)
+        G3-&gt;&gt;G0: Send c2(2+3)
+    end
+
+    par RS Step 3 (最后一次累加为每张 GPU 凑齐 1 个完整总和)
+        G0-&gt;&gt;G1: Send c2(2+3+0)
+        G1-&gt;&gt;G2: Send c3(3+0+1)
+        G2-&gt;&gt;G3: Send c0(0+1+2)
+        G3-&gt;&gt;G0: Send c1(1+2+3)
+    end
+    Note over G0,G3: 完整总和归属: GPU 0 持有 Sum(c1), GPU 1 持有 Sum(c2), GPU 2 持有 Sum(c3), GPU 3 持有 Sum(c0)
+
+    Note over G0,G3: 阶段 2 - AllGather (N - 1 = 3 个环步, 仅拷贝)
+    par AG Step 1
+        G0-&gt;&gt;G1: Send Sum(c1)
+        G1-&gt;&gt;G2: Send Sum(c2)
+        G2-&gt;&gt;G3: Send Sum(c3)
+        G3-&gt;&gt;G0: Send Sum(c0)
+    end
+    par AG Step 2
+        G0-&gt;&gt;G1: Send Sum(c0)
+        G1-&gt;&gt;G2: Send Sum(c1)
+        G2-&gt;&gt;G3: Send Sum(c2)
+        G3-&gt;&gt;G0: Send Sum(c3)
+    end
+    par AG Step 3
+        G0-&gt;&gt;G1: Send Sum(c3)
+        G1-&gt;&gt;G2: Send Sum(c0)
+        G2-&gt;&gt;G3: Send Sum(c1)
+        G3-&gt;&gt;G0: Send Sum(c2)
+    end
+    Note over G0,G3: 每张 GPU 现已持有完整 [Sum(c0), Sum(c1), Sum(c2), Sum(c3)] | 总计 = 2*(3/4)*S = 1.5*S bytes/GPU
+</div>
+<hr />
+<p><a href="04-specialized-parallelism-ep-and-sp.html">上一篇：专用并行策略（EP 与 SP）</a> | <a href="README.html">关卡 7 目录</a> | <a href="../../syllabus.html">完整教学大纲</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

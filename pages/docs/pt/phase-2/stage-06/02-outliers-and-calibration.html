@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — Outliers e Calibração — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-2/stage-06/02-outliers-and-calibration.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-06/02-outliers-and-calibration.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-06/02-outliers-and-calibration.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-06/02-outliers-and-calibration.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02 — <em>Outliers</em> e Calibração</h1>
+<p><a href="01-numerical-representation.html">← 01 — Representação Numérica</a> · <a href="README.html">Índice do Estágio 6</a> · <strong>Próximo:</strong> <a href="03-hardware-execution-w4a16-vs-w8a8.html">03 — Execução em Hardware (<code>W4A16</code> vs. <code>W8A8</code>) →</a></p>
+<hr />
+<p>Simplesmente arredondar os números de um <em>large language model</em> para 8 bits ou 4 bits frequentemente arruína sua acurácia porque uma fração minúscula dos sinais internos dispara muito acima do restante. Algoritmos de calibração resolvem isso <em>offline</em> usando uma pequena amostra de texto para reescalar ou ajustar pesos antes do <em>deploy</em>, preservando a acurácia sem desacelerar a execução na GPU.</p>
+<h2>Conceitos e Terminologia</h2>
+<p>Todos os termos técnicos, formatos numéricos, conceitos de hardware e algoritmos de calibração usados neste documento são definidos abaixo em ordem de dependência:</p>
+<ol><li><strong>Fundamentos de <em>Transformer</em> e Camadas Lineares:</strong><ul><li><strong>Pesos ($W$), Ativações ($X$) e <em>Hidden States</em>:</strong> Pesos são os parâmetros aprendidos de uma camada linear $Y = XW$ ($W \in \mathbb{R}^{K \times N}$); ativações (ou <em>hidden states</em>) são os tensores intermediários ($X \in \mathbb{R}^{M \times K}$) fluindo entre camadas para $M$ <em>tokens</em> ao longo de $K$ canais de entrada e $N$ neurônios de saída.</li><li><strong><em>Residual Stream</em>, <code>LayerNorm</code> e <code>RMSNorm</code>:</strong> O <em>residual stream</em> é a soma vetorial corrente passada através dos blocos <em>Transformer</em>; <code>LayerNorm</code> e <code>RMSNorm</code> são camadas de normalização que reescalam ativações para estabilizar magnitudes.</li><li><strong><code>QKV</code>, <code>Out_proj</code> (<code>O_proj</code>), <code>V_proj</code>, <code>Gate/Up</code>, <code>Down_proj</code>, <code>SwiGLU</code> e <code>SiLU</code>:</strong> Projeções padrão dentro de cada bloco <em>Transformer</em>. <code>QKV</code> cria vetores <em>Query</em>, <em>Key</em> e <em>Value</em>; <code>V_proj</code> e <code>O_proj</code> projetam saídas de <em>Value</em> e de atenção; <code>Gate/Up</code> e <code>Down_proj</code> formam a <em>MLP</em> <em>feed-forward</em> usando a ativação com <em>gating</em> <code>SwiGLU</code> (não linearidade <code>SiLU</code>).</li><li><strong><em>Perplexity</em> (<em>PPL</em>) e Domínios <em>Out-of-Distribution</em> (<em>OOD</em>):</strong> <em>Perplexity</em> mede a incerteza da modelagem de linguagem (menor é melhor). Domínios <em>OOD</em> são tipos de texto (como código, matemática ou texto não inglês) pouco representados na amostra de calibração.</li></ul></li><li><strong>Conceitos de Quantização e <em>Outliers</em>:</strong><ul><li><strong><code>RTN</code> (<em>Round-to-Nearest</em>):</strong> Quantização ingênua que arredonda todo número para seu valor de grade representável mais próximo sem ajustes de calibração.</li><li><strong><code>FP16</code>, <code>BF16</code>, <code>INT8</code>, <code>INT4</code>, <code>UINT4</code>, <code>FP8</code> e <code>MXFP8</code>:</strong> Formatos de 16 bits (<code>FP16</code>, <code>BF16</code>), 8 bits (<code>INT8</code>, <code>FP8</code>, <code>MXFP8</code> com escalas de bloco de 32 elementos) e 4 bits (<code>INT4</code> com sinal, <code>UINT4</code> sem sinal).</li><li><strong><code>W8A8</code>, <code>W4A16</code>, <code>W3A16</code> e <code>W2A16</code>:</strong> Abreviação de largura em bits onde <code>W</code> são os bits de peso e <code>A</code> são os bits de ativação (ex.: <code>W4A16</code> = pesos de 4 bits, ativações de 16 bits).</li><li><strong>Escala ($s$, $\Delta$), Escalonamento <em>Per-Token</em>, <em>Per-Channel</em> e <em>Group-Wise</em> ($g=128$):</strong> Tamanhos de passo compartilhados por linha de <em>token</em>, por coluna de saída ou por fatia contígua de $g$ elementos ao longo de $K$.</li><li><strong><em>Activation Outliers</em> e <code>LLM.int8()</code>:</strong> <em>Activation outliers</em> são canais fixos de <em>features</em> ($\le 0.1\%$ de $K$) cujas magnitudes atingem $20\times$–$100\times$ valores normais em todo <em>token</em>. O <code>LLM.int8()</code> isolou essas colunas <em>outliers</em> em <code>FP16</code> mantendo colunas normais em <code>INT8</code>.</li><li><strong><em>Attention Sink</em>:</strong> <em>Tokens</em> iniciais/âncora que acumulam magnitudes de atenção ou ativação desproporcionalmente grandes.</li><li><strong>Conjunto de Calibração (<em>Calibration Dataset</em>: <em>Pile</em>, <em>C4</em>, <em>WikiText-2</em>):</strong> Um pequeno conjunto de 128–512 sequências de texto representativas passadas pelo <em>forward pass</em> do modelo para coletar estatísticas de ativação sem retropropagação (<em>backpropagation</em>).</li></ul></li><li><strong>Hardware da GPU e Execução de <em>Kernels</em>:</strong><ul><li><strong><em>GEMM</em>, Dimensão de Redução ($K$) e <code>GEMM</code> <em>BLAS</em>:</strong> <em>General Matrix Multiply</em> ($Y = XW$) somando ao longo da dimensão interna compartilhada $K$; <code>GEMM</code> <em>BLAS</em> é uma rotina padrão de multiplicação matricial densa de alto desempenho.</li><li><strong><em>Tensor Core</em> (<code>IMMA</code>), <em>GPU Warps</em> e <em>FLOPs</em>:</strong> <code>IMMA</code> é a unidade de multiplicação matricial inteira do <em>Tensor Core</em>; um <em>warp</em> são 32 <em>threads</em> da GPU executando em passo síncrono; <em>FLOPs</em> contam operações aritméticas em ponto flutuante.</li><li><strong>Largura de Banda da <em>HBM</em>, Leituras Coalescidas e <em>Kernel Fusion</em> / Epílogo:</strong> <em>HBM</em> é a memória fora do <em>chip</em> da GPU. Leituras coalescidas ocorrem quando <em>threads</em> adjacentes leem endereços contíguos de memória (<em>gathers</em> espalhados travam a <em>HBM</em>). <em>Kernel fusion</em> funde matemática <em>elementwise</em> ao final (epílogo) de um <em>kernel</em> precedente da GPU para evitar passadas extras pela memória.</li><li><strong><em>Marlin Kernel</em> e <code>g_idx</code>:</strong> Um <em>kernel</em> rápido e fusionado de GPU <code>W4A16</code>; <code>g_idx</code> é uma tabela de busca de índice de grupo usada quando colunas de peso são reordenadas.</li></ul></li><li><strong>Algoritmos de Calibração e Ferramentas Matemáticas:</strong><ul><li><strong><code>SmoothQuant</code> ($\alpha$, $\text{diag}(s)$):</strong> Um algoritmo <code>W8A8</code> que migra a dificuldade de quantização das ativações para os pesos via $Y = (X\text{diag}(s)^{-1})(\text{diag}(s)W)$, incorporando $s^{-1}$ na camada de normalização precedente.</li><li><strong><code>AWQ</code> (<em>Activation-Aware Weight Quantization</em>) e Norma de Frobenius ($\|\cdot\|_F$):</strong> Um algoritmo <code>W4A16</code> que protege o top 0,1%–1% de canais salientes de peso (selecionados pela magnitude média de ativação $\mathbf{s}_X$) escalando-os para cima antes da quantização, usando uma busca em grade de 20 pontos em $\alpha$ para minimizar a norma de Frobenius (erro quadrático matricial de reconstrução $\ell_2$).</li><li><strong><code>GPTQ</code> e <code>OBQ</code> (<em>Optimal Brain Quantization</em>):</strong> Métodos de quantização de segunda ordem que ajustam ativamente os pesos ainda não quantizados restantes para compensar o erro de arredondamento de pesos já quantizados.</li><li><strong>Hessiana ($H = 2XX^\top$), Hessiana Inversa ($H^{-1}$) e Multiplicadores de Lagrange:</strong> $H$ é a matriz de curvatura de segunda ordem do erro quadrático de saída por camada; $H^{-1}$ codifica correlações entre canais usadas para resolver a minimização quadrática restrita de erro (via multiplicadores de Lagrange) para atualizações ótimas de pesos.</li><li><strong>Decomposição de Cholesky e Amortecimento (<em>Dampening</em> $\lambda I$, $\text{Tr}(H)$):</strong> A decomposição de Cholesky fatora uma matriz definida positiva em fatores triangulares ($L L^\top$) para estabilidade numérica; <em>dampening</em> adiciona $\lambda I$ (proporcional ao traço $\text{Tr}(H)$, a soma das entradas da diagonal) para que os autovalores permaneçam positivos.</li><li><strong><code>actorder</code> (<code>desc_act</code>):</strong> Uma opção do <em>GPTQ</em> que quantiza colunas em ordem decrescente de $\text{diag}(H)$ (maior energia de ativação primeiro) para que as colunas restantes possam compensá-las.</li></ul></li></ol>
+<hr />
+<h2>1. O Fenômeno dos <em>Activation Outliers</em> em <em>Transformers</em> Grandes</h2>
+<p>Se pesos e ativações de <em>Transformers</em> fossem tensores gaussianos limpos e isotrópicos, a quantização ingênua <em>round-to-nearest</em> (<code>RTN</code>) para <code>INT8</code> ou <code>FP8</code> preservaria a acurácia sem esforço. Na realidade, assim que <em>Transformers</em> autorregressivos escalam além de <strong>~6,7 bilhões de parâmetros</strong>, ocorre uma transição de fase abrupta em seus <em>hidden states</em> internos — caracterizada sistematicamente pela primeira vez por Dettmers et al. (<code>LLM.int8()</code>, 2022).</p>
+<h3>1.1 Anatomia dos <em>Outliers</em> Emergentes de <em>Features</em></h3>
+<ol><li><strong>Disparidade Extrema de Magnitude ($20\times\text{--}100\times$):</strong> Enquanto a vasta maioria (&gt;99,9%) dos valores de ativação em $X \in \mathbb{R}^{M \times K}$ cai dentro de $[-3.0, +3.0]$, um subconjunto minúsculo de <strong>canais fixos da dimensão oculta</strong> (tipicamente $\le 0.1\%$ de $K$, ex.: 4 a 20 índices específicos dentre $K = 4096$ ou $8192$) exibe consistentemente magnitudes de <strong>$20$ a $100+$</strong>.</li><li><strong>Sistemático por Canal, Não Aleatório por <em>Token</em>:</strong> Esses <em>outliers</em> <strong>não</strong> são picos isolados em <em>tokens</em> únicos. Uma vez que o modelo cruza o limiar de emergência de ~6,7B, os <strong>exatos mesmos índices de canal $j \in \mathcal{O}$</strong> disparam com alta magnitude ao longo de <strong>todo <em>token</em> na sequência</strong> e ao longo da <strong>maioria das camadas <em>Transformer</em></strong> (impulsionados pela acumulação no <em>residual stream</em> através de <code>LayerNorm</code>/<code>RMSNorm</code> e mecanismos de <em>attention sink</em> / codificação de variância).</li><li><strong>Assimetria Entre Pesos e Ativações:</strong><ul><li><strong>Pesos $W$</strong> são regulares, suaves e bem-comportados entre canais (raramente excedendo $\pm 0.5$ a $\pm 2.0$), tornando direta a quantização de pesos em <code>INT8</code> ou <code>FP8</code>.</li><li><strong>Ativações $X$</strong> exibem severa <strong>variância inter-canais</strong> (até $100\times$ entre colunas $k$), mantendo-se relativamente uniformes dentro de um dado canal $k$ ao longo dos <em>tokens</em> $m$.</li></ul></li></ol>
+<h3>1.2 Por que <em>Outliers</em> Quebram a Quantização Padrão de Ativações</h3>
+<p>Considere a <strong>quantização dinâmica <code>INT8</code> <em>per-token</em></strong> em uma única linha de <em>token</em> $x_m \in \mathbb{R}^{K}$ onde o canal $j^* = 1024$ tem valor $x_{m, 1024} = 64.0$ e todos os outros 4095 canais ficam em $[-1.0, +1.0]$:</p>
+<div class="math-block">$$s_x[m] = \frac{\max_k |x_{m, k}|}{127} = \frac{64.0}{127} \approx 0.504$$</div>
+<p>Todo canal normal com $|x_{m, k}| &lt; 0.252$ arredonda identicamente para <strong><code>0</code></strong>, e os valores normais restantes em $[-1.0, +1.0]$ são comprimidos em apenas <strong>5 níveis inteiros</strong> (<code>{-2, -1, 0, +1, +2}</code>) — uma precisão efetiva de <strong>~2,3 bits</strong>!</p>
+<pre><code class="language-text">Índice do Canal k:    0       1       2   ...   1024 (Outlier)  ...  4095
+Ativação Real x:   [ 0.21,  -0.48,   0.11, ... ,   64.00,       ..., -0.35 ]
+Escala Per-Token:   64.0 / 127 = 0.5039
+INT8 Quantizado q: [   0,     -1,      0,  ... ,    127,        ...,   -1  ]
+x_hat Dequant:     [ 0.00,  -0.50,   0.00, ... ,   64.00,       ..., -0.50 ] -&gt; Features normais obliteradas!</code></pre>
+<ul><li><strong>Por que o escalonamento de ativação <em>per-channel</em> ($s_x[k]$) não pode ser usado diretamente na <em>GEMM</em>:</strong> Na notação do PyTorch, o escalonamento <em>per-token</em> computa <code>X.abs().max(dim=-1, keepdim=True)</code> (formato <code>[M, 1]</code>), que se fatora de forma limpa para fora de <code>X @ W</code>. Em contraste, escalonar ao longo da dimensão de <em>feature</em> $k$ (<code>X.abs().max(dim=0)</code>, formato <code>[1, K]</code>) senta-se ao longo da <strong>dimensão de redução</strong> de $Y_{mn} = \sum_{k=1}^K X_{mk} W_{kn}$. Uma escala $s_x[k]$ dependente de $k$ não pode ser fatorada para fora do produto escalar <code>IMMA</code>/<code>FP8</code> do <em>Tensor Core</em> sem dequantizar dentro do <em>loop</em> interno (a menos que se use escalonamento de bloco em hardware fino como <code>MXFP8</code> em $k=32$).</li><li><strong>Por que a decomposição <em>mixed-precision</em> do <code>LLM.int8()</code> é lenta demais:</strong> Dividir $X$ e $W$ em colunas <em>outliers</em> <code>FP16</code> ($\mathcal{O}$) e colunas normais <code>INT8</code> ($[K] \setminus \mathcal{O}$) requer coletar colunas não contíguas da memória, rodar duas <em>GEMMs</em> separadas e somar seus resultados — <em>overhead</em> que torna o <code>LLM.int8()</code> <strong>mais lento que <code>FP16</code> puro</strong> em GPUs modernas.</li></ul>
+<p>Para manter <strong><em>GEMMs</em> inteiras/<code>FP8</code>/<code>INT4</code> puras, densas e rápidas</strong>, algoritmos de calibração transformam os pesos e escalas <em>offline</em> usando um pequeno conjunto de calibração (tipicamente 128–512 sequências de <em>Pile</em>/<em>C4</em>/<em>WikiText-2</em>) para que multiplicações matriciais padrão e contíguas preservem a acurácia.</p>
+<hr />
+<h2>2. <em>SmoothQuant</em>: Migrando a Dificuldade das Ativações para os Pesos</h2>
+<p>Introduzido por Xiao et al. (2023), o <em><strong>SmoothQuant</strong></em> resolve o gargalo dos <em>activation outliers</em> em <code>W8A8</code> com <strong>zero <em>overhead</em> de <em>mixed-precision</em> em tempo de execução</strong>, observando que ativações são difíceis de quantizar entre canais enquanto pesos são fáceis de quantizar nesses mesmos canais.</p>
+<h3>2.1 Equivalência Matemática via Migração de Escala Diagonal</h3>
+<p>Para qualquer projeção linear $Y = X W$ ($X \in \mathbb{R}^{M \times K}, W \in \mathbb{R}^{K \times N}$), podemos inserir uma matriz identidade $I = \text{diag}(s)^{-1} \text{diag}(s)$ para qualquer vetor positivo de suavização <em>per-channel</em> $s \in \mathbb{R}_{&gt;0}^{K}$ sem alterar a saída matemática exata:</p>
+<div class="math-block">$$Y = X W = \left( X \, \text{diag}(s)^{-1} \right) \cdot \left( \text{diag}(s) \, W \right) = \widehat{X} \, \widehat{W}$$</div>
+<p>Em termos de PyTorch, isso divide a coluna <code>j</code> de <code>X</code> por <code>s[j]</code> (<code>X / s[None, :]</code>) e multiplica a linha <code>j</code> de <code>W</code> por <code>s[j]</code> (<code>W * s[:, None]</code>). Dividir a coluna $j$ de $X$ por $s_j$ encolhe o canal <em>outlier</em> de ativação $j$ para dentro do intervalo normal, enquanto multiplicar a linha $j$ de $W$ por $s_j$ aumenta a magnitude da linha correspondente de pesos do canal de entrada — <strong>migrando a dificuldade de quantização de $X$ para $W$</strong> antes que qualquer um dos tensores seja arredondado.</p>
+<h3>2.2 Fator de Balanceamento $\alpha$</h3>
+<p>Quão grande deve ser $s_j$?</p>
+<ul><li>Se $s_j$ for pequeno demais, $\widehat{X}_{:, j}$ ainda terá <em>outliers</em>.</li><li>Se $s_j$ for grande demais, $\widehat{W}_{j, :}$ desenvolve <em>outliers</em> de peso que degradam a quantização <em>per-tensor</em>/<em>per-channel</em> dos pesos.</li></ul>
+<p>O <em>SmoothQuant</em> define a força ótima de migração usando um hiperparâmetro $\alpha \in [0, 1]$ calibrado a partir dos máximos de ativação <em>per-channel</em> sobre um conjunto de calibração:</p>
+<div class="math-block">$$s_j = \frac{\left( \max(|X_{:, j}|) \right)^{\alpha}}{\left( \max(|W_{j, :}|) \right)^{1 - \alpha}}$$</div>
+<ul><li><strong>$\alpha = 0.5$</strong> (padrão para OPT, BLOOM, LLaMA-1/2): Divide a dificuldade de intervalo dinâmico igualmente para que $\max(|\widehat{X}_{:, j}|)$ e $\max(|\widehat{W}_{j, :}|)$ tenham escala balanceada.</li><li><strong>$\alpha \in [0.75, 0.85]$</strong> (ex.: GLM-130B ou modelos com picos extremos de ativação): Transfere mais intervalo dinâmico para os pesos, que toleram melhor variância maior quando quantizados <em>per-channel</em>.</li></ul>
+<h3>2.3 Incorporação <em>Offline</em> nos Pesos e Fusão em Tempo de Execução</h3>
+<p>Onde $\text{diag}(s)^{-1}$ executa durante a inferência?</p>
+<ol><li><strong>Projeções <code>QKV</code> de Atenção e <code>Gate/Up</code> da <em>MLP</em>:</strong> Essas camadas são imediatamente precedidas por <code>LayerNorm</code> ou <code>RMSNorm</code>:</li></ol>
+<div class="math-block">$$\text{Norm}(x) = \frac{x - \mu}{\sigma} \odot \gamma + \beta$$</div>
+<p>Fundimos $\text{diag}(s)^{-1}$ diretamente nos parâmetros afins da normalização <em>offline</em>:</p>
+<div class="math-block">$$\gamma' = \gamma \oslash s, \qquad \beta' = \beta \oslash s$$</div>
+<p>Resultado: <strong>literalmente zero <em>FLOPs</em> ou leituras de memória extras em tempo de execução!</strong></p>
+<ol><li><strong>Projeções <code>Out_proj</code> de Atenção e <code>Down_proj</code> da <em>MLP</em>:</strong> Nenhuma camada de normalização senta-se entre <code>V</code> $\to$ <code>O_proj</code> ou <code>SwiGLU</code> $\to$ <code>Down_proj</code>. Aqui, ou:<ul><li>$s^{-1}$ é fundido nos pesos de saída precedentes de <code>V_proj</code> / <code>Up_proj</code> (para caminhos lineares como <code>V</code> $\to$ <code>O_proj</code> entre cabeças), OU</li><li>Para ativações não lineares (<code>SwiGLU</code>), uma multiplicação <em>elementwise</em> leve por $s^{-1}$ é fundida no <em>kernel</em> de epílogo de <em>SiLU</em>/quantização antes de <code>Down_proj</code>.</li></ul></li></ol>
+<h3>2.4 Modos de Falha do <em>SmoothQuant</em></h3>
+<ul><li><strong>Colapso abaixo de 4 bits:</strong> Migrar um <em>activation outlier</em> de $80\times$ para os pesos força linhas de pesos para cima em $\sim 9\times\text{--}30\times$. Em <code>INT8</code> (255 níveis), os pesos absorvem isso facilmente; em <code>INT4</code> (15 níveis), escalar uma linha arruína a precisão para o restante do tensor, a menos que escalonamento <em>group-wise</em> seja usado.</li><li><strong>Sensibilidade a picos do conjunto de calibração:</strong> Como $s_j$ usa $\max(|X_{:, j}|)$, um conjunto de calibração pouco representativo (ex.: <em>prompts</em> curtos fictícios sem código ou <em>tokens</em> multilíngues) subestima $s_j$ para certos canais, causando <em>clipping</em> em tempo de execução.</li></ul>
+<hr />
+<h2>3. <em>AWQ</em>: <em>Activation-Aware Weight Quantization</em></h2>
+<p>Enquanto o <em>SmoothQuant</em> mira <code>W8A8</code> (quantizando tanto pesos quanto ativações), o <em><strong>AWQ</strong></em> (Lin et al., 2023) mira <strong><code>W4A16</code></strong> (pesos de 4 bits, ativações de 16 bits).</p>
+<h3>3.1 Intuição Central: A Saliência dos Pesos Vive nas Ativações</h3>
+<p>Em <code>W4A16</code>, as ativações permanecem em <code>FP16</code>/<code>BF16</code>, de modo que <em>activation outliers</em> <strong>não</strong> sofrem <em>clipping</em> de quantização. Ainda assim, a quantização uniforme <code>RTN</code> <code>INT4</code> dos pesos degrada fortemente a <em>perplexity</em>. Por quê?</p>
+<p>Considere um termo do produto escalar $y = \sum_{j=1}^K x_j w_j$. Um erro de arredondamento de peso $\Delta w_j = \hat{w}_j - w_j$ é amplificado linearmente pela <strong>magnitude da ativação de entrada</strong> $|x_j|$:</p>
+<div class="math-block">$$|\hat{y} - y| = \left| \sum_{j=1}^K x_j (\hat{w}_j - w_j) \right|$$</div>
+<p>Se o canal $j^*$ tem $|x_{j^*}| = 40.0$ enquanto canais normais têm $|x_j| = 0.4$, um pequeno erro de arredondamento em $w_{j^*}$ causa uma <strong>perturbação na saída $100\times$ maior</strong> que o mesmo erro em $w_j$! Empiricamente, proteger apenas o <strong>top 0,1%–1% dos canais salientes de peso</strong> (selecionados pela magnitude média da ativação $\frac{1}{M}\sum_m |X_{m, j}|$, <em>não</em> pela magnitude do peso $|W_{j,:}|$) recupera quase integralmente a acurácia <code>FP16</code>.</p>
+<h3>3.2 Protegendo Pesos Salientes Sem <em>Mixed Precision</em></h3>
+<p>Manter 1% das colunas de peso em <code>FP16</code> e 99% em <code>INT4</code> cria <em>layouts</em> de hardware esparso-densos irregulares que travam <em>warps</em> da GPU. O <em>AWQ</em> elimina <em>mixed precision</em> usando <strong>escalonamento equivalente <em>per-channel</em></strong> $s_j \ge 1$ nos pesos, derivado por análise de erro:</p>
+<p>Seja um grupo de pesos $w$ com escala de grupo $\Delta = \frac{\max(|w|)}{2^{b-1}-1}$ (simétrico) ou intervalo/15 (assimétrico), e erro de quantização $\text{Err}(Q(w)) = \Delta \cdot \text{RoundErr}(w/\Delta)$, onde $|\text{RoundErr}(\cdot)| \le 0.5$. Agora escale o canal saliente $j$ para cima por $s_j &gt; 1$ antes de quantizar e divida a ativação $x_j$ por $s_j$:</p>
+<div class="math-block">$$Q(w_j \cdot s_j) \cdot \frac{x_j}{s_j} = \Delta' \cdot \left( \frac{w_j s_j}{\Delta'} + \text{RoundErr}\!\left(\frac{w_j s_j}{\Delta'}\right) \right) \cdot \frac{x_j}{s_j}$$</div>
+<p>Assumindo que $w_j s_j$ não se torne o máximo dominante de todo o grupo (ou aumente $\Delta' \approx \Delta$ moderadamente enquanto reduz o passo relativo no canal $j$):</p>
+<div class="math-block">$$\text{Erro de Saída no Canal } j = \left( \frac{\Delta'}{\Delta} \cdot \frac{1}{s_j} \right) \cdot \Delta \cdot \text{RoundErr}(\cdot) \cdot x_j$$</div>
+<p>Enquanto $\Delta' / \Delta &lt; s_j$, escalar para cima o canal saliente $j$ encolhe seu erro de reconstrução na saída em até <strong>$1/s_j$</strong>! Entretanto, tornar $s_j$ arbitrariamente grande infla a escala do grupo $\Delta'$ e prejudica todos os canais <em>não salientes</em> no mesmo grupo.</p>
+<h3>3.3 Objetivo de Calibração por Busca em Grade</h3>
+<p>O <em>AWQ</em> resolve esse <em>trade-off</em> de forma limpa sem retropropagação nem inversão de Hessiana. Para cada camada/bloco:</p>
+<ol><li>Calcule o vetor de magnitude média de ativação <em>per-channel</em> $\mathbf{s}_X \in \mathbb{R}^K$, onde $s_{X, j} = \frac{1}{M}\sum_{m=1}^{M} |X_{m, j}|$.</li><li>Parametrize o vetor de escala candidato como $\mathbf{s} = \mathbf{s}_X^{\alpha}$ com $\alpha \in [0, 1]$ buscado sobre uma grade rápida de 20 pontos ($\alpha \in \{0.00, 0.05, \dots, 1.00\}$):</li></ol>
+<div class="math-block">$$\alpha^* = \arg\min_{\alpha \in [0, 1]} \left\| Q\!\left(W \cdot \text{diag}(\mathbf{s}_X^\alpha)\right) \left(\text{diag}(\mathbf{s}_X^\alpha)^{-1} X\right) - W X \right\|_F$$</div>
+<ol><li>Incorpore $\text{diag}(\mathbf{s}^*)^{-1}$ na camada <code>LayerNorm</code>/<code>RMSNorm</code> precedente ou na camada linear precedente (ou armazene como um vetor de pré-escala <code>FP16</code> se adjacente a uma ativação não linear).</li></ol>
+<p><strong>Por que o <em>AWQ</em> Generaliza Excepcionalmente Bem:</strong> Como o <em>AWQ</em> depende apenas da <strong>magnitude média de primeira ordem</strong> $\mathbf{s}_X$ e busca um único escalar $\alpha$ por camada, ele não consegue sofrer <em>overfitting</em> dos pesos ao texto de calibração — tornando o <em>AWQ</em> notavelmente robusto em domínios <em>out-of-distribution</em> (código, multilíngue, raciocínio) mesmo com apenas 128 sequências de calibração.</p>
+<hr />
+<h2>4. <em>GPTQ</em>: <em>Optimal Brain Quantization</em> de Segunda Ordem</h2>
+<p>Enquanto o <em>AWQ</em> otimiza uma escala diagonal de canal antes do arredondamento, o <em><strong>GPTQ</strong></em> (Frantar et al., 2023) modifica os <strong>próprios valores inteiros quantizados</strong>, usando curvatura de segunda ordem para compensar o erro de quantização de um peso ajustando <em>pesos subsequentes ainda não quantizados</em> na mesma linha.</p>
+<h3>4.1 Reconstrução Camada a Camada e Derivação da Hessiana</h3>
+<p>Considere uma única camada linear $W \in \mathbb{R}^{K \times N}$ (em notação <em>row-major</em> por neurônio de saída $w \in \mathbb{R}^K$, quantizamos cada linha de saída independentemente; aqui $X \in \mathbb{R}^{K \times M}$ denota entradas de calibração empilhadas). Em vez de minimizar o erro dos pesos $\|W - \widehat{W}\|_F^2$ isoladamente, o <em>GPTQ</em> minimiza o <strong>erro real na saída da camada</strong> sobre as entradas de calibração:</p>
+<div class="math-block">$$\min_{\widehat{W}} \| W X - \widehat{W} X \|_2^2 = \sum_{n=1}^{N} \| w_n^\top X - \hat{w}_n^\top X \|_2^2$$</div>
+<p>Tomando uma expansão de Taylor de segunda ordem da perda $L(w) = \| w^\top X - \hat{w}^\top X \|_2^2$ em torno do ótimo não quantizado $w$ (onde o gradiente $\nabla L(w) = 0$ porque $\delta w = 0$ já é um mínimo):</p>
+<div class="math-block">$$\delta L \approx \frac{1}{2} \delta w^\top H \, \delta w, \qquad \text{onde } H = 2 X X^\top \in \mathbb{R}^{K \times K}$$</div>
+<p>Aqui $H$ é a matriz Hessiana (de curvatura) da perda quadrática de reconstrução — essencialmente a matriz de covariância não normalizada das <em>features</em> de entrada. Crucialmente, <strong>$H = 2 X X^\top$ depende apenas das entradas da camada $X$ e é compartilhada identicamente entre todos os $N$ canais de saída</strong> daquela camada linear, de modo que só precisa ser invertida uma vez por camada em vez de $N$ vezes!</p>
+<h3>4.2 Fórmula de Atualização do <em>Optimal Brain Quantization</em> (<em>OBQ</em>)</h3>
+<p>Suponha que quantizemos o índice de peso $q$ de $w_q$ para $\text{quant}(w_q)$, introduzindo a restrição $\delta w_q = \text{quant}(w_q) - w_q$. Resolver a minimização quadrática restrita $\min_{\delta w} \frac{1}{2}\delta w^\top H \delta w \text{ s.a. } e_q^\top \delta w = \text{quant}(w_q) - w_q$ via multiplicadores de Lagrange produz o aumento mínimo exato da perda e a atualização compensatória ótima $\delta_F$ para todos os pesos restantes não quantizados:</p>
+<div class="math-block">$$\Delta L_q = \frac{\left(\text{quant}(w_q) - w_q\right)^2}{2 [H^{-1}]_{qq}}, \qquad \delta_F = - \frac{w_q - \text{quant}(w_q)}{[H^{-1}]_{qq}} \cdot H^{-1}_{:, q}$$</div>
+<p>Em palavras: se quantizar $w_q$ o arredonda <em>para cima</em> em $+0.02$, o <em>GPTQ</em> ajusta os pesos não quantizados restantes $w_{j &gt; q}$ ao longo da coluna $q$ de $H^{-1}$ para que <em>features</em> de entrada correlacionadas cancelem a perturbação $+0.02 \cdot x_q$ na saída final $Y$!</p>
+<h3>4.3 Três Avanços que Escalaram o <em>OBQ</em> para Modelos de 175B</h3>
+<p>O <em>OBQ</em> clássico levava horas para uma pequena ResNet porque escolhia avidamente (<em>greedily</em>) uma ordem ótima <em>diferente</em> de pesos $q$ para cada única linha $n$, forçando $O(N \cdot K^3)$ inversões separadas de Hessiana ($O(d_{\text{row}} \cdot d_{\text{col}}^3)$). O <em>GPTQ</em> torna isso $O(K^3 + N K^2)$ (minutos/horas para modelos de 70B–175B) por meio de três percepções:</p>
+<ol><li><strong>Ordem de Coluna Fixa Arbitrária:</strong> Para $K$ grande (4096+), a ordenação gulosa por linha traz ganho desprezível de acurácia em relação a quantizar colunas em uma <strong>única ordem compartilhada</strong> em todas as $N$ linhas simultaneamente. Como todas as linhas compartilham exatamente a mesma sequência de $H^{-1}$, as atualizações vetorizam em todas as $N$ linhas de uma vez!</li><li><strong>Atualizações Preguiçosas em Lote (<em>Lazy Batch-Updates</em>, $B = 128$):</strong> Atualizar toda a matriz restante $W_{:, q+1:}$ a cada única coluna $q$ é severamente limitado por largura de banda da <em>HBM</em>. O <em>GPTQ</em> particiona colunas em blocos de $B = 128$:<ul><li>Dentro do bloco $[i, i+B)$, aplica compensação de erro imediatamente às colunas dentro do bloco usando o fator de Cholesky de $H^{-1}$.</li><li>Acumula os erros normalizados $E = (W_{\text{block}} - Q_{\text{block}}) / \text{diag}(H^{-1}_{\text{block}})$ e atualiza <strong>todas as colunas restantes</strong> $W_{:, i+B:}$ com uma <strong>única multiplicação matricial densa (<code>GEMM</code> <em>BLAS</em>)</strong> ao final do bloco de 128 colunas:</li></ul></li></ol>
+<div class="math-block">$$W_{:, i+B:} \leftarrow W_{:, i+B:} - E \cdot H^{-1}_{i:i+B, \, i+B:}$$</div>
+<ol><li><strong>Decomposição de Cholesky com <em>Dampening</em>:</strong> Eliminações gaussianas repetidas de posto-1 de $H^{-1}$ acumulam desvio de arredondamento em ponto flutuante que pode inverter autovalores para negativos e explodir atualizações de pesos. O <em>GPTQ</em> estabiliza $H$ adicionando <em><strong>dampening</strong></em> proporcional à energia média da diagonal (tipicamente $p = 0.01$):</li></ol>
+<div class="math-block">$$H_{\text{damp}} = H + \lambda I, \qquad \lambda = p \cdot \frac{\text{Tr}(H)}{K}$$</div>
+<p>e pré-computando o fator triangular superior de Cholesky $L = \text{cholesky}(H_{\text{damp}}^{-1})^\top$ em uma única passada, evitando completamente inversões iterativas de matriz.</p>
+<h3>4.4 <em>Trade-Off</em> de <code>actorder</code> (<code>desc_act</code>)</h3>
+<p>Habilitar <code>desc_act=True</code> ordena colunas em <strong>ordem decrescente de $\text{diag}(H)$</strong> (maior energia de ativação de entrada quantizada primeiro, enquanto todas as colunas restantes ainda estão disponíveis para compensar!). Isso melhora consistentemente a <em>perplexity</em> <code>INT4</code>, especialmente em modelos <code>g=128</code> ou <em>per-channel</em>, <strong>mas cria uma grande penalidade em tempo de execução</strong>: como índices de escala <em>group-wise</em> agora seguem a ordem permutada de colunas em vez da ordem contígua de $K$, <em>kernels</em> ingênuos <code>W4A16</code> precisam executar <em>gathers</em> não coalescidos de ativação (<code>X[:, perm]</code>), desacelerando o <em>decode</em> em 15%–40% a menos que reempacotados cuidadosamente (ex.: suporte de <em>shuffle</em> <code>g_idx</code> do <em>Marlin</em>).</p>
+<hr />
+<h2>5. Comparação Direta: <em>SmoothQuant</em> vs. <em>AWQ</em> vs. <em>GPTQ</em></h2>
+<table><thead><tr><th>Dimensão</th><th><em><strong>SmoothQuant</strong></em></th><th><em><strong>AWQ</strong></em></th><th><em><strong>GPTQ</strong></em></th></tr></thead><tbody><tr><td><strong>Regime Alvo</strong></td><td><strong><code>W8A8</code></strong> (<em>prefill</em> e <em>batch</em> grande <code>INT8</code>/<code>FP8</code>)</td><td><strong><code>W4A16</code></strong> (<em>decode</em> <em>memory-bound</em> <code>INT4</code>/<code>UINT4</code>)</td><td><strong><code>W4A16</code></strong> / <code>W3A16</code> / <code>W2A16</code></td></tr><tr><td><strong>Mecanismo Central</strong></td><td>Migração diagonal de escala $s = \frac{\max(|X|)^\alpha}{\max(|W|)^{1-\alpha}}$</td><td>Proteção por saliência de ativação $\mathbf{s} = \mathbf{s}_X^\alpha$ + busca em grade</td><td>Compensação de erro pela Hessiana de segunda ordem $\delta_F \propto H^{-1}_{:,q}$</td></tr><tr><td><strong>Modifica Valores Quantizados da Grade?</strong></td><td>Não (escala $X$ e $W$ equivalentemente, depois <em>RTN</em>)</td><td>Não (escala $X$ e $W$ equivalentemente, depois <em>RTN</em>)</td><td><strong>Sim</strong> (ajusta ativamente pesos não quantizados)</td></tr><tr><td><strong>Estatística de Calibração</strong></td><td>Máximos por canal $\max(|X_j|)$</td><td>Média absoluta por canal $\text{mean}(|X_j|)$</td><td>Covariância de entrada de segunda ordem $H = 2XX^\top$</td></tr><tr><td><strong>Custo Computacional de Calibração</strong></td><td>Segundos–Minutos (<em>forward pass</em> apenas)</td><td>Minutos (<em>forward pass</em> + grade de 20 pts $\alpha$)</td><td>Dezenas de minutos–Horas (Cholesky + <em>GEMMs</em> de bloco)</td></tr><tr><td><strong>Risco de <em>Overfitting</em> ao Conjunto de Calibração</strong></td><td>Baixo (sensível principalmente a picos <em>outliers</em>)</td><td><strong>Muito Baixo</strong> (apenas 1 escalar $\alpha$/camada)</td><td><strong>Moderado</strong> (pode sofrer <em>overfitting</em> de $H$ em conjuntos pequenos/enviesados)</td></tr><tr><td><strong>Impacto no <em>Kernel</em> em Tempo de Execução</strong></td><td>Zero <em>overhead</em> se incorporado na Norm; requer <em>GEMM</em> <code>W8A8</code></td><td>Zero <em>overhead</em> se incorporado; usa <code>Marlin</code>/<code>AWQ</code> <code>W4A16</code> padrão</td><td><code>Marlin</code> <code>W4A16</code> padrão (<code>desc_act=False</code>); penalidade de <em>gather</em> se <code>desc_act=True</code></td></tr></tbody></table>
+<hr />
+<h2>6. <em>Pipelines</em> de Calibração e Rastro de Execução</h2>
+<h3>6.1 Comparação de <em>Pipelines</em> de Calibração</h3>
+<div class="mermaid">
+flowchart TD
+    CAL["Dataset de Calibração (128-512 Sequências, ex.: Pile / WikiText-2 / Code)"] --&gt; FWD["Forward Pass Camada por Camada"]
+
+    FWD --&gt; SQ["Caminho SmoothQuant (Alvo: W8A8)"]
+    FWD --&gt; AWQ["Caminho AWQ (Alvo: W4A16)"]
+    FWD --&gt; GPTQ["Caminho GPTQ (Alvo: W4A16 / W3A16)"]
+
+    SQ --&gt; SQ1["Registra Pico por Canal max(|X_j|)"]
+    SQ1 --&gt; SQ2["Computa s_j = max(|X_j|)^alpha / max(|W_j|)^(1-alpha)"]
+    SQ2 --&gt; SQ3["Incorpora diag(s)^-1 na Norm Anterior &amp; diag(s) em W"]
+    SQ3 --&gt; SQ4["Quantização RTN de W &amp; Calibra Escalas de X (INT8 / FP8)"]
+
+    AWQ --&gt; AWQ1["Registra Saliência Média por Canal s_X = mean(|X_j|)"]
+    AWQ1 --&gt; AWQ2["Busca em Grade alpha em [0,1] Minimizando ||Q(W*s)*X/s - WX||"]
+    AWQ2 --&gt; AWQ3["Incorpora diag(s)^-1 na Camada Anterior &amp; Escala W_salient para Cima"]
+    AWQ3 --&gt; AWQ4["Quantização RTN Group-Wise para UINT4 (g=128)"]
+
+    GPTQ --&gt; GPTQ1["Acumula Hessiana H = 2 * X * X^T"]
+    GPTQ1 --&gt; GPTQ2["Amortece H + lambda*I &amp; Computa Cholesky de H^-1"]
+    GPTQ2 --&gt; GPTQ3["Loop de Bloco (B=128): Quantiza Col q, Compensa via H^-1"]
+    GPTQ3 --&gt; GPTQ4["Atualização Preguiçosa por GEMM nas Colunas Restantes"]
+</div>
+<h3>6.2 Passagem pelo Conjunto de Calibração: Estatísticas de Hessiana / Ativação e Atualização de Pesos</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant DS as "Dataset de Calibração"
+    participant Mod as "Bloco Transformer (Camada L)"
+    participant Stat as "Coletor de Calibração"
+    participant Solver as "Solver AWQ / GPTQ"
+    participant Quant as "Checkpoint Quantizado"
+
+    loop Sobre N batches de calibração (ex.: 128 x 2048 tokens)
+        DS-&gt;&gt;Mod: Alimenta batch de tokens X_in
+        Mod-&gt;&gt;Stat: Captura entradas X entrando em Linear(W)
+        Stat-&gt;&gt;Stat: Acumula s_X += sum(|X|) e H += 2 * X * X^T
+        Mod-&gt;&gt;Mod: Executa forward FP16 original para produzir X_out da próxima camada
+    end
+
+    Stat-&gt;&gt;Solver: Passa s_X acumulado, H e pesos FP16 W
+
+    alt Calibração AWQ
+        Solver-&gt;&gt;Solver: Varre alpha em [0.0..1.0], avalia ||Q(W*s)*X/s - WX||_F
+        Solver-&gt;&gt;Mod: Incorpora diag(s^*)^-1 ótimo no gamma da RMSNorm precedente
+        Solver-&gt;&gt;Quant: Empacota pesos UINT4 + escalas de grupo FP16 (g=128)
+    else Calibração GPTQ
+        Solver-&gt;&gt;Solver: Adiciona dampening lambda*I a H e computa Cholesky(H^-1)
+        loop Sobre blocos de colunas de tamanho B=128
+            Solver-&gt;&gt;Solver: Quantiza col q e aplica erro delta_F dentro do bloco
+            Solver-&gt;&gt;Solver: Aplica atualização preguiçosa GEMM BLAS às colunas restantes W[:, i+B:]
+        end
+        Solver-&gt;&gt;Quant: Empacota pesos INT4 + escalas de grupo FP16 (g=128)
+    end
+
+    Quant-&gt;&gt;Mod: Propaga saídas da camada quantizada como entradas para a Camada L+1
+</div>
+<p><em>(Observe o passo final crucial: a calibração sequencial camada por camada alimenta a saída <strong>quantizada</strong> da Camada $L$ como entrada $X$ para a Camada $L+1$, permitindo que a Camada $L+1$ se adapte ao ruído de quantização a montante!)</em></p>
+<hr />
+<p><a href="01-numerical-representation.html">← 01 — Representação Numérica</a> · <a href="README.html">Índice do Estágio 6</a> · <strong>Próximo:</strong> <a href="03-hardware-execution-w4a16-vs-w8a8.html">03 — Execução em Hardware (<code>W4A16</code> vs. <code>W8A8</code>) →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

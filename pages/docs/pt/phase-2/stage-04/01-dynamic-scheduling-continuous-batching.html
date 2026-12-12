@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — Escalonamento Dinâmico e Continuous Batching — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-2/stage-04/01-dynamic-scheduling-continuous-batching.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-04/01-dynamic-scheduling-continuous-batching.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-04/01-dynamic-scheduling-continuous-batching.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-04/01-dynamic-scheduling-continuous-batching.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01 — Escalonamento Dinâmico e <em>Continuous Batching</em></h1>
+<p><a href="README.html">Visão Geral do Estágio 4</a> | <a href="02-paged-memory-management-pagedattention.html">Próximo: 02 — Gerenciamento Paginado de Memória e <em>PagedAttention</em></a></p>
+<hr />
+<p>Servidores modernos de modelos de linguagem lidam com milhares de requisições de usuários que chegam de forma imprevisível e produzem respostas de comprimentos drasticamente diferentes. Este módulo explica como os sistemas de <em>serving</em> agrupam essas requisições em hardware gráfico sem desperdiçar memória nem deixar processadores rápidos ociosos.</p>
+<h2>Conceitos e Terminologia</h2>
+<p>Todos os termos técnicos, unidades de hardware e mecanismos de escalonamento usados neste módulo são definidos abaixo em ordem de dependência:</p>
+<ul><li><strong><em>Token</em> e Vocabulário:</strong> Um <em><strong>token</strong></em> é a unidade básica de texto (uma palavra, subpalavra ou sinal de pontuação) mapeada para um ID inteiro no dicionário do modelo (<strong>vocabulário</strong>).</li><li><strong><em>Forward Pass</em> e Geração Autorregressiva:</strong> Um <em><strong>forward pass</strong></em> é uma execução completa das camadas da rede neural dos <em>tokens</em> de entrada até as probabilidades de saída. A inferência <strong>autorregressiva</strong> em <em>Transformers</em> gera texto um <em>token</em> por vez, realimentando cada novo <em>token</em> produzido para prever o próximo.</li><li><strong>Tensor:</strong> Um <em>array</em> multidimensional de números (por exemplo, um vetor 1D, matriz 2D ou <em>array</em> 3D <code>[batch, sequence, hidden_dim]</code>) processado pela GPU.</li><li><strong><em>FP16</em> / <em>BF16</em>:</strong> Formatos de número em ponto flutuante de 16 bits (<em>Half Precision</em> e <em>Brain Float 16</em>). Cada número ocupa <strong>2 bytes</strong> de memória e é o padrão para armazenar pesos e ativações do modelo.</li><li><strong><em>FLOP</em>, <em>FLOPs</em> e <em>TFLOP/s</em>:</strong> Um <em><strong>FLOP</strong></em> é uma única operação aritmética em ponto flutuante (como multiplicar ou somar dois números decimais). <em><strong>FLOPs</strong></em> é a contagem total de operações, e <em><strong>TFLOP/s</strong></em> corresponde a trilhões de operações por segundo.</li><li><strong><em>HBM</em> (<em>High Bandwidth Memory</em>) / <em>VRAM</em>:</strong> Memória de alta velocidade (<em>Video RAM</em>, por exemplo, <em>HBM3</em> em uma NVIDIA H100 SXM) montada diretamente no pacote da GPU para armazenar pesos do modelo, ativações intermediárias e o estado de atenção em <em>cache</em>.</li><li><strong><em>Tensor Cores</em>:</strong> Unidades de hardware especializadas em matemática matricial dentro de GPUs modernas que executam multiplicações de matrizes muito mais rápido do que núcleos de propósito geral.</li><li><strong><em>GEMM</em> vs. <em>GEMV</em>:</strong> <em><strong>GEMM</strong></em> (<em>General Matrix-Matrix Multiplication</em>) multiplica duas matrizes 2D; <em><strong>GEMV</strong></em> (<em>General Matrix-Vector Multiplication</em>) multiplica uma matriz 2D por um único vetor 1D.</li><li><strong><em>Arithmetic Intensity</em> ($I$), <em>Ridge Point</em> e <em>Memory-Bound</em> vs. <em>Compute-Bound</em>:</strong> <em><strong>Arithmetic intensity</strong></em> é a razão entre operações matemáticas executadas e bytes movidos da <em>HBM</em> ($\text{FLOPs/byte}$). Uma carga de trabalho é <em><strong>memory-bandwidth-bound</strong></em> se a velocidade de transferência da <em>HBM</em> limita o desempenho, e <em><strong>compute-bound</strong></em> se a velocidade matemática dos <em>Tensor Cores</em> limita o desempenho. O <em><strong>ridge point</strong></em> é a intensidade aritmética exata em que a velocidade de computação e a largura de banda da <em>HBM</em> se equilibram.</li><li><strong><em>MFU</em> (<em>Model FLOPs Utilization</em>):</strong> A fração do pico teórico de <em>FLOP/s</em> de uma GPU efetivamente gasta em matemática útil do modelo, em vez de aguardar memória ou <em>overhead</em>.</li><li><strong><em>KV Cache</em> (<em>Key-Value Cache</em>):</strong> Vetores intermediários de <em><strong>Key</strong></em> e <em><strong>Value</strong></em> armazenados de <em>tokens</em> anteriores nas camadas de Atenção, evitando que o modelo os recompute a cada novo passo de <em>token</em>.</li><li><strong><em>Prefill</em> vs. <em>Decode</em>:</strong> <em><strong>Prefill</strong></em> é a primeira fase de uma requisição, processando todos os $L_{\text{in}}$ <em>tokens</em> do <em>prompt</em> em paralelo via <em>GEMMs</em> <em>compute-bound</em>. <em><strong>Decode</strong></em> é a segunda fase, gerando 1 <em>token</em> de saída por passo via <em>GEMVs</em> <em>memory-bandwidth-bound</em>.</li><li><strong>Camadas Lineares e de Normalização em <em>Transformers</em>:</strong> Operações padrão dentro de cada camada — <strong><code>Embedding</code></strong> (ID do <em>token</em> $\to$ vetor), <strong><code>RMSNorm</code></strong> (normalização de magnitude vetorial), <strong><code>QKV</code> / <code>O</code></strong> (projeções de <em>Query</em>, <em>Key</em>, <em>Value</em> e <em>Output</em> da Atenção), <strong><code>RoPE</code></strong> (<em>Rotary Position Embedding</em>, codificando a ordem dos <em>tokens</em>), <strong><code>SwiGLU</code> MLP</strong> (rede <em>feed-forward</em> com <em>gating</em>) e <strong><code>LM Head</code></strong> (projeção final que pontua todo <em>token</em> do vocabulário).</li><li><strong><em>Batch Size</em> ($B$) e <em>Effective Batch Size</em> ($B_{\text{eff}}$):</strong> O número de requisições independentes processadas juntas em um único <em>forward pass</em> da GPU.</li><li><strong><em>Throughput</em> e <em>SLOs</em> (<em>TTFT</em>, <em>ITL</em> / <em>TPOT</em>, <em>Tail Latency</em>):</strong> <em><strong>Throughput</strong></em> é o total de <em>tokens</em> gerados por segundo considerando todos os usuários. Um <strong><em>Service Level Objective</em> (<em>SLO</em>)</strong> é uma meta de desempenho: <em><strong>TTFT</strong></em> (<em>Time To First Token</em>) é a espera desde a chegada da requisição até o primeiro <em>token</em> de saída; <em><strong>ITL</strong></em> (<em>Inter-Token Latency</em>) ou <em><strong>TPOT</strong></em> (<em>Time Per Output Token</em>) é o intervalo entre <em>tokens</em> de saída consecutivos; <em><strong>$P95$/$P99$ tail latency</strong></em> mede os 5% ou 1% de requisições mais lentas.</li><li><strong><code>&lt;EOS&gt;</code>, <code>&lt;PAD&gt;</code>, <code>max_tokens</code> e <code>max_model_len</code>:</strong> <strong><code>&lt;EOS&gt;</code></strong> (<em>End-of-Sequence</em>) é um <em>token</em> especial que sinaliza que a geração terminou; <strong><code>&lt;PAD&gt;</code></strong> é um <em>token</em> de preenchimento fictício usado para igualar comprimentos de tensores; <strong><code>max_tokens</code></strong> limita o comprimento de saída de uma requisição; <strong><code>max_model_len</code></strong> é a janela máxima total de contexto do modelo.</li><li><strong><em>Static Batching</em> vs. <em>Continuous Batching</em> (estilo <em>Orca</em>):</strong> <em><strong>Static batching</strong></em> agrupa requisições em um tensor retangular fixo e espera até que <em>todas</em> as requisições terminem antes de admitir novas. <em><strong>Continuous (iteration-level) batching</strong></em> reavalia o <em>batch</em> antes de cada <em>forward pass</em> individual, liberando imediatamente requisições finalizadas e admitindo as que estão aguardando.</li><li><strong><em>Selective Batching</em> e <em>Ragged Tensors</em>:</strong> Empacotamento de <em>tokens</em> ativos de requisições em diferentes comprimentos/fases em um único <em><strong>ragged tensor</strong></em> 2D sem <em>padding</em> (<code>[total_scheduled_tokens, d_model]</code>) para camadas independentes de <em>token</em>, enquanto metadados de fronteira de sequência (<code>cu_seqlens_q</code>, <code>seq_lens</code>, <code>block_tables</code>) são passados apenas para os <em>kernels</em> de Atenção sensíveis à sequência (<strong>FlashAttention <code>varlen</code></strong>, <strong>PagedAttention</strong>, <strong>FlashInfer</strong>).</li><li><strong>Blocos Físicos <em>KV</em>, <em>Chunked Prefill</em> e <em>Watermark</em>:</strong> Pedaços de tamanho fixo da <em>HBM</em> (por exemplo, 16 <em>tokens</em>/bloco) alocados sob demanda para guardar dados do <em>KV Cache</em>. <em><strong>Chunked prefill</strong></em> divide <em>prompts</em> longos em orçamentos menores de <em>tokens</em> ($C$ <em>tokens</em>/passo) para que os <em>decodes</em> não travem. Uma <em><strong>watermark</strong></em> mantém uma pequena porcentagem de blocos livres para que requisições em execução possam crescer sem despejo imediato.</li><li><strong><em>Host CPU RAM</em>, <em>Pinned Memory</em>, <em>PCIe</em> e <em>DMA</em> (<code>cudaMemcpyAsync</code>):</strong> Memória principal do sistema ligada à CPU; <em><strong>pinned memory</strong></em> é travada na RAM física para que o sistema operacional não a mova para o disco (<em>swap</em>), permitindo que o mecanismo de <em><strong>DMA</strong></em> (<em>Direct Memory Access</em>) copie dados de forma assíncrona pelo barramento <em><strong>PCIe</strong></em> entre <em>Host</em> (CPU) e <em>Device</em> (GPU) (<strong>H2D</strong> / <strong>D2H</strong>) via <code>cudaMemcpyAsync</code>.</li><li><strong>Preempção (<em>LIFO</em>, <em>Recomputation</em> vs. <em>CPU Swap</em>, <em>Thrashing</em>):</strong> Despejar uma requisição ativa quando os blocos <em>KV</em> livres na GPU chegam a zero — tipicamente escolhendo a requisição mais recente (<strong>LIFO</strong>, <em>Last-In, First-Out</em>) — seja descartando seu <em>KV Cache</em> e reexecutando o <em>prefill</em> mais tarde (<em><strong>recomputation</strong></em>) ou copiando seus blocos para a RAM da CPU (<em><strong>CPU swap</strong></em>). <em><strong>Thrashing</strong></em> ocorre quando requisições repetidamente despejam e readmitem umas às outras sem avançar.</li><li><strong><em>GQA</em>, <em>MLA</em>, <em>TP</em> e <em>OOM</em>:</strong> <em><strong>GQA</strong></em> (<em>Grouped-Query Attention</em>) e <em><strong>MLA</strong></em> (<em>Multi-Head Latent Attention</em>) comprimem representações de <em>Key</em>/<em>Value</em> para encolher o tamanho de <em>KV</em> por <em>token</em>. <em><strong>TP</strong></em> (<em>Tensor Parallelism</em>) divide as camadas do modelo entre múltiplas GPUs. <em><strong>OOM</strong></em> (<em>Out-of-Memory</em>) é uma falha fatal causada pelo esgotamento da <em>HBM</em> da GPU.</li></ul>
+<hr />
+<h2>1. Motivação pelos Primeiros Princípios: Por que o <em>Batching</em> Governa a Economia do <em>Decode</em></h2>
+<p>Relembre da Fase 1 (Estágio 3) que a inferência autorregressiva de <em>Transformers</em> possui duas fases fisicamente distintas:</p>
+<ul><li><strong><em>Prefill</em>:</strong> Processa todos os $L_{\text{in}}$ <em>tokens</em> do <em>prompt</em> em paralelo. Uma única sequência de $L_{\text{in}} = 1024$ <em>tokens</em> realiza multiplicações matriz-matriz (<em>GEMMs</em>) com <em>arithmetic intensity</em> $I \approx 1024$ FLOPs/elemento (para <em>BF16</em>, $\approx 512$ FLOPs/byte), saturando os <em>Tensor Cores</em> (<em>compute-bound</em>).</li><li><strong><em>Decode</em>:</strong> Gera 1 <em>token</em> por <em>forward pass</em> por sequência. Com <em>batch size</em> $B = 1$, toda camada linear (<code>QKV</code>, <code>O</code>, <code>Gate/Up/Down</code> <em>MLP</em>, <code>LM Head</code>) executa uma multiplicação matriz-vetor (<em>GEMV</em>), lendo $W$ bytes de pesos do modelo da <em>HBM</em> para realizar $\approx 2P$ FLOPs:</li></ul>
+<div class="math-block">$$I_{\text{decode}}(B=1) \approx \frac{2P}{2P} = 1 \text{ FLOP/byte (em BF16/FP16)}$$</div>
+<p>Em uma NVIDIA H100 SXM ($989\text{ TFLOP/s}$ <em>BF16</em>, $3.35\text{ TB/s}$ <em>HBM3</em>), o <em>ridge point</em> é $\frac{989 \times 10^{12}}{3.35 \times 10^{12}} \approx 295\text{ FLOPs/byte}$. Em $B=1$, a GPU atinge $&lt;0.4\%$ de <em>Model FLOPs Utilization</em> (<em>MFU</em>) porque os <em>Tensor Cores</em> passam &gt;99% de cada passo travados esperando os pesos saírem da <em>HBM</em>.</p>
+<p>Agrupar $B$ requisições independentes de <em>decode</em> em um <em>batch</em> carrega os pesos do modelo da <em>HBM</em> <strong>uma única vez</strong> por passo e os multiplica por $B$ vetores de ativação simultaneamente:</p>
+<div class="math-block">$$I_{\text{decode}}(B) \approx \frac{2PB}{2P + 2 \cdot B \cdot d_{\text{act}} + S_{\text{KV\_read}}} \approx B \text{ FLOPs/byte (para } B \text{ pequeno)}$$</div>
+<p>Em termos de PyTorch, uma camada linear de <em>decode</em> com uma única requisição calcula <code>y = x @ W.T</code>, onde <code>x</code> tem formato <code>[1, d_model]</code> e <code>W</code> tem formato <code>[d_out, d_model]</code>. Como <code>x</code> contém apenas uma linha, cada peso em <code>W</code> precisa ser transmitido da <em>HBM</em> apenas para realizar uma única multiplicação-acumulação, deixando os <em>Tensor Cores</em> ociosos por mais de 99% do passo. Quando agrupamos $B$ requisições em <code>X</code> de formato <code>[B, d_model]</code>, <code>X @ W.T</code> ainda lê <code>W</code> da <em>HBM</em> <strong>uma vez</strong>, mas reutiliza cada peso carregado ao longo de $B$ linhas — multiplicando a <em>arithmetic intensity</em> por $B$ enquanto quase não altera o tempo de transferência dos pesos.</p>
+<p>Até a barreira de capacidade de memória (esgotamento do <em>KV Cache</em>) ou até o <em>ridge point</em> computacional, aumentar o <em>effective batch size</em> $B_{\text{eff}}$ aumenta o <em>throughput</em> total do sistema ($\text{tokens/seg}$) quase linearmente, enquanto quase não altera a latência por passo ($\text{ITL}$).</p>
+<p>O desafio central de sistemas no <em>serving</em> de LLMs é <strong>manter um <em>effective batch size</em> $B_{\text{eff}}$ elevado quando requisições chegam de maneira estocástica e possuem comprimentos de <em>prompt</em> ($L_{\text{in}}$) extremamente heterogêneos e comprimentos de saída ($L_{\text{out}}$) imprevisíveis</strong>.</p>
+<hr />
+<h2>2. <em>Static Batching</em> vs. <em>Continuous (Iteration-Level) Batching</em></h2>
+<h3>2.1 <em>Static Batching</em> (Escalonamento em Nível de Requisição)</h3>
+<p>Na inferência clássica de <em>deep learning</em> (por exemplo, classificação de imagens com ResNet ou o <em>static batching</em> inicial do FasterTransformer/Triton), o escalonador agrupa $B$ requisições em um tensor retangular fixo <code>[B, L_max]</code> (assim como <code>torch.stack</code> exige formatos uniformes em todo o <em>batch</em>) e <strong>não pode admitir novas requisições nem liberar requisições concluídas até que todas as requisições do <em>batch</em> tenham emitido <code>&lt;EOS&gt;</code> ou atingido <code>max_tokens</code></strong>.</p>
+<p>Isso cria duas fontes severas de desperdício de hardware:</p>
+<h4>A. Desperdício por <em>Padding</em> de <em>Prompt</em></h4>
+<p>Como um tensor denso de <em>prefill</em> em <em>batch</em> exige uma dimensão de sequência uniforme, <em>prompts</em> mais curtos recebem preenchimento à direita ou à esquerda com <em>tokens</em> <code>&lt;PAD&gt;</code> até $L_{\max}^{\text{in}} = \max_{i=1..B} L_i^{\text{in}}$:</p>
+<div class="math-block">$$\text{Padding Tokens} = B \cdot \max_{i=1..B} L_i^{\text{in}} - \sum_{i=1}^{B} L_i^{\text{in}}$$</div>
+<p>Cada <em>token</em> <code>&lt;PAD&gt;</code> participa das projeções <em>QKV</em>, das multiplicações matriciais de Atenção (em que <code>attention_mask</code> apenas zera as pontuações de <em>padding</em> <em>depois</em> que <code>Q @ K.T</code> já foi computado), das projeções <em>MLP</em>, e consome <em>slots</em> do <em>KV Cache</em>, a menos que seja explicitamente removido.</p>
+<h4>B. Desperdício por Bolhas de <em>EOS</em> (Problema dos Retardatários)</h4>
+<p>Durante o <em>decode</em>, as requisições terminam em passos completamente diferentes. Suponha que $B = 4$ requisições entrem juntas e seus comprimentos reais de saída sejam $L_{\text{out}} = [12, 25, 40, 512]$.</p>
+<ul><li>A Requisição 1 termina no passo 12, mas seu <em>slot</em> no <em>batch</em> permanece ocupado e mascarado pelos próximos <strong>500 passos</strong>!</li><li>A Requisição 2 fica ociosa por <strong>487 passos</strong>; a Requisição 3 fica ociosa por <strong>472 passos</strong>.</li><li>Enquanto isso, novas requisições paradas na fila de entrada ficam bloqueadas de entrar na GPU até que o passo 512 seja concluído.</li></ul>
+<h4>Cálculo Concreto de Eficiência</h4>
+<p>Para um <em>static batch</em> de $B$ requisições, defina a utilização efetiva de <em>tokens</em> $\eta_{\text{static}}$ como a razão entre <em>tokens</em> úteis computados e o total de <em>slot-iterations</em> consumidas ao longo de <em>prefill</em> e <em>decode</em>:</p>
+<div class="math-block">$$\eta_{\text{static}} = \frac{\sum_{i=1}^{B} (L_i^{\text{in}} + L_i^{\text{out}})}{B \cdot \left(\max_{i} L_i^{\text{in}} + \max_{i} L_i^{\text{out}}\right)}$$</div>
+<p>Considere $B = 4$ requisições com $(L_i^{\text{in}}, L_i^{\text{out}}) = \{(50, 10), (100, 30), (80, 50), (500, 400)\}$:</p>
+<ul><li><em>Tokens</em> úteis: $(50+10) + (100+30) + (80+50) + (500+400) = 60 + 130 + 130 + 900 = 1{,}220$ <em>tokens</em>.</li><li><em>Slot-iterations</em> estáticas: $4 \times (500 + 400) = 3{,}600$ <em>slot-iterations</em>.</li><li>$\eta_{\text{static}} = \frac{1{,}220}{3{,}600} = 33.9\%$. Dois terços da capacidade de <em>batch</em> da GPU são queimados em <em>padding</em> e bolhas pós-<em>EOS</em>!</li></ul>
+<hr />
+<h3>2.2 <em>Continuous Batching</em> (Escalonamento em Nível de Iteração / Estilo <em>Orca</em>)</h3>
+<p>Introduzido pelo <strong>Orca</strong> (Yu et al., OSDI 2022) e refinado pelo <strong>vLLM</strong> e <strong>SGLang</strong>, o <em><strong>Continuous Batching</strong></em> altera a granularidade de escalonamento do <strong>nível de requisição</strong> para o <strong>nível de iteração</strong> (um único <em>forward pass</em> produzindo 1 <em>token</em> por sequência ativa):</p>
+<ol><li><strong>Saída Imediata:</strong> No instante em que a Requisição $i$ emite <code>&lt;EOS&gt;</code> (ou uma sequência de parada / <code>max_tokens</code>), seus blocos de <em>KV Cache</em> são liberados ao final daquela exata iteração e seu <em>slot</em> é imediatamente recuperado.</li><li><strong>Admissão Imediata:</strong> No início da iteração imediatamente seguinte, o escalonador empacota requisições recém-chegadas da fila <code>waiting</code> no <em>batch</em> ativo junto com as requisições de <em>decode</em> em andamento.</li><li><strong>Zero <em>Padding</em> via <em>Selective Batching</em> e <em>Ragged Tensors</em>:</strong> Por que requisições em posições de sequência completamente diferentes (por exemplo, Req A no passo 42 de <em>decode</em>, Req B no passo 310 de <em>decode</em>, Req C fazendo <em>prefill</em> de 128 <em>tokens</em>) podem rodar em um <strong>único <em>forward pass</em></strong>? Por causa de uma propriedade estrutural da arquitetura <em>Transformer</em>:<ul><li><strong>Operadores Independentes de <em>Token</em> (95%+ dos <em>FLOPs</em> e pesos):</strong> <code>Embedding</code>, <code>RMSNorm</code>, <code>QKV Projection</code>, <code>RoPE</code> (usando um vetor explícito <code>position_ids</code> por <em>token</em>), <code>Output Projection</code>, <code>SwiGLU MLP</code> e <code>LM Head</code> tratam cada <em>token</em> de maneira independente. Em vez de um tensor 3D com <em>padding</em> <code>[3, 128, d_model]</code>, o <em>engine</em> concatena todos os <em>tokens</em> ativos ao longo do eixo de sequência em um <strong><em>ragged tensor</em> 2D achatado e sem <em>padding</em></strong> de formato <code>[total_scheduled_tokens, d_model]</code> (aqui <code>1 + 1 + 128 = 130</code> linhas), acompanhado por <code>position_ids = [42, 310, 0, 1, ..., 127]</code> para que o <code>RoPE</code> aplique a rotação posicional exata a cada <em>token</em>.</li><li><strong>Operador Dependente de Sequência (apenas Atenção):</strong> Somente a Atenção precisa saber quais <em>tokens</em> pertencem a qual requisição e onde reside o <em>KV Cache</em> de cada requisição. <em>Kernels</em> modernos de atenção (<em>FlashAttention <code>varlen</code></em>, <em>PagedAttention</em>, <em>FlashInfer</em>) aceitam metadados <em>ragged</em> — como <code>cu_seqlens_q = [0, 1, 2, 130]</code> (comprimentos cumulativos de <em>query</em> marcando fronteiras de sequência dentro do tensor 2D achatado), <code>seq_lens</code> e <code>block_tables</code> — de modo que executam atenção por sequência sem <em>padding</em> retangular.</li></ul></li></ol>
+<p>No nosso exemplo anterior, assim que a Req 1 termina no passo 10, uma nova requisição entra no passo 11. A utilização efetiva de <em>slots</em> $\eta_{\text{continuous}}$ se aproxima de <strong>95%–100%</strong> sempre que há trabalho pendente na fila, gerando tipicamente <strong>2x a 10x mais <em>throughput</em></strong> sob distribuições realistas de comprimento do ShareGPT/chat (que seguem distribuições de cauda pesada <em>log-normal</em> ou de <em>Pareto</em>).</p>
+<hr />
+<h3>2.3 Linha do Tempo de Execução: <em>Static Batching</em> vs. <em>Continuous Batching</em></h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Q as Fila de Requisições
+    participant Sched as Escalonador
+    participant GPU as Worker GPU
+
+    Note over Q,GPU: Static Batching (Sincronização em Nível de Requisição)
+    Q-&gt;&gt;Sched: Req1 (L_out=2), Req2 (L_out=4) chegam
+    Sched-&gt;&gt;GPU: Batch [Req1, Req2] Prefill (Req1 com padding até max L_in)
+    GPU--&gt;&gt;Sched: Passo 1 tokens (Req1, Req2)
+    GPU--&gt;&gt;Sched: Passo 2 tokens (Req1=EOS, Req2)
+    Note right of Q: Req3 chega aqui (precisa esperar!)
+    Sched-&gt;&gt;GPU: Passo 3 [Req1=PAD_BUBBLE, Req2]
+    GPU--&gt;&gt;Sched: Passo 3 token (Req2)
+    Sched-&gt;&gt;GPU: Passo 4 [Req1=PAD_BUBBLE, Req2=EOS]
+    GPU--&gt;&gt;Sched: Passo 4 Batch Concluído -&gt; Finalmente admite Req3
+
+    Note over Q,GPU: Continuous Batching (Escalonamento em Nível de Iteração)
+    Q-&gt;&gt;Sched: Req1 (L_out=2), Req2 (L_out=4) chegam
+    Sched-&gt;&gt;GPU: Iter 1 Packed Ragged [Req1, Req2]
+    GPU--&gt;&gt;Sched: Iter 1 saídas
+    Sched-&gt;&gt;GPU: Iter 2 Packed Ragged [Req1, Req2]
+    GPU--&gt;&gt;Sched: Iter 2 saídas (Req1=EOS -&gt; Libera KV de Req1!)
+    Note right of Q: Req3 admitida imediatamente na Iter 3
+    Q-&gt;&gt;Sched: Remove Req3 da fila
+    Sched-&gt;&gt;GPU: Iter 3 Packed Ragged [Req2(decode), Req3(prefill)]
+    GPU--&gt;&gt;Sched: Iter 3 saídas (zero bolha ociosa)
+</div>
+<hr />
+<h2>3. Filas do Escalonador e Máquina de Estados das Requisições</h2>
+<p>Um escalonador de <em>continuous batching</em> em produção (exemplificado pelo <code>Scheduler</code> do vLLM, pelo <code>Scheduler</code> do SGLang e pelo <code>BatchManager</code> do TensorRT-LLM) particiona todas as requisições não terminais entre três filas lógicas com base em <strong>onde seu estado de <em>KV Cache</em> reside no momento</strong>:</p>
+<table><thead><tr><th>Fila</th><th>Localização do <em>KV Cache</em></th><th>Status de Execução</th><th>Gatilhos de Transição</th></tr></thead><tbody><tr><td><strong><code>waiting</code></strong></td><td>Nenhum alocado (ou descartado em preempção por <em>recomputation</em>)</td><td>Na fila para <em>Prefill</em></td><td>Entra na chegada HTTP; move-se para <code>running</code> quando blocos <em>KV</em> e orçamento de <em>tokens</em> permitem; retorna para cá se sofrer preempção via <em><strong>recomputation</strong></em>.</td></tr><tr><td><strong><code>running</code></strong></td><td>Alocado na <strong><em>HBM</em> da GPU</strong> (<em>VRAM</em>)</td><td>Ativa no <em>batch</em> da iteração atual/próxima</td><td>Avança 1 <em>token</em> (<em>decode</em>) ou $C$ <em>tokens</em> (<em>chunked prefill</em>) por passo; move-se para <code>finished</code> em <em>EOS</em>/<code>max_tokens</code>, ou é despejada para <code>waiting</code>/<code>swapped</code> se os blocos <em>KV</em> da GPU se esgotarem.</td></tr><tr><td><strong><code>swapped</code></strong></td><td>Descarregado para <em><strong>Host CPU RAM</strong></em> (<em>pinned memory</em>)</td><td>Suspensa (pausada)</td><td>Entra quando despejada de <code>running</code> via <em><strong>CPU swap</strong></em>; priorizada para retornar (<em>swap back</em>) a <code>running</code> assim que blocos livres suficientes na GPU se acumulam.</td></tr></tbody></table>
+<h3>3.1 Transições de Estado do Escalonador e Fluxo de Preempção</h3>
+<div class="mermaid">
+flowchart TD
+    Arrival["Chegada de Nova Requisição"] --&gt; Waiting["Fila WAITING\n(Sem Blocos KV na GPU)"]
+    Waiting --&gt;|"Admitir: free_blocks &gt;= needed_blocks\ne seqs &lt; max_num_seqs"| Running["Fila RUNNING\n(Blocos KV na HBM da GPU)"]
+    Running --&gt;|"Passo Concluído:\nEOS ou max_tokens"| Finished["FINISHED\n(Liberar Blocos KV da GPU)"]
+    Running --&gt;|"Passo Precisa de Novo Bloco\nE free_blocks == 0"| Preempt{"Política de Preempção"}
+    Preempt --&gt;|"Recompute\n(Padrão em GPUs pequenas/rápidas)"| Reset["Descartar Blocos KV\nConcatenar saída ao prompt\nResetar computed_tokens = 0"]
+    Reset --&gt; Waiting
+    Preempt --&gt;|"CPU Swap\n(Recomputação cara / KV grande)"| SwapOut["Cópia D2H Assíncrona de Blocos KV\npara Pinned Host RAM"]
+    SwapOut --&gt; Swapped["Fila SWAPPED\n(Blocos KV na RAM da CPU)"]
+    Swapped --&gt;|"Blocos Livres na GPU\n&gt;= watermark + req_blocks"| SwapIn["Cópia H2D Assíncrona de Blocos KV\nde Volta para HBM da GPU"]
+    SwapIn --&gt; Running
+</div>
+<hr />
+<h2>4. <em>Loop</em> de Escalonamento por Iteração Passo a Passo</h2>
+<p>Diferente do <em>static batching</em>, o escalonador executa um <em>loop</em> de decisão determinístico na CPU <strong>antes de cada <em>forward pass</em> individual na GPU</strong> (tipicamente levando $50\text{–}500\,\mu\text{s}$, ou sobreposto assincronamente com o passo $t-1$ da GPU). A CPU atua como orquestradora: ela decide quais IDs de <em>tokens</em> empacotar no <em>ragged tensor</em> <code>[total_scheduled_tokens, d_model]</code> e quais ponteiros de blocos <em>KV</em> passar para os <em>kernels</em> da GPU.</p>
+<p>Considere que o <em>engine</em> impõe três limites rígidos de capacidade:</p>
+<ol><li>$B_{\max}$ (<code>max_num_seqs</code>): Número máximo de sequências concorrentes em <code>running</code> (limita os metadados de <em>block-table</em> de <em>KV</em> e os limites de <em>grid</em> dos <em>kernels</em> CUDA).</li><li>$T_{\max}$ (<code>max_num_batched_tokens</code>): Máximo de <em>tokens</em> totais (<em>prefill</em> + <em>decode</em>) empacotados em um <em>forward pass</em> (limita o pico de <em>VRAM</em> de ativação dos tensores <code>[total_scheduled_tokens, d_model]</code> e limita a latência por passo).</li><li>$N_{\text{free}}$ (<code>num_free_gpu_blocks</code>): Blocos físicos <em>KV</em> disponíveis no <em>pool</em> de blocos da GPU. Como blocos <em>KV</em> armazenam um número fixo de <em>tokens</em> (por exemplo, 16), uma requisição de <em>decode</em> em execução só consome um novo bloco quando seu comprimento cruza uma fronteira de bloco (<code>pos % 16 == 0</code>); se <code>N_free == 0</code> nessa fronteira, o escalonador precisa aplicar preempção à requisição mais recente (<code>running.pop()</code>, <em>LIFO</em>) porque ela acumulou a menor quantidade de trabalho já realizado (<em>sunk work</em>).</li></ol>
+<h3>4.1 Algoritmo Exato de <code>schedule()</code> por Iteração</h3>
+<pre><code class="language-python">def schedule_iteration(waiting, running, swapped, kv_pool, max_num_seqs, max_num_batched_tokens):
+    scheduled_prefills = []
+    scheduled_decodes = []
+    preempted = []
+    token_budget = max_num_batched_tokens
+
+    # Fase 1: Escalonar sequências atualmente em RUNNING (priorizando decode)
+    # Processa em ordem de chegada (mais antigas primeiro) para que as mais novas sejam vítimas de preempção
+    new_running = []
+    for req in running:
+        if len(new_running) &gt;= max_num_seqs or token_budget &lt; 1:
+            break
+
+        # Verifica se anexar 1 novo token cruza uma fronteira de bloco (pos % block_size == 0)
+        while not kv_pool.can_append_slot(req):
+            # Memória KV da GPU esgotada! Precisa aplicar preempção a uma vítima.
+            if len(running) &gt; 1 and running[-1] != req:
+                victim = running.pop()  # Vítima LIFO: requisição mais recente
+                preempt_request(victim, kv_pool, waiting, swapped)
+                preempted.append(victim)
+            else:
+                # Auto-preempção caso req não caiba nem sozinha
+                preempt_request(req, kv_pool, waiting, swapped)
+                preempted.append(req)
+                req = None
+                break
+
+        if req is not None:
+            kv_pool.append_slot(req)
+            new_running.append(req)
+            scheduled_decodes.append(req)
+            token_budget -= 1
+
+    # Fase 2: Retomar requisições em SWAPPED (somente se não houve preempções neste passo)
+    if not preempted:
+        while swapped and len(new_running) &lt; max_num_seqs:
+            req = swapped[0]
+            if kv_pool.can_swap_in(req) and token_budget &gt;= 1:
+                swapped.popleft()
+                kv_pool.swap_in(req)  # Enfileira cudaMemcpyAsync H2D
+                kv_pool.append_slot(req)
+                new_running.append(req)
+                scheduled_decodes.append(req)
+                token_budget -= 1
+            else:
+                break
+
+    # Fase 3: Admitir requisições em WAITING (Prefill) se sobrarem blocos e orçamento de tokens
+    if not preempted and not swapped:
+        while waiting and len(new_running) &lt; max_num_seqs and token_budget &gt; 0:
+            req = waiting[0]
+            num_prompt_tokens = len(req.prompt_token_ids)
+            if num_prompt_tokens &gt; token_budget:
+                # Sem chunked prefill, aguarda até haver orçamento suficiente livre
+                break
+            if kv_pool.can_allocate_prefill(req):
+                waiting.popleft()
+                kv_pool.allocate(req)
+                new_running.append(req)
+                scheduled_prefills.append(req)
+                token_budget -= num_prompt_tokens
+            else:
+                break
+
+    running[:] = new_running
+    return scheduled_prefills, scheduled_decodes</code></pre>
+<p>Observe a invariante estrita imposta na <strong>Fase 2 e na Fase 3</strong>:</p>
+<ul><li>Se <code>preempted</code> não estiver vazio (significando que os blocos <em>KV</em> da GPU atingiram 100% de saturação durante a Fase 1), <strong>nem requisições de <code>swapped</code> nem de <code>waiting</code> podem ser admitidas</strong>, evitando <em>thrashing</em>/<em>ping-pong</em> no qual a Requisição A é despejada para que a Requisição B tome imediatamente seus blocos e seja despejada no passo seguinte.</li><li>Além disso, os <em>engines</em> tipicamente impõem uma <em><strong>watermark</strong></em> (por exemplo, manter $10\%$ dos blocos da GPU livres antes de permitir admissões de <code>waiting</code>) para que as sequências de <em>decode</em> em <code>running</code> tenham folga para crescer por vários passos sem disparar preempção imediata.</li></ul>
+<hr />
+<h2>5. Mecânica de Preempção de Requisições: <em>Recomputation</em> vs. <em>CPU Swapping</em></h2>
+<p>Como os comprimentos de saída $L_{\text{out}}$ são desconhecidos no momento da admissão, um escalonador não pode reservar <code>max_model_len</code> blocos <em>KV</em> antecipadamente sem recriar desperdício estático de memória. Consequentemente, quando muitas requisições de saída longa crescem simultaneamente, <code>num_free_gpu_blocks</code> pode chegar a <strong>0</strong> no meio da geração.</p>
+<p>Quando uma requisição em execução precisa de um novo bloco <em>KV</em> e nenhum está livre, o escalonador precisa aplicar <strong>preempção</strong> a uma sequência vítima (tipicamente <em>LIFO</em> — a sequência admitida mais recentemente, que acumulou menos trabalho perdido e preserva justiça para requisições mais antigas). Existem dois mecanismos de recuperação:</p>
+<h3>5.1 <em>Recomputation</em> (Descartar e Reexecutar <em>Prefill</em>)</h3>
+<ol><li>Libere todos os blocos <em>KV</em> físicos da GPU mantidos pela requisição vítima.</li><li>Anexe os <em>tokens</em> gerados até o momento ($y_1, \dots, y_t$) ao <em>prompt</em> da vítima:</li></ol>
+<div class="math-block">$$\text{new\_prompt} = [x_1, \dots, x_{L_{\text{in}}}, y_1, \dots, y_t]$$</div>
+<ol><li>Resete <code>num_computed_tokens = 0</code> e recoloque a vítima na <strong>frente</strong> de <code>waiting</code> (para que ela retome antes de requisições mais novas na fila assim que houver espaço).</li><li>Quando readmitida, o <em>engine</em> executa um único <strong><em>prefill</em> paralelo</strong> sobre todos os $L_{\text{in}} + t$ <em>tokens</em> para regenerar o <em>KV Cache</em> e então continua decodificando o <em>token</em> $y_{t+1}$.</li></ol>
+<h3>5.2 <em>CPU Swapping</em> (Descarregar e Recarregar)</h3>
+<ol><li>Aloque blocos correspondentes em <em><strong>pinned-RAM</strong></em> na memória da CPU <em>Host</em>. Em termos de PyTorch, isso é análogo a <code>tensor.pin_memory()</code> seguido por <code>.to(&quot;cuda&quot;, non_blocking=True)</code>: a memória normal do sistema operacional é <em>pageable</em> (o SO pode movê-la ou fazer <em>swap</em> para o disco), o que impede o mecanismo de <em>Direct Memory Access</em> (<em>DMA</em>) da GPU de copiá-la diretamente. Travar páginas na RAM física habilita transferências <em>DMA</em> assíncronas pelo barramento <em>PCIe</em> sem travar a CPU.</li><li>Emita cópias <em>DMA</em> assíncronas GPU $\rightarrow$ CPU (<code>cudaMemcpyAsync(..., cudaMemcpyDeviceToHost)</code>) em uma <em>CUDA copy stream</em> dedicada para cada bloco <em>KV</em> da vítima, sobrepondo a transferência com a computação ativa da GPU.</li><li>Libere os blocos físicos da GPU e mova a requisição para <code>swapped</code>.</li><li>Quando blocos da GPU forem liberados posteriormente, emita <code>cudaMemcpyAsync(..., cudaMemcpyHostToDevice)</code> para restaurar os blocos <em>KV</em> e retomar o <em>decode</em> a partir do <em>token</em> $t+1$ sem reexecutar as camadas do <em>Transformer</em>.</li></ol>
+<h3>5.3 Análise Quantitativa de <em>Break-Even</em>: <em>Recomputation</em> vs. <em>Swap</em></h3>
+<p>Qual estratégia é mais rápida? Compare a <strong>latência de ida e volta no <em>PCIe</em></strong> (<em>swap-out</em> + <em>swap-in</em>) contra a <strong>latência de recomputação de <em>Prefill</em></strong>.</p>
+<p>Sejam:</p>
+<ul><li>$S_{\text{KV\_tok}}$ = bytes de <em>KV Cache</em> por <em>token</em> (por exemplo, Llama-3-8B com <em>GQA</em>-8, 32 camadas, $d_{\text{head}}=128$, <em>BF16</em>: $2 \times 32 \times 8 \times 128 \times 2 = 131{,}072\text{ bytes} = 128\text{ KB/tok}$).</li><li>$L$ = comprimento total da sequência na preempção ($L_{\text{in}} + t$).</li><li>$\text{BW}_{\text{PCIe}}$ = <em>throughput</em> efetivo bidirecional/unidirecional de <em>DMA</em> no <em>PCIe</em> (por exemplo, <em>PCIe Gen4 x16</em> $\approx 25\text{ GB/s}$, <em>PCIe Gen5 x16</em> $\approx 50\text{ GB/s}$).</li><li>$P_{\text{active}}$ = parâmetros ativos do modelo (por exemplo, $8\times 10^9$ para Llama-3-8B).</li><li>$F_{\text{eff}}$ = <em>throughput</em> efetivo de computação de <em>prefill</em> da GPU (por exemplo, H100 a 60% de <em>MFU</em> $\approx 600\text{ TFLOP/s}$).</li></ul>
+<p><strong>1. Latência Total de <em>Swap</em> (D2H + H2D):</strong></p>
+<div class="math-block">$$T_{\text{swap}}(L) = \frac{2 \cdot L \cdot S_{\text{KV\_tok}}}{\text{BW}_{\text{PCIe}}}$$</div>
+<p>Para Llama-3-8B em $L = 4{,}096$ <em>tokens</em> no <em>PCIe Gen4</em> ($25\text{ GB/s}$):</p>
+<ul><li>Tamanho de <em>KV</em> $= 4{,}096 \times 128\text{ KB} = 512\text{ MB} = 0.5\text{ GB}$.</li><li>$T_{\text{swap}} = \frac{2 \times 0.5\text{ GB}}{25\text{ GB/s}} = 40\text{ ms}$.</li></ul>
+<p><strong>2. Latência Total de <em>Recomputation</em> (<em>Prefill</em> <em>Compute-Bound</em>):</strong></p>
+<div class="math-block">$$T_{\text{recompute}}(L) \approx \frac{2 \cdot P_{\text{active}} \cdot L}{F_{\text{eff}}}$$</div>
+<p>Para Llama-3-8B na H100 ($600\text{ TFLOP/s}$):</p>
+<ul><li><em>FLOPs</em> de <em>Prefill</em> $= 2 \times 8\times 10^9 \times 4{,}096 = 65.5\text{ TFLOPs}$.</li><li>$T_{\text{recompute}} = \frac{65.5\text{ TFLOPs}}{600\text{ TFLOP/s}} \approx 109\text{ ms}$. (Em uma A100 a $200\text{ TFLOP/s}$ efetivos, $T_{\text{recompute}} \approx 328\text{ ms}$.)</li></ul>
+<p>Espere — por que o <strong>vLLM V1</strong> (e o SGLang) usam <em><strong>Recomputation</strong></em> por padrão em vez de <em>CPU Swap</em>?</p>
+<ol><li><strong>A atenção domina apenas em contextos ultralongos; camadas lineares escalam linearmente com $L$</strong>, E se a computação da GPU tiver capacidade ociosa ou o <em><strong>Chunked Prefill</strong></em> intercalar a recomputação em <em>batches</em> de <em>decode</em>, a <em>recomputation</em> exige <strong>zero reserva de <em>pinned host RAM</em></strong>, <strong>zero contenção no barramento <em>PCIe</em></strong> (que de outro modo travaria carregamento de tensores/rede/outras requisições) e <strong>zero complexidade de sincronização</strong>.</li><li><strong><em>GQA</em> / <em>MLA</em> encolhem $S_{\text{KV\_tok}}$ drasticamente, OU inversamente em GPUs menores / <em>PCIe Gen3</em> antigo ($12\text{ GB/s}$) / modelos gigantes de 70B:</strong> Observe que para <strong>Llama-3-70B</strong> ($80$ camadas, <em>GQA</em>-8 $\implies 320\text{ KB/tok}$) em uma única H100 (ou <em>TP</em>=4):<ul><li>Os <em>FLOPs</em> de <em>recomputation</em> escalam por $9\times$ ($70\text{B}$ vs. $8\text{B}$), enquanto o tamanho do <em>KV</em> escala por apenas $2.5\times$ ($80$ camadas vs. $32$ camadas)!</li><li>Ainda mais crítico: durante o <code>recompute</code>, a sequência permanece em <code>waiting</code> e consome <em>FLOPs</em> de computação das outras requisições em execução, ao passo que o <code>swap</code> consome largura de banda <em>PCIe</em> em paralelo com a computação da GPU (se assíncrono) — <em>a menos que</em> a própria <em>host RAM</em> sature ou múltiplas vítimas disputem o único <em>root complex</em> do <em>PCIe</em>.</li></ul></li><li><strong>Modo de Falha — <em>Deadlock</em> / <em>Thrashing</em> de <em>Swapping</em>:</strong> Se o <em>pool</em> de <em>swap</em> na CPU lotar ou se <code>swap_in</code> + <code>swap_out</code> ocorrerem em sequência sob pressão oscilante de memória ("oscilação de preempção"), a largura de banda do <em>PCIe</em> vira o gargalo e o <em>ITL</em> dispara em todo o <em>batch</em>. Escalonadores em produção se protegem disso com <strong><em>watermarks</em> de admissão</strong> e <strong><em>fallback</em> para <em>recomputation</em></strong>.</li></ol>
+<hr />
+<h2>6. <em>Trade-Offs</em> de Políticas de Escalonamento: <em>TTFT</em> vs. <em>ITL</em></h2>
+<p>Dois <em>Service Level Objectives</em> (<em>SLOs</em>) primários de latência governam o <em>serving</em> interativo de LLMs:</p>
+<ul><li><strong><em>TTFT</em> (<em>Time To First Token</em>):</strong> Latência da chegada da requisição até a emissão do <em>token</em> $y_1$ (dominada pelo tempo de espera em fila + computação do <em>prefill</em>).</li><li><strong><em>ITL</em> (<em>Inter-Token Latency</em>) / <em>TPOT</em> (<em>Time Per Output Token</em>):</strong> Latência entre <em>tokens</em> gerados consecutivos $y_k \to y_{k+1}$ durante o <em>decode</em>.</li></ul>
+<p>A política de escalonamento troca diretamente essas duas métricas uma pela outra:</p>
+<h3>6.1 <em>FCFS</em> (<em>First-Come, First-Served</em>) / Priorização de <em>Prefill</em></h3>
+<ul><li><strong>Comportamento:</strong> <em>Prompts</em> recém-chegados são admitidos para <em>prefill</em> imediatamente à frente de iterações de <em>decode</em> na fila sempre que há memória <em>KV</em> disponível (ou agrupados como <em>prompts</em> inteiros).</li><li><strong>Impacto no <em>TTFT</em>:</strong> Minimiza o <em>TTFT</em> para requisições entrantes — nenhuma espera atrás de <em>decodes</em> longos em execução se houver memória.</li><li><strong>Impacto no <em>ITL</em> (Travamentos de Geração):</strong> Catastrófico para a <em>tail latency</em> de <em>ITL</em> ($P99$). Se um <em>prompt</em> de 4.096 <em>tokens</em> chega e executa um <em>prefill</em> monolítico na GPU por $150\text{ ms}$, absolutamente todas as requisições de <em>decode</em> ativas no <em>batch</em> pausam por $150\text{ ms}$, causando um pico instantâneo de <em>ITL</em> de $15\text{ ms} \to 165\text{ ms}$ ("engasgos" visíveis em interfaces de <em>streaming</em>).</li></ul>
+<h3>6.2 Priorização de <em>Decode</em> (Padrão do vLLM V0)</h3>
+<ul><li><strong>Comportamento:</strong> Requisições de <em>decode</em> já em <code>running</code> são sempre escalonadas primeiro (Fase 1); <em>prefills</em> em <code>waiting</code> só rodam quando há blocos <em>KV</em> e <em>slots</em> de <em>batch</em> sobrando, e <em>prefills</em> são limitados por <code>max_num_batched_tokens</code>.</li><li><strong>Impacto no <em>ITL</em>:</strong> Protege <em>decodes</em> em andamento contra despejo prematuro e minimiza interrupções na geração depois que uma requisição começou a transmitir (<em>streaming</em>).</li><li><strong>Impacto no <em>TTFT</em>:</strong> Sob alta taxa de chegada ($\rho \to 1$), requisições recém-chegadas ficam paradas em <code>waiting</code> até que <em>decodes</em> existentes terminem e liberem <em>slots</em>/blocos, inflando a <em>tail latency</em> de <em>TTFT</em> ($P95/P99$). Além disso, se um <em>prefill</em> monolítico <em>chegar</em> a rodar, ele ainda trava o passo de <em>decode</em>, a menos que seja fatiado.</li></ul>
+<h3>6.3 Matriz Resumo de Políticas do Escalonador</h3>
+<table><thead><tr><th>Política</th><th><em>TTFT</em> ($P99$)</th><th><em>ITL</em> ($P99$)</th><th><em>Throughput</em></th><th>Principal Modo de Falha</th></tr></thead><tbody><tr><td><em><strong>Static Batching</strong></em></td><td>Muito Alto (espera formação do <em>batch</em> + cauda)</td><td>Baixo dentro do <em>batch</em>, bolhas enormes nas fronteiras</td><td>Baixo (20%–40% de utilização)</td><td><em>Padding</em> + bolhas de retardatários após <em>EOS</em></td></tr><tr><td><strong><em>FCFS</em> / <em>Prefill-First</em></strong></td><td>Baixo (admissão rápida)</td><td><strong>Alto / Com Picos</strong> (<em>prefill</em> trava <em>decodes</em> ativos)</td><td>Alto</td><td>Travamentos de geração; esgotamento de <em>KV</em> força preempção frequente</td></tr><tr><td><strong><em>Decode-First</em> (Sem <em>Chunking</em>)</strong></td><td>Moderado–Alto sob carga</td><td>Moderado (ainda trava em <em>prefills</em> únicos enormes)</td><td>Alto</td><td><em>Head-of-line blocking</em> para <em>prompts</em> longos; <em>starvation</em> de <em>TTFT</em></td></tr><tr><td><strong><em>Decode-First</em> + <em>Chunked Prefill</em></strong> <em>(Estágio 5)</em></td><td>Equilibrado e Previsível</td><td><strong>Baixo e Suave</strong> (tempo de passo limitado pelo orçamento de <em>chunk</em>)</td><td>Mais Alto (pega carona nos <em>prefills</em> <em>compute-bound</em> para <em>decodes</em> <em>memory-bound</em>)</td><td>Leve <em>overhead</em> de <em>prefill</em> por releituras repetidas de <em>KV</em> entre <em>chunks</em></td></tr></tbody></table>
+<blockquote><p><strong>Lição de Design de Sistemas:</strong> O <em>continuous batching</em> resolve bolhas de <em>EOS</em> e desperdício de <em>padding</em>, enquanto as transições de estado de filas (<code>waiting</code> / <code>running</code> / <code>swapped</code>) evitam falhas de <em>OOM</em> sob comprimentos de saída desconhecidos. Contudo, <strong><em>prefills</em> monolíticos ainda acoplam <em>TTFT</em> e <em>ITL</em></strong> — exatamente a motivação para o <em><strong>Chunked Prefill</strong></em> e a <strong>Desagregação <em>Prefill</em>/<em>Decode</em></strong> abordados nos Estágios 5 e 9.</p></blockquote>
+<hr />
+<h2>Navegação</h2>
+<ul><li><a href="README.html">Visão Geral do Estágio 4</a></li><li><strong>Próximo:</strong> <a href="02-paged-memory-management-pagedattention.html">02 — Gerenciamento Paginado de Memória e <em>PagedAttention</em></a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

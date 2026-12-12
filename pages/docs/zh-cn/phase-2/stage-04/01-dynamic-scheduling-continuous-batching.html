@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — 动态调度与 Continuous Batching — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-2/stage-04/01-dynamic-scheduling-continuous-batching.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-04/01-dynamic-scheduling-continuous-batching.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-04/01-dynamic-scheduling-continuous-batching.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-04/01-dynamic-scheduling-continuous-batching.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01 — 动态调度与 <em>Continuous Batching</em></h1>
+<p><a href="README.html">关卡 4 概览</a> | <a href="02-paged-memory-management-pagedattention.html">下一篇：02 — 分页内存管理与 <em>PagedAttention</em></a></p>
+<hr />
+<p>现代大语言模型服务器需要同时处理数千个到达时间不可预测、且回复长度差异巨大的用户请求。本模块将阐明 <em>serving</em> 系统如何在不浪费显存、不让高速处理器空转的前提下，将这些请求高效地组合到图形计算硬件上执行。</p>
+<h2>核心概念与基础术语</h2>
+<p>本模块中使用的所有技术术语、硬件单元与调度机制均按依赖顺序定义如下：</p>
+<ul><li><strong>Token 与 Vocabulary（词表）：</strong> <strong>Token</strong> 是文本的基本处理单元（词、子词或标点符号），在模型字典（<strong>词表</strong>，<em>vocabulary</em>）中映射为一个整数 ID。</li><li><strong>Forward Pass 与 Autoregressive Generation（自回归生成）：</strong> 一次 <em><strong>forward pass</strong></em>（前向传播）指神经网络各层从输入 <em>token</em> 到输出概率的完整计算过程。<strong>自回归</strong>（<em>Autoregressive</em>）<em>Transformer</em> 推理每次只生成一个 <em>token</em>，并将新生成的 <em>token</em> 反馈回输入端以预测下一个 <em>token</em>。</li><li><strong>Tensor（张量）：</strong> 由 GPU 处理的多维数值数组（例如一维向量、二维矩阵或三维 <code>[batch, sequence, hidden_dim]</code> 数组）。</li><li><strong>FP16 / BF16：</strong> 16 位浮点数格式（<em>Half Precision</em> 与 <em>Brain Float 16</em>）。每个数值占用 <strong>2 字节</strong>内存，是存储模型权重与激活值的标准格式。</li><li><strong>FLOP、FLOPs 与 TFLOP/s：</strong> 一个 <strong>FLOP</strong> 指单次浮点算术运算（如两个小数相乘或相加）。<strong>FLOPs</strong> 表示总运算次数，<strong>TFLOP/s</strong> 表示每秒万亿次浮点运算。</li><li><strong>HBM（High Bandwidth Memory）/ VRAM：</strong> 直接封装在 GPU 芯片模组上的高速显存（如 NVIDIA H100 SXM 上的 HBM3），用于存放模型权重、中间激活值与缓存的注意力状态。</li><li><strong>Tensor Cores：</strong> 现代 GPU 内部专用的矩阵数学硬件单元，执行矩阵乘法的速度远超通用计算核心。</li><li><strong>GEMM vs. GEMV：</strong> <strong>GEMM</strong>（<em>General Matrix-Matrix Multiplication</em>，通用矩阵-矩阵乘法）计算两个二维矩阵的乘积；<strong>GEMV</strong>（<em>General Matrix-Vector Multiplication</em>，通用矩阵-向量乘法）计算二维矩阵与单个一维向量的乘积。</li><li><strong>Arithmetic Intensity（$I$，算术强度）、Ridge Point（拐点）与 Memory-Bound vs. Compute-Bound：</strong> <strong>算术强度</strong>指执行的数学运算量与从 HBM 搬运的字节数之比（$\text{FLOPs/byte}$）。若性能受限于 HBM 传输速度，则称负载为 <em><strong>memory-bandwidth-bound</strong></em>（显存带宽受限）；若受限于 <em>Tensor Core</em> 计算速度，则称为 <em><strong>compute-bound</strong></em>（算力受限）。<em><strong>Ridge point</strong></em> 是算力速度与 HBM 带宽恰好达到平衡的临界算术强度。</li><li><strong>MFU（Model FLOPs Utilization，模型算力利用率）：</strong> GPU 理论峰值 FLOP/s 中真正用于有效模型计算（而非等待显存或承受开销）的比例。</li><li><strong>KV Cache（Key-Value Cache）：</strong> 在注意力层中为先前 <em>token</em> 缓存的中间 <strong>Key</strong> 与 <strong>Value</strong> 向量，避免模型在每个新 <em>token</em> 步中重复计算它们。</li><li><strong>Prefill vs. Decode：</strong> <em><strong>Prefill</strong></em> 是请求的第一阶段，通过 <em>compute-bound</em> 的 GEMM 并行处理全部 $L_{\text{in}}$ 个提示词 <em>token</em>。<em><strong>Decode</strong></em> 是第二阶段，通过 <em>memory-bandwidth-bound</em> 的 GEMV 每步生成 1 个输出 <em>token</em>。</li><li><strong>Transformer 线性层与归一化层：</strong> 每层内部的标准操作——<strong><code>Embedding</code></strong>（<em>token</em> ID $\to$ 向量）、<strong><code>RMSNorm</code></strong>（向量幅值归一化）、<strong><code>QKV</code> / <code>O</code></strong>（Query、Key、Value 与 Output 注意力投影）、<strong><code>RoPE</code></strong>（<em>Rotary Position Embedding</em>，编码 <em>token</em> 顺序的旋转位置编码）、<strong><code>SwiGLU</code> MLP</strong>（门控前馈网络）以及 <strong><code>LM Head</code></strong>（为词表中每个 <em>token</em> 打分的最终投影层）。</li><li><strong>Batch Size（$B$）与 Effective Batch Size（$B_{\text{eff}}$，有效批大小）：</strong> 在单次 GPU <em>forward pass</em> 中同时处理的独立请求数量。</li><li><strong>Throughput 与 SLO（TTFT、ITL / TPOT、尾延迟）：</strong> <em><strong>Throughput</strong></em>（吞吐量）是所有用户合计每秒生成的总 <em>token</em> 数。<strong>SLO</strong>（<em>Service Level Objective</em>，服务等级目标）是性能指标要求：<strong>TTFT</strong>（<em>Time To First Token</em>，首字延迟）是从请求到达至输出第一个 <em>token</em> 的等待时间；<strong>ITL</strong>（<em>Inter-Token Latency</em>，<em>token</em> 间延迟）或 <strong>TPOT</strong>（<em>Time Per Output Token</em>，每输出 <em>token</em> 耗时）是相邻两个输出 <em>token</em> 之间的间隔；<strong>$P95$/$P99$ 尾延迟</strong>衡量最慢的 5% 或 1% 请求的延迟。</li><li><strong><code>&lt;EOS&gt;</code>、<code>&lt;PAD&gt;</code>、<code>max_tokens</code> 与 <code>max_model_len</code>：</strong> <strong><code>&lt;EOS&gt;</code></strong>（<em>End-of-Sequence</em>）是表示生成结束的特殊 <em>token</em>；<strong><code>&lt;PAD&gt;</code></strong> 是用于对齐张量长度的虚拟填充 <em>token</em>；<strong><code>max_tokens</code></strong> 限制单次请求的最大输出长度；<strong><code>max_model_len</code></strong> 是模型支持的最大总上下文窗口长度。</li><li><strong>Static Batching vs. Continuous Batching（Orca 风格）：</strong> <em><strong>Static batching</strong></em> 将请求打包进固定矩形张量，必须等待<em>所有</em>请求全部结束后才能接纳新请求。<em><strong>Continuous (iteration-level) batching</strong></em> 在每次 <em>forward pass</em> 之前重新评估 <em>batch</em>，立即释放已完成的请求并接纳等待中的请求。</li><li><strong>Selective Batching 与 Ragged Tensors：</strong> 将处于不同长度或不同阶段的活跃 <em>token</em> 拼接成一个零填充的二维 <em><strong>ragged tensor</strong></em>（不规则张量，<code>[total_scheduled_tokens, d_model]</code>）以执行逐 <em>token</em> 无关层，仅向序列感知的注意力 <em>kernel</em>（<strong>FlashAttention <code>varlen</code></strong>、<strong>PagedAttention</strong>、<strong>FlashInfer</strong>）传递序列边界元数据（<code>cu_seqlens_q</code>、<code>seq_lens</code>、<code>block_tables</code>）。</li><li><strong>Physical KV Blocks、Chunked Prefill 与 Watermark：</strong> 按需分配以存放 <em>KV Cache</em> 数据的固定大小 HBM 分块（例如每块 16 个 <em>token</em>）。<em><strong>Chunked prefill</strong></em> 将长提示词切分为较小的 <em>token</em> 预算（每步 $C$ 个 <em>token</em>），防止阻塞正在进行的 <em>decode</em>。<em><strong>Watermark</strong></em>（水位线）保留一小部分空闲块，使运行中的请求可以继续增长而不会立即触发驱逐。</li><li><strong>Host CPU RAM、Pinned Memory、PCIe 与 DMA（<code>cudaMemcpyAsync</code>）：</strong> 连接在 CPU 上的主系统内存；<em><strong>pinned memory</strong></em>（锁页内存）被锁定在物理 RAM 中，使操作系统无法将其换出到磁盘，从而允许 <strong>DMA</strong>（<em>Direct Memory Access</em>，直接内存访问）通过 <strong>PCIe</strong> 总线在 CPU Host 与 GPU Device 之间异步拷贝数据（<strong>H2D</strong> / <strong>D2H</strong>），调用接口为 <code>cudaMemcpyAsync</code>。</li><li><strong>Preemption（抢占：LIFO、Recomputation vs. CPU Swap、Thrashing）：</strong> 当空闲 GPU <em>KV</em> 块归零时驱逐活跃请求——通常挑选最新到达的请求（<strong>LIFO</strong>，<em>Last-In, First-Out</em>，后进先出）——方式包括丢弃其 <em>KV Cache</em> 并在之后重新执行 <em>prefill</em>（<em><strong>recomputation</strong></em>，重计算），或将其块拷贝至 CPU RAM（<em><strong>CPU swap</strong></em>）。<em><strong>Thrashing</strong></em>（抖动）指请求反复互相驱逐并重新接纳，导致系统无法向前推进。</li><li><strong>GQA、MLA、TP 与 OOM：</strong> <strong>GQA</strong>（<em>Grouped-Query Attention</em>，分组查询注意力）与 <strong>MLA</strong>（<em>Multi-Head Latent Attention</em>，多头潜在注意力）通过压缩 Key/Value 表示来缩减单 <em>token</em> 的 <em>KV</em> 占用。<strong>TP</strong>（<em>Tensor Parallelism</em>，张量并行）将模型各层切分到多张 GPU 上。<strong>OOM</strong>（<em>Out-of-Memory</em>）指耗尽 GPU HBM 导致的崩溃。</li></ul>
+<hr />
+<h2>1. 第一性原理动机：为何 <em>Batching</em> 决定 <em>Decode</em> 经济学</h2>
+<p>回顾第一阶段（关卡 3），自回归 <em>Transformer</em> 推理包含两个物理特性截然不同的阶段：</p>
+<ul><li><strong>Prefill：</strong> 并行处理所有 $L_{\text{in}}$ 个提示词 <em>token</em>。单条 $L_{\text{in}} = 1024$ <em>token</em> 的序列执行矩阵-矩阵乘法（GEMM），算术强度约为 $I \approx 1024$ FLOPs/element（对于 BF16 约为 $\approx 512$ FLOPs/byte），足以打满 <em>Tensor Cores</em>（<em>compute-bound</em>）。</li><li><strong>Decode：</strong> 每条序列每次 <em>forward pass</em> 仅生成 1 个 <em>token</em>。在批大小 $B = 1$ 时，每一个线性层（<code>QKV</code>、<code>O</code>、<code>Gate/Up/Down</code> MLP、<code>LM Head</code>）都退化为矩阵-向量乘法（GEMV），从 HBM 读取 $W$ 字节的模型权重仅为了执行约 $2P$ 次 FLOP：</li></ul>
+<div class="math-block">$$I_{\text{decode}}(B=1) \approx \frac{2P}{2P} = 1 \text{ FLOP/byte（BF16/FP16 下）}$$</div>
+<p>在 NVIDIA H100 SXM（$989\text{ TFLOP/s}$ BF16，$3.35\text{ TB/s}$ HBM3）上，<em>ridge point</em> 为 $\frac{989 \times 10^{12}}{3.35 \times 10^{12}} \approx 295\text{ FLOPs/byte}$。当 $B=1$ 时，GPU 的 <em>Model FLOPs Utilization</em>（<em>MFU</em>）不足 $0.4\%$，因为 <em>Tensor Cores</em> 在每一步中有超过 99% 的时间都在空等权重从 HBM 流式读出。</p>
+<p>将 $B$ 个独立的 <em>decode</em> 请求批处理在一起，每步只需从 HBM 读取<strong>一次</strong>模型权重，即可同时与 $B$ 个激活向量相乘：</p>
+<div class="math-block">$$I_{\text{decode}}(B) \approx \frac{2PB}{2P + 2 \cdot B \cdot d_{\text{act}} + S_{\text{KV\_read}}} \approx B \text{ FLOPs/byte（当 } B \text{ 较小时）}$$</div>
+<p>用 PyTorch 的视角来看，单请求的 <em>decode</em> 线性层计算 <code>y = x @ W.T</code>，其中 <code>x</code> 的形状为 <code>[1, d_model]</code>，<code>W</code> 的形状为 <code>[d_out, d_model]</code>。因为 <code>x</code> 只有一行，必须将 <code>W</code> 中的所有权重从 HBM 完整流式读取一遍，却只执行一次乘加运算，导致 <em>Tensor Cores</em> 在该步中超过 99% 的时间处于空闲。当我们把 $B$ 个请求打包成形状为 <code>[B, d_model]</code> 的 <code>X</code> 后，<code>X @ W.T</code> 仍然只从 HBM 读取<strong>一次</strong> <code>W</code>，但将加载的每个权重复用到 $B$ 行数据上——在几乎不增加权重传输时间的同时，将算术强度放大了 $B$ 倍。</p>
+<p>在触及显存容量上限（<em>KV Cache</em> 耗尽）或算力 <em>ridge point</em> 之前，提高有效批大小 $B_{\text{eff}}$ 可以使系统总 <em>throughput</em>（$\text{tokens/sec}$）几乎呈线性增长，而单步延迟（$\text{ITL}$）几乎保持不变。</p>
+<p>因此，LLM <em>serving</em> 的核心系统挑战在于：<strong>当请求随机到达，且具有极度异构的提示词长度（$L_{\text{in}}$）与不可预测的输出长度（$L_{\text{out}}$）时，如何持续维持较高的有效批大小 $B_{\text{eff}}$</strong>。</p>
+<hr />
+<h2>2. <em>Static Batching</em> vs. <em>Continuous (Iteration-Level) Batching</em></h2>
+<h3>2.1 <em>Static Batching</em>（请求级调度）</h3>
+<p>在传统的深度学习推理框架中（例如 ResNet 图像分类或早期的 FasterTransformer / Triton 静态批处理），调度器将 $B$ 个请求组合进一个固定尺寸的矩形张量 <code>[B, L_max]</code>（正如 <code>torch.stack</code> 要求 <em>batch</em> 内张量形状一致），并且<strong>在批次内所有请求都输出 <code>&lt;EOS&gt;</code> 或达到 <code>max_tokens</code> 之前，既不能接纳新请求，也不能释放已完成的请求</strong>。</p>
+<p>这造成了两种严重的硬件资源浪费：</p>
+<h4>A. 提示词 <em>Padding</em> 浪费</h4>
+<p>由于稠密批处理 <em>prefill</em> 张量要求统一的序列维度，较短的提示词必须在右侧或左侧填充 <code>&lt;PAD&gt;</code> <em>token</em>，直至达到 $L_{\max}^{\text{in}} = \max_{i=1..B} L_i^{\text{in}}$：</p>
+<div class="math-block">$$\text{Padding Tokens} = B \cdot \max_{i=1..B} L_i^{\text{in}} - \sum_{i=1}^{B} L_i^{\text{in}}$$</div>
+<p>每一个 <code>&lt;PAD&gt;</code> <em>token</em> 都会参与 QKV 投影、注意力矩阵乘法（其中 <code>attention_mask</code> 仅在 <code>Q @ K.T</code> 计算完成<em>之后</em>才将填充分数归零）、MLP 投影，且若不显式剔除还会白白占用 <em>KV Cache</em> 槽位。</p>
+<h4>B. <em>EOS</em> 气泡浪费（拖尾长尾问题 / <em>Straggler Problem</em>）</h4>
+<p>在 <em>decode</em> 阶段，各个请求结束的步数截然不同。假设 $B = 4$ 个请求同时进入，其真实输出长度为 $L_{\text{out}} = [12, 25, 40, 512]$：</p>
+<ul><li>请求 1 在第 12 步就已结束，但它的 <em>batch</em> 槽位在接下来的 <strong>500 步</strong>里依然被占用并被掩码屏蔽！</li><li>请求 2 空转 <strong>487 步</strong>；请求 3 空转 <strong>472 步</strong>。</li><li>与此同时，入口队列中等待的新请求被阻塞，必须等到第 512 步全部结束才能进入 GPU。</li></ul>
+<h4>具体效率计算</h4>
+<p>对于包含 $B$ 个请求的静态 <em>batch</em>，将有效 <em>token</em> 利用率 $\eta_{\text{static}}$ 定义为有用计算 <em>token</em> 数与 <em>prefill</em> 和 <em>decode</em> 期间消耗的总槽位-迭代次数（<em>slot-iterations</em>）之比：</p>
+<div class="math-block">$$\eta_{\text{static}} = \frac{\sum_{i=1}^{B} (L_i^{\text{in}} + L_i^{\text{out}})}{B \cdot \left(\max_{i} L_i^{\text{in}} + \max_{i} L_i^{\text{out}}\right)}$$</div>
+<p>考虑 $B = 4$ 个请求，其 $(L_i^{\text{in}}, L_i^{\text{out}}) = \{(50, 10), (100, 30), (80, 50), (500, 400)\}$：</p>
+<ul><li>有效 <em>token</em> 数：$(50+10) + (100+30) + (80+50) + (500+400) = 60 + 130 + 130 + 900 = 1{,}220$ 个 <em>token</em>。</li><li>静态槽位-迭代总数：$4 \times (500 + 400) = 3{,}600$ 次槽位-迭代。</li><li>$\eta_{\text{static}} = \frac{1{,}220}{3{,}600} = 33.9\%$。GPU 三分之二的批处理能力都被浪费在 <em>padding</em> 与 <em>EOS</em> 后的空转气泡上！</li></ul>
+<hr />
+<h3>2.2 <em>Continuous Batching</em>（迭代级 / <em>Orca</em> 风格调度）</h3>
+<p>由 <strong>Orca</strong>（Yu 等人，OSDI 2022）提出并经 <strong>vLLM</strong> 与 <strong>SGLang</strong> 完善的 <em><strong>Continuous Batching</strong></em>，将调度粒度从<strong>请求级（<em>request-level</em>）<strong>细化为</strong>迭代级（<em>iteration-level</em>）</strong>（即单次 <em>forward pass</em> 为每条活跃序列生成 1 个 <em>token</em>）：</p>
+<ol><li><strong>即时退出：</strong> 一旦请求 $i$ 输出 <code>&lt;EOS&gt;</code>（或命中停止序列 / <code>max_tokens</code>），其 <em>KV Cache</em> 块在该次迭代结束时立刻释放，槽位随即被回收。</li><li><strong>即时接纳：</strong> 在紧接着的下一次迭代开始前，调度器从 <code>waiting</code> 队列中取出新到达的请求，与正在进行的 <em>decode</em> 请求打包进同一个活跃 <em>batch</em>。</li><li><strong>借助 <em>Selective Batching</em> 与 <em>Ragged Tensors</em> 实现零 <em>Padding</em>：</strong> 为什么处于完全不同序列位置的请求（例如请求 A 处于 <em>decode</em> 第 42 步，请求 B 处于 <em>decode</em> 第 310 步，请求 C 正在 <em>prefill</em> 128 个 <em>token</em>）能够在<strong>同一次 <em>forward pass</em></strong> 中运行？ 这源于 <em>Transformer</em> 架构的一个结构特性：<ul><li><strong>与 <em>Token</em> 位置/归属无关的算子（占 95% 以上的 FLOPs 与权重）：</strong> <code>Embedding</code>、<code>RMSNorm</code>、<code>QKV Projection</code>、<code>RoPE</code>（使用显式的逐 <em>token</em> <code>position_ids</code> 向量）、<code>Output Projection</code>、<code>SwiGLU MLP</code> 以及 <code>LM Head</code> 均独立处理每个 <em>token</em>。引擎无需构造带填充的三维张量 <code>[3, 128, d_model]</code>，而是将所有活跃 <em>token</em> 沿序列轴拼接为一个<strong>扁平、零填充的二维 <em>ragged tensor</em></strong>，形状为 <code>[total_scheduled_tokens, d_model]</code>（本例中为 <code>1 + 1 + 128 = 130</code> 行），并附带 <code>position_ids = [42, 310, 0, 1, ..., 127]</code>，使 <code>RoPE</code> 对每个 <em>token</em> 施加精确的位置旋转。</li><li><strong>序列相关算子（仅 Attention）：</strong> 只有注意力层需要知道哪些 <em>token</em> 属于哪条请求，以及每条请求的 <em>KV Cache</em> 存放在何处。现代注意力 <em>kernel</em>（FlashAttention <code>varlen</code>、PagedAttention、FlashInfer）接收 <em>ragged</em> 元数据——例如 <code>cu_seqlens_q = [0, 1, 2, 130]</code>（在扁平二维张量内部标记序列边界的累积查询长度）、<code>seq_lens</code> 以及 <code>block_tables</code>——从而在不依赖矩形 <em>padding</em> 的情况下按序列独立执行注意力计算。</li></ul></li></ol>
+<p>在前面那个例子中，一旦请求 1 在第 10 步结束，新请求即可在第 11 步进入。只要队列中有待处理请求，有效槽位利用率 $\eta_{\text{continuous}}$ 便趋近于 <strong>95%–100%</strong>，在符合真实场景的 ShareGPT/对话长度分布（服从重尾对数正态分布或 <em>Pareto</em> 分布）下，通常可带来 <strong>2 倍至 10 倍的 <em>throughput</em> 提升</strong>。</p>
+<hr />
+<h3>2.3 <em>Static Batching</em> vs. <em>Continuous Batching</em> 执行时间线</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Q as 请求队列
+    participant Sched as 调度器 (Scheduler)
+    participant GPU as GPU Worker
+
+    Note over Q,GPU: Static Batching（请求级同步）
+    Q-&gt;&gt;Sched: Req1 (L_out=2), Req2 (L_out=4) 到达
+    Sched-&gt;&gt;GPU: Batch [Req1, Req2] Prefill (Req1 填充至最大 L_in)
+    GPU--&gt;&gt;Sched: Step 1 tokens (Req1, Req2)
+    GPU--&gt;&gt;Sched: Step 2 tokens (Req1=EOS, Req2)
+    Note right of Q: Req3 在此到达（必须等待！）
+    Sched-&gt;&gt;GPU: Step 3 [Req1=PAD气泡, Req2]
+    GPU--&gt;&gt;Sched: Step 3 token (Req2)
+    Sched-&gt;&gt;GPU: Step 4 [Req1=PAD气泡, Req2=EOS]
+    GPU--&gt;&gt;Sched: Step 4 Batch 完成 -&gt; 终于接纳 Req3
+
+    Note over Q,GPU: Continuous Batching（迭代级调度）
+    Q-&gt;&gt;Sched: Req1 (L_out=2), Req2 (L_out=4) 到达
+    Sched-&gt;&gt;GPU: Iter 1 打包 Ragged [Req1, Req2]
+    GPU--&gt;&gt;Sched: Iter 1 输出
+    Sched-&gt;&gt;GPU: Iter 2 打包 Ragged [Req1, Req2]
+    GPU--&gt;&gt;Sched: Iter 2 输出 (Req1=EOS -&gt; 释放 Req1 KV!)
+    Note right of Q: Req3 在 Iter 3 立即被接纳
+    Q-&gt;&gt;Sched: 弹出 Req3
+    Sched-&gt;&gt;GPU: Iter 3 打包 Ragged [Req2(decode), Req3(prefill)]
+    GPU--&gt;&gt;Sched: Iter 3 输出（零空闲气泡）
+</div>
+<hr />
+<h2>3. 调度器队列与请求状态机</h2>
+<p>生产级 <em>continuous batching</em> 调度器（代表实现包括 vLLM 的 <code>Scheduler</code>、SGLang 的 <code>Scheduler</code> 以及 TensorRT-LLM 的 <code>BatchManager</code>）根据<strong>请求当前 <em>KV Cache</em> 状态所在的位置</strong>，将所有未终结的请求划分为三个逻辑队列：</p>
+<table><thead><tr><th>队列</th><th><em>KV Cache</em> 所在位置</th><th>执行状态</th><th>状态转移触发条件</th></tr></thead><tbody><tr><td><strong><code>waiting</code></strong></td><td>未分配（或在重计算抢占时被丢弃）</td><td>排队等待 <em>Prefill</em></td><td>HTTP 请求到达时进入；当 <em>KV</em> 块与 <em>token</em> 预算允许时移入 <code>running</code>；若通过<em><strong>recomputation</strong></em>被抢占则返回此处。</td></tr><tr><td><strong><code>running</code></strong></td><td>分配在 <strong>GPU HBM</strong>（VRAM）中</td><td>在当前/下一迭代 <em>batch</em> 中活跃</td><td>每步推进 1 个 <em>token</em>（<em>decode</em>）或 $C$ 个 <em>token</em>（<em>chunked prefill</em>）；遇到 EOS/<code>max_tokens</code> 时移至 <code>finished</code>，若 GPU <em>KV</em> 块耗尽则被驱逐至 <code>waiting</code>/<code>swapped</code>。</td></tr><tr><td><strong><code>swapped</code></strong></td><td>卸载至 <strong>Host CPU RAM</strong>（<em>pinned memory</em>）</td><td>挂起（暂停）</td><td>通过 <em><strong>CPU swap</strong></em> 从 <code>running</code> 被驱逐时进入；一旦释放出足够的空闲 GPU 块，优先换回 <code>running</code>。</td></tr></tbody></table>
+<h3>3.1 调度器状态转移与抢占流程</h3>
+<div class="mermaid">
+flowchart TD
+    Arrival["新请求到达"] --&gt; Waiting["WAITING 队列\n(无 GPU KV Blocks)"]
+    Waiting --&gt;|"接纳: free_blocks &gt;= needed_blocks\n且 seqs &lt; max_num_seqs"| Running["RUNNING 队列\n(KV Blocks 位于 GPU HBM)"]
+    Running --&gt;|"步进完成:\nEOS 或 max_tokens"| Finished["FINISHED\n(释放 GPU KV Blocks)"]
+    Running --&gt;|"步进需要新块\n且 free_blocks == 0"| Preempt{"抢占策略"}
+    Preempt --&gt;|"Recompute\n(小/快 GPU 默认)"| Reset["丢弃 KV Blocks\n将已生成输出拼接回提示词\n重置 computed_tokens = 0"]
+    Reset --&gt; Waiting
+    Preempt --&gt;|"CPU Swap\n(高重计算代价 / 大 KV)"| SwapOut["异步 D2H 拷贝 KV Blocks\n至 Pinned Host RAM"]
+    SwapOut --&gt; Swapped["SWAPPED 队列\n(KV Blocks 位于 CPU RAM)"]
+    Swapped --&gt;|"空闲 GPU 块\n&gt;= watermark + req_blocks"| SwapIn["异步 H2D 拷贝 KV Blocks\n回到 GPU HBM"]
+    SwapIn --&gt; Running
+</div>
+<hr />
+<h2>4. 逐迭代调度循环详析</h2>
+<p>与 <em>static batching</em> 不同，调度器在<strong>每一次 GPU <em>forward pass</em> 之前</strong>都会在 CPU 上执行一个确定性决策循环（通常耗时 $50\text{–}500\,\mu\text{s}$，或者与 GPU 第 $t-1$ 步异步重叠）。CPU 扮演编排者的角色：决定将哪些 <em>token</em> ID 打包进 <code>[total_scheduled_tokens, d_model]</code> <em>ragged tensor</em>，以及将哪些 <em>KV</em> 块指针传递给 GPU <em>kernel</em>。</p>
+<p>设引擎强制执行以下三个硬性容量限制：</p>
+<ol><li>$B_{\max}$（<code>max_num_seqs</code>）：<code>running</code> 中允许的最大并发序列数（限制 <em>KV</em> 块表元数据规模与 <em>CUDA kernel</em> 网格上限）。</li><li>$T_{\max}$（<code>max_num_batched_tokens</code>）：单次 <em>forward pass</em> 中打包的总 <em>token</em> 数上限（<em>prefill</em> + <em>decode</em>），用于界定 <code>[total_scheduled_tokens, d_model]</code> 张量的峰值激活显存并限制单步延迟。</li><li>$N_{\text{free}}$（<code>num_free_gpu_blocks</code>）：GPU 块池中的可用物理 <em>KV</em> 块数量。由于 <em>KV</em> 块固定容纳一定数量的 <em>token</em>（例如 16 个），正在运行的 <em>decode</em> 请求只有当其长度跨越块边界（<code>pos % 16 == 0</code>）时才会消耗一个新块；若在跨越该边界时 <code>N_free == 0</code>，调度器必须抢占最新的请求（<code>running.pop()</code>，LIFO），因为它累计的沉没计算工作量最少。</li></ol>
+<h3>4.1 精确的逐迭代 <code>schedule()</code> 算法</h3>
+<pre><code class="language-python">def schedule_iteration(waiting, running, swapped, kv_pool, max_num_seqs, max_num_batched_tokens):
+    scheduled_prefills = []
+    scheduled_decodes = []
+    preempted = []
+    token_budget = max_num_batched_tokens
+
+    # 第一阶段：调度当前 RUNNING 序列（decode 优先）
+    # 按到达顺序（最老的优先）处理，使最新到达的请求成为抢占牺牲品
+    new_running = []
+    for req in running:
+        if len(new_running) &gt;= max_num_seqs or token_budget &lt; 1:
+            break
+
+        # 检查追加 1 个新 token 是否跨越块边界 (pos % block_size == 0)
+        while not kv_pool.can_append_slot(req):
+            # GPU KV 显存耗尽！必须抢占一个牺牲品。
+            if len(running) &gt; 1 and running[-1] != req:
+                victim = running.pop()  # LIFO 牺牲品：最新的请求
+                preempt_request(victim, kv_pool, waiting, swapped)
+                preempted.append(victim)
+            else:
+                # 若 req 独自运行也无法容纳，则自我抢占
+                preempt_request(req, kv_pool, waiting, swapped)
+                preempted.append(req)
+                req = None
+                break
+
+        if req is not None:
+            kv_pool.append_slot(req)
+            new_running.append(req)
+            scheduled_decodes.append(req)
+            token_budget -= 1
+
+    # 第二阶段：恢复 SWAPPED 请求（仅当本步未发生抢占时）
+    if not preempted:
+        while swapped and len(new_running) &lt; max_num_seqs:
+            req = swapped[0]
+            if kv_pool.can_swap_in(req) and token_budget &gt;= 1:
+                swapped.popleft()
+                kv_pool.swap_in(req)  # 入队 cudaMemcpyAsync H2D
+                kv_pool.append_slot(req)
+                new_running.append(req)
+                scheduled_decodes.append(req)
+                token_budget -= 1
+            else:
+                break
+
+    # 第三阶段：若块与 token 预算仍有富余，接纳 WAITING 请求（Prefill）
+    if not preempted and not swapped:
+        while waiting and len(new_running) &lt; max_num_seqs and token_budget &gt; 0:
+            req = waiting[0]
+            num_prompt_tokens = len(req.prompt_token_ids)
+            if num_prompt_tokens &gt; token_budget:
+                # 未开启 chunked prefill 时，等待直到有足够预算
+                break
+            if kv_pool.can_allocate_prefill(req):
+                waiting.popleft()
+                kv_pool.allocate(req)
+                new_running.append(req)
+                scheduled_prefills.append(req)
+                token_budget -= num_prompt_tokens
+            else:
+                break
+
+    running[:] = new_running
+    return scheduled_prefills, scheduled_decodes</code></pre>
+<p>请注意<strong>第二阶段与第三阶段</strong>强制维持的严格不变量：</p>
+<ul><li>如果 <code>preempted</code> 非空（意味着 GPU <em>KV</em> 块在第一阶段达到 100% 饱和），<strong><code>swapped</code> 与 <code>waiting</code> 中的任何请求都不得被接纳</strong>，从而避免出现请求 A 被驱逐后请求 B 立即占走其块、接着在下一步又被驱逐的 <em>thrashing</em>（乒乓抖动）。</li><li>此外，引擎通常会强制设置一个 <em><strong>watermark</strong></em>（水位线，例如在允许接纳 <code>waiting</code> 请求前保留 $10\%$ 的空闲 GPU 块），使 <code>running</code> 中的 <em>decode</em> 序列有足够余量继续增长若干步，而不会立即触发抢占。</li></ul>
+<hr />
+<h2>5. 请求抢占机制：重计算 vs. CPU 交换</h2>
+<p>由于输出长度 $L_{\text{out}}$ 在接纳时未知，调度器无法在不重现静态显存浪费的前提下预先保留 <code>max_model_len</code> 个 <em>KV</em> 块。因此，当多个长输出请求同时增长时，<code>num_free_gpu_blocks</code> 可能在生成中途降至 <strong>0</strong>。</p>
+<p>当运行中的请求需要新的 <em>KV</em> 块却无空闲块可用时，调度器必须<strong>抢占</strong>一个牺牲序列（通常采用 LIFO——即最近接纳的序列，它积累的沉没成本最小，同时也保证了老请求的公平性）。目前有两种恢复机制：</p>
+<h3>5.1 <em>Recomputation</em>（丢弃并重新 <em>Prefill</em>）</h3>
+<ol><li>释放该牺牲请求持有的所有物理 GPU <em>KV</em> 块。</li><li>将目前已生成的 <em>token</em>（$y_1, \dots, y_t$）拼接到该请求的提示词末尾：</li></ol>
+<div class="math-block">$$\text{new\_prompt} = [x_1, \dots, x_{L_{\text{in}}}, y_1, \dots, y_t]$$</div>
+<ol><li>重置 <code>num_computed_tokens = 0</code>，并将该请求推回 <code>waiting</code> 队列<strong>前端</strong>（使其在空间空出后优先于较晚排队的请求恢复）。</li><li>重新接纳时，引擎对全部 $L_{\text{in}} + t$ 个 <em>token</em> 执行一次并行的 <em><strong>prefill</strong></em> 以重新生成 <em>KV Cache</em>，随后继续 <em>decode</em> 第 $y_{t+1}$ 个 <em>token</em>。</li></ol>
+<h3>5.2 <em>CPU Swapping</em>（卸载与重载）</h3>
+<ol><li>在 Host CPU 内存中分配对应的<em><strong>pinned-RAM</strong></em> 块。在 PyTorch 语境下，这类似于先调用 <code>tensor.pin_memory()</code>，再执行 <code>.to(&quot;cuda&quot;, non_blocking=True)</code>：常规操作系统内存是<em>可分页的</em>（<em>pageable</em>，操作系统可将其移动或换出到磁盘），这会阻止 GPU 的直接内存访问（DMA）引擎直接进行拷贝；将内存页锁定在物理 RAM 中，即可通过 PCIe 总线实现异步 DMA 传输而不会阻塞 CPU。</li><li>在专用的 CUDA 拷贝流上为牺牲请求的每个 <em>KV</em> 块发起异步 GPU $\rightarrow$ CPU DMA 拷贝（<code>cudaMemcpyAsync(..., cudaMemcpyDeviceToHost)</code>），使数据传输与活跃的 GPU 计算重叠。</li><li>释放 GPU 物理块，并将该请求移入 <code>swapped</code> 队列。</li><li>稍后当 GPU 块空出时，发起 <code>cudaMemcpyAsync(..., cudaMemcpyHostToDevice)</code> 恢复这些 <em>KV</em> 块，直接从第 $t+1$ 个 <em>token</em> 继续 <em>decode</em>，无需重算 <em>Transformer</em> 各层。</li></ol>
+<h3>5.3 定量盈亏平衡分析：重计算 vs. 交换</h3>
+<p>哪种策略更快？这取决于 <strong>PCIe 往返传输延迟</strong>（换出 + 换入）与 <strong><em>Prefill</em> 重计算延迟</strong>的对比。</p>
+<p>设：</p>
+<ul><li>$S_{\text{KV\_tok}}$ = 每 <em>token</em> 的 <em>KV Cache</em> 字节数（例如 Llama-3-8B 采用 GQA-8、32 层、$d_{\text{head}}=128$、BF16：$2 \times 32 \times 8 \times 128 \times 2 = 131{,}072\text{ bytes} = 128\text{ KB/tok}$）。</li><li>$L$ = 抢占时的总序列长度（$L_{\text{in}} + t$）。</li><li>$\text{BW}_{\text{PCIe}}$ = 有效双向/单向 PCIe DMA <em>throughput</em>（例如 PCIe Gen4 x16 $\approx 25\text{ GB/s}$，PCIe Gen5 x16 $\approx 50\text{ GB/s}$）。</li><li>$P_{\text{active}}$ = 模型激活参数量（例如 Llama-3-8B 为 $8\times 10^9$）。</li><li>$F_{\text{eff}}$ = 有效 GPU <em>prefill</em> 计算 <em>throughput</em>（例如 H100 在 60% <em>MFU</em> 下约为 $\approx 600\text{ TFLOP/s}$）。</li></ul>
+<p><strong>1. 总 <em>Swap</em> 延迟（D2H + H2D）：</strong></p>
+<div class="math-block">$$T_{\text{swap}}(L) = \frac{2 \cdot L \cdot S_{\text{KV\_tok}}}{\text{BW}_{\text{PCIe}}}$$</div>
+<p>对于 Llama-3-8B 在 $L = 4{,}096$ <em>token</em>、PCIe Gen4（$25\text{ GB/s}$）条件下：</p>
+<ul><li><em>KV</em> 大小 $= 4{,}096 \times 128\text{ KB} = 512\text{ MB} = 0.5\text{ GB}$。</li><li>$T_{\text{swap}} = \frac{2 \times 0.5\text{ GB}}{25\text{ GB/s}} = 40\text{ ms}$。</li></ul>
+<p><strong>2. 总重计算延迟（<em>Compute-Bound Prefill</em>）：</strong></p>
+<div class="math-block">$$T_{\text{recompute}}(L) \approx \frac{2 \cdot P_{\text{active}} \cdot L}{F_{\text{eff}}}$$</div>
+<p>对于 Llama-3-8B 在 H100（$600\text{ TFLOP/s}$）上：</p>
+<ul><li><em>Prefill</em> FLOPs $= 2 \times 8\times 10^9 \times 4{,}096 = 65.5\text{ TFLOPs}$。</li><li>$T_{\text{recompute}} = \frac{65.5\text{ TFLOPs}}{600\text{ TFLOP/s}} \approx 109\text{ ms}$。（在有效算力 $200\text{ TFLOP/s}$ 的 A100 上，$T_{\text{recompute}} \approx 328\text{ ms}$。）</li></ul>
+<p>等一下——既然数值上 <em>swap</em> 似乎更短，为什么 <strong>vLLM V1</strong>（以及 SGLang）仍默认采用<em><strong>Recomputation</strong></em> 而非 <em>CPU Swap</em>？</p>
+<ol><li><strong>注意力只在超长上下文中才占主导；线性层随 $L$ 线性扩展</strong>，而且如果 GPU 算力尚有富余，或者通过 <em><strong>Chunked Prefill</strong></em> 将重计算交织进 <em>decode</em> <em>batch</em> 中，重计算<strong>不需要预留任何 <em>pinned</em> 主机 RAM</strong>、<strong>不会造成 PCIe 总线争用</strong>（否则会阻塞张量加载、网络通信与其他请求），也<strong>无需任何额外的同步复杂度</strong>。</li><li><strong>GQA / MLA 极大地缩小了 $S_{\text{KV\_tok}}$，而在另一端——小 GPU、老旧 PCIe Gen3（$12\text{ GB/s}$）或超大 70B 模型上情况则反转：</strong> 注意对于 <strong>Llama-3-70B</strong>（$80$ 层、GQA-8 $\implies 320\text{ KB/tok}$）在单张 H100（或 TP=4）上：<ul><li>重计算 FLOPs 放大了 $9\times$（$70\text{B}$ 对比 $8\text{B}$），而 <em>KV</em> 大小仅放大了 $2.5\times$（$80$ 层对比 $32$ 层）！</li><li>更关键的是：在 <code>recompute</code> 期间，该序列停留在 <code>waiting</code> 中，会抢占其他正在运行请求的算力 FLOPs；而 <code>swap</code>（若是异步的）则是与 GPU 计算并行地消耗 PCIe 带宽——<em>除非</em>主机 RAM 本身饱和，或者多个牺牲请求在单个 PCIe 根复合体上发生争用。</li></ul></li><li><strong>失效模式——交换死锁 / 抖动（<em>Swapping Deadlock / Thrashing</em>）：</strong> 如果 CPU <em>swap</em> 池被填满，或者在显存压力震荡时接连发生 <code>swap_in</code> 与 <code>swap_out</code>（“抢占震荡”），PCIe 带宽就会成为瓶颈，导致整个 <em>batch</em> 的 <em>ITL</em> 剧烈飙升。生产调度器通过<strong>接纳 <em>watermark</em></strong> 与**重计算兜底（<em>recomputation fallback</em>）**来防范此问题。</li></ol>
+<hr />
+<h2>6. 调度策略权衡：<em>TTFT</em> vs. <em>ITL</em></h2>
+<p>交互式 LLM <em>serving</em> 受两项主要延迟 <em>Service Level Objectives</em>（SLO）约束：</p>
+<ul><li><strong>TTFT（Time To First Token）：</strong> 从请求到达至输出首个 <em>token</em> $y_1$ 的延迟（主要由队列等待时间 + <em>prefill</em> 计算耗时决定）。</li><li><strong>ITL（Inter-Token Latency）/ TPOT（Time Per Output Token）：</strong> <em>decode</em> 期间连续生成 <em>token</em> $y_k \to y_{k+1}$ 之间的延迟。</li></ul>
+<p>调度策略直接在这两项指标之间做出权衡：</p>
+<h3>6.1 FCFS（先来先服务）/ <em>Prefill</em> 优先</h3>
+<ul><li><strong>行为特征：</strong> 只要 <em>KV</em> 显存允许，新到达的提示词会立即插队到排队的 <em>decode</em> 迭代之前执行 <em>prefill</em>（或以完整提示词为单位进行批处理）。</li><li><strong>对 <em>TTFT</em> 的影响：</strong> 最大限度降低新请求的 <em>TTFT</em>——只要有显存，无需在漫长的 <em>decode</em> 队列后等待。</li><li><strong>对 <em>ITL</em> 的影响（生成卡顿）：</strong> 对 <em>ITL</em> 尾延迟（$P99$）是灾难性的。若一个 4,096 <em>token</em> 的提示词到达并在 GPU 上独占执行长达 $150\text{ ms}$ 的整体式 <em>prefill</em>，<em>batch</em> 中每一个正在进行的 <em>decode</em> 请求都会被迫暂停 $150\text{ ms}$，导致 <em>ITL</em> 瞬间从 $15\text{ ms}$ 飙升至 $165\text{ ms}$（在流式界面中表现为肉眼可见的“卡顿”）。</li></ul>
+<h3>6.2 <em>Decode</em> 优先（vLLM V0 默认策略）</h3>
+<ul><li><strong>行为特征：</strong> 始终优先调度已处于 <code>running</code> 状态的 <em>decode</em> 请求（第一阶段）；只有当存在富余 <em>KV</em> 块与 <em>batch</em> 槽位时才运行 <code>waiting</code> 中的 <em>prefill</em>，且 <em>prefill</em> 受 <code>max_num_batched_tokens</code> 上限约束。</li><li><strong>对 <em>ITL</em> 的影响：</strong> 保护运行中的 <em>decode</em> 请求免受过早驱逐，一旦请求开始流式输出，尽量减少生成中断。</li><li><strong>对 <em>TTFT</em> 的影响：</strong> 在高到达负载（$\rho \to 1$）下，新请求会在 <code>waiting</code> 中积压，直到现有 <em>decode</em> 完成并释放槽位与块，从而推高 <em>TTFT</em> 尾延迟（$P95/P99$）。此外，一旦运行了一个未切分的整体式 <em>prefill</em>，它仍会阻塞当前 <em>decode</em> 步。</li></ul>
+<h3>6.3 调度器策略对比矩阵</h3>
+<table><thead><tr><th>策略</th><th><em>TTFT</em> ($P99$)</th><th><em>ITL</em> ($P99$)</th><th><em>Throughput</em></th><th>主要失效模式</th></tr></thead><tbody><tr><td><strong>Static Batching</strong></td><td>极高（等待成批 + 等待拖尾结束）</td><td>批内较低，边界处出现巨大气泡</td><td>低（20%–40% 利用率）</td><td><em>Padding</em> 与 <em>EOS</em> 拖尾气泡</td></tr><tr><td><strong>FCFS / Prefill 优先</strong></td><td>低（快速接纳）</td><td><strong>高 / 尖峰剧烈</strong>（<em>prefill</em> 阻塞活跃 <em>decode</em>）</td><td>高</td><td>生成卡顿；<em>KV</em> 耗尽迫使频繁抢占</td></tr><tr><td><strong>Decode 优先（无切分）</strong></td><td>高负载下中—高</td><td>中等（仍会被超大单次 <em>prefill</em> 阻塞）</td><td>高</td><td>长提示词队头阻塞；<em>TTFT</em> 饥饿</td></tr><tr><td><strong>Decode 优先 + <em>Chunked Prefill</em></strong> <em>（关卡 5）</em></td><td>均衡且可预测</td><td><strong>低且平滑</strong>（步长被 <em>chunk</em> 预算封顶）</td><td>最高（将 <em>memory-bound decode</em> 搭便车附着在 <em>compute-bound prefill</em> 上）</td><td>跨 <em>chunk</em> 重复读取 <em>KV</em> 带来轻微 <em>prefill</em> 开销</td></tr></tbody></table>
+<blockquote><p><strong>系统设计核心结论：</strong> <em>Continuous batching</em> 消除了 <em>EOS</em> 气泡与 <em>padding</em> 浪费，而队列状态转换（<code>waiting</code> / <code>running</code> / <code>swapped</code>）防止了未知输出长度下的 <em>OOM</em> 崩溃。然而，<strong>整体式 <em>prefill</em> 仍然将 <em>TTFT</em> 与 <em>ITL</em> 耦合在一起</strong>——这正是关卡 5 与关卡 9 引入 <em><strong>Chunked Prefill</strong></em> 与 <em><strong>Prefill/Decode Disaggregation</strong></em>（分离式推理）的直接动因。</p></blockquote>
+<hr />
+<h2>导航</h2>
+<ul><li><a href="README.html">关卡 4 概览</a></li><li><strong>下一篇：</strong> <a href="02-paged-memory-management-pagedattention.html">02 — 分页内存管理与 <em>PagedAttention</em></a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

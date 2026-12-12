@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Hierarquia de Offloading: Movimentação Assíncrona Entre VRAM, Pinned RAM e NVMe — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-2/stage-05/04-offloading-hierarchy.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-05/04-offloading-hierarchy.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-05/04-offloading-hierarchy.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-05/04-offloading-hierarchy.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04 — Hierarquia de <em>Offloading</em>: Movimentação Assíncrona Entre <em>VRAM</em>, <em>Pinned RAM</em> e <em>NVMe</em></h1>
+<p><a href="03-state-compression-kv-quantization.html">← Anterior: Quantização de <em>KV</em></a> · <a href="README.html">Visão Geral do Estágio 5</a> · <a href="05-management-policies-eviction.html">Próximo: Políticas de Gerenciamento e <em>Eviction</em> →</a></p>
+<hr />
+<p>Mesmo com compressão e paginação, a memória interna de uma GPU enche rapidamente quando centenas de usuários fazem pausas entre turnos em conversas longas. Esta lição explica como servidores de inferência movem dados inativos do <em>KV cache</em> entre a RAM do sistema e unidades de estado sólido em segundo plano sem pausar a geração ativa de <em>tokens</em>.</p>
+<h2>Conceitos e Terminologia</h2>
+<ul><li><strong>Camada 1 (<em>Tier 1</em>: <em>GPU HBM3</em> / <em>VRAM</em>), Camada 2 (<em>Tier 2</em>: <em>Host DDR5 DRAM</em>) e Camada 3 (<em>Tier 3</em>: <em>NVMe SSD</em> / <em>RAID-0</em>):</strong> Uma hierarquia de armazenamento em três níveis: <em><strong>Tier 1</strong></em> é a memória interna ultrarrápida da GPU (<strong><em>HBM3</em> / <em>HBM3e</em> / <em>VRAM</em></strong>); <em><strong>Tier 2</strong></em> é a memória principal da CPU do servidor (<em><strong>Host DDR5 DRAM</strong></em>); <em><strong>Tier 3</strong></em> é o armazenamento <em>flash</em> não volátil <em><strong>NVMe SSD</strong></em> (frequentemente distribuído em <em>striping</em> por múltiplas unidades como <em><strong>RAID-0</strong></em> para maior velocidade).</li><li><strong><em>PagedAttention</em>, <em>GQA</em>, <em>FP8</em>, <em>TP=2</em>, <em>Decode</em> e <em>ITL</em>:</strong> <em><strong>PagedAttention</strong></em> armazena o <em>KV cache</em> em blocos de tamanho fixo; <em><strong>GQA</strong></em> compartilha cabeças <em>KV</em> entre cabeças de <em>query</em>; <em><strong>FP8</strong></em> armazena números em 1 <em>byte</em>; <em><strong>TP=2</strong></em> divide um modelo entre 2 GPUs. <em><strong>Decode</strong></em> gera um <em>token</em> por passo, e <strong><em>ITL</em> (<em>Inter-Token Latency</em>)</strong> é o atraso entre <em>tokens</em> consecutivos.</li><li><strong><em>PCIe</em> (<em>Gen4</em>/<em>Gen5 x16</em>), <em>PCIe TLP</em> e <em>NVLink-C2C</em>:</strong> <em><strong>PCIe</strong></em> é o barramento de expansão que conecta CPU, RAM, unidades <em>NVMe</em> e GPUs (os dados trafegam em pacotes com cabeçalhos <strong><em>TLP</em>, <em>Transaction Layer Packet</em></strong>). <em><strong>NVLink-C2C</strong></em> é uma interconexão direta <em>chip-to-chip</em> muito mais rápida usada em sistemas NVIDIA Grace-Hopper.</li><li><strong><em>DMA</em> (<em>Direct Memory Access</em>) e <em>Copy Engines</em> (<em>H2D</em> / <em>D2H</em>):</strong> <em><strong>DMA</strong></em> permite que controladores de hardware transfiram dados diretamente entre <em>pools</em> de memória sem a CPU copiar <em>bytes</em> um a um. GPUs possuem <strong><em>Copy Engines</em> (<em>CE</em>)</strong> dedicados que movem dados <strong><em>H2D</em> (<em>Host-to-Device</em>, RAM da CPU $\to$ <em>VRAM</em> da GPU)</strong> e <strong><em>D2H</em> (<em>Device-to-Host</em>, <em>VRAM</em> da GPU $\to$ RAM da CPU)</strong> simultaneamente (<em><strong>full duplex</strong></em>) sem usar os núcleos de computação da GPU (<em><strong>SMs</strong></em>).</li><li><strong><em>Pageable Memory</em> vs. <em>Pinned (Page-Locked) Memory</em> (<code>malloc</code>, <code>cudaHostAlloc</code>, <code>cudaHostRegister</code>):</strong> Alocações normais de CPU (<code>malloc</code> / <code>new</code>) usam <strong>memória virtual <em>pageable</em></strong>, o que significa que o <em>kernel</em> Linux pode mover ou fazer <em><strong>swap</strong></em> de suas páginas físicas de RAM a qualquer momento. Como o <em>DMA</em> da GPU não pode mirar com segurança em páginas que se movem, chamar <code>cudaMemcpyAsync</code> em memória <em>pageable</em> força o <em>driver</em> a bloquear e copiar através de um <em><strong>staging (bounce) buffer</strong></em> temporário. <em><strong>Pinned (page-locked) memory</strong></em> — alocada via <strong><code>cudaHostAlloc</code></strong> ou registrada via <strong><code>cudaHostRegister</code></strong> (ex.: sobre um <em>buffer</em> <code>mmap</code>) — trava páginas físicas na RAM para que o <em>DMA</em> execute assincronamente na velocidade máxima do <em>PCIe</em>.</li><li><strong><em>NUMA</em>, <em>PCIe Root Complex</em> e Links entre <em>Sockets</em> (<em>UPI</em> / <em>Infinity Fabric</em>):</strong> Em servidores multi-CPU, cada <em>socket</em> de CPU possui sua própria RAM local (<em><strong>NUMA node</strong></em>) e <em><strong>PCIe Root Complex</strong></em> (o <em>hub</em> que conecta as GPUs próximas). Alocar <em>pinned RAM</em> no <em>socket</em> de CPU errado força toda transferência <em>DMA</em> a passar por <em>links</em> mais lentos entre <em>sockets</em> (<em><strong>UPI</strong></em> na Intel, <em><strong>Infinity Fabric</strong></em> na AMD); ferramentas como <code>nvidia-smi topo -m</code> e <code>numa_alloc_onnode</code> / <code>mbind</code> garantem que GPU e RAM fiquem no mesmo <em>NUMA node</em>.</li><li><strong><em>CUDA Streams</em>, <code>cudaEvent_t</code> e <em>RAW Hazard</em>:</strong> Uma <em><strong>CUDA stream</strong></em> é uma fila independente de trabalho na GPU (<code>compute_stream</code> para matemática, <code>d2h_stream</code> para despejo/<em>spill</em>, <code>h2d_stream</code> para <em>prefetching</em>; <code>cudaStreamNonBlocking</code> evita sincronizações globais indesejadas). Diferente de <code>cudaDeviceSynchronize()</code> ou <code>cudaStreamSynchronize()</code> (que travam a CPU), cercas (<strong>fences</strong>) com <strong><code>cudaEvent_t</code></strong> — via <strong><code>cudaEventRecord</code></strong>, <strong><code>cudaStreamWaitEvent</code></strong> e <strong><code>cudaEventQuery</code></strong> — impõem ordenação diretamente na GPU para que um <em><strong>RAW (Read-After-Write) hazard</strong></em> (sobrescrever ou ler um bloco no meio da transferência) nunca ocorra.</li><li><strong><em>Scatter-Gather</em>, <code>cudaMemcpyBatchAsync</code> e Agrupamento <em>Layer-Major</em>:</strong> Copiar separadamente o minúsculo bloco de $32\text{ KiB}$ de cada camada desperdiça tempo em lançamentos de <em>driver</em> e cabeçalhos <em>PCIe</em>. Empacotar blocos espalhados em um <em>buffer</em> contíguo da GPU primeiro (ou agrupar todas as $L$ camadas de um bloco juntas, <em><strong>layer-major</strong></em>) transforma muitas cópias minúsculas em uma única grande transferência de múltiplos <em>megabytes</em>.</li><li><strong><em>POSIX I/O</em>, <em>OS Page Cache</em>, <em>Syscall</em> e <code>O_DIRECT</code>:</strong> Chamadas de arquivo padrão (<code>read</code>/<code>write</code>/<code>pread</code>/<code>pwrite</code>) são <em><strong>syscalls</strong></em> (a CPU alterna para o <em>kernel</em> do SO) que copiam dados através do <em><strong>OS Page Cache</strong></em> (desperdiçando RAM e CPU). Abrir arquivos com <strong><code>O_DIRECT</code></strong> ignora o <em>OS Page Cache</em> para <em>DMA</em> direto de <em>NVMe</em> para RAM em espaço de usuário, desde que <em>buffers</em> e deslocamentos estejam alinhados ao tamanho de bloco do SSD ($512\text{ B}$ ou $4\text{ KiB}$).</li><li><strong>Linux <code>io_uring</code> (<em>SQ</em>, <em>CQ</em>, <code>IORING_SETUP_SQPOLL</code>):</strong> Uma interface assíncrona de E/S de alta velocidade do Linux que usa dois <em>ring buffers</em> compartilhados sem travas — uma <strong><em>Submission Queue</em> (<em>SQ</em>)</strong> de requisições (<em><strong>SQEs</strong></em>) e uma <strong><em>Completion Queue</em> (<em>CQ</em>)</strong> — com <em>buffers</em> <em>pinned</em> pré-registrados (<code>IORING_REGISTER_BUFFERS</code>) e <em>polling</em> opcional no <em>kernel</em> (<code>IORING_SETUP_SQPOLL</code>) para saturar unidades <em>NVMe</em> com <em>syscalls</em> mínimas (<code>io_uring_enter()</code>).</li><li><strong><em>GPUDirect Storage</em> (<em>GDS</em> / <code>cuFile</code>), <em>BAR1 P2P</em> e <em>ACS</em>/<em>IOMMU</em>:</strong> <em><strong>GDS</strong></em> (<code>libcufile</code>: <code>cuFileRead</code>/<code>cuFileWrite</code>/<code>cuFileReadAsync</code>) permite que uma unidade <em>NVMe</em> faça <em>DMA</em> diretamente para a memória da GPU (<em><strong>BAR1 P2P</strong></em>) via um <em><strong>PCIe switch</strong></em>, pulando inteiramente a RAM da CPU — a menos que <strong><em>ACS</em> (<em>Access Control Services</em>)</strong> da placa-mãe ou tradução <em><strong>IOMMU</strong></em> forcem o tráfego de volta através do <em>CPU root complex</em>.</li><li><strong><em>Predictive Prefetching</em> e <em>Double-Buffering</em> (<em>Ping-Pong</em>):</strong> <em><strong>Request-level prefetch</strong></em> começa a carregar o <em>KV cache</em> de uma sessão que retorna a partir da RAM/<em>NVMe</em> enquanto a requisição ainda está aguardando na fila. <em><strong>Layer-by-layer pipelined prefetch</strong></em> usa dois <em>slots</em> alternantes na <em>VRAM</em> (<strong><em>double-buffered</em> / <em>ping-pong</em></strong>) para carregar o <em>KV</em> da Camada $l+1$ enquanto computa a Camada $l$.</li></ul>
+<hr />
+<h2>1. A Barreira de Largura de Banda e Capacidade: Por que Três Camadas de Memória?</h2>
+<p>Mesmo com <em>PagedAttention</em>, <em>GQA</em> e quantização <em>FP8</em>, a capacidade de <em>HBM</em> da GPU permanece fundamentalmente escassa em relação a sessões agênticas <em>multi-tenant</em>:</p>
+<ul><li>Uma NVIDIA H100 de 80 GB aloca ~$70\text{ GB}$ para pesos <em>FP8</em> (para um modelo 70B) ou ~$40\text{ GB}$ por GPU em <em>TP</em>=2, deixando $30\text{–}40\text{ GB}$ para blocos <em>KV</em>.</li><li>Uma única sessão de 128K <em>tokens</em> no Llama-3.1-70B em <em>FP8</em> consome $160\text{ KiB/token} \times 131{,}072 \approx \mathbf{20.0\text{ GiB}}$. Apenas <strong>duas</strong> sessões de usuários ociosos esperando pelo próximo turno do chat esgotam o <em>pool</em> de <em>KV</em> de uma GPU inteira!</li><li>Recomputar $128\text{K}$ <em>tokens</em> no turno seguinte queima $\sim 18\text{ segundos}$ de tempo dos <em>Tensor Cores</em>; mantê-los na <em>VRAM</em> leva a concorrência à falência.</li></ul>
+<p>A solução é uma <strong>malha hierárquica de memória <em>KV</em> em 3 camadas</strong> abrangendo <strong><em>GPU HBM</em> (Tier 1)</strong>, <strong><em>Pinned Host DRAM</em> (Tier 2)</strong> e <strong>Armazenamento <em>NVMe SSD</em> (Tier 3)</strong>.</p>
+<h3>Comparação da Física de Hardware</h3>
+<table><thead><tr><th>Camada</th><th>Mídia</th><th>Capacidade Típica (por Nó)</th><th>Largura de Banda de Pico</th><th>Latência de Acesso Aleatório</th><th>Largura de Banda Relativa vs. <em>HBM3</em></th></tr></thead><tbody><tr><td><em><strong>Tier 1</strong></em></td><td><em>GPU HBM3</em> / <em>HBM3e</em></td><td>$80\text{–}192\text{ GB/GPU}$</td><td><strong>$3.35\text{–}8.0\text{ TB/s}$</strong></td><td>$\sim 100\text{ ns}$</td><td>$1\times$</td></tr><tr><td><em><strong>Tier 2</strong></em></td><td><em>Host DDR5 DRAM</em> (via <em>PCIe Gen4/5 x16</em>)</td><td>$512\text{ GB–}4\text{ TB}$</td><td><em>PCIe 4.0 x16</em>: <strong>$\sim 25\text{–}28\text{ GB/s}$</strong> ef.&lt;br&gt;<em>PCIe 5.0 x16</em>: <strong>$\sim 52\text{–}58\text{ GB/s}$</strong> ef.&lt;br&gt;(<em>NVLink-C2C</em> Grace-Hopper: $\sim 450\text{ GB/s}$)</td><td>$\sim 1\text{–}3\ \mu\text{s}$ (<em>setup</em> de <em>DMA</em>)</td><td><strong>$\sim 60\times\text{–}250\times$ mais lenta</strong></td></tr><tr><td><em><strong>Tier 3</strong></em></td><td><em>Array</em> <em>Enterprise NVMe SSD</em> (<em>RAID-0</em> / <em>Gen5</em>)</td><td>$4\text{–}64\text{ TB}$</td><td><em>NVMe Gen4</em> único: $\sim 7\text{ GB/s}$&lt;br&gt;4× <em>Gen5 RAID-0</em>: <strong>$\sim 28\text{–}50\text{ GB/s}$</strong></td><td>$\sim 10\text{–}80\ \mu\text{s}$</td><td><strong>$\sim 100\times\text{–}500\times$ mais lenta</strong></td></tr></tbody></table>
+<h3>A Consequência Matemática Central: Sobreposição Computação–Transferência É Obrigatória</h3>
+<p>Suponha que façamos <em>swap</em> de um <em>KV cache</em> de $20\text{ GiB}$ de forma síncrona sobre <em>PCIe Gen4 x16</em> ($\sim 25\text{ GB/s}$ efetivos):</p>
+<div class="math-block">$$t_{\text{sync\_swap}} = \frac{20\text{ GiB}}{25\text{ GB/s}} \approx 859\text{ ms}$$</div>
+<p>Se a <em>compute stream</em> da GPU bloquear por $859\text{ ms}$ enquanto <code>cudaMemcpy</code> transfere blocos <em>KV</em>, o <em>ITL</em> do <em>decode</em> dispara $30\times$!</p>
+<p>Ainda mais crítico, observe o <strong>ponto de cruzamento (<em>crossover point</em>)</strong> entre <strong>Recarregamento de <em>KV</em></strong> vs. <strong>Recomputação de <em>KV</em></strong>:</p>
+<ul><li><strong>Tempo de recarregamento por <em>token</em></strong> (Llama-3.1-70B <em>FP8</em>: $160\text{ KiB/token}$) sobre <em>PCIe Gen5 x16</em> ($55\text{ GB/s}$):</li></ul>
+<div class="math-block">$$t_{\text{reload/tok}} = \frac{160\text{ KiB}}{55\text{ GB/s}} \approx 2.9\ \mu\text{s/token} \implies 32\text{K tokens em } \sim 95\text{ ms}$$</div>
+<ul><li><strong>Tempo de recomputação por <em>token</em></strong> (<em>Tensor Cores</em> <em>FP8</em> da H100 a $1{,}200\text{ TFLOPS}$ ef.):</li></ul>
+<div class="math-block">$$t_{\text{recomp/tok}} \approx \frac{2 \times 70\times 10^9}{1.2\times 10^{15}} \approx 117\ \mu\text{s/token} \implies 32\text{K tokens em } \sim 3{,}830\text{ ms}$$</div>
+<p>Fazer <em>offloading</em>/recarregamento sobre <em>PCIe</em> é <strong>$\sim 40\times$ mais rápido do que recomputar</strong> para modelos 70B — <strong>desde que</strong> as transferências aconteçam <strong>assincronamente em segundo plano</strong> sem travar a <em>compute stream</em> ativa! (Observação: para modelos muito pequenos como 1B–3B densos sem compressão <em>GQA</em>, a recomputação pode se aproximar da velocidade de recarregamento no <em>PCIe</em>; políticas sensíveis a custo ponderam essa razão exata.)</p>
+<hr />
+<h2>2. <em>Tier 1</em> ↔ <em>Tier 2</em>: Mecânica de <em>VRAM</em> e <em>Pinned Host RAM</em></h2>
+<h3>2.1 Por que Memória <em>Pageable</em> no <em>Host</em> Mata a Sobreposição Assíncrona (<code>malloc</code> vs. <code>cudaHostAlloc</code>)</h3>
+<p>Alocações padrão no <em>host</em> (<code>malloc</code> / <code>new</code> / tensores de CPU padrão do PyTorch como <code>torch.empty(...)</code>) residem em <strong>memória virtual <em>pageable</em></strong>. O <em>kernel</em> Linux pode paginá-las para o <em>swap</em> em disco ou migrar seus <em>frames</em> físicos de RAM a qualquer momento, e suas páginas físicas na RAM ficam espalhadas.</p>
+<p>Se você chamar <code>cudaMemcpyAsync(dst_gpu, src_pageable_cpu, ..., stream)</code> (ou <code>cpu_tensor.to(&#x27;cuda&#x27;, non_blocking=True)</code> sem <code>pin_memory=True</code>):</p>
+<ol><li>O <strong>controlador <em>DMA</em> do <em>Copy Engine</em> (<em>CE</em>)</strong> da GPU não pode ler/escrever endereços virtuais <em>pageable</em> diretamente com segurança porque páginas físicas poderiam se mover no meio do <em>DMA</em>.</li><li>Portanto, o <em>driver</em> CUDA silenciosamente <strong>bloqueia a <em>thread</em> da CPU</strong>, aloca um <strong><em>pinned staging buffer</em> temporário</strong>, executa um <code>memcpy</code> na CPU para dentro do <em>staging buffer</em>, executa <em>DMA</em> do <em>staging</em> para a GPU e só então retorna — destruindo tanto o <em>throughput</em> do <em>PCIe</em> (cópia extra na memória da CPU) quanto a assincronicidade da <em>stream</em>!</li></ol>
+<p>Para alcançar <em>DMA</em> verdadeiro com zero cópia de CPU e não bloqueante na velocidade total de linha do <em>PCIe</em> (exatamente como <code>pin_memory=True</code> no PyTorch para <em>DataLoaders</em>), os <em>pools</em> de <em>KV</em> no <em>host</em> do <em>Tier 2</em> <strong>precisam</strong> ser alocados como <strong>memória <em>page-locked</em> (<em>pinned</em>)</strong>:</p>
+<pre><code class="language-cpp">// Aloca pool KV pinned de 64 GiB no host (travado na DRAM física, acessível por DMA)
+cudaHostAlloc(&amp;host_kv_pool, 64ULL &lt;&lt; 30, cudaHostAllocDefault);
+// Ou registra um buffer existente mapeado via mmap / alinhado:
+cudaHostRegister(ptr, size, cudaHostRegisterDefault);</code></pre>
+<blockquote class="alert alert-warning"><p><strong>WARNING</strong> — <strong>Armadilha de Topologia <em>NUMA</em> e <em>PCIe Root Complex</em>:</strong> Em servidores <em>dual-socket</em> (ex.: 2× AMD EPYC / Intel Xeon CPUs), as GPUs 0–3 conectam-se ao <em>NUMA Node</em> 0 enquanto as GPUs 4–7 conectam-se ao <em>NUMA Node</em> 1. Se um <em>pool</em> <em>KV</em> <em>pinned</em> de <em>Tier 2</em> para a GPU 0 for alocado no <em>NUMA Node</em> 1, toda transferência <em>DMA</em> atravessa o <em>link</em> entre <em>sockets</em> <em>UPI</em>/<em>Infinity Fabric</em> — cortando a largura de banda pela metade e adicionando latência. Vincule sempre a alocação do <em>pool pinned</em> (<code>numa_alloc_onnode</code> / <code>mbind</code> + <code>cudaHostRegister</code>) ao <strong><em>NUMA node</em> exato correspondente ao <em>PCIe Root Complex</em> da GPU</strong> (<code>nvidia-smi topo -m</code>).</p></blockquote>
+<h3>2.2 Execução <em>Dual-Stream</em> e Sincronização com <code>cudaEvent</code></h3>
+<p>O hardware da GPU contém <strong>motores de execução independentes</strong>:</p>
+<ul><li><strong><em>SM Compute Engine</em>:</strong> Executa <em>GEMMs</em>, <em>RoPE</em>, <em>Softmax</em>, Atenção.</li><li><strong><em>Copy Engines</em> (<em>CE</em> — tipicamente 1 motor <em>DMA</em> <em>H2D</em> e 1 <em>D2H</em> em A100/H100):</strong> Executam transferências <em>PCIe</em> independentemente em <em>full duplex</em> (<em>Host-to-Device</em> e <em>Device-to-Host</em> simultâneos!) sem consumir <em>warps</em> de <em>SM</em>.</li></ul>
+<p>Para sobrepor o despejo (<em>spill</em>) de <em>KV</em> (<em>D2H</em>) e o <em>prefetching</em> (<em>H2D</em>) com <em>forward passes</em> ativos, o <em>engine</em> cria <strong><em>CUDA streams</em> dedicadas não bloqueantes</strong> (<code>cudaStreamNonBlocking</code>, análogas a filas <code>torch.cuda.Stream()</code> separadas que rodam independentemente da <em>stream</em> padrão do PyTorch):</p>
+<ul><li><code>compute_stream</code>: Executa as camadas do <em>Transformer</em> $0 \dots L-1$ e a amostragem.</li><li><code>d2h_stream</code> (<em>Spill stream</em>): Copia blocos da <em>VRAM</em> inativos/passíveis de <em>eviction</em> → <em>Pinned Host RAM</em>.</li><li><code>h2d_stream</code> (<em>Prefetch stream</em>): Copia blocos previstos/escalonados da <em>Host RAM</em> → <em>VRAM</em>.</li></ul>
+<h4>Regras Exatas de Sincronização (<code>cudaEvent_t</code>)</h4>
+<p>Nunca use <code>cudaDeviceSynchronize()</code> ou <code>cudaStreamSynchronize()</code> (os equivalentes C++ de <code>torch.cuda.synchronize()</code>) no <em>hot path</em> — isso trava o escalonador Python/C++ no <em>host</em> e drena o <em>pipeline</em> da GPU. Em vez disso, imponha arestas de dependência granulares do lado da GPU usando <strong><code>cudaEventRecord</code></strong> e <strong><code>cudaStreamWaitEvent</code></strong> (assim como <code>event.record(stream)</code> e <code>other_stream.wait_event(event)</code> no PyTorch):</p>
+<ol><li><strong>Segurança do <em>Spill</em> (<em>RAW Hazard</em> — Não Sobrescreva Antes da Cópia Terminar):</strong><ul><li>Suponha que o bloco <code>B_phys</code> terminou de ser escrito em <code>compute_stream</code>. Registre <code>ev_compute_done</code> em <code>compute_stream</code>.</li><li><code>d2h_stream</code> executa <code>cudaStreamWaitEvent(d2h_stream, ev_compute_done, 0)</code>, então lança <code>cudaMemcpyAsync(host_dst, vram_src, block_bytes, cudaMemcpyDeviceToHost, d2h_stream)</code> e depois registra <code>ev_spill_done</code>.</li><li><strong>Invariante Crucial:</strong> O alocador de <em>VRAM</em> <strong>não pode realocar <code>B_phys</code></strong> para outra requisição até que <code>cudaEventQuery(ev_spill_done) == cudaSuccess</code>! Caso contrário, um novo <em>prefill</em> sobrescreve <code>B_phys</code> no meio do <em>DMA</em>, corrompendo o bloco despejado.</li></ul></li><li><strong>Prontidão do <em>Prefetch</em> (Não Leia Antes do Carregamento Terminar):</strong><ul><li><code>h2d_stream</code> lança <code>cudaMemcpyAsync(vram_dst, host_src, block_bytes, cudaMemcpyHostToDevice, h2d_stream)</code> e registra <code>ev_prefetch_done</code>.</li><li>Antes de lançar a atenção (seja para a requisição inteira ou <strong>camada por camada</strong>), <code>compute_stream</code> chama <code>cudaStreamWaitEvent(compute_stream, ev_prefetch_done, 0)</code>.</li></ul></li></ol>
+<h3>2.3 Granularidade da Transferência: <em>Layout</em> Contíguo vs. <em>Overhead</em> de <em>Scatter-Gather</em></h3>
+<p>Um único bloco do <em>PagedAttention</em> para 1 camada (ex.: $B=16$ <em>tokens</em>, $H_{\text{kv}}=8$, $d_{\text{head}}=128$, <em>FP8</em>, <em>K</em>+<em>V</em>) tem:</p>
+<div class="math-block">$$16 \times 8 \times 128 \times 2 \times 1\text{ B} = 32\text{ KiB}$$</div>
+<p>Emitir $80$ chamadas separadas de <code>cudaMemcpyAsync</code> de $32\text{ KiB}$ por bloco ao longo de $80$ camadas incorre em enorme <strong><em>overhead</em> de lançamento de <em>driver</em> CUDA + cabeçalho <em>PCIe TLP</em></strong> (~$5\text{–}10\ \mu\text{s}$ por chamada $\implies 400\text{–}800\ \mu\text{s}$ de <em>overhead</em> de CPU por bloco, alcançando $&lt;10\%$ da largura de banda <em>PCIe</em>!).</p>
+<p><em>Engines</em> de <em>offload</em> em produção (ex.: <strong>LMCache</strong>, <strong>Mooncake</strong>, <strong>vLLM CPU Offload / KVCache-Connector</strong>) eliminam transferências minúsculas por meio de duas técnicas:</p>
+<ol><li><strong><em>Batching</em> / <code>cudaMemcpyBatchAsync</code> / <em>Kernel</em> de Cópia <em>Scatter-Gather</em>:</strong> Empacota múltiplos blocos paginados não contíguos na GPU em um <strong><em>staging buffer</em> contíguo</strong> na <em>VRAM</em> via um <em>kernel</em> rápido de <em>gather</em> HBM-para-HBM na GPU ($3.35\text{ TB/s}$, leva microssegundos), e então executa <strong>uma grande <code>cudaMemcpyAsync</code> de múltiplos <em>megabytes</em></strong> pelo <em>PCIe</em>!</li><li><strong>Agrupamento de Blocos <em>Layer-Major</em>:</strong> Armazena um bloco lógico de $B$ <em>tokens</em> ao longo de todas as $L$ camadas contiguamente ao fazer <em>offloading</em> (ex.: $80 \times 32\text{ KiB} = 2.56\text{ MiB}$ por <em>chunk</em> de transferência), saturando <em>PCIe Gen5 x16</em> a $&gt;90\%$ de eficiência.</li></ol>
+<hr />
+<h2>3. <em>Tier 2</em> ↔ <em>Tier 3</em> e <em>Tier 1</em> ↔ <em>Tier 3</em>: Mecânica de Armazenamento <em>NVMe SSD</em></h2>
+<p>Quando a <em>Pinned Host RAM</em> enche — ou ao persistir <em>KV caches</em> de sessões/<em>corpora</em> de longa duração por múltiplos dias entre reinicializações do servidor — blocos <em>KV</em> transbordam para <em><strong>NVMe SSDs</strong></em>. Chamadas POSIX tradicionais com <em>buffer</em> <code>read()</code> / <code>write()</code> são catastroficamente lentas para <em>KV caches</em> de LLMs porque passam pelo <strong><em>Page Cache</em> do SO</strong> (consumindo o dobro de RAM, disparando travas de <em>kernel</em> e causando paradas de <code>memcpy</code> na CPU). Em vez disso, <em>engines</em> de inferência usam três caminhos de E/S sem <em>page-cache</em>:</p>
+<h3>3.1 POSIX <code>O_DIRECT</code> + <em>Buffers</em> Alinhados</h3>
+<ul><li>Abrir o dispositivo de bloco ou arquivo <em>NVMe</em> com <code>O_DIRECT</code> contorna completamente o <em>OS Page Cache</em> do Linux, permitindo <em>DMA</em> diretamente entre o controlador <em>NVMe</em> e a memória em espaço de usuário.</li><li><strong>Restrição de Alinhamento:</strong> Ponteiro do <em>buffer</em>, deslocamento no arquivo e comprimento da transferência precisam estar alinhados ao tamanho físico de bloco do SSD (tipicamente $512\text{ B}$ ou $4\text{ KiB}$). Como blocos <em>KV</em> são potências de 2 ($32\text{ KiB}$–$4\text{ MiB}$), o alinhamento é naturalmente satisfeito.</li></ul>
+<h3>3.2 Linux <code>io_uring</code> (E/S Assíncrona em <em>Ring-Buffer</em> Livre de <em>Syscalls</em>)</h3>
+<p><code>pread</code>/<code>pwrite</code> padrão exigem 1 <em>syscall</em> bloqueante por <em>chunk</em>. O <strong><code>io_uring</code></strong> estabelece dois <em>ring buffers</em> sem travas compartilhados entre o espaço de usuário e o <em>kernel</em> Linux:</p>
+<ul><li><strong><em>Submission Queue</em> (<em>SQ</em>):</strong> O <em>worker</em> de <em>offload</em> de <em>KV</em> empurra centenas de <em>SQEs</em> <code>IORING_OP_READ</code> / <code>IORING_OP_WRITE</code> (<code>O_DIRECT</code> + <em>buffers</em> fixos pré-travados com <code>IORING_REGISTER_BUFFERS</code>!) com uma única <em>syscall</em> <code>io_uring_enter()</code> — ou zero <em>syscalls</em> quando <code>IORING_SETUP_SQPOLL</code> está habilitado.</li><li><strong><em>Completion Queue</em> (<em>CQ</em>):</strong> O <em>worker</em> consulta operações <em>DMA</em> <em>NVMe</em> concluídas de forma assíncrona.</li><li><strong>Por que importa:</strong> Um único núcleo de CPU conduzindo <code>io_uring</code> consegue saturar $4$–$8\times$ unidades <em>NVMe Gen5</em> ($&gt;50\text{ GB/s}$) com $&lt;15\%$ de utilização de CPU, mantendo os despejos <em>Tier 2</em> ↔ <em>Tier 3</em> completamente desacoplados do escalonador de inferência Python/C++.</li></ul>
+<h3>3.3 NVIDIA <em>GPUDirect Storage</em> (<em>GDS</em> / <code>cuFile</code>) — <em>NVMe</em> ↔ <em>VRAM</em> Direto</h3>
+<p>Normalmente, mover um bloco <em>KV</em> do SSD <em>NVMe</em> para a <em>VRAM</em> da GPU exige <strong>duas travessias pelo <em>PCIe</em></strong> através de um <em>bounce buffer</em> na CPU:</p>
+<div class="math-block">$$\text{NVMe} \xrightarrow{\text{DMA PCIe}} \text{Bounce Buffer na Host RAM} \xrightarrow{\text{DMA PCIe}} \text{VRAM da GPU}$$</div>
+<p>O <strong><em>GPUDirect Storage</em> (<em>GDS</em>)</strong> via <code>libcufile</code> (<code>cuFileRead</code> / <code>cuFileWrite</code> / <code>cuFileReadAsync</code>) configura o motor <em>DMA</em> do controlador <em>NVMe</em> para mirar <strong>diretamente em endereços de memória <em>BAR1 P2P</em> da GPU</strong>, eliminando a <em>Host DRAM</em> e o envolvimento da CPU:</p>
+<div class="math-block">$$\text{NVMe} \xrightarrow{\text{DMA PCIe P2P Direto (ou PCIe Switch)}} \text{VRAM da GPU}$$</div>
+<ul><li><strong>Quando o <em>GDS</em> brilha:</strong> Em sistemas DGX/HGX com <em>switches PCIe</em> ligando unidades <em>NVMe</em> diretamente às GPUs no mesmo <em>root complex</em>, o <em>GDS</em> reduz pela metade a pressão de largura de banda na memória do <em>host</em> e corta a latência de recarregamento em $30\text{–}50\%$.</li><li><strong>Quando <code>io_uring</code> Estagiado no <em>Host</em> + <em>Pinned RAM</em> vence:</strong> Se o bloco <em>KV</em> também for compartilhado entre múltiplas requisições na RAM do <em>Tier 2</em>, ou se a topologia da placa-mãe não tiver caminhos diretos por <em>switch PCIe P2P</em> (forçando o tráfego através do <em>CPU root complex</em> de qualquer jeito, onde <em>P2P</em> pode sofrer penalidades de <em>ACS</em>/<em>IOMMU</em>), estagiar através de um <em>cache</em> em <em>pinned RAM</em> de <em>Tier 2</em> via <code>io_uring</code> + <code>cudaMemcpyAsync</code> frequentemente empata ou vence o <em>GDS</em>, dando ainda uma camada gratuita de acertos no <em>Tier 2</em>!</li></ul>
+<hr />
+<h2>4. Estratégias de <em>Prefetching</em> e Sobreposição: Escondendo a Taxa do <em>PCIe</em></h2>
+<p>Para evitar que o usuário espere pela latência de recarregamento <em>PCIe</em>/<em>NVMe</em> durante a geração interativa, os <em>engines</em> empregam <strong>dois níveis de <em>prefetching</em> preditivo</strong>:</p>
+<ol><li><strong><em>Prefetch</em> de Turno em Nível de Requisição (<em>Lookahead</em> na Fila / Despertar de Sessão):</strong> Quando uma requisição HTTP chega (ou entra no <em>API gateway</em> / fila de espera do escalonador) com <code>session_id</code> ou <em>hashes</em> de prefixo correspondentes residindo na RAM do <em>Tier 2</em> / <em>NVMe</em> do <em>Tier 3</em>, o escalonador <strong>enfileira imediatamente o <em>prefetch</em> <em>H2D</em></strong> em <code>h2d_stream</code> enquanto a requisição ainda está na <em>tokenization</em> / fila de espera atrás do <em>batch</em> atual! Quando a requisição entra no <em>batch</em> ativo $20$–$100\text{ ms}$ depois, seu prefixo <em>KV</em> já está residente na <em>VRAM</em>.</li><li><strong><em>Prefetch</em> em <em>Pipeline</em> Camada por Camada (<em>Streaming</em> Intra-Passo):</strong> Para contextos ultralongos ($128\text{K}$+) que não cabem inteiramente na <em>VRAM</em> de forma simultânea, a computação para a Camada $l$ leva $t_{\text{layer}}$ enquanto a cópia <em>H2D</em> carrega os blocos <em>KV</em> da Camada $l+1$ em um <strong><em>slot</em> de <em>staging</em> na <em>VRAM</em> com <em>double-buffering</em> (<em>ping-pong</em>)</strong>:<ul><li>Enquanto <code>compute_stream</code> executa a Atenção na Camada $l$ (<em>Buffer</em> A), <code>h2d_stream</code> transfere o <em>KV</em> da Camada $l+1$ para o <em>Buffer</em> B.</li><li><code>compute_stream</code> aguarda <code>ev_layer_l_plus_1</code>, troca os <em>buffers</em> e prossegue sem travar!</li></ul></li></ol>
+<hr />
+<h2>5. Diagramas de Arquitetura e Execução</h2>
+<h3>5.1 Arquitetura de <em>Offloading</em> em 3 Camadas</h3>
+<div class="mermaid">
+flowchart LR
+    subgraph GPU["Tier 1: GPU HBM3 (3.35 - 8 TB/s, 80 - 192 GB)"]
+        ActiveKV["Pool KV Paginado Ativo (VRAM)"]
+        StagingGPU["Buffer Contíguo Gather/Scatter"]
+        CE["Copy Engines (DMA H2D / D2H)"]
+        SM["SM Compute Engine (compute_stream)"]
+        ActiveKV &lt;--&gt;|"HBM BW"| StagingGPU
+        StagingGPU &lt;--&gt; CE
+        ActiveKV &lt;--&gt; SM
+    end
+
+    subgraph Host["Tier 2: Pinned Host DDR5 RAM (PCIe Gen4/5: 25 - 58 GB/s)"]
+        PinnedPool["Pool KV Page-Locked no Host (cudaHostAlloc, NUMA-local)"]
+        RingBuf["Buffers Fixos de E/S io_uring"]
+        PinnedPool &lt;--&gt; RingBuf
+    end
+
+    subgraph Storage["Tier 3: Array Enterprise NVMe SSD (7 - 50 GB/s)"]
+        NVMe["Namespace NVMe (O_DIRECT / cuFile)"]
+    end
+
+    CE &lt;--&gt;|"cudaMemcpyAsync (d2h_stream / h2d_stream + cudaEvent)"| PinnedPool
+    RingBuf &lt;--&gt;|"Linux io_uring + O_DIRECT (Zero Page Cache)"| NVMe
+    GPU &lt;--&gt;|"GPUDirect Storage (cuFileReadAsync DMA P2P)"| NVMe
+</div>
+<h3>5.2 Despejo e <em>Prefetch</em> Assíncronos <em>Dual-Stream</em> Sobrepondo o <em>Decode</em></h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Sched as "Escalonador do Engine"
+    participant Comp as "GPU compute_stream (Decode)"
+    participant D2H as "GPU d2h_stream (Spill)"
+    participant H2D as "GPU h2d_stream (Prefetch)"
+    participant Host as "Pinned Host RAM / NVMe"
+
+    Note over Sched,Host: Iteração t: Decode Ativo roda concorrentemente com Spill + Prefetch do Próximo Turno
+    Sched-&gt;&gt;Comp: Lança Passo de Decode t para Batch Ativo (B=64)
+    Sched-&gt;&gt;D2H: Faz spill de blocos da Sessão Ociosa X (VRAM -&gt; Host)
+    D2H-&gt;&gt;Comp: cudaStreamWaitEvent(ev_X_last_write_done)
+    D2H-&gt;&gt;Host: cudaMemcpyAsync(D2H, blocos da Sessão X)
+    D2H-&gt;&gt;D2H: cudaEventRecord(ev_spill_X_done)
+
+    Note over Sched,H2D: Novo Turno Chega para Sessão Y (residindo na Host RAM)
+    Sched-&gt;&gt;H2D: Inicia Prefetch para Sessão Y enquanto Passo t executa
+    H2D-&gt;&gt;Host: cudaMemcpyAsync(H2D, Sessão Y -&gt; slots VRAM livres)
+    H2D-&gt;&gt;H2D: cudaEventRecord(ev_prefetch_Y_done)
+
+    Comp--&gt;&gt;Sched: Passo t termina (~30ms) - ZERO travamento por Spill ou Prefetch!
+    D2H--&gt;&gt;Sched: cudaEventQuery(ev_spill_X_done) == Success -&gt; Marca blocos VRAM da Sessão X como Evictable/Livres
+
+    Note over Sched,Comp: Iteração t+1: Sessão Y Entra no Batch Ativo
+    Sched-&gt;&gt;Comp: cudaStreamWaitEvent(comp, ev_prefetch_Y_done)
+    Sched-&gt;&gt;Comp: Lança Batch Misto (B=64 Decode + Delta Prefill da Sessão Y)
+</div>
+<hr />
+<h2>Navegação</h2>
+<ul><li><a href="03-state-compression-kv-quantization.html">← Anterior: Quantização de <em>KV Cache</em></a></li><li><a href="README.html">Visão Geral do Estágio 5</a></li><li><a href="05-management-policies-eviction.html">Próximo: Políticas de Gerenciamento e <em>Eviction</em> →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

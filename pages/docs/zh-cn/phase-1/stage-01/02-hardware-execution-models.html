@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — 硬件执行模型 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-1/stage-01/02-hardware-execution-models.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-01/02-hardware-execution-models.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-01/02-hardware-execution-models.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-01/02-hardware-execution-models.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02 — 硬件执行模型</h1>
+<p><a href="01-memory-hierarchy-and-buses.html">上一篇：01 — 内存层级与总线</a> | <a href="README.html">关卡 1 目录</a> | <a href="03-linux-internals-for-io-and-memory.html">下一篇：03 — 面向 I/O 与内存的 Linux 内部机制</a></p>
+<hr />
+<p>本文档对比 CPU、GPU 以及专用 AI 加速器（<em>NPUs</em>/<em>TPUs</em>）如何花费芯片面积与电能来执行程序——从而解释为什么每类处理器分别擅长 AI 推理中的不同阶段。下文在展开分析前，先以平实的语言界定涉及的每一项硬件、指令执行及 AI 推理术语。</p>
+<h2>核心概念与术语</h2>
+<h3>1. 芯片预算、指标与存储构建模块</h3>
+<ul><li><strong>硅裸片（<em>Silicon Die</em>）、晶体管与 <em>TDP</em>：</strong> 处理器芯片蚀刻在一块方形硅片（<em><strong>die</strong></em>）上，内含数十亿个微观开关（<em><strong>transistors</strong></em>）。**<em>TDP</em>（热设计功耗，<em>Thermal Design Power</em>）**是散热系统必须散除的最大热量（单位：<strong>瓦特 <em>Watts</em></strong>），它限制了架构师可投入的功耗与芯片面积（$\text{mm}^2$）。</li><li><strong>时钟周期（<em>Clock Cycle</em>）、<em>FLOP/s</em> 与 <em>TOPS</em>：</strong> 处理器在内部时钟的每一次滴答（<em><strong>clock cycle</strong></em>）上推进执行步骤。<em><strong>FLOP/s</strong></em> 衡量每秒浮点运算次数（小数算术速率），而 <em><strong>TOPS</strong></em> 衡量每秒万亿次（Tera）整数或低精度运算次数。</li><li><strong>片上 <em>SRAM</em>、缓存（<em>L1/L2/L3</em>）、<em>Register File</em> 与 <em>Scratchpad</em>：</strong> <em><strong>SRAM</strong></em> 是直接构建在处理器 <em>die</em> 上的高速存储器。处理器以三种方式使用它：<strong>寄存器文件（<em>Register Files</em>）</strong>（极小、超快，保存当前正在参与计算的精确数值）、<strong>硬件缓存（<em>Hardware Caches</em>：<em>L1/L2/L3</em>）</strong>（主存近期使用数据的自动副本）以及<strong>暂存器（<em>Scratchpad SRAM</em>）</strong>（由软件/编译器而非硬件显式管理的片上存储器）。</li><li><strong><em>HBM3</em> / <em>HBM3e</em>（高带宽内存）与 <em>Shared Memory</em>：</strong> <em><strong>HBM</strong></em> 是垂直堆叠在 GPU <em>die</em> 旁的高速 DRAM（提供每秒数 TB 的带宽）。在每个 GPU 计算模块内部，<em><strong>Shared Memory</strong></em> 是供协作线程共享的一小块高速片上 <em>SRAM</em>。</li><li><strong><em>ALUs</em>、<em>MACs</em>、<em>Tensor Cores</em>、<em>MMA</em> 与处理单元（<em>PEs</em>）：</strong> **<em>ALUs</em>（算术逻辑单元）**是执行基础数学运算的电路。<strong><em>MAC</em>（乘加运算，<em>Multiply-Accumulate</em>）<strong>在一步内计算 $a \times b + c$。<em><strong>Tensor Cores</strong></em>（以及 <em><strong>MMA</strong></em>，矩阵乘加单元）是每周期能够完成整个矩阵块乘法的专用 GPU 电路。在专用 AI 芯片中，每个简单算术节点称为一个</strong>处理单元（<em>PE</em>, <em>Processing Element</em>）</strong>。</li><li><strong>数据格式（<em>FP32</em>、<em>FP16</em>、<em>BF16</em>、<em>INT8</em>、<em>INT32</em>）：</strong> <em>FP32</em>（4 字节）、<em>FP16</em>（2 字节）和 <em>BF16</em>（2 字节，拥有更宽的指数范围）是十进制浮点格式。<em>INT8</em>（1 字节）和 <em>INT32</em>（4 字节）是精确的整数格式；<em>INT32</em> 常用于累加部分和以避免舍入损失。</li></ul>
+<h3>2. CPU 指令执行与并行性</h3>
+<ul><li><strong>取指（<em>Instruction Fetch</em>）、译码（<em>Decode</em>）、程序计数器（<em>PC</em>）与 $\mu$ops：</strong> 每个程序都是存储在内存中的一串机器指令。<strong>程序计数器（<em>PC</em>, <em>Program Counter</em>）<strong>追踪下一条要执行的指令。CPU <strong>取指</strong>、<strong>译码</strong>其含义，并在诸如 <strong>x86-64</strong>（变长 1–15 字节指令）这样的复杂架构上，将其拆解为更简单的内部</strong>微操作（<em>micro-operations</em>, $\mu$ops）</strong>，缓存在**已译码流缓冲区（<em>DSB</em> / $\mu$op cache）**中。**ARM64（<code>AArch64</code>）**使用固定 4 字节指令，使译码更为简洁。</li><li><strong>分支预测（<em>Branch Prediction</em>：<em>TAGE</em>、<em>BTB</em>）与推测执行（<em>Speculative Execution</em>）：</strong> 程序频繁遇到 <code>if/else</code> 决策（<strong>条件分支 <em>conditional branches</em></strong>）。CPU 不会停下来干等 <code>if</code> 的结果，而是使用硬件预测器——如 <em><strong>TAGE</strong></em> 预测器和<strong>分支目标缓冲（<em>BTB</em>, <em>Branch Target Buffer</em>）</strong>——来猜测分支走向并提前<strong>推测执行（<em>speculatively execute</em>）</strong>。如果猜错（<em><strong>misprediction</strong></em>），CPU 会丢弃推测执行的结果并重新启动，浪费 15–20 个时钟周期。</li><li><strong>乱序执行（<em>Out-of-Order</em> / <em>OoO</em>）、<em>ILP</em>、<em>ROB</em> 与寄存器重命名（<em>RAT</em> / <em>PRF</em> / <em>GPRs</em>）：</strong> 为了在单线程内部挖掘<strong>指令级并行（<em>ILP</em>, <em>Instruction-Level Parallelism</em>）</strong>，现代 CPU 只要输入就绪就会**乱序执行（<em>OoO</em>）**指令，而不必卡在某一次慢速内存读取后面。**重排序缓冲区（<em>ROB</em>, <em>Reorder Buffer</em>）<strong>和</strong>保留站（<em>Reservation Stations</em>）**容纳数百条在途 $\mu$ops，并确保它们依然严格按原程序顺序完成（“退休 <em>retire</em>”），从而使错误（<strong>精确异常 <em>precise exceptions</em></strong>）表现得干干净净。**寄存器重命名（<em>Register Renaming</em>）<strong>利用</strong>寄存器别名表（<em>RAT</em>, <em>Register Alias Table</em>）<strong>将软件可见的</strong>通用寄存器（<em>GPRs</em>）<strong>映射到规模大得多的</strong>物理寄存器文件（<em>PRF</em>）**上，消除伪 **WAR（<em>Write-After-Read</em>）**和 **WAW（<em>Write-After-Write</em>）**命名冲突。<strong>加载/存储队列（<em>Load/Store Queue</em>）<strong>执行</strong>内存消歧（<em>memory disambiguation</em>）</strong>，使后续读取能够安全地超越早期无关的写入。</li><li><strong><em>MIMD</em>（多指令流多数据流，<em>Multiple Instruction, Multiple Data</em>）：</strong> 多核 CPU 运行 <em><strong>MIMD</strong></em> 模式——每个核心拥有独立的 <em>PC</em>，运行完全独立的操作系统线程与指令流。</li><li><strong><em>SIMD</em>（单指令流多数据流，<em>Single Instruction, Multiple Data</em>）：</strong> 在单个核心内部，<em><strong>SIMD</strong></em> 将多个数值（通道 <em>lanes</em>）打包进宽<strong>向量寄存器（<em>vector registers</em>）</strong>（例如 <strong>AVX2</strong> 中的 256 位 <code>YMM</code>、<strong>AVX-512</strong> 中的 512 位 <code>ZMM</code>、<strong>Intel AMX</strong> 中的二维 <code>TMM</code> <em>tiles</em>、<strong>ARM NEON</strong> 中的 128 位 <code>V</code> 寄存器，或可伸缩的 <strong>ARM SVE/SVE2</strong>，外加 <em><strong>VNNI</strong></em> AI 点积指令），并用单条指令对所有通道执行完全相同的数学运算。**谓词位掩码 / 操作掩码（<em>Predicate bitmasks</em> / <em>opmasks</em> <code>k0-k7</code>）<strong>允许 <em>SIMD</em> 为剩余的</strong>尾部元素（<em>tail elements</em>）**或 <code>if/else</code> 逻辑单独开启或关闭特定通道。</li></ul>
+<h3>3. GPU 执行与 <em>SIMT</em> 并行性</h3>
+<ul><li><strong>流式多处理器（<em>SM</em>, <em>Streaming Multiprocessor</em>）与 <em>CUDA Cores</em>：</strong> GPU 由数十个相同的计算模块构成，称为<strong>流式多处理器（<em>SMs</em>）</strong>，每个 <em>SM</em> 内部塞满了简单标量算术单元（<em><strong>CUDA Cores</strong></em>）、<em>Tensor Cores</em> 以及庞大的寄存器文件。</li><li><strong><em>SIMT</em>（单指令流多线程，<em>Single Instruction, Multiple Threads</em>）、<em>Warp</em> / <em>Wavefront</em> 与 <em>Lockstep</em>：</strong> 在 <em><strong>SIMT</strong></em> 中，程序员像为单个线程一样编写代码，而 GPU 硬件自动将 <strong>32 个线程分组为一个 <em>Warp</em></strong>（NVIDIA）或将 <strong>64 个线程分组为一个 <em>Wavefront</em></strong>（AMD），它们共享一个取指单元并以<strong>锁步（<em>lockstep</em>）<strong>方式执行（或通过带每线程 <em>PC</em> 的</strong>独立线程调度 <em>Independent Thread Scheduling</em></strong>，但仍作为整体一起调度）。</li><li><strong>活动执行掩码（<em>Active Execution Mask</em>）与线程束分化（<em>Warp Divergence</em>）：</strong> 如果同一 <em>warp</em> 内的线程走向 <code>if/else</code> 的不同分支，就会发生 <em><strong>warp divergence</strong></em>：GPU 使用 32 位 <strong>Active Execution Mask</strong> 先关闭路径 B 的线程以运行路径 A，然后翻转掩码运行路径 B，最后再<strong>重新汇聚（<em>reconverge</em>）</strong>（例如在 <strong>post-dominator</strong> 处或 <code>__syncwarp()</code>）。</li><li><strong>线程超额订阅（<em>Thread Oversubscription</em>）、计分板（<em>Scoreboarding</em>）与零周期上下文切换：</strong> GPU 不依赖巨型缓存来避免慢速 <em>HBM</em> 读取（<code>LDG.E</code>），而是在每个 <em>SM</em> 上同时驻留数十个 <em>warps</em>（<em><strong>oversubscription</strong></em>），将它们的所有寄存器都实时保存在片上。硬件 <strong>scoreboard</strong> 追踪哪些 <em>warps</em> 正在等待内存；当 Warp 0 停顿时，<em>warp</em> 调度器在 <strong>0 个时钟周期</strong>内切换至就绪的 Warp 1（应用 <em><strong>Little's Law</strong></em>，用并行 <em>warps</em> 隐藏内存延迟）。</li></ul>
+<h3>4. <em>NPUs</em>、脉动阵列（<em>Systolic Arrays</em>）与数据流架构</h3>
+<ul><li><strong>冯·诺依曼瓶颈（<em>The Von Neumann Bottleneck</em>）：</strong> 传统 CPU 和 GPU 在取指令和读写中央寄存器文件上花费的能量，比实际做数学运算还要高出 10x–30x。</li><li><strong><em>NPU</em> / <em>TPU</em> 与脉动阵列（<em>Systolic Array</em>）：</strong> <strong><em>NPUs</em>（神经网络处理器）</strong>——如 Google <em><strong>TPUs</strong></em>（及其 <em><strong>MXU</strong></em> 矩阵乘单元）、<strong>AWS Inferentia/Trainium</strong>、<strong>Apple Neural Engine</strong>、<strong>Groq TSP</strong> 和 <strong>Cerebras</strong>——将数千个 <em>PE</em> 连接成<strong>二维脉动阵列（<em>2D Systolic Array</em>）</strong>，数据在每个时钟节拍直接从邻居流向邻居，从而将取指开销摊销到整个矩阵运算上。</li><li><strong>数据流（<em>Dataflow</em>：<em>Weight-Stationary</em> vs. <em>Output-Stationary</em>）：</strong> <em><strong>Dataflow</strong></em> 描述矩阵元素如何穿过阵列。在 **权重固定（<em>Weight-Stationary</em>, <em>WS</em>）**模式中，权重驻留在 <em>PE</em> 寄存器中，激活值沿行流过，<strong>部分和（<code>psum</code>）<strong>沿列级联向下（要求输入端存在</strong>三角偏斜 / 波前 <em>triangular skew / wavefront</em></strong>）。在 **输出固定（<em>Output-Stationary</em>, <em>OS</em>）**模式中，每个 <em>PE</em> 原地累加一个输出元素，而权重和激活值从旁流过。</li><li><strong><em>VLIW</em>、<em>DMA</em>、静态形状（<em>Static Shapes</em>）、分片（<em>Sharding</em>）与尾延迟（<em>Tail Latency</em>）：</strong> 专用空间芯片使用 <strong><em>VLIW</em>（超长指令字，<em>Very Long Instruction Word</em>）<strong>编译器调度与软件管理的 <em><strong>DMA</strong></em>，以</strong>零抖动尾延迟（<em>zero-jitter tail latency</em>）</strong>（无不可预测的尖峰）确定性地搬运张量——前提是张量形状预先已知（<em><strong>static tensor shapes</strong></em>）且能适配跨芯片布局（<em><strong>multi-chip sharding</strong></em>）。</li></ul>
+<h3>5. 矩阵数学与 LLM 推理术语</h3>
+<ul><li><strong><em>GEMM</em> vs. <em>GEMV</em>：</strong> <em><strong>GEMM</strong></em> 是通用矩阵-矩阵乘法（$C = A \times B$，将 $M \times K$ 矩阵乘以 $K \times N$ 矩阵，其中 $d_{\text{model}}$ 通常是内维 $K$）。<em><strong>GEMV</strong></em> 是通用矩阵-向量乘法（$M = 1$，将单个向量乘以权重矩阵）。</li><li><strong>LLM 推理流水线（HTTP/gRPC、<em>BPE</em>、<em>FSM</em>、<em>Prefill</em>、<em>Decode</em>、<em>Continuous Batching</em>、<em>MoE</em>）：</strong> 用户请求通过 <strong>HTTP/gRPC</strong> 抵达，经由 <strong><em>BPE</em>（字节对编码，<em>Byte-Pair Encoding</em>）</strong> <em>tokenization</em> 拆分为 <em>token IDs</em>，并可能使用 **<em>FSM</em>（有限状态机，<em>Finite State Machine</em>）**语法掩码限制合法输出。<em><strong>Prefill</strong></em> 一次性处理全部 <em>prompt tokens</em>（$M = \text{prompt length}$，非常适合 <em>GEMM</em>）。**自回归 <em>Decode</em>（<em>Autoregressive Decode</em>）<strong>每步生成一个 <em>token</em> 直至出现 <strong><code>EOS_ID</code></strong>（序列结束符）并</strong>采样（<em>sample</em>）**下一个 <em>token</em>；在 <code>batch_size = 1</code>（$M = 1$）时，它会变成受显存拖累的 <em>GEMV</em>，除非通过 <em><strong>Continuous Batching</strong></em> 将多个请求打包在一起。**<em>MoE</em>（混合专家）**模型则将每个 <em>token</em> 动态路由到不同的子网络。</li></ul>
+<hr />
+<h2>1. 芯片设计的根本权衡：延迟 vs. 吞吐量</h2>
+<p>每颗处理器都受限于固定的<strong>晶体管与功耗预算</strong>（例如在 ~300–700 W <em>TDP</em> 包络内包含 ~800 亿至 2,080 亿颗晶体管）。架构师必须决定如何将这块芯片面积分配给三个相互竞争的消耗者：</p>
+<ol><li><strong>控制逻辑（<em>Control Logic</em>）：</strong> 取指/译码、分支预测器、乱序（<em>OoO</em>）调度器、重排序缓冲区以及 <em>warp</em>/线程分派器。</li><li><strong>片上 <em>SRAM</em> / 缓存：</strong> L1/L2/L3 缓存、寄存器文件与 <em>scratchpad SRAMs</em>。</li><li><strong>算术逻辑单元（<em>ALUs</em>）：</strong> 标量整数/浮点单元、<em>SIMD</em> 向量通道、<em>Tensor Cores</em> 或脉动 <em>Processing Elements</em>（<em>PEs</em>）。</li></ol>
+<p>这一核心分配抉择催生了三种截然不同的执行哲学，每一种都精准对应着 LLM <em>serving</em> 栈中的不同环节：</p>
+<ul><li><strong>CPU（延迟优化的 <em>MIMD</em> + <em>SIMD</em>）：</strong> 将 <strong>~50–70%</strong> 的 <em>die</em> 面积投入巨型 L1/L2/L3 缓存与复杂的 <em>OoO</em>/推测控制逻辑，仅留出 <strong>~15–25%</strong> 给 <em>ALUs</em>。目标：让<em>单个</em>不可预测、分支密集的线程（如 HTTP 解析、<em>BPE tokenization</em> 或 <em>continuous-batching</em> 调度）尽快完成。</li><li><strong>GPU（吞吐量优化的 <em>SIMT</em>）：</strong> 砍掉分支预测器与 <em>OoO</em> 调度器，缩小单线程缓存，并将 <strong>~75–85%</strong> 的 <em>die</em> 面积献给数千个 <em>ALUs</em>/<em>Tensor Cores</em> 与庞大的寄存器文件。目标：在<em>数万个</em>并行线程上最大化每秒聚合操作数（如 <code>X @ W</code> 投影和注意力 <em>kernels</em>）。</li><li><strong>NPU / TPU（数据流 / 脉动阵列）：</strong> 面向稠密线性代数消除逐操作的取指/译码和通用寄存器文件流量，将 <em>ALUs</em> 连成由软件管理 <em>SRAM</em> 支撑的空间网格。目标：在静态张量形状上实现最高的 <strong>FLOP/s per Watt</strong>（每瓦算力）与 <strong>FLOP/s per $\text{mm}^2$</strong>（每平方毫米算力）。</li></ul>
+<div class="mermaid">
+flowchart LR
+    subgraph CPU["CPU Die 设计哲学 (延迟优化)"]
+        direction TB
+        C_Ctrl["复杂控制 (Fetch/Decode, TAGE 分支预测, OoO ROB, RAT)"]
+        C_Cache["巨型多级缓存 (L1 64KB + L2 2MB + L3 32-384MB)"]
+        C_ALU["少量宽 SIMD 核心 (AVX-512 / NEON)"]
+        C_Ctrl --&gt; C_ALU
+        C_Cache &lt;--&gt; C_ALU
+    end
+
+    subgraph GPU["GPU SM 设计哲学 (吞吐量优化)"]
+        direction TB
+        G_Warp["简单顺序 Warp 调度器 (每 SM 4 个, 0 周期切换)"]
+        G_RF["超大寄存器文件 (256 KB/SM) + 小型 Shared SRAM/L1"]
+        G_ALU["高密度 CUDA Cores + Tensor Cores (每 Die 数千个)"]
+        G_Warp --&gt; G_ALU
+        G_RF &lt;--&gt; G_ALU
+    end
+
+    subgraph NPU["NPU / TPU 设计哲学 (空间数据流)"]
+        direction TB
+        N_DMA["软件管理 DMA + VLIW 控制"]
+        N_SRAM["大容量片上 Vector/Weight SRAM (数十 MB)"]
+        N_Sys["2D 脉动阵列 (如 128x128 = 16,384 PEs, 近邻直连)"]
+        N_DMA --&gt; N_SRAM --&gt; N_Sys
+    end
+</div>
+<hr />
+<h2>2. CPU 执行模型：<em>MIMD</em>、乱序执行与 <em>SIMD</em></h2>
+<p>多核服务器 CPU 在各核心间实现 <strong><em>MIMD</em>（多指令流多数据流）</strong>——32 至 192 个核心中的每一个都运行独立的程序计数器（<em>PC</em>）、操作系统线程和指令流——并在每个核心内部辅以 **<em>SIMD</em>（单指令流多数据流）**向量流水线。</p>
+<h3>2.1 取指、译码与微操作（$\mu$ops）</h3>
+<ol><li><strong>取指与变长译码：</strong> 在 x86-64 上，指令长度从 <strong>1 到 15 字节</strong>不等。找出指令边界本质上是串行且昂贵的；现代核心将已经译码好的微操作（$\mu$ops）缓存在<strong>已译码流缓冲区（<em>DSB</em> / $\mu$op cache）</strong>（通常容量为 1.5K–4K $\mu$ops）中，以便在热循环中绕过复杂的 x86 译码器。ARM64（<code>AArch64</code>）采用固定 32 位指令，允许以更低功耗构建更宽、更简单的并行译码器。</li><li><strong>分支预测与推测执行：</strong> 通用代码（如 JSON 解析器、<em>BPE tokenizers</em> 或请求调度器）中大约每 5–7 条指令就有 1 条是条件分支。CPU 不会让 15–20 级的流水线空等，而是查询 **<em>TAGE</em>（TAgged GEometric history length）**预测器 + <strong>分支目标缓冲（<em>BTB</em>）</strong>（准确率约 ~97–99%），并沿着预测路径推测性地取指和执行。<ul><li><strong>误预测惩罚（<em>Misprediction Penalty</em>）：</strong> 如果实际分支结果与预测不符，CPU 必须清空整条推测流水线与重排序缓冲区，白白损失 <strong>15–20 个时钟周期</strong>（~4–6 ns）的工作。</li></ul></li></ol>
+<h3>2.2 乱序执行（<em>OoO</em>）引擎</h3>
+<p>在顺序代码中，一次慢速内存读取并不意味着紧随其后的 50 条指令都依赖它。例如，若代码先计算 <code>a = x[0] + 1</code>，接着计算 <code>b = y[0] * 2</code>，<code>b</code> 对 <code>a</code> 没有任何数据依赖——如果 <code>x[0]</code> 未命中 L1 缓存并需要耗时 85 ns 从 DDR5 读取，一个朴素的顺序核心即使在 <code>y[0]</code> 已经躺在 L1 中的情况下也会干等 ~300 个周期。</p>
+<p>为了从单个顺序线程中榨取<strong>指令级并行（<em>ILP</em>）</strong>，现代 CPU 运行着一台**乱序执行（<em>OoO</em>）**引擎：</p>
+<ul><li><strong>寄存器重命名（<em>RAT</em> $\rightarrow$ 物理寄存器文件）：</strong> 软件仅有 ~16 个架构寄存器名（如 <code>rax</code>、<code>rbx</code>），因此编译器会不断把相同的名字复用于无关变量。如果指令 2 要写入 <code>rax</code>，而指令 1 仍在等待读取 <code>rax</code> 的旧值，朴素核心就必须等待。硬件通过**寄存器别名表（<em>RAT</em>）**将 16 个软件名字映射到 <strong>200–300+ 个物理寄存器</strong>上，彻底消除这些伪 **WAR（<em>Write-After-Read</em>）**和 **WAW（<em>Write-After-Write</em>）**名冲突。</li><li><strong>重排序缓冲区（<em>ROB</em>）与保留站（调度器）：</strong> 容纳 <strong>250–600+ 条在途 $\mu$ops</strong>。即使指令 <code>i</code> 因等待 L3/DDR5 加载而停顿 300 个周期，相互独立的指令 <code>i+1 ... i+200</code> 只要输入就绪就会乱序执行。<em>ROB</em> 保存它们的计算结果，并严格按原程序顺序将它们<strong>退休（<em>retire</em>）</strong>，使异常（如段错误或除零错误）总能精准定位到引发它的那一行。</li><li><strong>内存消歧（<em>Load/Store Queue</em>）：</strong> 追踪在途的推测性加载与存储，使得后续读操作能够安全地越过指向不同内存地址的早期写操作提前执行。</li></ul>
+<h3>2.3 <em>SIMD</em> 向量通道（<em>AVX-512</em> / <em>AMX</em> / <em>NEON</em>）</h3>
+<p>在单个核心内部，<em><strong>SIMD</strong></em> 用单条指令同时处理打包在宽向量寄存器中的多个连续数据元素——这正是向量化 NumPy 和 PyTorch CPU 运算（在连续数组上执行 <code>c = a + b</code>，而非 Python <code>for</code> 循环）背后的硬件引擎：</p>
+<table><thead><tr><th>架构</th><th>向量宽度</th><th>FP32 通道数</th><th>BF16 / FP16 通道数</th><th>INT8 通道数</th><th>关键推理指令</th></tr></thead><tbody><tr><td><strong>x86 AVX2</strong></td><td>256-bit（16 个 <code>YMM</code>）</td><td>8</td><td>16（转换）</td><td>32</td><td><code>VFMADD231PS</code></td></tr><tr><td><strong>x86 AVX-512</strong></td><td>512-bit（32 个 <code>ZMM</code>）</td><td>16</td><td>32（<code>AVX512_BF16</code>）</td><td>64（<code>VNNI</code>）</td><td><code>VDPBF16PS</code>、<code>VPDPBUSD</code>、操作掩码 <code>k0-k7</code></td></tr><tr><td><strong>Intel AMX</strong></td><td>二维 <em>Tiles</em>（8 个 1KB <code>TMM</code>）</td><td>—</td><td>16x32 $\times$ 32x16 MACs</td><td>16x64 $\times$ 64x16 MACs</td><td><code>TDPBF16PS</code>、<code>TDPBSSD</code>（每核每周期 2048 次 INT8 运算）</td></tr><tr><td><strong>ARM NEON</strong></td><td>128-bit（32 个 <code>V</code> 寄存器）</td><td>4</td><td>8（<code>FP16</code>/<code>BF16</code>）</td><td>16（<code>SDOT</code>）</td><td><code>VFMLA</code>、<code>BFMMLA</code>、<code>SDOT</code></td></tr><tr><td><strong>ARM SVE / SVE2</strong></td><td>128–2048-bit（可伸缩）</td><td>4–64</td><td>8–128</td><td>16–256</td><td>向量长度无关的谓词循环</td></tr></tbody></table>
+<p><strong>向量通道掩码（<em>Vector Lane Masking</em>）：</strong> AVX-512（<code>k0–k7</code>）和 ARM SVE 使用谓词位掩码在不产生分支的情况下，对循环中的尾部元素或 <code>if/else</code> 条件性地开启/禁用单个通道。然而，<em>SIMD</em> 仍然只有 <strong>1 个指令指针</strong>——程序员或编译器必须显式向量化循环、对齐/收集通道并处理尾部清理。</p>
+<hr />
+<h2>3. GPU 执行模型：<em>SIMT</em> 与大规模线程超额订阅</h2>
+<p>GPU 由数十乃至数百个**流式多处理器（<em>SMs</em>）**构成（例如 NVIDIA H100 上有 132 个 <em>SM</em>）。每个 <em>SM</em> 摒弃了 <em>OoO</em> 执行、分支预测和深层缓存，转而采用 **<em>SIMT</em>（单指令流多线程）**架构。</p>
+<h3>3.1 <em>SIMT</em> vs. <em>SIMD</em>：<em>Warp</em> 锁步与分化掩码</h3>
+<p>在 CPU <em>SIMD</em> 中，<em>程序员</em>或编译器必须在 1 个线程内显式将 16 个浮点数打包进一个 <code>__m512</code> 寄存器。而在 GPU <em><strong>SIMT</strong></em> 中，<em>程序员</em>只需为 <strong>1 个逻辑线程</strong>编写看似标量的代码（例如在 CUDA <em>kernel</em> 中计算单个输出元素 <code>idx = threadIdx.x + blockIdx.x * blockDim.x</code>），硬件会自动将 <strong>32 个连续线程分组为一个 <em>Warp</em></strong>（NVIDIA）或将 <strong>64 个线程分组为一个 <em>Wavefront</em></strong>（AMD RDNA/CDNA）：</p>
+<ul><li><strong>独立状态，共享取指：</strong> <em>warp</em> 内的每个线程拥有自己私有的 32 位寄存器与谓词状态，而全部 32 个线程共享同一个取指/译码单元，并以**锁步（<em>lockstep</em>）**方式执行同一条指令（或在 Volta+ 架构上通过 <em>Independent Thread Scheduling</em> 为每个线程维护各自的 <em>PC</em> 与调用栈，但仍以 <em>warp</em> 为粒度进行调度）。</li><li><strong>活动执行掩码（32 位）：</strong> 每个 <em>warp</em> 维护一个 32 位的 <em>active mask</em>。假设某个 <em>kernel</em> 运行如下代码：</li></ul>
+<pre><code class="language-cuda">  if (token_id == EOS_ID) {
+      finish_sequence(); // 路径 A
+  } else {
+      sample_next();     // 路径 B
+  }</code></pre>
+<p>如果 4 个线程命中了 <code>EOS_ID</code> 而另外 28 个线程没有（<strong>线程束分化 <em>warp divergence</em></strong>）：</p>
+<ol><li><em>warp</em> 调度器将路径 A 上那 4 个线程的 <code>ActiveMask = 0b...</code> 设为激活；其余 28 个通道处于**被掩码屏蔽（空闲）**状态，白白消耗执行槽位。</li><li>接着，调度器将掩码翻转至路径 B 的 28 个线程；最先的 4 个通道闲置。</li><li>执行在分支之后<strong>重新汇聚（<em>reconverge</em>）</strong>（在 <em>post-dominator</em> 处或 <code>__syncwarp()</code>）。</li></ol>
+<ul><li><strong>代价：</strong> 整个 <em>warp</em> 的执行时间变为 $T_{\text{Path A}} + T_{\text{Path B}}$，对于 $k$ 路分化分支，有效 <em>SIMD</em> 效率直接跌至 $1/k$！</li></ul>
+<h3>3.2 延迟隐藏：大规模超额订阅 vs. 缓存</h3>
+<p>在 GPU 上，一次全局 HBM3/HBM3e 内存读取大约需要 <strong>~350–500 个时钟周期</strong>。既然每个 <em>SM</em> 只有区区 ~128–256 KB 的 L1/<em>Shared Memory</em>，GPU 为何不会陷入灾难性的停顿？</p>
+<p>答案在于<strong>跨超额订阅 <em>warps</em> 的零周期硬件上下文切换</strong>：</p>
+<ul><li><strong>庞大的片上寄存器文件：</strong> NVIDIA H100 的单个 <em>SM</em> 拥有 <strong>256 KB（65,536 $\times$ 32 位寄存器）</strong>，且每个 <em>SM</em> 最多可同时驻留 <strong>64 个 <em>warps</em>（2,048 个线程）</strong>。所有 64 个 <em>warps</em> 的完整架构上下文同时<strong>实时保存在硬件寄存器中</strong>——既没有栈溢出（<em>stack spilling</em>），也没有操作系统上下文切换惩罚。</li><li><strong>计分板与零周期 <em>Warp</em> 切换：</strong> 每个 <em>SM</em> 配有 4 个 <em>warp</em> 调度器。在每一个时钟周期，每个调度器都会检查分配给它的 <em>warp</em> 池（最多 16 个 <em>warps</em>）：<ul><li>如果 Warp 0 发出了一条 <em>HBM</em> 加载指令（<code>LDG.E</code>）并停顿等待 ~400 个周期的数据返回，其计分板（<em>scoreboard</em>）会将 Warp 0 标记为<em>未就绪</em>。</li><li>在<strong>紧接着的下一个时钟周期（0 周期开销）</strong>，调度器就会从已就绪的 Warp 1 发射一条指令，接着是 Warp 2、Warp 3，依此类推。</li></ul></li><li><strong>将 <em>Little's Law</em> 应用于 <em>Warps</em>：</strong> 为了在 4 个 <em>warp</em> 调度器上用 4 周期的 <em>ALU</em> 指令完全掩盖 400 周期的 <em>HBM</em> 延迟，<em>SM</em> 必须在途保持足够多相互独立的 <em>warps</em>（以及指令级并行度），使得当调度器轮转一圈回到 Warp 0 时，它那耗时 400 周期的内存加载恰好已经返回。</li><li><strong>缓存 vs. 超额订阅对比：</strong><ul><li><strong>CPU 策略：</strong> 使用 100+ MB 的 L3 缓存尽量阻止未命中发生；一旦未命中，动用昂贵的 <em>OoO ROB</em> 在<em>单个</em>线程内部向前窥视 ~200 条指令。</li><li><strong>GPU 策略：</strong> 坦然接受 400 周期的未命中，舍弃 <em>OoO ROB</em>，并通过交错调度<strong>数十个独立 <em>warps</em></strong> 让 <em>ALUs</em> 在后台等待期间保持 100% 满负荷运转。</li></ul></li></ul>
+<hr />
+<h2>4. NPU / TPU 执行模型：脉动阵列与专用数据流</h2>
+<p>即便在 GPU 上，每条标量或向量指令仍然要支付<strong>取指 + 译码 + 读寄存器文件 + 写寄存器文件</strong>的能量税（“冯·诺依曼瓶颈”）。每当 <em>CUDA core</em> 计算一次 <code>c = a * b + c</code> 时，它都必须从庞大的中央 <em>SRAM</em> 寄存器文件读取 <code>a</code>、<code>b</code> 和 <code>c</code>，再把新的 <code>c</code> 写回去——通过寄存器文件导线搬运操作数消耗的能量大约是 FP16 <em>MAC</em> 运算本身的 <strong>~10x–30x</strong>！</p>
+<p><strong>神经网络处理器（<em>NPUs</em>）</strong>——如 Google TPUs（<em>MXU</em>）、AWS Inferentia/Trainium、Apple Neural Engine 或 Groq TSP 等空间加速器——利用**二维脉动阵列（<em>2D Systolic Arrays</em>）<strong>和</strong>专用数据流（<em>dedicated dataflow</em>）**直击这一能耗与面积开销：它们像传递水桶的消防队列一样，直接把操作数从一个算术单元传递给下一个算术单元，在每次乘加之间完全不碰中央寄存器文件。</p>
+<h3>4.1 脉动阵列解剖</h3>
+<p>脉动阵列（例如 Google TPU v4/v5e 的 $128 \times 128$ <em>MXU</em> = <strong>16,384 个 MACs</strong>，或 TPU v1 的 $256 \times 256$ = <strong>65,536 个 MACs</strong>）是一个由简单**处理单元（<em>PEs</em>）**构成的二维网格，每个 <em>PE</em> 严格只与最近的正交邻居（北/南、东/西）相连：</p>
+<ul><li><strong>没有逐 <em>PE</em> 指令流：</strong> 一条粗粒度的矩阵指令（在 $128 \times 128$ 分块上执行 <code>MatMul</code>）就能驱动 16,384 个 <em>PEs</em> 连续运转数百个周期——将取指/译码开销摊销 <strong>10,000 倍以上</strong>。</li><li><strong>本地导线中的数据复用：</strong> 操作数从片上 <em>SRAM</em> 缓冲区进入阵列边缘，并在每个时钟节拍<strong>有节奏地从一个 <em>PE</em> 泵送到下一个 <em>PE</em></strong>（类似心脏泵血——故名 <em>systolic</em> 脉动），中间结果全程无需返回中央寄存器文件。</li></ul>
+<h3>4.2 数据流模式：<em>Weight-Stationary</em> vs. <em>Output-Stationary</em></h3>
+<p>矩阵乘法 $C = A \times B$（$M \times K$ 乘以 $K \times N$）如何映射到 $R \times C$ 的 <em>PE</em> 阵列上，定义了所谓的<strong>数据流（<em>dataflow</em>）</strong>：</p>
+<ol><li><strong>权重固定（<em>Weight-Stationary</em>, <em>WS</em>）数据流</strong> <em>（用于 Google TPU MXU）</em>：<ul><li><strong>机制：</strong> 权重分块 $W$（$K \times N$）预先加载进各个 <em>PE</em> 的本地寄存器并<strong>保持固定（<em>stationary</em>）</strong>。激活值向量（$A$ 的行）自左向右沿行流过；部分和（<code>psum</code>）自上而下沿列流动，逐级累加 $psum_{\text{out}} = psum_{\text{in}} + a \times w$。</li><li><strong>偏斜时序（<em>Wavefront</em>）：</strong> 为了确保部分和与对应的激活元素在完全相同的时钟周期抵达每个 <em>PE</em>，第 $r$ 行的输入会被延迟 $r$ 个时钟周期（形成三角偏斜）。</li><li><strong>权衡：</strong> 在 $M$ 个激活步期间实现零权重搬运！当 $M$（<em>batch size</em> 或 <em>prefill prompt</em> 长度）足够大（$M \ge R$）以摊销权重预加载周期时极为理想。<strong>弱点：</strong> 如果 $M=1$（单请求 <em>LLM decode</em>），耗时百余周期加载的权重分块仅仅为了流过 <strong>1 行</strong>激活值——权重加载延迟将占据主导，阵列利用率瞬间崩塌！</li></ul></li><li><strong>输出固定（<em>Output-Stationary</em>, <em>OS</em>）数据流</strong> <em>（常见于端侧/移动 NPU 及特定 GEMM 引擎）</em>：<ul><li><strong>机制：</strong> 每个 <em>PE</em> 在一个专用的高精度（FP32/INT32）累加器寄存器中拥有一个输出元素 $C_{i,j}$ 并<strong>保持固定</strong>。激活元素 $A_{i,k}$ 水平流过，权重元素 $B_{k,j}$ 垂直流过网格；经过 $K$ 个周期后，计算完成的 $C_{i,j}$ 被排出。</li><li><strong>权衡：</strong> 省去了每个周期在 <em>PE</em> 之间搬运宽 32 位部分和的开销（降低了导线功耗与累加器精度流量），在 $K$（内缩减维，如 $d_{\text{model}} = 4096$ 或 $8192$）较大时能最大化复用率。</li></ul></li><li><strong>专用空间 / 编译器调度数据流</strong> <em>（如 Groq TSP、Cerebras）</em>：<ul><li>彻底取消硬件缓存、动态仲裁器与 DRAM 控制器，转而采用巨量片上 <em>SRAM</em>（数百 MB）与<strong>确定性 <em>VLIW</em>/空间路由</strong>。编译器静态知晓每个字节抵达每个 <em>ALU</em> 的精确周期，从而实现<strong>零抖动尾延迟</strong>——代价是要求严格的静态张量形状，且当权重超出片上 <em>SRAM</em> 时必须进行多芯片分片（<em>sharding</em>）。</li></ul></li></ol>
+<hr />
+<h2>5. 执行时间线对比：CPU vs. GPU vs. NPU</h2>
+<p>下图追踪了每种架构如何处理各自的典型工作负载：CPU 上不可预测的控制/内存步骤、GPU 上因 <em>HBM</em> 停顿的并行 <em>kernel</em>，以及 NPU 上偏斜的 $2 \times 2$ 权重固定脉动波。</p>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant CPU as "CPU Core (OoO + L1/L3)"
+    participant GPU_S as "GPU Warp 调度器"
+    participant GPU_W0 as "GPU Warp 0"
+    participant GPU_W1 as "GPU Warp 1"
+    participant NPU_PE as "NPU 脉动网格 (WS)"
+
+    Note over CPU: 延迟优化执行 (单线程)
+    CPU-&gt;&gt;CPU: 取指/译码 + TAGE 分支预测
+    CPU-&gt;&gt;CPU: 加载 X -&gt; L1/L3 未命中 (在 ROB 上停顿 ~85 ns)
+    CPU-&gt;&gt;CPU: 等待期间 OoO 乱序执行独立操作 i+1..i+40
+    CPU-&gt;&gt;CPU: X 抵达 -&gt; 按序退休 (retire)
+
+    Note over GPU_S,GPU_W1: 吞吐量优化执行 (0 周期超额订阅)
+    GPU_S-&gt;&gt;GPU_W0: 周期 1 - 发射 HBM LDG (停顿 ~400 周期)
+    GPU_S-&gt;&gt;GPU_W1: 周期 2 - 0 周期切换，发射 Tensor Core MMA
+    GPU_S-&gt;&gt;GPU_W1: 周期 3..N - 跨 64 个 warps 保持 ALUs 饱和
+    GPU_W0--&gt;&gt;GPU_S: 周期 401 - 计分板将 Warp 0 标记为 Ready
+
+    Note over NPU_PE: 脉动权重固定数据流 (每次 MAC 零取指)
+    NPU_PE-&gt;&gt;NPU_PE: 将权重分块 W 预加载至 PE 寄存器 (固定不动)
+    NPU_PE-&gt;&gt;NPU_PE: 周期 t - 将 A[0,0] 流式输入 PE(0,0)，计算 psum
+    NPU_PE-&gt;&gt;NPU_PE: 周期 t+1 - 向东传递 A[0,0] 至 PE(0,1)，向南传递 psum 至 PE(1,0)
+    NPU_PE-&gt;&gt;NPU_PE: 周期 t+K - 将算完的输出行 C[0,*] 排出至 SRAM
+</div>
+<hr />
+<h2>6. 对比总结与 LLM 推理工作负载映射</h2>
+<table><thead><tr><th>维度</th><th>CPU（<em>MIMD</em> + <em>SIMD</em>）</th><th>GPU（<em>SIMT</em>）</th><th>NPU / 脉动阵列</th></tr></thead><tbody><tr><td><strong>首要优化目标</strong></td><td>最小化单线程延迟</td><td>最大化并行吞吐量</td><td>在稠密静态矩阵乘上实现最高 <em>TOPS/Watt</em></td></tr><tr><td><strong>延迟隐藏机制</strong></td><td>大容量 L1/L2/L3 缓存 + <em>OoO ROB</em></td><td>大规模线程/<em>warp</em> 超额订阅（0 周期切换）</td><td>编译器调度的 <em>SRAM</em> 预取 + 空间流水线</td></tr><tr><td><strong>分支处理能力</strong></td><td>硬件 <em>TAGE</em> 预测器（误预测 ~15–20 周期）</td><td>谓词 <em>warp</em> 掩码（串行化分化路径）</td><td>弱/缺失；要求静态形状或回退至主机</td></tr><tr><td><strong>理想 LLM 推理角色</strong></td><td>HTTP/gRPC 解析、<em>BPE tokenization</em>、<em>continuous batching</em> 调度器、<em>FSM</em> 语法掩码</td><td><em><strong>Prefill GEMM</strong></em>（<em>Tensor Cores</em>）与 <em><strong>Decode GEMV</strong></em>（高 <em>HBM</em> 带宽 + <em>warp</em> 并行）</td><td>大 <em>batch</em> <em><strong>Prefill</strong></em> 与固定形状稠密 <em><strong>GEMM</strong></em>；若无权重流式传输或批处理，则在 $M=1$ <em>decode</em> 时表现挣扎</td></tr><tr><td><strong>典型失效模式</strong></td><td>在稠密 <em>Transformer</em> 矩阵乘上饥饿（受限于算力与 DDR5 带宽）</td><td>不规则 <em>MoE</em> 路由/<em>sampling</em> 中的 <em>warp divergence</em>；微小网格（$M=1$）导致 <em>SM</em> 利用率不足</td><td>当 $M \ll \text{ArrayDim}$ 时阵列利用率严重崩塌（例如在 $128 \times 128$ 阵列上仅激活 1 行 = $0.78\%$ <em>MAC</em> 利用率）</td></tr></tbody></table>
+<h3>对 LLM 推理的具体启示：为何 $128 \times 128$ 阵列痛恨 Batch=1 <em>Decode</em></h3>
+<p>在 2,048 <em>token</em> <em>prompt</em> 的 <em><strong>Prefill</strong></em> 阶段（$M = 2048$），一个 $128 \times 128$ 的权重固定脉动阵列（或 <em>Tensor Core MMA</em> 单元）连续不断地处理 $16$ 个完整的 $128$ 行分块，使全部 <strong>16,384 个 <em>PEs</em> 同时处于激活状态</strong>（算力利用率 ~90%+）。</p>
+<p>而在 <code>batch_size = 1</code>（$M = 1$）的<strong>自回归 <em>Decode</em></strong> 阶段：</p>
+<ul><li>流过每个权重分块的仅有 <strong>1 个激活向量</strong>！</li><li>在 $128 \times 128$ 权重固定阵列中，你花费 128 个周期加载权重，却只用 <strong>1 个周期</strong>流过这个 <em>token</em> 向量——除非你把 $B \ge 64\text{--}128$ 个并发 <em>decode</em> 请求批处理在一起（把 <em>GEMV</em> 变回 <em>GEMM</em>，这正是关卡 4 中 <em><strong>Continuous Batching</strong></em> 的核心动机），或者依靠高带宽 <strong><em>HBM3e</em> + GPU <em>SIMT warps</em></strong> 直接将权重大规模流式读入 <em>CUDA</em>/<em>Tensor</em> 寄存器。</li></ul>
+<hr />
+<h2>页面导航</h2>
+<ul><li><strong>上一篇：</strong> <a href="01-memory-hierarchy-and-buses.html">01 — 内存层级与总线</a></li><li><strong>上级：</strong> <a href="README.html">关卡 1 目录</a></li><li><strong>下一篇：</strong> <a href="03-linux-internals-for-io-and-memory.html">03 — 面向 I/O 与内存的 Linux 内部机制</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

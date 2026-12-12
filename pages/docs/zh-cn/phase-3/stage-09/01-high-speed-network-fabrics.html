@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — 高速网络互联 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-3/stage-09/01-high-speed-network-fabrics.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-09/01-high-speed-network-fabrics.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-09/01-high-speed-network-fabrics.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-09/01-high-speed-network-fabrics.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01 — 高速网络互联</h1>
+<blockquote><p><strong>页面导航：</strong> <a href="README.html">关卡 9 目录</a> | <strong>下一篇：</strong> <a href="02-disaggregated-prefill-decode-architecture.html">02 — 分离式 Prefill/Decode 架构</a></p></blockquote>
+<p>跨越众多图形处理器运行大型 AI 模型，需要在芯片与服务器之间以微秒级速度搬运海量数据。本文档阐明支撑多 GPU 推理保持高速与可预测性的物理互联架构、无损网络协议以及零拷贝软件机制。</p>
+<hr />
+<h2>核心概念与术语</h2>
+<p>下文按依赖顺序定义了本文使用的全部硬件组件、网络协议与软件原语：</p>
+<h3>1. LLM 推理与延迟指标</h3>
+<ul><li><strong>大语言模型（<em>LLM</em>）与推理（<em>Inference</em>）：</strong> 一种训练用于逐个片段预测文本的 AI 模型；<em>inference</em> 指运行训练好的模型以回答用户提示词。</li><li><strong><em>Token</em>：</strong> 模型处理或生成的最小文本单元（大致相当于四分之三个英文单词）。</li><li><strong><em>Transformer</em> 层、隐藏维度（$H$）与激活张量：</strong> 现代 LLM 堆叠了数十个相同的 <em>Transformer layers</em>（例如 80 层）。在每一层内，每个 <em>token</em> 由一个长度为 $H$ 的数字向量表示，而一批此类向量构成了从一步操作传递到下一步操作的 <em>activation tensor</em>。</li><li><strong><em>FP16</em>（16 位浮点）：</strong> 一种每值占 2 字节的紧凑数值格式（仅为标准 32 位浮点的一半大小），用于加速 AI 运算并削减显存/网络流量。</li><li><strong><em>Prefill</em> 与 <em>Decode</em>（自回归生成）：</strong> 推理包含两个阶段。<em>Prefill</em> 并行处理用户输入提示词的所有 <em>token</em>。<em>Decode</em> 随后一次生成一个输出 <em>token</em>，并将每个新产生的 <em>token</em> 喂回作为下一步的输入（即 <em>autoregressive</em>）。</li><li><strong><em>KV Cache</em>（键值缓存）：</strong> 为每个已处理 <em>token</em> 计算出的中间注意力向量（<em>Keys</em> 与 <em>Values</em>），保存在显存中以避免在每个 <em>Decode</em> 步重新计算。</li><li><strong><em>TTFT</em>、<em>ITL</em>、<em>SLO</em> 与 <em>P99</em>：</strong> <strong><em>TTFT</em>（<em>Time to First Token</em>）</strong> 是从发送提示词到第一个输出 <em>token</em> 抵达的延迟。<strong><em>ITL</em>（<em>Inter-Token Latency</em>）</strong> 是 <em>Decode</em> 期间相邻两个输出 <em>token</em> 之间的延迟。<strong><em>SLO</em>（服务等级目标）</strong> 是严格的延迟指标上限，通常在 <em><strong>P99</strong></em>（第 99 百分位——即 99% 的请求必须快于该目标完成）上度量。</li></ul>
+<h3>2. GPU 计算、显存与多 GPU 执行</h3>
+<ul><li><strong>GPU、<em>SM</em>、<em>Tensor Core</em> 与 <em>HBM</em>：</strong> <strong>GPU</strong>（图形处理器）跨称为 **<em>SMs</em>（流式多处理器）**的计算单元并行执行数千个操作。每个 <em>SM</em> 内部有专为高速矩阵乘法设计的电路 <em><strong>Tensor Cores</strong></em>。**<em>HBM</em>（高带宽内存）**是直接封装在 GPU 芯片旁边的超高速堆叠内存。</li><li><strong><em>Compute-Bound</em> vs. <em>Memory-Bound</em> vs. <em>Communication-Bound</em>：</strong> 当算术运算速度限制性能时负载为 <em>compute-bound</em>；当读写 <em>HBM</em> 限制性能时为 <em>memory-bound</em>；当在 GPU 或服务器之间搬运数据限制性能时为 <em>communication-bound</em>。</li><li><strong>张量并行（<em>TP</em>）与混合专家模型（<em>MoE</em>）：</strong> <em><strong>TP</strong></em> 将每层的权重矩阵切分到多张 GPU 上，使它们并行计算每一层的一部分。<em><strong>MoE</strong></em> 仅将每个 <em>token</em> 路由至分布在不同 GPU 上的少数几个专用子网络（“<em>experts</em>”）。</li><li><strong>集合通信（<code>AllReduce</code>、<code>ReduceScatter</code>、<code>AllGather</code>、<code>AllToAll</code>）：</strong> 协调的多 GPU 通信操作。<code>AllReduce</code> 对每张 GPU 的局部张量求和并将完全相同的总和发回所有 GPU（通常实现为 <code>ReduceScatter</code>——求和并切分块——紧接收集全部块的 <code>AllGather</code>）。<code>AllToAll</code> 在每一对 GPU 之间交换各自独立的数据切片。</li><li><strong>分离式 <em>Prefill</em>/<em>Decode</em>：</strong> 将 <em>Prefill</em> 与 <em>Decode</em> 阶段隔离到不同的 GPU 资源池上互不干扰，并通过网络将计算出的 <em>KV Cache</em> 从 <em>Prefill</em> 池传输至 <em>Decode</em> 池。</li></ul>
+<h3>3. 硬件总线、<em>PCIe</em> 与节点内 GPU 互联</h3>
+<ul><li><strong><em>PCIe</em>（外设组件互连标准，<em>Gen5 x16</em>）：</strong> 连接 CPU、GPU 与网卡的标准主板扩展总线。一条 <em>Gen5 x16</em> 插槽提供 16 条高速通道（单向 64 GB/s，即双向 128 GB/s）。</li><li><strong><em>CPU Root Complex</em>、<em>NUMA</em>、<em>UPI</em>/<em>xGMI</em> 与 <em>IOMMU</em>：</strong> <em><strong>Root Complex</strong></em> 是管理 <em>PCIe</em> 流量的 CPU 硬件模块。多路服务器采用 <strong><em>NUMA</em>（非统一内存访问）</strong>，其中每个 CPU 插槽拥有本地 <strong>宿主机 DRAM（<em>DDR5</em>）</strong>，并通过 <em><strong>UPI</strong></em>（Intel）或 <em><strong>xGMI</strong></em>（AMD）链路连接到其他插槽。<em><strong>IOMMU</strong></em> 将设备内存地址翻译为物理 RAM 地址。</li><li><strong><em>TLP</em>、<em>BAR</em> / <em>BAR1</em>、<em>MMIO</em> 与 <em>ACS</em>：</strong> <em>PCIe</em> 设备使用 **<em>TLPs</em>（事务层数据包）**进行通信。GPU 通过称为 **<em>BAR1</em>（基址寄存器 1）**的内存窗口向其他 <em>PCIe</em> 设备暴露其 <em>HBM</em>。**<em>MMIO</em>（内存映射 I/O）**允许软件像写普通内存地址一样写入硬件控制寄存器。**<em>ACS</em>（访问控制服务）**是一项 <em>PCIe</em> 隔离特性，它强制对等设备间的数据包上行至 <em>CPU Root Complex</em> 进行安全检查——若保持开启，会严重拖慢 GPU 到 <em>NIC</em> 的传输。</li><li><strong><em>NVLink</em>（4.0 / 5.0）与 <em>NVSwitch</em>（Gen3 / Gen4）：</strong> NVIDIA 专有的高速 GPU 间互联（远快于 <em>PCIe</em>）。<em><strong>NVSwitch</strong></em> 是服务器或机柜内部的专用交换芯片，将所有 GPU 直接互连在一起。</li><li><strong><em>GB200 NVL72</em> 与 <code>NVLink C2C</code>：</strong> 一种机柜级系统，通过 <em>NVSwitch Gen4</em> 芯片将 72 颗 Blackwell GPU 联结成一个共享内存地址空间，并使用 <code>NVLink C2C</code>（芯片间互联）连接 Grace CPU 与 Blackwell GPU。</li><li><strong><em>SHARP</em>（可扩展分层聚合与归约协议）：</strong> 嵌入在 <em>NVSwitch</em> 芯片内部的硬件逻辑，在数据包流经交换机途中完成 <code>AllReduce</code> 张量求和，直接将链路流量减半。</li></ul>
+<h3>4. 网络物理层与数据中心拓扑</h3>
+<ul><li><strong><em>NIC</em>（网卡）与 <em>Switch ASIC</em>：</strong> <em><strong>NIC</strong></em> 是将服务器接入网络的硬件适配器（如 NVIDIA ConnectX）。<em><strong>Switch ASIC</strong></em> 是网络交换机内部以线速转发数据包的定制硅芯片。</li><li><strong><em>SerDes</em>、<em>PAM4</em>、线速（<em>Line Rate</em>）、<em>FEC</em> 与有效载荷率（<em>Goodput</em>）：</strong> <em><strong>SerDes</strong></em>（串行器/解串器）将片上并行数据转换为经铜缆或光纤传输的高速串行信号。<em><strong>PAM4</strong></em> 在每个电/光脉冲中编码 2 比特。<em><strong>Line rate</strong></em> 是原始物理比特率；**<em>FEC</em>（前向纠错）**添加冗余比特以在无需重传数据包的情况下修复误码；<em><strong>goodput</strong></em> 是扣除 <em>FEC</em> 与包头后实际可用的应用数据速率。</li><li><strong><em>Leaf/Spine</em> 拓扑、<em>Rail-Optimized</em> 拓扑、对分带宽（<em>Bisection Bandwidth</em>）与超额订阅（<em>Oversubscription</em>）：</strong> 大型集群采用两层交换机：<em><strong>Leaf</strong></em> 交换机直连服务器，<em><strong>Spine</strong></em> 交换机互连 <em>Leaf</em> 交换机。在 <strong><em>rail-optimized</em> 拓扑</strong>中，每台 8-GPU 服务器的第 $i$ 块 <em>NIC</em> 插入第 $i$ 台 <em>Leaf</em> 交换机（“<em>Rail $i$</em>”），使得节点 A 上的 GPU $i$ 仅需经过单台交换机跳跃即可与节点 B 上的 GPU $i$ 通信，完全不触及 <em>Spine</em> 交换机。<strong>对分带宽</strong>是网络最坏对半切分下的总带宽；<strong>超额订阅</strong>意味着 <em>Spine</em> 上行链路总带宽小于服务器下行链路总带宽。</li></ul>
+<h3>5. 有损 vs. 无损协议（<em>TCP/IP</em>、<em>InfiniBand</em>、<em>RoCEv2</em>）</h3>
+<ul><li><strong><em>TCP/IP</em>、<em>POSIX Sockets</em>（<code>send</code>/<code>recv</code>）、系统调用（<em>Syscall</em>）、<code>sk_buff</code>、中断（<em>Interrupt</em>）与 <em>DMA</em>：</strong> <em><strong>TCP/IP</strong></em> 是操作系统的标准网络协议栈。使用 <em><strong>POSIX sockets</strong></em>（<code>send</code>/<code>recv</code>）的应用程序必须陷入操作系统内核（<em><strong>syscall</strong></em>）、将数据拷贝到内核 <code>sk_buff</code> 结构并处理 CPU <strong>中断</strong>。**<em>DMA</em>（直接内存访问）**是允许 <em>NIC</em> 直接读写内存而无需 CPU 拷贝字节的硬件能力。</li><li><strong><em>InfiniBand</em>（<em>IB</em> — <em>HDR</em>、<em>NDR</em>、<em>XDR</em>）、虚拟通道（<em>Virtual Lanes</em>, <em>VL</em>）与基于信用的流控（<code>FCP</code>、<code>FCCL</code>、<code>CT</code>）：</strong> <em><strong>InfiniBand</strong></em> 是一种无损高性能网络（<em>HDR</em> = 200 Gbps，<em>NDR</em> = 400 Gbps，<em>XDR</em> = 800 Gbps）。链路被划分为称为 **虚拟通道（<em>VLs</em>）**的独立逻辑信道。<strong>基于信用的流控</strong>防止缓冲区溢出：接收端通过链路层 **流控包（<code>FCP</code>）**通告可用的 64 字节缓冲区信用（<code>FCCL</code>），发送端追踪已发送信用（<code>CT</code>）并在溢出接收端前暂停发送。</li><li><strong><em>RoCEv2</em>（<em>RDMA over Converged Ethernet v2</em>）、<em>UDP/IP</em>、<em>CoS</em>、<em>DSCP/TC</em>、<em>Go-Back-N</em>、<em>BDP</em> 与 <em>RTT</em>：</strong> <em><strong>RoCEv2</strong></em> 将 <em>InfiniBand</em> 传输层数据包封装在标准 <em><strong>UDP/IP</strong></em> 以太网帧（UDP 端口 4791）中，使 <em>RDMA</em> 得以在以太网交换机上运行。<em><strong>CoS</strong></em>（服务类别）与 <em><strong>DSCP/TC</strong></em>（流量类别）按优先级标记数据包。标准以太网是<em>有损</em>的——若交换机缓冲区溢出则会丢包，ConnectX <em>NIC</em> 随即触发 <em><strong>Go-Back-N</strong></em> 恢复，丢弃并重传整个在途数据包窗口。**<em>RTT</em>（往返时间）**是信号到达接收端再返回的时间；**<em>BDP</em>（带宽延迟积）**即 $\text{link rate} \times \text{RTT}$（链路上“在途”的数据量）。</li><li><strong><em>PFC</em>（基于优先级的流控 — IEEE 802.1Qbb）、<code>XOFF</code>/<code>XON</code>、队头阻塞（<em>HoL Blocking</em>）与 <em>PFC</em> 死锁：</strong> <em><strong>PFC</strong></em> 通过在交换机缓冲区超过 <strong><code>XOFF</code></strong> 水位线时发送 <code>PAUSE</code> 帧（并在降至 <strong><code>XON</code></strong> 以下时恢复），按优先级队列使以太网达到无损。如果慢速接收端暂停了交换机端口，该暂停会向后级联并阻塞不相关的健康数据流（<strong>队头阻塞 / <em>HoL Blocking</em></strong>），甚至形成环状僵死（<strong><em>PFC</em> 死锁</strong>）。</li><li><strong><em>ECN</em>、<em>WRED</em>、<em>DCQCN</em>、<em>CNP</em> 与大象流 vs. 老鼠流（<em>Elephant vs. Mice Flows</em>）：</strong> **<em>ECN</em>（显式拥塞通知）<em><em>允许交换机在队列深度增长至 <code>K_min</code> 与 <code>K_max</code> 之间时（使用 <em><strong>WRED</strong></em>，加权随机早期检测）在缓冲区溢出</em>前</em>标记 IP 包头（<code>CE = 11</code>）。<em><strong>DCQCN</strong></em> 利用这些标记：接收端 <em>NIC</em> 向发送端 <em>NIC</em> 发回一个 <strong><em>CNP</em>（拥塞通知包）</strong>，促使发送端在 <em>PFC</em> 触发前主动放慢硬件发送速率。**大象流（<em>Elephant flows</em>）<strong>是巨型批量传输（如 <em>KV caches</em>），而</strong>老鼠流（<em>mice flows</em>）**是微小的延迟敏感消息。</li></ul>
+<h3>6. <em>RDMA Verbs</em>、内核旁路与 <em>GPUDirect RDMA</em></h3>
+<ul><li><strong><em>RDMA</em>（远程直接内存访问）与内核旁路（<em>Kernel-Bypass</em>）：</strong> 允许一台服务器的 <em>NIC</em> 直接读写另一台服务器的内存，每次传输均绕过操作系统内核（<em><strong>kernel-bypass</strong></em>）与远端 CPU 的机制。</li><li><strong><code>libibverbs</code>、<em>PD</em>、<code>ibv_reg_mr</code>、<code>ibv_reg_dmabuf_mr</code>、<code>mlock</code>/<code>pin_user_pages</code>、<em>MTT</em>、<code>lkey</code> 与 <code>rkey</code>：</strong> <code>libibverbs</code> 是 Linux 的标准 <em>RDMA</em> C 库。**保护域（<em>PD</em>）**隔离进程的 <em>RDMA</em> 资源。<strong>内存注册</strong>（<code>ibv_reg_mr</code> 或 <code>ibv_reg_dmabuf_mr</code>）将虚拟内存页锁定在物理 RAM 中（<code>mlock</code> / <code>pin_user_pages</code>）使操作系统无法移动它们，将虚实地址映射写入 <em>NIC</em> 的 <strong><em>MTT</em>（内存翻译表）</strong>，并返回 <strong><code>lkey</code></strong>（授权本地 <em>NIC DMA</em>）与 <strong><code>rkey</code></strong>（与远端对等体共享以授权远程 <em>RDMA</em> 访问）。</li><li><strong><em>QP</em>（<em>SQ</em>, <em>RQ</em>）、<em>CQ</em>、<em>WQE</em>、<em>CQE</em>、<code>ibv_post_send</code>、<code>ibv_post_recv</code>、<code>ibv_poll_cq</code>、<em>Doorbell</em> 与 <em>UAR</em>：</strong> **队列对（<em>Queue Pair</em>, <em>QP</em>）<strong>将</strong>发送队列（<em>SQ</em>）<strong>与</strong>接收队列（<em>RQ</em>）<strong>环形缓冲区配对，而</strong>完成队列（<em>CQ</em>）**记录已结束的操作。软件将描述传输的 **<em>WQE</em>（工作队列元素）**写入 <em>SQ</em>（<code>ibv_post_send</code>），并通过向 <em>NIC</em> 的 **<em>UAR</em>（用户访问区）**执行 <em>MMIO</em> 写入来敲响 <em><strong>Doorbell</strong></em>。<em>NIC</em> 执行 <em>DMA</em> 传输并在 <em>CQ</em> 中写入一个 <strong><em>CQE</em>（完成队列元素）</strong>，应用程序通过 <code>ibv_poll_cq</code> 检查它。</li><li><strong>单边 vs. 双边 <em>Verbs</em>（<code>IBV_WR_SEND</code>、<code>RDMA_WRITE</code>、<code>RDMA_WRITE_WITH_IMM</code>、<code>RDMA_READ</code>）与 <em>IBGDA</em>：</strong> 双边 <code>IBV_WR_SEND</code> 消耗目标端预先投递的接收缓冲区（<code>ibv_post_recv</code>）。单边 <code>RDMA_WRITE</code> 与 <code>RDMA_READ</code> 利用 <code>rkey</code> 直接读写远端地址，<strong>零远端 CPU 参与</strong>；<code>RDMA_WRITE_WITH_IMM</code> 额外向目标 <em>CQ</em> 投递一个 32 位立即数。**<em>IBGDA</em>（<em>InfiniBand GPUDirect Async</em>）**允许 GPU 线程直接构建 <em>WQEs</em> 并敲响 <em>NIC</em> 门铃，完全无需宿主机 CPU。</li><li><strong><em>GPUDirect RDMA</em>（<em>GDR</em>）、宿主机中转弹跳（<em>Host-Staged Bouncing</em>）、<code>cudaMalloc</code>、<code>cudaMemcpy</code>、<code>nvidia-peermem</code> 与 <code>dma-buf</code>：</strong> 没有 <em>GDR</em> 时，通过网络传输 GPU 显存需要 <strong>宿主机中转弹跳</strong>（先 <code>cudaMemcpy</code> 从 GPU <em>HBM</em> 拷贝到宿主机 DRAM，再由 <em>NIC DMA</em> 发出，接收端再反向拷贝一次）。<em><strong>GDR</strong></em> 利用 <code>nvidia-peermem</code> 或 Linux <code>dma-buf</code> 将 GPU 的 <em>PCIe BAR1</em> 地址暴露给 <em>NIC</em>，使 <em>NIC</em> 直接往返 GPU <em>HBM</em> 执行 <em>DMA</em>。</li></ul>
+<hr />
+<h2>1. 互联物理特性与 LLM 敏感度</h2>
+<p>在单 GPU PyTorch 推理中，执行速度受限于 GPU 乘矩阵的速度（<em>Prefill</em> 期间为 <em>compute-bound</em>）或将模型权重从 <em>HBM</em> 流式送入 <em>Tensor Cores</em> 的速度（<em>Decode</em> 期间为 <em>memory-bound</em>）。分布式 LLM 推理彻底改变了这一瓶颈：它将 GPU 执行转化为一个<strong><em>communication-bound</em> 的系统问题</strong>。</p>
+<p>考察在 8 张 GPU 上使用张量并行（<code>TP=8</code>）的 PyTorch 模型。每个 <em>Transformer</em> 层将注意力与 <em>MLP</em> 权重矩阵切分到 8 张 GPU 上，每张 GPU 算出形状为 <code>[B, H]</code> 的局部输出张量。在任何 GPU 能够执行下一个 <em>LayerNorm</em> 或残差连接之前，全部 8 张 GPU 必须通过 <code>AllReduce</code> 集合通信将它们的局部 <code>[B, H]</code> 张量求和——这是一个硬同步屏障。每 <em>Transformer</em> 层包含 2 次 <code>AllReduce</code> 屏障，一个 80 层的模型每生成一个 <em>token</em> 就要执行 <strong>160 次同步屏障</strong>。同理，混合专家（<em>MoE</em>）模型每层执行两次 <code>AllToAll</code> 集合通信以将 <em>token</em> 路由至远端 GPU 上的 <em>experts</em>，而分离式 <em>Prefill</em>/<em>Decode</em> 集群必须在数毫秒内跨服务器传输 10+ GB 的 <em>KV Cache</em>。在这三种场景下，决定首字延迟（<em>TTFT</em>）与 <em>token</em> 间延迟（<em>ITL</em>）的都是网络互联，而非 <em>Tensor Core</em>。</p>
+<p>每一次跨越网络结构的传输都会产生三个可加的延迟分量：</p>
+<div class="math-block">$$T_{\text{transfer}}(B) = T_{\text{sw\_ctrl}} + T_{\text{wire}} + T_{\text{serialization}} = T_{\text{sw\_ctrl}} + \sum_{\text{hops}} t_{\text{hop}} + \frac{B}{\text{BW}_{\text{effective}}}$$</div>
+<p>其中：</p>
+<ul><li>$T_{\text{sw\_ctrl}}$：软件栈、内核驱动与门铃提交开销——类似于启动许多微小 CUDA <em>kernels</em> 时 Python 到 C++ 的分发开销，只不过这里是把缓冲区交给网络硬件的时间（Linux <em>TCP/IP sockets</em> 约 10–40 µs；用户态 <em>RDMA verbs</em> 约 0.8–2.0 µs；GPU 发起的读写或 <em>IBGDA</em> 约 0.1–0.5 µs）。</li><li>$t_{\text{hop}}$：物理传播延迟（光或电脉冲穿过光纤/铜缆约 5 ns/米）加上交换机 <em>ASIC</em> 直通转发延迟（每跳 <em>InfiniBand</em> 交换机约 100–250 ns；每跳以太网交换机用于检查包头并转发约 300–600 ns）。</li><li>$\text{BW}_{\text{effective}}$：串行化带宽——物理线速乘以协议效率（扣除 <em>FEC</em> 纠错比特、包帧头与 <em>PCIe</em> 开销之后）。将 $B$ 字节推上导线需要 $B / \text{BW}_{\text{effective}}$ 秒。</li></ul>
+<h3>为何标准 <em>TCP/IP</em> 在分布式推理中会失效</h3>
+<p>考虑在隐藏维度 $H = 8192$、<em>FP16</em>（$2\text{ bytes}$）、<em>batch size</em> $B = 32$ 下运行 80 层模型的自回归 <em>Decode</em> 步。每次 <code>AllReduce</code> 交换形状为 <code>[32, 8192]</code>、大小为 $32 \times 8192 \times 2 = 524,288\text{ bytes} = 512\text{ KB}$ 的激活张量。使用环状 <code>ReduceScatter</code> + <code>AllGather</code> 算法，每张 GPU 每次屏障实际上发送并接收约 $2 \times 512\text{ KB}$。跨越每 <em>token</em> 160 次 <code>AllReduce</code> 屏障：</p>
+<ul><li>通过 <em><strong>NVLink 4.0</strong></em>（单向 450 GB/s，&lt;1 µs 延迟）：$160 \times (\sim 1.5\,\mu\text{s} + \frac{2 \times 512\text{ KB}}{450\text{ GB/s}}) \approx 0.6\text{ ms}$ 每生成 <em>token</em> 总通信耗时。</li><li>通过 <em><strong>TCP/IP 100GbE</strong></em>（约 12 GB/s，约 25 µs 内核 <em>socket</em> 延迟，CPU 拷贝抖动）：$160 \times (\sim 25\,\mu\text{s} + 85\,\mu\text{s}) \approx 17.6\text{ ms}$——一旦算上 <em>P99 TCP</em> 拥塞/重传抖动，甚至还没计入任何 GPU 矩阵运算，单靠通信就已经击穿了整条 30 ms 的 <em>ITL SLO</em>。</li></ul>
+<hr />
+<h2>2. 节点内互联：<em>NVLink</em> 与 <em>NVSwitch</em></h2>
+<p>在单台 GPU 服务器（或机柜级一致性域）内部，NVIDIA <em>NVLink</em> 与 <em>NVSwitch</em> 取代 <em>PCIe</em> 承担 GPU 间通信。标准 <em>PCIe</em> 是旨在将 CPU 连接到 SSD、网卡与 GPU 的通用主板总线；其 64 GB/s 的单向带宽（<em>Gen5 x16</em>）对于每 <em>token</em> 160 次 <code>AllReduce</code> 屏障而言过于狭窄，且经由 <em>PCIe</em> 树路由 GPU 间流量会引入争用。<em>NVLink</em> 为每张 GPU 提供专用的高速点对点串行链路，彻底绕过 CPU 与 <em>PCIe</em> 总线。</p>
+<h3>链路级架构与代际演进</h3>
+<table><thead><tr><th>互联代际</th><th>GPU 架构</th><th>每 GPU 链路数</th><th>单链路带宽（双向）</th><th>每 GPU 总单向带宽</th><th>每 GPU 总双向带宽</th><th>交换芯片与域规模</th></tr></thead><tbody><tr><td><em><strong>PCIe Gen5 x16</strong></em> <em>（基线）</em></td><td>H100 / B200 宿主机链路</td><td>1 插槽（16 通道）</td><td>128 GB/s（单向各 64 GB/s）</td><td>64 GB/s</td><td>128 GB/s</td><td><em>PCIe</em> 交换机 / <em>CPU Root Complex</em></td></tr><tr><td><em><strong>NVLink 4.0</strong></em></td><td>Hopper（H100 / H200）</td><td>18 条链路</td><td>50 GB/s（单向各 25 GB/s）</td><td><strong>450 GB/s</strong></td><td><strong>900 GB/s</strong></td><td><em><strong>NVSwitch Gen3</strong></em>（每节点 8 GPU，总计 7.2 TB/s）</td></tr><tr><td><em><strong>NVLink 5.0</strong></em></td><td>Blackwell（B200 / GB200）</td><td>18 条链路</td><td>100 GB/s（单向各 50 GB/s）</td><td><strong>900 GB/s</strong></td><td><strong>1,800 GB/s</strong></td><td><em><strong>NVSwitch Gen4</strong></em>（GB200 NVL72 最高 72 GPU，总计 130 TB/s）</td></tr></tbody></table>
+<h3><em>NVSwitch</em> 全对全拓扑与 <em>SHARP</em></h3>
+<p>在一块 HGX H100 8-GPU 基板上，GPU <strong>并非</strong>以直连点对点网状拓扑相连（那会把 18 条链路不均匀地分摊给 7 个邻居，任意两卡间只有约 2–3 条链路）。相反，每张 GPU 的全部 18 条 <em>NVLink 4.0</em> 链路全部接入 <strong>4 颗 <em>NVSwitch Gen3 ASIC</em></strong>（每卡向每颗交换芯片拉出 4–5 条链路），构成无阻塞交叉开关（<em>crossbar</em>）结构：</p>
+<ol><li><strong>无阻塞对分带宽：</strong> 任意 GPU 可以同时以满速 <strong>450 GB/s 单向（900 GB/s 双向）</strong> 与其他任意 GPU 通信——在 8-GPU 域内提供 3.6 TB/s 单向（7.2 TB/s 双向）对分带宽。用 PyTorch 的话说，跨 8 张 GPU 调用 <code>torch.distributed.all_gather</code> 或 <code>all_to_all</code> 时，无论哪张 GPU 与哪张通信，都能获得均匀无争用的带宽。</li><li><strong>网络内归约（<em>SHARP</em> — 可扩展分层聚合与归约协议）：</strong> 在基于环的标准 <code>AllReduce</code>（<code>ReduceScatter</code> + <code>AllGather</code>）中，每张 GPU 必须先发出自己的局部张量再接收求和后的分块，意味着每个字节大约要穿过互联结构两遍。<em>NVSwitch Gen3</em> 与 <em>Gen4</em> 通过在交换芯片硅片内部直接嵌入算术逻辑单元（<em>ALUs</em>）消除了第二遍传输。对于 <em>Tensor Parallelism</em> 的 <code>AllReduce</code>，每张 GPU 只需向 <em>NVSwitch</em> 发送一次局部 <code>[B, H]</code> 张量；交换机在数据包抵达途中实时将向量相加，并将最终求和张量组播回传——直接将链路流量砍半，并把集合通信延迟降低约 30–40%。</li><li><strong><em>NVLink 5.0</em> 与机柜级一致性域（<em>GB200 NVL72</em>）：</strong> Blackwell 将单通道 <em>SerDes</em> 信号速率翻倍至 200G PAM4（每 <em>NVLink 5.0</em> 端口双向 100 GB/s，每 GPU <strong>1,800 GB/s</strong>）。在一个 NVL72 机柜中，18 个计算托盘（72 颗 B200 GPU）通过无源铜背板盒连接到 9 个 <em>NVSwitch</em> 托盘。每一颗 GPU 共享统一的内存地址空间（<code>NVLink C2C</code> + GPU 间直接 load/store 语义），使得 GPU 0 上的 CUDA <em>kernel</em> 可以用标准内存指针直接读写 GPU 71 <em>HBM</em> 中的张量——从而完全在 <em>NVLink</em> 域内启用 <strong>TP=72 或 EP=72</strong>，根本无需将数据打包成 <em>InfiniBand</em> 或以太网数据包。</li></ol>
+<hr />
+<h2>3. 节点间无损互联：<em>InfiniBand</em>（<em>NDR</em> 与 <em>XDR</em>）</h2>
+<p>一旦模型并行、<em>MoE Expert Parallelism</em> 或分离式 <em>KV Cache</em> 传输跨越服务器边界（超出 8-GPU 节点或 72-GPU NVL72 机柜），流量就会进入外部交换网络结构。<strong><em>InfiniBand</em>（<em>IB</em>）</strong> 从底层起就是专为高性能计算而非普通办公/互联网流量设计的无损、硬件卸载型互联结构。</p>
+<h3>线速与多轨（<em>Multi-Rail</em>）服务器拓扑</h3>
+<table><thead><tr><th><em>InfiniBand</em> 代际</th><th>调制与通道宽度</th><th>原始线速</th><th>有效载荷率（扣除 256b/257b 与包头后）</th><th>典型 <em>NIC</em></th><th>8-GPU 节点总聚合（1 <em>NIC</em>/GPU）</th></tr></thead><tbody><tr><td><em><strong>HDR</strong></em></td><td>4x 50G PAM4</td><td>200 Gbps（25 GB/s）</td><td>~23.5 GB/s</td><td>ConnectX-6</td><td>1.6 Tbps（200 GB/s）</td></tr><tr><td><em><strong>NDR</strong></em></td><td>4x 100G PAM4</td><td><strong>400 Gbps（50 GB/s）</strong></td><td><strong>~46–48 GB/s</strong></td><td>ConnectX-7</td><td><strong>3.2 Tbps（~380 GB/s）</strong></td></tr><tr><td><em><strong>XDR</strong></em></td><td>4x 200G PAM4</td><td><strong>800 Gbps（100 GB/s）</strong></td><td><strong>~93–96 GB/s</strong></td><td>ConnectX-8</td><td><strong>6.4 Tbps（~760 GB/s）</strong></td></tr></tbody></table>
+<p><strong><em>Rail-Optimized</em> 拓扑：</strong> 在多节点 GPU 集群中，一台 8-GPU 服务器配有 8 块 <em>NIC</em>，其中 <em>NIC</em> $i$ 与 GPU $i$ 共享同一个本地 <em>PCIe Gen5</em> 交换机。如果把全部 8 块 <em>NIC</em> 都插进同一台机架顶交换机，节点 A 上 GPU 0 与节点 B 上 GPU 0 之间的跨节点流量就会与所有其他 GPU 竞争，且常常需要穿越上层 <em>Spine</em> 交换机。相反，在 <em>rail-optimized</em> 拓扑中，每台服务器的 <em>NIC</em> $i$ 全部连入 <strong><em>Leaf</em> 交换机 $i$（<em>Rail $i$</em>）</strong>。结果就是，同 <em>rank</em> 传输——例如 <em>Pipeline Parallelism</em> 阶段间发送、跨节点 <em>rank</em> $i$ 上的 <code>AllReduce</code>，或者从 <em>Prefill</em> GPU $i$ 向 <em>Decode</em> GPU $i$ 传输 <em>KV cache</em>——<strong>仅需穿过单台 <em>Leaf</em> 交换机</strong>（1 跳，约 200 ns 交换延迟，零 <em>Spine</em> 超额订阅）。跨 <em>rank</em> 流量（$i \to j$，如 <em>MoE</em> <code>AllToAll</code>）则要么经由 <em>Spine</em> 交换机路由，要么先在节点内走 <em>NVLink</em> 再从目标轨道离开。</p>
+<h3>基于信用的流控（无损保障）</h3>
+<p>标准以太网处理拥塞的方式是任由交换机缓冲区填满并静默丢弃多余数据包，指望发送端操作系统在几毫秒后察觉丢包并重传——这在网页浏览时没问题，但当 8 张 GPU 正在等待一次同步 <code>AllReduce</code> 时会引发剧烈的长尾延迟尖峰。<em>InfiniBand</em> <strong>绝不会因为缓冲区溢出而丢包</strong>。相反，每条物理链路被划分为独立的逻辑信道（<strong>虚拟通道 <em>VLs</em></strong>，如 VL0–VL7），并在数据链路层运行硬件 <strong>基于信用的流控（<em>credit-based flow control</em>）</strong>：</p>
+<ol><li><strong>缓冲区信用分配：</strong> 下游交换机端口或 <em>NIC</em> 将给定 <em>VL</em> 的入向 RX 缓冲区划分为 64 字节的<strong>信用单元（<em>credit units</em>）</strong>。假设 RX 缓冲区可容纳 $C_{\text{max}} = 2048$ 个信用（$128\text{ KB}$）。</li><li><strong><code>FCCL</code> 通告：</strong> 随着接收端不断排空其 RX 缓冲区中的数据包，它会持续向上游发送微小的链路层 <strong>流控包（<code>FCP</code>）</strong>，其中携带 <code>FCCL</code>（流控信用上限 = 累计已处理信用 + 可用缓冲区）。</li><li><strong>发送门控：</strong> 上游发送端维护 <code>CT</code>（已发送信用）。在发送一个包含 $k$ 个 64 字节单元的数据包之前，硬件检查：</li></ol>
+<div class="math-block">$$CT + k \le FCCL$$</div>
+<p>若检查不通过（意味着接收端缓冲区没有足够空闲空间），上游链路层会在该 <em>VL</em> 上<strong>暂停发送</strong>数微秒，直到新的 <code>FCCL</code> 更新到达——同时完全不影响其他虚拟通道。</p>
+<ol><li><strong>对推理的意义：</strong> 零缓冲区丢包意味着零超时重传。在 <em>RoCEv2</em> 或 <em>TCP</em> 中，哪怕丢掉单个 4 KB 的 <em>RDMA</em> 数据包，也会触发 <em>Go-Back-N</em> 恢复停顿（通常 50–500 µs，若触发硬件定时器甚至长达数毫秒），在等待集合通信屏障的同步 GPU 之间造成灾难性的 <em>P99 ITL</em> 尖峰。</li></ol>
+<hr />
+<h2>4. 融合以太网互联：<em>RoCEv2</em> 与拥塞调优</h2>
+<p>虽然 <em>InfiniBand</em> 开箱即提供确定性的无损性能，但许多云厂商和企业出于成本、供应商多元化以及运维习惯，依然标准化采用以太网交换机。<strong><em>RoCEv2</em>（<em>RDMA over Converged Ethernet v2</em>）</strong> 通过将 <em>InfiniBand</em> 传输层封装在标准 <em>UDP/IP</em> 数据包（<code>UDP destination port 4791</code>）内部来架起桥梁，允许在通用 L3 <em>spine-leaf</em> 以太网交换机上运行 <em>RDMA</em>：</p>
+<pre><code class="language-text">+-------------+-----------+-----------+----------------------+-------------+------+-----+
+| Ethernet L2 |  IPv4/L3  | UDP (L4)  |  IB BTH / RETH / Imm |  Payload    | ICRC | FCS |
+|  (14-18 B)  |  (20 B)   |  (8 B)    |     (12 - 28 B)      | (up to 4KB) |(4 B) |(4 B)|
++-------------+-----------+-----------+----------------------+-------------+------+-----+</code></pre>
+<p>由于标准以太网本质上是<strong>有损的</strong>（出向队列填满时交换机就会丢包），不经调优直接运行 <em>RoCEv2</em> 会让性能彻底崩溃：ConnectX <em>NICs</em> 在丢包时默认执行 <em><strong>Go-Back-N</strong></em> 重传，哪怕只丢了一个 4 KB 数据包，也会丢弃并重传整个在途数据包窗口。要在 <em>RoCEv2</em> 上获得接近 <em>InfiniBand</em> 的尾延迟，必须紧密协同调优 <strong><em>PFC</em> + <em>ECN</em> + <em>DCQCN</em></strong>——将紧急刹车（<em>PFC</em>）与自适应巡航控制（<em>ECN</em> + <em>DCQCN</em>）结合起来。</p>
+<h3>1. <em>PFC</em>（基于优先级的流控 — IEEE 802.1Qbb）</h3>
+<p><em>PFC</em> 按流量类别（<em>CoS</em> 队列，通常将队列 3 或 4 预留给 <em>RDMA</em>）提供链路级无损保障，在交换机缓冲区即将溢出时充当紧急刹车：</p>
+<ul><li>每个交换机入向端口在其共享缓冲池中维护一个 <code>XOFF</code> 水位线与一个 <code>XON</code> 水位线。</li><li>当队列深度超过 <code>XOFF</code> 时，交换机向上游发送以太网 <em><strong>PFC PAUSE</strong></em> 帧，仅针对该特定 <em>CoS</em> 优先级指定暂停时间片（最高 65,535 <em>bit-times</em>）——让 TCP/SSH/控制队列保持畅通。一旦队列排空至 <code>XON</code> 以下，传输恢复。</li><li><strong>预留空间（<em>Headroom</em>）测算要求：</strong> <code>Buffer_Size - XOFF</code> 必须大于链路的 <strong>带宽延迟积（<em>BDP</em>）</strong> 加上交换机/<em>NIC</em> 流水线反应时间，这样在发出 <code>PAUSE</code> 时已经在导线上的在途字节才不会溢出缓冲区。在 400 Gbps、100 米光纤链路上（约 500 ns <em>RTT</em> + 约 300 ns <em>ASIC</em> 反应 = 约 800 ns），在途字节数为 $50\text{ GB/s} \times 800\text{ ns} = 40\text{ KB}$，每端口约需 100–150 KB 预留空间。</li><li><strong><em>PFC</em> 的失效模式：</strong> 由于 <em>PFC</em> 会暂停给定端口上某一优先级队列的<em>所有</em>流，在正常流量下依赖它会导致严重的连带损伤：<ul><li><strong>队头阻塞（<em>HoL Blocking</em>）/ 拥塞扩散：</strong> 某个慢速接收端（例如卡顿的 <em>Decode</em> GPU）暂停了它的 <em>leaf</em> 交换机端口；<em>leaf</em> 交换机填满后暂停 <em>spine</em> 端口；<em>spine</em> 进而暂停共享同一 <em>CoS</em> 队列的无关健康 <em>Prefill</em> 节点。</li><li><strong><em>PFC</em> 死锁：</strong> 跨 <em>spine-leaf</em> 环路的循环缓冲区依赖会永久冻结该优先级上的全部流量。</li></ul></li></ul>
+<h3>2. <em>ECN</em>（显式拥塞通知）与 <em>DCQCN</em></h3>
+<p>为了防止 <em>PFC</em> 在正常运行期间被触发，<strong><em>DCQCN</em>（数据中心量化拥塞通知）</strong> 利用 <em>ECN</em> <em>主动</em>对发送端限速——在缓冲区触及 <code>XOFF</code> 之前充当自适应巡航控制：</p>
+<pre><code class="language-text">入向/出向交换机队列深度:
+0 --------[ K_min ]--------[ K_max ]--------[ PFC_XOFF ]--------[ 缓冲区丢包 ]
+             |                |                   |
+         概率性 ECN         100% ECN            硬性 PAUSE
+           标记               标记             (最后手段)</code></pre>
+<ol><li><strong>交换机标记（<em>WRED</em> + <em>ECN</em>）：</strong> 当出向队列占用位于 <code>K_min</code> 与 <code>K_max</code> 之间时，交换机按线性递增的概率（最高至 <code>P_max</code>，通常为 10–20%）随机将 IP 包头的 <em>ECN</em> 字段标记为 <code>CE = 11</code>（遇到拥塞）；超过 <code>K_max</code> 时，100% 的数据包都会被标记。关键在于 <code>K_max &lt; PFC_XOFF</code>，从而确保拥塞信号早在需要任何暂停帧之前就发出！</li><li><strong>接收端通知（<em>CNP</em>）：</strong> 当目的端 <em>NIC</em> 看到 <code>CE = 11</code> 时，它会向源端 <em>NIC</em> 回发一个 <strong><em>CNP</em>（拥塞通知包）</strong>（限频为每流每例如 50 µs 至多一个 <em>CNP</em>，以免引发控制风暴）。</li><li><strong>发送端 <em>NIC</em> 硬件限速：</strong> 源端 <em>NIC</em> 硬件立即按乘性方式削减该队列对的注入速率（$\alpha$ 加权降速），并通过内部定时器 + 字节计数器逐步恢复速率（加性增）——全程在 <em>NIC</em> 硬件内完成，无需唤醒 CPU。</li><li><strong>LLM 推理的调优铁律：</strong> 分离式 <em>KV cache</em> 传输是 <em>大象流（elephant flows）</em>（400 Gbps 下 100 MB–10 GB 的突发流量，极易打满交换机缓冲区），而 <em>MoE</em> <code>AllToAll</code> 与控制元数据则是 <em>老鼠流（mice flows）</em>（微小、延迟极度敏感的消息）。正确的 <em>RoCEv2</em> 部署必须将 <em>RDMA</em> 控制/小型集合通信与批量 <em>KV</em> 传输隔离到不同的 <em>DSCP/TC</em> 队列中，或者配置激进的 <code>K_min</code>/<code>K_max</code> 阈值（约为缓冲区的 5–15%），使 <em>DCQCN</em> 早在 <em>PFC</em> 暂停级联并卡死老鼠流之前就完成收敛。</li></ol>
+<hr />
+<h2>5. <em>RDMA Verbs</em> 与零拷贝内核旁路（<code>libibverbs</code>）</h2>
+<p>在基于 <em>POSIX sockets</em>（<code>send</code>/<code>recv</code>）的标准 Python/PyTorch 网络编程中，每一次传输都要通过系统调用陷入操作系统内核，把张量字节拷贝进内核 <code>sk_buff</code> 结构，穿过由 CPU 执行的 <em>TCP/IP</em> 协议栈（计算校验和并管理拥塞窗口），获取 <em>socket</em> 锁，并在接收端 CPU 上触发硬件中断。<em><strong>RDMA</strong></em> 通过将<strong>控制平面</strong>（慢速一次性建立，由内核介入）与<strong>数据平面</strong>（高速执行，100% 用户态硬件直通）分离，彻底消除了这笔软件税负。</p>
+<h3>控制路径（启动时执行一次，而非逐请求执行）</h3>
+<ol><li><strong><code>ibv_open_device</code> / <code>ibv_alloc_pd</code>：</strong> 打开 ConnectX <em>NIC</em> 并分配保护域（<code>PD</code>），为当前进程隔离资源。</li><li><strong><code>ibv_reg_mr</code>（内存注册）：</strong> 锁定虚拟内存页（<code>mlock</code> / <code>pin_user_pages</code>），防止操作系统虚拟内存管理器在 <em>NIC</em> 读取期间将其换出或重定位，将虚实地址翻译写入 <em>NIC</em> 的 <strong><em>MTT</em>（内存翻译表）</strong>，并返回：<ul><li><code>lkey</code>（本地键）：授权本地 <em>NIC</em> 对该缓冲区执行 <em>DMA</em> 读写。</li><li><code>rkey</code>（远端键）：带外共享给远端对等体，以授权单边 <em>RDMA</em> 访问。</li></ul></li><li><strong><code>ibv_create_cq</code> 与 <code>ibv_create_qp</code>：</strong> 在用户态 RAM（或 GPU 显存）中分配应用程序与 <em>NIC</em> 硬件均可直接读写的内存映射环形缓冲区：<ul><li><strong>发送队列（<code>SQ</code>）</strong> 与 <strong>接收队列（<code>RQ</code>）</strong> 共同组成 <strong>队列对（<code>QP</code>）</strong>。</li><li><strong>完成队列（<code>CQ</code>）</strong> 用于 <em>NIC</em> 写入完成状态条目。</li></ul></li></ol>
+<h3>数据路径（零拷贝内核旁路）</h3>
+<p>一旦 <code>QP</code> 转换至 <code>IBV_QPS_RTS</code>（就绪发送）状态，数据传输期间<strong>绝不会调用操作系统内核</strong>——这与预分配的 <em>CUDA stream</em> 允许 PyTorch 异步入队 GPU 工作而无需 OS 介入非常相似：</p>
+<ol><li>用户态应用程序（或通过 <em>IBGDA</em> 的 GPU 线程）直接在 <em>SQ</em> 环形缓冲区中构造一个 <strong><em>WQE</em>（工作队列元素）</strong>——一个指定 <code>[opcode, local_addr, length, lkey, remote_addr, rkey]</code> 的小型描述符。</li><li>应用程序调用 <code>ibv_post_send()</code>，写入 <em>WQE</em> 并通过向 <em>NIC</em> 的 <code>UAR</code>（用户访问区）<em>BAR</em> 页执行一次非缓存 <em>PCIe MMIO</em> 写入来敲响 <em>NIC</em> <strong>门铃（<em>Doorbell</em>）</strong>——通知 <em>NIC</em> 硬件新任务已就绪。</li><li><em>NIC</em> 的硬件 <em>DMA</em> 引擎读取 <em>WQE</em>，通过 <code>lkey</code> 直接从内存中提取张量载荷，封包并发送到链路上。</li><li>收到硬件 <code>ACK</code> 后，<em>NIC</em> 将一个 64 字节的 <strong><em>CQE</em>（完成队列元素）</strong> <em>DMA</em> 写入 <code>CQ</code>。应用程序在用户态轮询 <code>ibv_poll_cq()</code>，全程零操作系统中断。</li></ol>
+<h3>单边 vs. 双边 <em>Verbs</em></h3>
+<table><thead><tr><th><em>Verb</em> 操作码（<code>ibv_post_send</code>）</th><th>语义</th><th>目标端 CPU 参与</th><th>主要推理用例</th></tr></thead><tbody><tr><td><strong><code>IBV_WR_SEND</code></strong></td><td>双边：消耗目标端 <code>RQ</code> 中预先投递的 <em>WQE</em>。</td><td>目标端必须预先投递 <code>ibv_post_recv</code> 并轮询 <code>CQ</code>。</td><td>控制消息、元数据交换（<code>rkey</code> / 块列表）。</td></tr><tr><td><strong><code>IBV_WR_RDMA_WRITE</code></strong></td><td>单边：利用 <code>rkey</code> 直接写入目标虚拟地址。</td><td><strong>零</strong>（目标 CPU/GPU 完全无感，直到轮询标志位）。</td><td>流式 <em>KV cache</em> 块传输；<em>DeepEP</em>/<em>NVSHMEM token dispatch</em>。</td></tr><tr><td><strong><code>IBV_WR_RDMA_WRITE_WITH_IMM</code></strong></td><td>单边写 + 向目标 <code>CQ</code> 投递一个 32 位 <code>imm_data</code> 值（消耗 1 个 <code>RQ</code> 条目）。</td><td>极少（目标端轮询 <code>CQ</code> 以获知<em>哪个</em>层/请求已完成）。</td><td>逐层 <em>KV</em> 传输完成通知。</td></tr><tr><td><strong><code>IBV_WR_RDMA_READ</code></strong></td><td>单边：利用 <code>rkey</code> 将远端地址数据拉取到本地缓冲区。</td><td>远端侧为<strong>零</strong>。</td><td>基于 <em>Pull</em> 的从 <em>Mooncake</em> / <em>Prefill</em> 暂存区拉取 <em>KV cache</em>。</td></tr></tbody></table>
+<hr />
+<h2>6. <em>GPUDirect RDMA</em>（<em>GDR</em>）</h2>
+<p>即便拥有了内核旁路 <em>RDMA</em>，如果 <em>NIC</em> 只能访问宿主机 CPU RAM，朴素的多节点 PyTorch 传输依然会撞墙。没有 <em>GPUDirect RDMA</em> 时，将张量从节点 A 的 GPU 0 发送到节点 B 的 GPU 0 需要<strong>宿主机中转弹跳（<em>host-staged bouncing</em>）</strong>：</p>
+<ol><li><code>cudaMemcpyDeviceToHost</code> 将张量从 GPU <em>HBM</em> 经由 <em>PCIe</em> 总线拷贝进宿主机固定（<em>pinned</em>）DRAM。</li><li>节点 A 的 <em>NIC</em> 从宿主机 DRAM 再次经 <em>PCIe</em> <em>DMA</em> 读取张量并发送到网络导线上。</li><li>节点 B 的 <em>NIC</em> 将传入的张量经 <em>PCIe</em> <em>DMA</em> 写入节点 B 的宿主机 DRAM。</li><li><code>cudaMemcpyHostToDevice</code> 从节点 B 宿主机 DRAM 经 <em>PCIe</em> 拷贝进节点 B GPU <em>HBM</em>。</li></ol>
+<p>这白白浪费了 <strong>2 倍 <em>PCIe</em> 往返</strong>，打满了稀缺的宿主机 DDR5 内存带宽（全节点 8 张 GPU 和 CPU 共享区区约 200–400 GB/s），并注入了宿主机 CPU 缓存一致性与 <code>cudaMemcpy</code> 同步延迟。</p>
+<h3><em>GPUDirect RDMA</em> 的硬件机制</h3>
+<p><em><strong>GPUDirect RDMA</strong></em> 将宿主机 DRAM 从数据路径中彻底剔除，它允许 ConnectX <em>NIC</em> 的 <em>PCIe DMA</em> 引擎通过 GPU 的 <em>PCIe</em> **<em>BAR1</em>（基址寄存器 1）**窗口——一段直接映射到 GPU <em>HBM</em> 的 <em>PCIe</em> 总线地址窗口——直接读写 <strong>GPU <em>HBM</em></strong>：</p>
+<ol><li><strong>内存映射（<code>nvidia-peermem</code> 或 Linux <code>dma-buf</code>）：</strong> 当对一个 <code>cudaMalloc</code> 指针（例如 <code>torch.Tensor.data_ptr()</code>）调用 <code>ibv_reg_mr</code>（或在 $\ge 5.12$ 的现代 Linux 内核上无需树外模块 <code>nvidia-peermem</code> 而调用 <code>ibv_reg_dmabuf_mr</code>）时，NVIDIA 内核驱动会将支撑这些 GPU <em>HBM</em> 页的物理 <em>PCIe BAR1</em> 总线地址暴露给 <em>InfiniBand</em> 核心驱动，由后者写入 <em>NIC</em> 的 <em>MTT</em>。</li><li><strong><em>PCIe</em> 对等（<em>P2P</em>）拓扑（关键硬件细节）：</strong><ul><li><strong>最优（单颗 <em>PCIe</em> 交换机）：</strong> GPU $i$ 与 <em>NIC</em> $i$ 挂载在<strong>同一颗 <em>PCIe Gen5</em> 交换机</strong>（例如 Broadcom PEX89000）下方。当 <em>NIC</em> $i$ 发起以 GPU $i$ 的 <em>BAR1</em> 地址为目标的 <em>PCIe</em> 内存读写 <em>TLP</em> 时，<em>PCIe</em> 交换机直接在下游端口之间路由该 <em>TLP</em>——<strong>绝不触及 <em>CPU Root Complex</em> 或宿主机 DRAM</strong>。在约 1.5 µs 延迟下即可实现完整的约 55–60 GB/s <em>PCIe Gen5 P2P</em> 带宽。</li><li><strong>次优（<em>Root Complex</em> / 跨插槽）：</strong> 若 <em>NIC</em> 与 GPU 位于不同的 CPU <em>PCIe Root Complex</em>（或不同的 <em>NUMA</em> 插槽）下，<em>P2P TLPs</em> 必须穿越 <em>CPU Root Complex</em> 与插槽间 <em>UPI</em>/<em>xGMI</em> 总线。许多服务器 CPU 在跨 <em>Root Complex</em> 时会使 <em>P2P</em> 吞吐暴跌 30–70%，并且必须在 BIOS/内核中禁用 <strong><em>PCIe ACS</em>（访问控制服务）</strong>（<code>pci=realloc</code>、<code>setpci</code>）——否则 <em>ACS</em> 会强迫每一个 <em>P2P TLP</em> 上行至 <em>CPU Root Complex</em> 接受 <em>IOMMU</em> 安全检查，悄无声息地废掉 <em>GDR</em> 带宽。</li></ul></li></ol>
+<div class="mermaid">
+flowchart TD
+    subgraph HostStaged["宿主机中转 TCP/IP 路径 (4 次 PCIe/内存跳 + 内核态)"]
+        direction TB
+        HA_GPU["Node A: GPU 0 HBM"] --&gt;|"1. cudaMemcpy D2H (PCIe)"| HA_RAM["Node A: Host DRAM + 内核 sk_buff"]
+        HA_RAM --&gt;|"2. CPU TCP 协议栈 + NIC DMA (PCIe)"| HA_NIC["Node A: NIC"]
+        HA_NIC --&gt;|"3. Ethernet / TCP 网络"| HB_NIC["Node B: NIC"]
+        HB_NIC --&gt;|"4. NIC DMA + 内核 sk_buff (PCIe)"| HB_RAM["Node B: Host DRAM"]
+        HB_RAM --&gt;|"5. cudaMemcpy H2D (PCIe)"| HB_GPU["Node B: GPU 0 HBM"]
+    end
+
+    subgraph GDRPath["GPUDirect RDMA 路径 (PCIe 交换机直连 P2P, 零宿主机拷贝)"]
+        direction TB
+        GA_GPU["Node A: GPU 0 HBM (BAR1 映射)"] &lt;--&gt;|"1. 经 PCIe 交换机直连 P2P DMA 读取"| GA_NIC["Node A: ConnectX NIC (MTT -&gt; BAR1)"]
+        GA_NIC --&gt;|"2. 无损 IB / RoCEv2 网络 (RDMA Write)"| GB_NIC["Node B: ConnectX NIC (MTT -&gt; BAR1)"]
+        GB_NIC &lt;--&gt;|"3. 经 PCIe 交换机直连 P2P DMA 写入"| GB_GPU["Node B: GPU 0 HBM (BAR1 映射)"]
+    end
+</div>
+<h3>端到端 <em>GPUDirect RDMA Write</em> 追踪</h3>
+<p>以下时序图追踪一次零拷贝 <code>IBV_WR_RDMA_WRITE_WITH_IMM</code>，将 <em>KV cache</em> 张量直接从节点 A 的 GPU 0 <em>HBM</em> 传输至节点 B 的 GPU 0 <em>HBM</em>：</p>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant GPUA as "Node A GPU 0 HBM"
+    participant CPUA as "Node A 用户态进程"
+    participant NICA as "Node A ConnectX NIC"
+    participant Fabric as "IB / RoCEv2 交换机"
+    participant NICB as "Node B ConnectX NIC"
+    participant CPUB as "Node B 用户态进程"
+    participant GPUB as "Node B GPU 0 HBM"
+
+    Note over GPUA,GPUB: 控制平面建立 (仅在引擎启动时执行一次)
+    CPUB-&gt;&gt;GPUB: cudaMalloc(kv_arena)
+    CPUB-&gt;&gt;NICB: ibv_reg_dmabuf_mr(kv_arena) -&gt; 返回 rkey 与 BAR1 MTT 映射
+    CPUB-&gt;&gt;CPUA: 通过 TCP/gRPC 交换元数据 (remote_va, rkey, qpn)
+    CPUA-&gt;&gt;GPUA: cudaMalloc(kv_src)
+    CPUA-&gt;&gt;NICA: ibv_reg_dmabuf_mr(kv_src) -&gt; 返回 lkey 与 BAR1 MTT 映射
+    CPUB-&gt;&gt;NICB: ibv_post_recv() 以捕获 32 位立即数通知
+
+    Note over GPUA,GPUB: 热数据路径 (零内核调用, 零宿主机 DRAM 拷贝)
+    CPUA-&gt;&gt;NICA: ibv_post_send(IBV_WR_RDMA_WRITE_WITH_IMM, lkey, remote_va, rkey, imm=layer_id)
+    CPUA-&gt;&gt;NICA: 将 WQE 写入 SQ + 通过 PCIe MMIO BAR 敲响门铃
+    NICA-&gt;&gt;GPUA: 经 PCIe 交换机直接从 BAR1 HBM 窗口 P2P DMA 读取
+    GPUA--&gt;&gt;NICA: 返回张量载荷 TLPs
+    NICA-&gt;&gt;Fabric: 发送 RDMA Write 数据包 (IB BTH + RETH + Payload)
+    Fabric-&gt;&gt;NICB: 直通转发 (基于信用流控或 ECN 标记)
+    NICB-&gt;&gt;GPUB: 经 PCIe 交换机直接 P2P DMA 写入 Node B BAR1 HBM
+    NICB-&gt;&gt;CPUB: 将带有 imm_data=layer_id 的 CQE 写入 Node B CQ
+    NICB-&gt;&gt;Fabric: 发送硬件 RDMA ACK 包
+    Fabric-&gt;&gt;NICA: 投递 ACK
+    NICA-&gt;&gt;CPUA: 将 Send CQE 写入 Node A CQ
+    CPUB-&gt;&gt;NICB: ibv_poll_cq() 检测到 layer_id 完成 -&gt; 解除 Decode kernel 阻塞
+</div>
+<hr />
+<blockquote><p><strong>页面导航：</strong> <a href="README.html">关卡 9 目录</a> | <strong>下一篇：</strong> <a href="02-disaggregated-prefill-decode-architecture.html">02 — 分离式 Prefill/Decode 架构</a></p></blockquote>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Operator Fusion e CUDA Graphs — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-3/stage-08/03-operator-fusion-and-cuda-graphs.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-08/03-operator-fusion-and-cuda-graphs.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-08/03-operator-fusion-and-cuda-graphs.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-08/03-operator-fusion-and-cuda-graphs.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03 — <em>Operator Fusion</em> e <em>CUDA Graphs</em></h1>
+<p><a href="02-kernel-memory-optimization.html">Anterior: Otimização de Memória em <em>Kernel</em></a> | <a href="README.html">Índice do Estágio 8</a> | <a href="04-exact-attention-algorithms-flashattention.html">Próximo: Algoritmos Exatos de Atenção</a></p>
+<hr />
+<p>Este guia explica duas técnicas complementares para acelerar a inferência de <em>Large Language Models</em> (<em>LLMs</em>): <em><strong>Operator Fusion</strong></em> (combinar múltiplas operações de GPU para evitar idas e vindas lentas à memória) e <em><strong>CUDA Graphs</strong></em> (gravar uma sequência inteira de operações de GPU para que a CPU possa lançá-las todas em uma única chamada). Cada termo de hardware, compilador e <em>serving</em> usado abaixo é definido em ordem de dependência antes de seu primeiro uso.</p>
+<h2>Conceitos e Terminologia Principais</h2>
+<h3>1. Arquitetura de GPU e <em>Overhead</em> de Execução</h3>
+<ul><li><strong><em>HBM</em> (<em>High Bandwidth Memory</em>), <em>L2 Cache</em> e Registradores:</strong> <em><strong>HBM</strong></em> é a grande memória principal <em>off-chip</em> da GPU (alta largura de banda, ~400–800 ciclos de latência). <em><strong>L2 Cache</strong></em> (~50 MB na H100) é compartilhado entre todos os <strong><em>SMs</em> (<em>Streaming Multiprocessors</em>)</strong>. <strong>Registradores</strong> são armazenamento <em>on-chip</em> privado de 0 ciclo dentro de cada <em>SM</em>.</li><li><strong><em>CTA</em> (<em>Thread Block</em>), <em>Warp</em> e <em>Wave Quantization</em>:</strong> Um <em><strong>warp</strong></em> são 32 <em>threads</em> executando juntas; um <em><strong>CTA</strong></em> é um grupo de <em>warps</em> escalonado em um <em>SM</em>. <em><strong>Wave quantization</strong></em> ocorre quando um <em>kernel</em> lança menos <em>CTAs</em> do que a contagem de <em>SMs</em> da GPU (ex.: 132 <em>SMs</em> na H100), deixando os <em>SMs</em> restantes ociosos.</li><li><strong><em>Eager Execution</em> e <em>ATen Dispatcher</em>:</strong> O modo padrão do PyTorch onde o Python e seu despachante de tensores em C++ (<em><strong>ATen</strong></em>) submetem cada <em>kernel</em> de GPU um por vez.</li><li><strong>Caminho de Lançamento de <em>Kernel</em> pela CPU (<code>cudaLaunchKernel</code>, <em>QMD</em>, <em>Pinned Memory</em>, <em>PCIe MMIO</em>, <em>GigaThread</em>):</strong> Todo lançamento <em>eager</em> exige que a CPU e o <em>driver</em> <em>CUDA</em> construam um pacote de comando <strong><em>QMD</em> (<em>Queue Meta Data</em>)</strong> na memória <em><strong>pinned</strong></em> (não paginável) do <em>host</em> e toquem uma campainha <strong><em>PCIe MMIO</em> (<em>Memory-Mapped I/O</em>)</strong> para que o escalonador <em><strong>GigaThread</strong></em> da GPU despache o <em>kernel</em>. Isso leva ~5–20 microssegundos (µs) de tempo de CPU por <em>kernel</em>; quando <em>kernels</em> de GPU terminam mais rápido que 5–20 µs, a GPU trava esperando pela CPU (<em><strong>CPU-launch-bound</strong></em>).</li></ul>
+<h3>2. Blocos Construtivos de <em>LLM</em>, Precisão e Conceitos de Fusão</h3>
+<ul><li><strong>Bloco <em>Transformer</em>, Atenção, <em>MLP</em> e Projeções Lineares (<code>QKV</code>, <code>O_proj</code>, <code>Gate/Up</code>, <code>Down</code>, <code>LM head</code>):</strong> Cada camada <em>Transformer</em> executa <strong>Atenção</strong> (projeções <code>QKV</code> para <em>Query</em>/<em>Key</em>/<em>Value</em>, seguidas por <code>O_proj</code>) e um <em><strong>MLP</strong></em> <em>feed-forward</em> (projeções <code>Gate/Up</code> e <code>Down</code>). A <strong><code>LM head</code></strong> final projeta <em>hidden states</em> para probabilidades do vocabulário. <strong><em>GQA</em> (<em>Grouped-Query Attention</em>)</strong> compartilha cabeças <em>Key</em>/<em>Value</em> entre múltiplas cabeças de <em>Query</em>.</li><li><strong><em>GEMM</em>, <em>GEMV</em>, <em>FLOPs</em> e Intensidade Aritmética:</strong> <em><strong>GEMM</strong></em> é Multiplicação Geral de Matrizes; <em><strong>GEMV</strong></em> é Multiplicação Matriz-Vetor (<em>decode</em> de <em>batch</em> pequeno). <em><strong>FLOPs</strong></em> são operações de ponto flutuante. <strong>Intensidade Aritmética</strong> são <em>FLOPs</em> por byte movido da <em>HBM</em>; operações <em><strong>memory-bound</strong></em> esperam pela largura de banda da <em>HBM</em>.</li><li><strong>Formatos de Precisão (<code>FP32</code>, <code>BF16</code>, <code>FP8</code> E4M3, <code>INT8</code>, <code>W8A8</code>):</strong> <code>FP32</code> (4 bytes), <code>BF16</code> (2 bytes), <code>FP8 E4M3</code> (1 byte, valor máximo 448.0), <code>INT8</code> (inteiro de 1 byte) e <code>W8A8</code> (pesos de 8 bits e ativações de 8 bits).</li><li><strong>Operações de Inferência Não-<em>GEMM</em> (<code>Residual Add</code>, <code>RMSNorm</code>, <code>RoPE</code>, <code>KV Cache Scatter</code>, <code>SwiGLU</code> / <code>SiLU</code>, <code>AbsMax</code>):</strong><ul><li><strong><em>Residual Add</em>:</strong> Somar a conexão de salto ($h = x + r$).</li><li><strong><em>RMSNorm</em>:</strong> <em>Root Mean Square Layer Normalization</em> ($\frac{h}{\text{rms}(h)} \odot \gamma$).</li><li><strong><em>RoPE</em>:</strong> <em>Rotary Position Embedding</em> (rotacionando vetores Q/K pela posição do <em>token</em>).</li><li><strong><em>KV Cache Scatter</em>:</strong> Escrever novos vetores <em>Key</em>/<em>Value</em> no <em><strong>KV Cache</strong></em> (<em>tokens</em> passados armazenados).</li><li><strong><em>SwiGLU</em> (<code>SiLU * Gate</code>):</strong> Ativação <em>MLP</em> com <em>gate</em> onde $\text{SiLU}(z) = z / (1 + e^{-z})$.</li><li><strong>Quantização Dinâmica (<code>AbsMax</code>):</strong> Computar o valor absoluto máximo de uma linha (<code>amax</code>) em tempo de execução para escalar valores <em>BF16</em> para <em>FP8</em>/<em>INT8</em>.</li></ul></li><li><strong>Instruções de GPU de Baixo Nível (<code>LDG.E.128</code>, <code>STG.E.128</code>, <code>shfl.sync.bfly</code>, <code>MUFU.EX2</code>):</strong> Carga/armazenamento global coalescida de 128 bits, redução <em>butterfly shuffle</em> intra-<em>warp</em> (trocando valores de registradores sem <em>HBM</em>/<em>SRAM</em>) e exponencial de base 2 da <em>Special Function Unit</em> (<code>2^x</code>).</li><li><strong><em>Operator Fusion</em> (Vertical vs. Horizontal), <em>Epilogue Fusion</em> e <em>Grouped GEMM</em>:</strong><ul><li><strong>Fusão Vertical (<em>Producer-Consumer</em>):</strong> Mesclar operações sequenciais em um único <em>kernel</em> para que intermediários permaneçam em registradores em vez de serem escritos e lidos da <em>HBM</em> (<strong>materialização intermediária em <em>HBM</em></strong>). <em><strong>Epilogue fusion</strong></em> acopla operações <em>elementwise</em> ao final de uma <em>GEMM</em>.</li><li><strong>Fusão Horizontal (<em>Sibling</em>):</strong> Mesclar ramos paralelos que compartilham uma entrada (ex.: <code>Q/K/V</code> ou <code>Gate/Up</code>) em uma <em>GEMM</em> mais larga, ou agrupar em <em>batch</em> <em>GEMMs</em> independentes entre <em>experts</em> <strong><em>MoE</em> (<em>Mixture-of-Experts</em>)</strong> ou adaptadores <em><strong>Multi-LoRA</strong></em> (<em><strong>Grouped GEMM</strong></em>).</li></ul></li></ul>
+<h3>3. Compiladores, <em>Serving Engines</em> e <em>CUDA Graphs</em></h3>
+<ul><li><strong>Compiladores e Bibliotecas (<code>torch.compile</code> / <em>TorchInductor</em>, <em>XLA</em>, <em>TensorRT</em>, <em>Triton JIT</em>, <em>cuBLAS</em>, <em>NCCL</em>, <em>TP</em>, <code>AllReduce</code>):</strong> Compiladores de grafo (<code>TorchInductor</code>, <code>XLA</code>, <code>TensorRT</code>) e <em><strong>Triton JIT</strong></em> fusionam <em>kernels</em> automaticamente; <em><strong>cuBLAS</strong></em> executa <em>GEMMs</em> do fabricante; <strong><em>TP</em> (<em>Tensor Parallelism</em>)</strong> divide camadas entre GPUs usando coletivas <strong><code>AllReduce</code> da <em>NCCL</em></strong>.</li><li><strong><em>Serving Engines</em> e <em>Kernels</em> de Atenção (<code>vLLM</code>, <code>SGLang</code>, <code>TensorRT-LLM</code>, <code>PagedAttention</code>, <code>FlashDecoding</code>, <code>FlashInfer</code>):</strong> <em>Runtimes</em> de <em>serving</em> de <em>LLMs</em> em produção; <em><strong>PagedAttention</strong></em> armazena o <em>KV cache</em> em blocos de tamanho fixo indexados por <code>block_tables</code>, enquanto <em><strong>FlashDecoding</strong></em> e <em><strong>FlashInfer</strong></em> paralelizam a atenção sobre esses blocos.</li><li><strong><em>CUDA Stream</em>, <em>DAG</em> e <em>CUDA Graph</em> (<code>cudaStreamBeginCapture</code>, <code>cudaGraph_t</code>, <code>cudaGraphInstantiate</code>, <code>cudaGraphExec_t</code>, <code>cudaGraphLaunch</code>, <code>torch.cuda.CUDAGraph</code>):</strong> Uma <em><strong>CUDA Stream</strong></em> é uma fila ordenada de comandos da GPU; um <em><strong>DAG</strong></em> é um Grafo Acíclico Dirigido de dependências de <em>kernel</em>/memória. Um <em><strong>CUDA Graph</strong></em> grava operações durante <code>cudaStreamBeginCapture</code> em um <em>DAG</em> <code>cudaGraph_t</code>, compila endereços/<em>pushbuffers</em> fixos via <code>cudaGraphInstantiate</code> em <code>cudaGraphExec_t</code> e reproduz todos os <em>kernels</em> em uma única chamada de CPU (<code>cudaGraphLaunch</code>).</li><li><strong><em>Graph Pool</em> e <em>Piecewise CUDA Graphs</em>:</strong> <strong><code>graph_pool_handle()</code></strong> permite que múltiplos grafos em <em>buckets</em> de <em>batch-size</em> compartilhem um único <em>pool</em> privado de memória da GPU. <em><strong>Piecewise (hybrid) CUDA Graphs</strong></em> capturam blocos estáticos lineares/de norma em grafos enquanto executam a atenção de comprimento dinâmico de forma <em>eager</em> entre segmentos de grafo.</li></ul>
+<hr />
+<h2>1. O Imposto Duplo da Execução <em>Eager</em> de <em>Transformers</em></h2>
+<p>Em um bloco <em>Transformer</em> moderno (ex.: Llama-3, Qwen2.5, Mistral), as multiplicações matriciais densas (<code>QKV</code>, <code>O_proj</code>, <code>Gate/Up</code>, <code>Down</code>) realizam &gt;99% dos <em>FLOPs</em> aritméticos. Ainda assim, quando você faz <em>profiling</em> de um passo de <em>decode</em> em PyTorch não fusionado (<code>batch_size=1..16</code>), as <strong>operações <em>memory-bound</em> não-<em>GEMM</em></strong> (<code>Residual Add</code>, <code>RMSNorm</code>, <code>RoPE</code>, <code>KV Cache Scatter</code>, <code>SiLU * Gate</code>, <code>Dynamic FP8/INT8 Quantization</code>) frequentemente consomem <strong>30% a 60% da latência <em>wall-clock</em> total</strong>.</p>
+<p>Esse imposto vem de duas fontes físicas distintas:</p>
+<ol><li><strong>Materialização Intermediária em <em>HBM</em>:</strong> Em PyTorch <em>eager</em>, escrever <code>h = x + r; h_norm = rmsnorm(h); q = quantize(h_norm)</code> aloca um novo <code>torch.Tensor</code> na <em>HBM</em> <em>off-chip</em> a cada passo. Cada operador lê suas entradas da <em>HBM</em>, computa uma operação aritmética trivial em registradores e escreve o tensor intermediário completo de volta para a <em>HBM</em> — apenas para que o próximo <em>kernel</em>, microssegundos depois, leia exatamente aquele mesmo tensor de volta da <em>HBM</em>.</li><li><strong><em>Overhead</em> de Lançamento de <em>Kernel</em> pela CPU:</strong> Toda invocação individual de <em>kernel</em> incorre em ~5–20 µs de <em>overhead</em> de despacho da CPU/<em>driver</em> (mais <em>overhead</em> de Python/<em>ATen</em> se rodando em modo <em>eager</em>). Ao longo de um modelo de 80 camadas emitindo 500–800 <em>kernels</em> minúsculos por passo de <em>decode</em>, apenas o despacho da CPU injeta milissegundos de bolhas puras de GPU ociosa.</li></ol>
+<p><em><strong>Operator Fusion</strong></em> elimina (1) e reduz a contagem de <em>kernels</em>; <em><strong>CUDA Graphs</strong></em> eliminam (2).</p>
+<hr />
+<h2>2. Fusão de <em>Kernels</em>: Eliminando a Materialização Intermediária em <em>HBM</em></h2>
+<h3>Estudo de Caso A: <code>Residual Add + RMSNorm + Quantização Dinâmica FP8/INT8</code> Fusionados</h3>
+<p>Considere o <em>pipeline</em> de normalização pré-linear entrando em todo bloco de Atenção ou <em>MLP</em> em um <em>LLM</em> quantizado em <em>FP8</em>/<em>W8A8</em>. Assuma $M = B \cdot T$ <em>tokens</em>, dimensão oculta $d = 8192$, ativações <code>x</code> e <code>residual</code> em <strong><em>BF16</em> (2 bytes/elem)</strong>, saída quantizada <code>q_out</code> em <strong><em>FP8</em>/<em>INT8</em> (1 byte/elem)</strong> e escala dinâmica por <em>token</em> <code>scale</code> em <em><strong>FP32</strong></em> ($4 / 8192 \approx 0.0005\text{ B/elem}$, desprezível).</p>
+<h4>Execução PyTorch Não Fusionada (4 Lançamentos Separados de <em>Kernel</em>)</h4>
+<ol><li><strong><em>Kernel</em> 1 (<code>Residual Add</code>):</strong> $h = x + r$<ul><li>Lê <code>x</code> (2B) + lê <code>r</code> (2B) + escreve <code>h</code> atualizado (2B) = <strong>6 bytes/elem</strong>.</li></ul></li><li><strong><em>Kernel</em> 2 (<code>RMSNorm</code>):</strong> $\hat{h} = \frac{h}{\text{rms}(h)} \odot \gamma$<ul><li>Lê <code>h</code> (2B) + escreve <code>h_norm</code> (2B) = <strong>4 bytes/elem</strong> (nota: <code>gamma</code> é compartilhado entre todas as $M$ linhas e acerta o <em>L2 cache</em>).</li></ul></li><li><strong><em>Kernel</em> 3 (<code>AbsMax Reduction</code>):</strong> $s_m = \max_j |\hat{h}_{m,j}| / Q_{\max}$<ul><li>Lê <code>h_norm</code> (2B) + escreve <code>scale</code> (~0B) = <strong>2 bytes/elem</strong>.</li></ul></li><li><strong><em>Kernel</em> 4 (<code>Quantize &amp; Cast</code>):</strong> $q = \text{clamp}(\text{round}(\hat{h} / s))$<ul><li>Lê <code>h_norm</code> (2B) + escreve <code>q_out</code> (1B) = <strong>3 bytes/elem</strong>.</li></ul></li></ol>
+<p><strong>Tráfego Total <em>HBM</em> Não Fusionado:</strong> $6 + 4 + 2 + 3 = \mathbf{15\text{ bytes/elem}}$ ao longo de <strong>4 idas e vindas à <em>HBM</em></strong> e <strong>4 lançamentos de <em>kernel</em></strong>.</p>
+<h4><em>Kernel</em> Fusionado de Passagem Única (1 Lançamento de <em>Kernel</em>)</h4>
+<p>Um único <em>CTA</em> detém uma linha de <em>token</em> $m$ de comprimento $d$ (<code>BLOCK_N = 8192</code>):</p>
+<ol><li>Carregue <code>x</code> (2B) e <code>r</code> (2B) uma única vez em registradores (<code>LDG.E.128</code>).</li><li>Compute <code>h = x + r</code> em registradores <em>FP32</em>; escreva o residual atualizado <code>h</code> (2B) de volta na <em>HBM</em> uma vez (<code>STG.E.128</code>) para a próxima camada.</li><li>Compute <code>sum(h * h)</code> via reduções <em>warp-shuffle</em> (<code>shfl.sync.bfly</code>) -&gt; <code>inv_rms = rsqrt(mean_sq + eps)</code> em registradores.</li><li>Carregue <code>gamma</code> (em <em>cache</em> L2), compute <code>h_norm = h * inv_rms * gamma</code> <strong>completamente em registradores</strong>.</li><li>Compute <code>amax = max(abs(h_norm))</code> da linha via redução <em>warp-shuffle</em> em registradores -&gt; <code>scale = amax / 448.0</code> (para <em>FP8 E4M3</em>).</li><li>Quantize <code>q = (h_norm / scale).to(fp8)</code> em registradores e escreva <code>q_out</code> (1B) + <code>scale</code> na <em>HBM</em> uma única vez!</li></ol>
+<p><strong>Tráfego Total <em>HBM</em> Fusionado:</strong> $2 + 2 + 2 + 1 = \mathbf{7\text{ bytes/elem}}$ ao longo de <strong>1 lançamento de <em>kernel</em></strong> (e <strong>5 bytes/elem</strong> se o tensor residual não for escrito de volta, ex.: antes da <em>LM head</em> final).</p>
+<div class="math-block">$$\text{Redução de Tráfego} = \frac{15}{7} = \mathbf{2.14\times\text{ menos bytes HBM}} \quad (\text{e } \mathbf{4\times\text{ menos lançamentos}})$$</div>
+<h3>Estudo de Caso B: <code>SiLU * Gate</code> Fusionado (Ativação <em>SwiGLU</em>)</h3>
+<p><em>LLMs</em> modernos (Llama, Qwen, Gemma) usam <em>MLPs</em> com <em>gate</em>:</p>
+<div class="math-block">$$\text{SwiGLU}(x) = \left(\text{SiLU}(x W_{\text{gate}}) \odot (x W_{\text{up}})\right) W_{\text{down}}, \qquad \text{SiLU}(z) = \frac{z}{1 + e^{-z}}$$</div>
+<p>Quando <code>W_gate</code> e <code>W_up</code> são concatenados horizontalmente em uma única projeção <code>[d, 2 * d_ff]</code> produzindo <code>[M, 2 * d_ff]</code>:</p>
+<ul><li><strong>Não fusionado:</strong> <code>silu(gate)</code> lê <code>gate</code> (2B) + escreve <code>tmp</code> (2B) = 4B; <code>mul(tmp, up)</code> lê <code>tmp</code> (2B) + lê <code>up</code> (2B) + escreve <code>out</code> (2B) = 6B -&gt; <strong>10 bytes por elemento de saída</strong> (5B por elemento de entrada).</li><li><strong><code>silu_and_mul</code> fusionado:</strong> Lê <code>gate</code> (2B) + <code>up</code> (2B), computa <code>gate * sigmoid(gate) * up</code> em registradores <em>FP32</em> (<code>MUFU.EX2</code>), escreve <code>out</code> (2B) -&gt; <strong>6 bytes por elemento de saída</strong> (<strong>redução de largura de banda de 1.67x</strong>, e <strong>4 bytes/elem</strong> se fusionado com a quantização <em>FP8</em> subsequente de <code>out</code>!).</li></ul>
+<div class="mermaid">
+flowchart TD
+    subgraph Unfused["Pipeline Não Fusionado: 15 Bytes/Elem + 4 Lançamentos"]
+        U0["HBM: x (2B) + r (2B)"] --&gt;|"Ler 4B"| U1["Kernel 1: Add"]
+        U1 --&gt;|"Escrever h (2B) na HBM"| U2["HBM: h"]
+        U2 --&gt;|"Ler h (2B)"| U3["Kernel 2: RMSNorm"]
+        U3 --&gt;|"Escrever h_norm (2B) na HBM"| U4["HBM: h_norm"]
+        U4 --&gt;|"Ler h_norm (2B)"| U5["Kernel 3: Row AbsMax"]
+        U5 --&gt;|"Ler h_norm (2B) Novamente"| U6["Kernel 4: FP8 Cast"]
+        U6 --&gt;|"Escrever q (1B) na HBM"| U7["HBM: q_out"]
+    end
+
+    subgraph Fused["Kernel Fusionado de Passagem Única: 7 Bytes/Elem + 1 Lançamento"]
+        F0["HBM: x (2B) + r (2B)"] --&gt;|"Leitura Coalescida Única (4B)"| F1["Registradores: h = x + r"]
+        F1 --&gt;|"Escrever Residual Atualizado (2B)"| F2["HBM: r_out"]
+        F1 --&gt;|"Warp Shuffle Sum-Sq + Norm"| F3["Registradores: h_norm"]
+        F3 --&gt;|"Warp Shuffle AbsMax + Escala FP8"| F4["Registradores: q_fp8"]
+        F4 --&gt;|"Escrita Coalescida Única (1B)"| F5["HBM: q_out"]
+    end
+</div>
+<hr />
+<h2>3. Fusão Horizontal vs. Vertical</h2>
+<p>Passes de compiladores (como <code>torch.compile</code> / <em>TorchInductor</em>, <em>XLA</em>, <em>TensorRT</em>) e <em>inference engines</em> escritos à mão classificam a fusão de <em>kernels</em> ao longo de dois eixos ortogonais do grafo:</p>
+<table><thead><tr><th>Propriedade</th><th>Fusão Vertical (<em>Producer-Consumer</em>)</th><th>Fusão Horizontal (<em>Sibling</em> / Paralela)</th></tr></thead><tbody><tr><td><strong>Topologia do Grafo</strong></td><td>Cadeia sequencial: $A \rightarrow B \rightarrow C$</td><td>Ramos paralelos independentes compartilhando uma entrada ou operação uniforme: $X \rightarrow B_1, X \rightarrow B_2, \dots$</td></tr><tr><td><strong>Benefício Primário em Hardware</strong></td><td>Elimina leituras/escritas intermediárias em <em>HBM</em> entre produtor e consumidor</td><td>Elimina leituras redundantes da entrada em <em>HBM</em>, aumenta a intensidade aritmética da dimensão $N$ da <em>GEMM</em>, cura <em>wave quantization</em> de <em>SM</em></td></tr><tr><td><strong>Exemplos na Inferência de <em>LLM</em></strong></td><td><code>Add -&gt; RMSNorm -&gt; FP8 Quant</code>; <code>RoPE -&gt; KV Cache Scatter</code>; <code>QK^T -&gt; Softmax -&gt; PV</code> (<em>FlashAttention</em>); <code>GEMM -&gt; Bias -&gt; Activation</code> (<em>epilogue fusion</em>)</td><td>Mesclar projeções <code>Q, K, V</code> em uma <em>GEMM</em> <code>W_qkv</code>; mesclar <code>W_gate</code> + <code>W_up</code> na <em>GEMM</em> <code>W_gate_up</code>; <em>Grouped GEMM</em> entre <em>experts</em> <em>MoE</em> ou adaptadores <em>multi-LoRA</em></td></tr><tr><td><strong>Limites Estruturais Rígidos</strong></td><td>Quebra através de <strong>reduções globais entre <em>CTAs</em></strong> (quando o eixo de redução excede 1 <em>CTA</em>), <em>layouts</em> de <em>tile</em> incompatíveis (ex.: saída de <em>GEMM</em> <code>[M, N]</code> seguida de redução através de <code>M</code>), ou estouro de registradores/<em>SMEM</em></td><td>Exige pesos/ativações idênticos ou indireção de ponteiros de <em>Grouped GEMM</em>; concatenação excessiva pode reduzir a localidade L2 por ramo se o $N$ combinado explodir</td></tr></tbody></table>
+<h3>Por que a Fusão Horizontal <code>QKV</code> e <code>Gate/Up</code> Importa Fisicamente</h3>
+<p>Considere o <em>decode</em> com <code>batch_size = 1</code> no Llama-3-8B ($d = 4096$, <em>GQA</em> 8 cabeças <em>KV</em> $\implies d_Q = 4096, d_K = 1024, d_V = 1024$):</p>
+<ul><li><strong><em>GEMVs</em> <code>Q</code>, <code>K</code>, <code>V</code> separadas:</strong> Lança 3 <em>kernels</em>. Lê a ativação de entrada <code>x</code> ($1 \times 4096 \times 2\text{ B} = 8\text{ KB}$) 3 vezes, paga 3 <em>overheads</em> de lançamento, e <code>K_proj</code> / <code>V_proj</code> têm dimensões de saída minúsculas $N = 1024$ — se cada <em>CTA</em> computar 128 colunas, <code>K_proj</code> lança apenas $1024 / 128 = 8$ <em>CTAs</em> em uma <strong>H100 de 132 <em>SMs</em></strong> (<strong>94% dos <em>SMs</em> ficam completamente ociosos!</strong>).</li><li><strong><em>GEMM</em> <code>QKV</code> Fusionada Horizontalmente (<code>[1, 4096] @ [4096, 6144]</code>):</strong> Lê <code>x</code> uma vez, emite 1 lançamento de <em>kernel</em> e gera $6144 / 128 = 48$ <em>CTAs</em> (ou <em>CTAs</em> <em>split-K</em> através de todos os 132 <em>SMs</em>), saturando a largura de banda da <em>HBM</em> em uma única onda.</li></ul>
+<hr />
+<h2>4. Captura de <em>CUDA Graph</em> (<code>cudaStreamBeginCapture</code> / <code>torch.cuda.CUDAGraph</code>)</h2>
+<h3>Anatomia do Gargalo de Lançamento de <em>Kernel</em> pela CPU</h3>
+<p>Quando o PyTorch executa um modelo no modo <em>eager</em>, a GPU não executa autonomamente um laço sobre camadas. Em vez disso, a GPU se comporta como um trabalhador rápido esperando por instruções individuais de um gerente (a CPU). Para <strong>cada <em>kernel</em> individual</strong>, a CPU <em>host</em> precisa atravessar um longo caminho de software e hardware:</p>
+<ol><li>O interpretador Python executa a chamada de método (~2–5 µs).</li><li>O despachante <em>ATen</em> do PyTorch resolve <code>dtype</code>, dispositivo, <em>strides</em> e metadados de <em>autograd</em>/alocador (~3–10 µs).</li><li>O <em>CUDA Runtime</em> chama <code>cudaLaunchKernel</code> -&gt; O <em>CUDA Driver</em> constrói um <strong>pacote de comando de GPU (<em>QMD</em> — <em>Queue Meta Data</em>)</strong> dentro da memória <em>pushbuffer</em> <em>pinned</em> do <em>host</em> e toca uma campainha <em>PCIe MMIO</em> (~3–5 µs).</li><li>O <em>Front-End</em> da GPU (<em>Pusher</em> / <em>Host Interface</em>) busca o <em>QMD</em> via <em>PCIe</em> e despacha o <em>grid</em> para o <em>GigaThread</em>.</li></ol>
+<p><strong>Latência total de lançamento pela CPU por <em>kernel</em>:</strong> <strong>~5–20 µs</strong> (e frequentemente 20–40 µs em Python não compilado).</p>
+<p>Agora calcule a matemática de <em>decode</em> para um modelo de 80 camadas (ex.: Llama-3-70B em $4\times$ ou $8\times$ H100 <em>TP</em>):</p>
+<ul><li>Cada camada <em>Transformer</em> executa ~6–8 <em>kernels</em> (<code>AllReduce</code> + <code>Add+RMSNorm</code> + <code>QKV</code> + <code>RoPE</code> + <code>FlashDecoding</code> + <code>O_proj</code> + <code>AllReduce</code> + <code>Add+RMSNorm</code> + <code>GateUp</code> + <code>SwiGLU</code> + <code>Down</code>).</li><li>Ao longo de 80 camadas: $\sim 600$ <em>kernels</em> por <em>token</em> gerado.</li><li><em>Overhead</em> puro de lançamento pela CPU: $600 \times 12\text{ µs} = \mathbf{7.2\text{ ms}}$!</li><li>Enquanto isso, o tempo real de execução de computação/<em>HBM</em> na GPU para <code>batch_size = 1</code> em $8\times$ H100 <em>TP</em> é de apenas <strong>~4–6 ms</strong>!</li></ul>
+<p>Quando a duração do <em>kernel</em> na GPU ($T_{\text{gpu}} \approx 5\text{ µs}$) é mais curta que o intervalo de lançamento pela CPU ($T_{\text{cpu}} \approx 12\text{ µs}$), a GPU executa uma rajada de 5 µs e então <strong>fica completamente ociosa por 7 µs</strong> esperando a CPU empurrar o próximo <em>kernel</em>! Isso torna todo o <em>cluster</em> <em><strong>CPU-launch-bound</strong></em> em vez de <em>HBM-bandwidth-bound</em>.</p>
+<h3>Como os <em>CUDA Graphs</em> Funcionam por Baixo dos Panos</h3>
+<p>Um <em><strong>CUDA Graph</strong></em> separa a <em>definição do trabalho</em> da <em>submissão do trabalho</em>. Em vez de lançar <em>kernels</em> um por um, você grava um <em>DAG</em> inteiro de operações <em>CUDA</em> (<em>kernels</em>, <code>cudaMemcpyAsync</code>, <code>cudaMemsetAsync</code>, coletivas <em>NCCL</em>, eventos de <em>stream</em>) em um objeto executável compilado pelo <em>driver</em> (<code>cudaGraphExec_t</code>), e reproduz todos os 600 <em>kernels</em> com <strong>uma única chamada de CPU</strong> (<code>cudaGraphLaunch</code>).</p>
+<h4>Ciclo de Vida em <em>CUDA C++</em> / PyTorch (<code>torch.cuda.CUDAGraph</code>)</h4>
+<ol><li><strong><em>Warmup</em> (Pré-Captura):</strong> Execute 2–3 <em>forward passes</em> <em>eager</em> em uma <code>torch.cuda.Stream</code> auxiliar não padrão. Isso garante que <em>handles</em> do <em>cuBLAS</em>, compilações <em>Triton JIT</em>, comunicadores <em>NCCL</em> e blocos de memória do alocador de <em>cache</em> do PyTorch já estejam inicializados (já que <code>cudaMalloc</code> ou sincronização dinâmica <em>host-device</em> dentro da captura é ilegal!).</li><li><strong>Captura (<code>cudaStreamBeginCapture</code>):</strong> Coloque a <em>stream</em> em modo de captura. Chamadas a <code>cudaLaunchKernel</code> <strong>não</strong> tocam a campainha da GPU; em vez disso, o <em>driver</em> <em>CUDA</em> intercepta cada ponteiro de <em>kernel</em>, dimensão de <em>grid</em>/<em>block</em>, tamanho de <em>shared memory</em>, <em>buffer</em> de argumentos e dependência de evento (<code>cudaStreamWaitEvent</code> / <code>cudaEventRecord</code>), construindo um <em>DAG</em> em memória (<code>cudaGraph_t</code>).</li><li><strong>Instanciação (<code>cudaGraphInstantiate</code>):</strong> Compila <code>cudaGraph_t</code> em <code>cudaGraphExec_t</code>, pré-validando parâmetros de <em>kernel</em> e pré-populando <em>pushbuffers</em> de comandos de hardware da GPU em memória <em>pinned</em>/do dispositivo.</li><li><strong>Reprodução (<code>cudaGraphLaunch</code> / <code>graph.replay()</code>):</strong> A CPU escreve um único comando de lançamento (~1–3 µs). A <em>Host Interface</em> da GPU transmite todos os 600 <em>QMDs</em> de <em>kernel</em> em sequência contínua com <strong>transições de hardware inter-<em>kernel</em> sub-microssegundo (~0.5–1.5 µs)</strong> e <strong>zero envolvimento da CPU</strong>!</li></ol>
+<pre><code class="language-python">import torch
+
+# 1. Pré-alocar buffers estáticos de entrada/saída no dispositivo (endereços virtuais fixos)
+static_input_ids = torch.zeros((batch_size,), dtype=torch.long, device="cuda")
+static_positions = torch.zeros((batch_size,), dtype=torch.long, device="cuda")
+static_logits = torch.empty((batch_size, vocab_size), dtype=torch.bfloat16, device="cuda")
+
+# 2. Warmup em uma stream auxiliar (essencial para estabilidade do cuBLAS / Triton / alocador)
+s = torch.cuda.Stream()
+s.wait_stream(torch.cuda.current_stream())
+with torch.cuda.stream(s):
+    for _ in range(3):
+        _ = model.decode_step(static_input_ids, static_positions)
+torch.cuda.current_stream().wait_stream(s)
+
+# 3. Capturar o CUDA Graph
+g = torch.cuda.CUDAGraph()
+with torch.cuda.graph(g):
+    static_logits.copy_(model.decode_step(static_input_ids, static_positions))
+
+# 4. Laço de Inferência em Runtime (Zero overhead de lançamento Python/ATen/Driver!)
+def run_decode(new_token_ids: torch.Tensor, new_positions: torch.Tensor) -&gt; torch.Tensor:
+    # Copiar dados dinâmicos PARA DENTRO dos endereços fixos da GPU antes do replay.
+    # Reatribuir (static_input_ids = new_token_ids) falharia porque o buffer de comando
+    # compilado do grafo capturado fixa no código o ponteiro de memória do tensor original.
+    static_input_ids.copy_(new_token_ids)
+    static_positions.copy_(new_positions)
+    g.replay()  # Único cudaGraphLaunch (~2 us de tempo de CPU para o modelo inteiro de 80 camadas!)
+    return static_logits</code></pre>
+<h3><em>Decode</em> <em>Eager</em> <em>Launch-Bound</em> vs. <code>cudaGraphLaunch</code> em Chamada Única</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant CPU as "Host CPU (Python + CUDA Driver)"
+    participant GPU as "Processador de Comandos da GPU e SMs"
+
+    Note over CPU,GPU: "Caso 1: Decode PyTorch Eager (CPU-Launch-Bound)"
+    CPU-&gt;&gt;CPU: "Despacho Python + ATen (~12 us)"
+    CPU-&gt;&gt;GPU: "cudaLaunchKernel(RMSNorm)"
+    GPU-&gt;&gt;GPU: "Executar RMSNorm (4 us) -&gt; OCIOSO 8 us esperando!"
+    CPU-&gt;&gt;CPU: "Despacho Python + ATen (~12 us)"
+    CPU-&gt;&gt;GPU: "cudaLaunchKernel(QKV_Proj)"
+    GPU-&gt;&gt;GPU: "Executar QKV_Proj (18 us)"
+    CPU-&gt;&gt;CPU: "Despacho Python + ATen (~12 us)"
+    CPU-&gt;&gt;GPU: "cudaLaunchKernel(RoPE)"
+    GPU-&gt;&gt;GPU: "Executar RoPE (3 us) -&gt; OCIOSO 9 us esperando!"
+
+    Note over CPU,GPU: "Caso 2: Replay de CUDA Graph (GPU Saturada)"
+    CPU-&gt;&gt;GPU: "cudaGraphLaunch(graphExec) (~2 us chamada única)"
+    Note over CPU: "CPU fica completamente livre para agendamento do próximo batch / tokenização"
+    GPU-&gt;&gt;GPU: "Executar RMSNorm (4 us) -&gt; Transição em Hardware (&lt;1 us)"
+    GPU-&gt;&gt;GPU: "Executar QKV_Proj (18 us) -&gt; Transição em Hardware (&lt;1 us)"
+    GPU-&gt;&gt;GPU: "Executar RoPE (3 us) -&gt; Executar FlashDecoding -&gt; ..."
+</div>
+<hr />
+<h2>5. Restrições de Formato Estático, <em>Batch Bucketing</em> e <em>Padding</em></h2>
+<p>Como <code>cudaGraphInstantiate</code> congela <strong>cada ponteiro de memória virtual, <em>stride</em> de tensor, dimensão de <em>grid</em> e argumento escalar de <em>kernel</em></strong> dentro dos <em>pushbuffers</em> de hardware no momento da captura, um <em>CUDA Graph</em> capturado possui invariantes estritas em tempo de execução:</p>
+<h3>O que Quebra a Captura ou o <em>Replay</em> de <em>CUDA Graph</em></h3>
+<ol><li><strong>Sincronização CPU-GPU dentro da captura:</strong> Chamar <code>tensor.item()</code>, <code>.cpu()</code>, <code>torch.nonzero()</code>, ou <code>if seq_len &gt; threshold:</code> dinâmico no lado do <em>host</em> lança <code>cudaErrorStreamCaptureUnsupported</code>. Durante a captura, <em>kernels</em> estão apenas sendo gravados em uma planta em vez de executados na GPU, logo a CPU não pode ler de volta o valor de um tensor em tempo de execução para tomar uma decisão de fluxo de controle em Python.</li><li><strong>Alocação dinâmica de memória (<code>cudaMalloc</code> / <code>cudaFree</code>):</strong> Todas as ativações intermediárias devem residir nos endereços virtuais exatos gravados durante a captura (o PyTorch lida com isso via um <code>graph_pool_handle()</code> privado).</li><li><strong>Mudança de formatos de tensor / <em>batch sizes</em>:</strong> Se <code>batch_size</code> mudar de <code>7</code> para <code>12</code>, as dimensões de <em>grid</em> da <em>GEMM</em> <code>(cdiv(M, BLOCK_M), ...)</code> e os argumentos escalares de <em>kernel</em> <code>M=7</code> ficam obsoletos dentro de <code>cudaGraphExec_t</code>.</li></ol>
+<h3>Estratégias de Mitigação em Produção nos <em>Serving Engines</em> (<em>vLLM</em>, <em>SGLang</em>, <em>TensorRT-LLM</em>)</h3>
+<ol><li><strong><em>Buffers</em> Estáticos de Metadados Pré-Alocados:</strong> No <em>decode</em> <em>PagedAttention</em>, cada iteração tem valores diferentes de <code>block_tables</code> e <code>context_lens</code>. Em vez de realocar esses tensores, o <em>engine</em> aloca <em>buffers</em> fixos de capacidade máxima na GPU (<code>static_block_tables[MAX_BATCH, MAX_BLOCKS]</code>, <code>static_seq_lens[MAX_BATCH]</code>) e copia os valores do passo atual para dentro deles via <code>cudaMemcpyAsync</code> antes de <code>g.replay()</code>. Os <em>endereços</em> permanecem constantes; apenas o <em>conteúdo</em> dentro da <em>HBM</em> muda.</li><li><strong><em>Batch Size Bucketing</em> e <em>Padding</em>:</strong> O <em>continuous batching</em> produz <em>batch sizes</em> ativos arbitrários $b \in [1, B_{\max}]$ em cada passo. Capturar um grafo separado para cada inteiro $1..512$ desperdiçaria gigabytes de <em>VRAM</em> em descritores de grafo e <em>pools</em> de ativação. Em vez disso, os <em>engines</em> capturam <em><strong>buckets</strong></em> discretos:<ul><li><strong>Granularidade fina em <em>batches</em> pequenos</strong> (onde o desperdício de <em>padding</em> é proporcionalmente maior): ex., <code>[1, 2, 4, 8, 12, 16, 24, 32]</code>.</li><li><strong>Granularidade mais grossa em <em>batches</em> grandes</strong> (ex.: passos de 16 ou 32 até <code>max_num_seqs = 256</code> ou <code>512</code>).</li><li>Em tempo de execução, um <em>batch</em> ativo de $b = 13$ <em>tokens</em> é preenchido com $3$ <em>tokens</em> <em>dummy</em> (apontando para um bloco <em>KV</em> temporário <em>dummy</em>) até o <em>bucket</em> $B = 16$, e <code>graphs[16].replay()</code> é executado.</li><li><strong><em>Pool</em> de Memória Compartilhado (<code>torch.cuda.graph_pool_handle()</code>):</strong> Todos os grafos em <em>buckets</em> compartilham o <strong>mesmo</strong> <em>pool</em> privado de memória do PyTorch (gerenciado pelo maior <em>bucket</em> $B_{\max}$ primeiro, depois <em>buckets</em> menores reutilizam os endereços virtuais já reservados), mantendo o <em>overhead</em> de <em>VRAM</em> das ativações próximo de zero!</li></ul></li><li><strong><em>Piecewise</em> / <em>Hybrid CUDA Graphs</em> (<em>Chunked Prefill</em> e Atenção Dinâmica):</strong> Quando <em>tokens</em> de <em>prefill</em> de comprimento variável ou planejamento complexo de <em>workspace</em> do <em>FlashInfer</em> não cabem de forma limpa dentro de um único grafo estático, <em>engines</em> como <em>vLLM v1</em> / <em>SGLang</em> usam <em><strong>piecewise CUDA Graphs</strong></em>: projeções lineares, normas e <em>MLPs</em> são capturados em grafos estáticos por <em>bucket</em> de contagem de <em>tokens</em>, enquanto o despacho dinâmico de Atenção roda em modo <em>eager</em> (ou via um nó de <em>kernel</em> atualizado separadamente) entre segmentos do grafo — retendo ~85–90% das economias de <em>overhead</em> de lançamento sem sacrificar flexibilidade arbitrária de comprimento de sequência.</li></ol>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Anterior:</strong> <a href="02-kernel-memory-optimization.html">02 — Otimização de Memória em <em>Kernel</em></a></li><li><strong>Índice:</strong> <a href="README.html">Visão Geral do Estágio 8</a></li><li><strong>Próximo:</strong> <a href="04-exact-attention-algorithms-flashattention.html">04 — Algoritmos Exatos de Atenção (<em>FlashAttention</em>)</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

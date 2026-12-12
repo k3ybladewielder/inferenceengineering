@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — Dimensionamento de Cluster e Razão Prefill-to-Decode — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-3/stage-09/05-cluster-sizing-and-pd-ratio.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-09/05-cluster-sizing-and-pd-ratio.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-09/05-cluster-sizing-and-pd-ratio.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-09/05-cluster-sizing-and-pd-ratio.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05 — Dimensionamento de <em>Cluster</em> e Razão <em>Prefill-to-Decode</em></h1>
+<blockquote><p><strong>Navegação:</strong> <a href="04-distributed-moe-systems-engineering.html">Ant.: 04 — Engenharia de Sistemas <em>MoE</em> Distribuídos</a> | <a href="README.html">Índice do Estágio 9</a></p></blockquote>
+<p>Quando o processamento de <em>prompts</em> e a geração de <em>tokens</em> rodam em <em>pools</em> separados de GPUs, operadores de <em>cluster</em> precisam decidir quantas GPUs atribuir a cada <em>pool</em> conforme o tráfego muda. Este documento deriva as fórmulas exatas de dimensionamento, regras de enfileiramento e protocolos dinâmicos de rebalanceamento usados para adequar a capacidade do hardware a cargas de trabalho variáveis.</p>
+<hr />
+<h2>Conceitos e Terminologia Principais</h2>
+<p>Cada métrica de carga de trabalho, fórmula de enfileiramento e termo de orquestração de <em>cluster</em> usado neste documento é definido abaixo em ordem de dependência:</p>
+<h3>1. <em>Pools</em> Desagregados e <em>SLOs</em> de Latência</h3>
+<ul><li><strong><em>Prefill Pool</em> ($N_P$), <em>Decode Pool</em> ($N_D$) e Razão $N_P : N_D$:</strong> Em um <em>cluster</em> desagregado, $N_P$ GPUs cuidam do processamento de <em>prompts</em> (<em><strong>Prefill</strong></em>) e $N_D$ GPUs cuidam da geração <em>token</em> a <em>token</em> (<em><strong>Decode</strong></em>).</li><li><strong><em>SLO</em>, <em>TTFT</em>, <em>ITL</em> e <em>P95</em>/<em>P99</em>:</strong> Um <strong><em>Service Level Objective</em> (<em>SLO</em>)</strong> é uma meta estrita de latência, usualmente aplicada no 95º ou 99º percentil (<strong><em>P95</em>/<em>P99</em></strong>). <em><strong>TTFT</strong></em> (<em>Time to First Token</em>) mede a latência do <em>prompt</em> até o primeiro <em>token</em>; <em><strong>ITL</strong></em> (<em>Inter-Token Latency</em>) mede o atraso entre <em>tokens</em> de saída consecutivos.</li><li><strong>Latência Exposta de Transferência <em>KV</em> ($T_{\text{exposed\_kv}}$):</strong> Qualquer tempo de rede não ocultado gasto transferindo o <em>KV Cache</em> do <em>Prefill</em> para o <em>Decode</em> que se soma diretamente ao <em>TTFT</em>.</li></ul>
+<h3>2. Métricas de Carga de Trabalho e Capacidade de Hardware</h3>
+<ul><li><strong>Taxa de Chegada ($\lambda$), $L_{\text{in}}$, $L_{\text{out}}$ e Taxa de Acerto de <em>Prefix Cache</em> ($\rho$):</strong> $\lambda$ são requisições entrantes por segundo. $L_{\text{in}}$ e $L_{\text{out}}$ são comprimentos de <em>tokens</em> de <em>prompt</em> e de saída (com médias $\bar{L}_{\text{in}}, \bar{L}_{\text{out}}$). $\rho \in [0, 1)$ é a fração de <em>tokens</em> de <em>prompt</em> já armazenados em um <em><strong>Prefix Cache</strong></em> quente, pulando a computação de <em>Prefill</em>.</li><li><strong>Regimes de Carga de Trabalho (<em>Chat</em>, <em>RAG</em>, <em>Agentic Coding</em>):</strong> <em>Chat</em> interativo tem <em>prompts</em> curtos e respostas longas; <strong><em>RAG</em> (<em>Retrieval-Augmented Generation</em>)</strong> e <em>agentic coding</em> injetam documentos ou bases de código enormes nos <em>prompts</em> ($L_{\text{in}} \gg L_{\text{out}}$).</li><li><strong><em>Goodput</em> de <em>Prefill</em> e <em>Decode</em> ($R_P$, $R_D(B^*)$) e <em>Batch Size</em> Ótimo ($B^*$):</strong> <em><strong>Goodput</strong></em> é o <em>throughput</em> sustentado de <em>tokens</em> por GPU enquanto cumpre os <em>SLOs</em>. $R_P$ são <em>tokens</em>/s/GPU de <em>prefill</em> dentro de $\text{SLO}_{\text{TTFT}}$. $R_D(B^*)$ são <em>tokens</em> de saída/s/GPU de <em>decode</em> no maior <em>batch size</em> $B^*$ cujo tempo de passo $T_{\text{step}}(B^*)$ ainda satisfaz $\text{SLO}_{\text{ITL}}$.</li><li><strong><em>HBM</em>, $\text{VRAM}_{\text{KV\_per\_GPU}}$, <em>PagedAttention</em>, <em>GQA</em> e <em>FP8</em>:</strong> <em><strong>HBM</strong></em> é memória de GPU de alta velocidade. $\text{VRAM}_{\text{KV\_per\_GPU}}$ é a <em>HBM</em> restante para blocos <em>KV Cache</em> do <em><strong>PagedAttention</strong></em> após subtrair pesos do modelo, <em>workspace</em> de ativações e <em>overhead</em> de <strong>contexto <em>CUDA</em></strong>. <em><strong>GQA</strong></em> (<em>Grouped-Query Attention</em>) e <em><strong>FP8</strong></em> (<em>floats</em> de 1 byte) reduzem os bytes <em>KV</em> por <em>token</em>.</li><li><strong>Múltiplos de Paralelismo ($TP_P, PP_P, TP_D, PP_D$):</strong> Cada instância de <em>Prefill</em> ou <em>Decode</em> abrange $TP \cdot PP$ GPUs (<em>Tensor Parallelism</em> $\times$ <em>Pipeline Parallelism</em>), portanto $N_P$ e $N_D$ devem ser arredondados para cima para múltiplos dos tamanhos de suas instâncias.</li></ul>
+<h3>3. Teoria das Filas e Concorrência de Memória</h3>
+<ul><li><strong>Folga de Utilização (<em>Headroom</em> $\eta_P, \eta_D$) e Chegadas Estocásticas:</strong> Tráfego real chega aleatoriamente (<strong>chegadas <em>Poisson</em>/em rajadas</strong>). Rodar qualquer fila a 100% de utilização ($\eta = 1$) leva tempos de espera ao infinito, então <em>clusters</em> miram folga $\eta &lt; 1$.</li><li><strong>Lei de <em>Little</em>:</strong> Uma lei fundamental de filas afirmando que requisições ativas concorrentes médias igualam a taxa de chegada multiplicada pelo tempo médio de residência: $N_{\text{conc}} = \lambda \cdot \bar{T}_{\text{decode}}$.</li><li><strong>Aproximação de Filas M/G/1 de <em>Kingman</em> ($W_q, C_a^2, C_s^2$):</strong> Estima o tempo médio de espera em fila $W_q$ a partir da utilização $\eta$, variância de chegada $C_a^2$ e variância de tempo de serviço $C_s^2 = \sigma^2 / \mu^2$ (coeficiente de variação ao quadrado). <em>Prefill</em> de alta variância ($C_s^2 \gg 1$) exige utilização menor ($\eta_P$) que o <em>Decode</em> suave com <em>Continuous-Batching</em> ($C_s^2 \ll 1$).</li></ul>
+<h3>4. Troca Elástica de Papéis (<em>Role-Switching</em>) e Rebalanceamento</h3>
+<ul><li><strong><em>Cold Start</em> vs. <em>Role-Switching Zero-Cold-Start</em>:</strong> Carregar um modelo de 70B–671B do S3/NVMe para a <em>HBM</em> leva 30–180 s (<em><strong>cold start</strong></em>). Como <em>Prefill</em> e <em>Decode</em> armazenam exatamente os mesmos pesos de modelo, planejadores (<em><strong>NVIDIA Dynamo Planner</strong></em>, <em><strong>Splitwise</strong></em>, <em><strong>SGLang Router</strong></em>) podem trocar o papel de um nó em ~50–500 ms sem recarregar pesos.</li><li><strong><em>CUDA Graphs</em>, <code>max_num_batched_tokens</code> e <em>Chunked Prefill</em>:</strong> <em><strong>CUDA Graphs</strong></em> capturam sequências fixas de <em>kernels</em> de GPU para <em>Decode</em> rápido; alternar para modo <em>Prefill</em> reconfigura o escalonador para permitir <em>batches</em> maiores de <em>tokens</em> (<code>max_num_batched_tokens</code>) e <em><strong>Chunked Prefill</strong></em>.</li><li><strong>Histerese (<em>Flapping</em>), <code>DRAINING</code>, <code>EOS</code>, <em>GPUDirect RDMA</em>, <em>NIXL</em> e <em>SSE</em>:</strong> <strong>Histerese</strong> aguarda um desequilíbrio sustentado antes de trocar papéis para que o <em>cluster</em> não oscile (<em><strong>flap</strong></em>). Colocar um nó em <strong><code>DRAINING</code></strong> interrompe novas admissões até que requisições ativas atinjam <strong><code>EOS</code></strong> (<em>End of Sequence</em>) ou migrem via <strong><em>GPUDirect RDMA</em> / <em>NIXL</em></strong> sem derrubar o <em>stream</em> de <em>tokens</em> <em><strong>SSE</strong></em> (<em>Server-Sent Events</em>) do cliente.</li></ul>
+<hr />
+<h2>1. Fundamentos Analíticos e Variáveis de Entrada</h2>
+<p>Desagregar um <em>cluster</em> de <em>serving</em> em <em>pools</em> separados de <em>Prefill</em> e <em>Decode</em> destrava escala independente — mas levanta imediatamente a questão central de planejamento de capacidade: <strong>Dada uma carga de trabalho alvo e <em>SLOs</em> estritos, quantas GPUs de <em>Prefill</em> ($N_P$) e quantas GPUs de <em>Decode</em> ($N_D$) devem ser provisionadas, e qual é a razão ótima $N_P : N_D$?</strong> Superprovisionar $N_P$ deixa <em>Tensor Cores</em> caros ociosos esperando <em>prompts</em> enquanto filas de <em>Decode</em> estouram a <em>VRAM</em> de <em>KV</em>; subprovisionar $N_P$ cria gargalos de fila que explodem o <em>TTFT</em>, e mudanças reais de <em>chat</em> para <em>RAG</em> ou <em>agentic coding</em> podem inverter a razão ótima $N_P : N_D$ em <strong>quase duas ordens de grandeza</strong>.</p>
+<p>Para dimensionar rigorosamente um <em>cluster</em> desagregado, separe <strong>parâmetros de demanda da carga de trabalho</strong>, <strong>capacidades de hardware empiricamente medidas em <em>benchmark</em></strong> e <strong>restrições de <em>SLO</em></strong>:</p>
+<h3>A. Parâmetros da Carga de Trabalho</h3>
+<ul><li>$\lambda$: Taxa de chegada de pico alvo ($\text{requisições/s}$).</li><li>$L_{\text{in}}, L_{\text{out}}$: Variáveis aleatórias para comprimento do <em>prompt</em> de entrada e comprimento da saída gerada (com médias $\bar{L}_{\text{in}}, \bar{L}_{\text{out}}$ e coeficientes de variação ao quadrado $C_{\text{in}}^2 = \sigma_{\text{in}}^2 / \bar{L}_{\text{in}}^2$).</li><li>$\rho \in [0, 1)$: <strong>Taxa efetiva de acerto de <em>prefix cache</em></strong> (fração dos <em>tokens</em> de entrada cujos estados <em>KV</em> já estão quentes em <em>cache</em> e contornam a computação de <em>Prefill</em>).<ul><li>Comprimento efetivo de <em>prefill</em> não cacheado: $\bar{L}_{\text{eff}} = (1 - \rho)\,\bar{L}_{\text{in}}$.</li></ul></li></ul>
+<h3>B. Capacidades de Hardware Medidas Empiricamente em <em>Benchmark</em> (Sob <em>SLOs</em>)</h3>
+<ul><li>$R_P$: <strong><em>Goodput</em> sustentado de <em>Prefill</em></strong> por GPU de <em>Prefill</em> ($\text{tokens de prefill/s/GPU}$) medido no paralelismo de <em>Prefill</em> configurado $(TP_P, PP_P)$ de modo que um <em>prompt</em> mediano/<em>P95</em> conclua dentro do orçamento computacional de $\text{SLO}_{\text{TTFT}}$ (após subtrair a latência exposta de transferência <em>KV</em> $T_{\text{exposed\_kv}}$).</li><li>$R_D(B^*)$: <strong><em>Goodput</em> sustentado de <em>Decode</em></strong> por GPU de <em>Decode</em> ($\text{tokens de saída/s/GPU}$) no <strong>maior <em>batch size</em> $B^*$ cujo tempo de passo satisfaz $\text{SLO}_{\text{ITL}}$</strong>:</li></ul>
+<div class="math-block">$$T_{\text{step}}(B^*) \le \text{SLO}_{\text{ITL}} \implies R_D(B^*) = \frac{B^*}{T_{\text{step}}(B^*)}$$</div>
+<p><em>Restrição Física Crítica:</em> Conforme o <em>batch size</em> $B$ aumenta, o <em>ITL</em> por requisição sobe devagar no início (leituras de pesos amortizadas entre $B$), e depois sobe linearmente uma vez que leituras de <em>KV cache</em> dominam a largura de banda da <em>HBM</em>. $B^*$ é o joelho/fronteira onde $T_{\text{step}}(B^*)$ atinge $\text{SLO}_{\text{ITL}}$ (ex.: 25–30 ms).</p>
+<ul><li>$\text{VRAM}_{\text{KV\_per\_GPU}}$: <em>HBM</em> utilizável por GPU de <em>Decode</em> dedicada a blocos <em>KV</em> do <em>PagedAttention</em> (<em>HBM</em> total menos pesos do modelo, <em>workspace</em> de ativações e <em>overhead</em> de contexto <em>CUDA</em>).</li></ul>
+<h3>C. Folga Alvo de Utilização ($\eta_P, \eta_D$)</h3>
+<p>Em chegadas estocásticas (tráfego <em>Poisson</em>/em rajadas), operar qualquer sistema de filas a $\eta = 100\%$ de utilização leva o tempo de espera em fila $W_q \to \infty$. Portanto, provisione fatores de folga (<em>headroom</em>) $\eta_P, \eta_D \in (0, 1)$.</p>
+<hr />
+<h2>2. Derivando a Razão <em>Prefill-to-Decode</em> ($N_P : N_D$)</h2>
+<h3>Passo 1: Conservação de <em>Tokens</em> em Estado Estacionário</h3>
+<p>Toda requisição entrante gera dois fluxos distintos de <em>tokens</em> que devem ser drenados a uma taxa $\ge \lambda$:</p>
+<div class="math-block">$$\text{Taxa de Demanda de Prefill:} \quad \Lambda_P = \lambda \cdot (1 - \rho) \cdot \bar{L}_{\text{in}} \quad [\text{tokens/s}]$$</div>
+<div class="math-block">$$\text{Taxa de Demanda de Decode:} \quad \Lambda_D = \lambda \cdot \bar{L}_{\text{out}} \quad [\text{tokens/s}]$$</div>
+<h3>Passo 2: Limite de Computação / Largura de Banda em $N_P$ e $N_D$</h3>
+<p>Para sustentar $\Lambda_P$ e $\Lambda_D$ dentro das metas de utilização $\eta_P$ e $\eta_D$:</p>
+<div class="math-block">$$N_P = \left\lceil \frac{\lambda \cdot (1 - \rho) \cdot \bar{L}_{\text{in}}}{\eta_P \cdot R_P} \right\rceil$$</div>
+<div class="math-block">$$N_D^{\text{bw}} = \left\lceil \frac{\lambda \cdot \bar{L}_{\text{out}}}{\eta_D \cdot R_D(B^*)} \right\rceil$$</div>
+<p><em>(Nota: $N_P$ e $N_D$ devem subsequentemente ser arredondados para cima para múltiplos inteiros de seus respectivos graus de paralelismo de instância $TP_P \cdot PP_P$ e $TP_D \cdot PP_D$.)</em></p>
+<h3>Passo 3: Limite de Capacidade de Memória <em>KV</em> do <em>Decode</em> ($N_D^{\text{mem}}$)</h3>
+<p>GPUs de <em>Decode</em> são frequentemente <strong>limitadas por capacidade <em>HBM</em></strong> antes de serem limitadas por largura de banda <em>HBM</em> — especialmente em cargas de trabalho de contexto longo ($L_{\text{in}} = 32\text{k}$) onde cada sequência de <em>decode</em> ativa mantém um <em>KV cache</em> de múltiplos gigabytes por segundos!</p>
+<p>Pela <strong>Lei de <em>Little</em></strong>, o número médio de requisições ativas concorrentes residindo no <em>Decode Pool</em> equivale à taxa de chegada multiplicada por quanto tempo cada requisição permanece em <em>Decode</em> ($\bar{T}_{\text{decode}}$):</p>
+<div class="math-block">$$N_{\text{conc}} = \lambda \cdot \bar{T}_{\text{decode}} = \lambda \cdot \left(\bar{L}_{\text{out}} \cdot \text{ITL}_{\text{avg}}\right)$$</div>
+<p>Por exemplo, se $\lambda = 20\text{ req/s}$ e cada requisição gera $\bar{L}_{\text{out}} = 800$ <em>tokens</em> a $\text{ITL}_{\text{avg}} = 25\text{ ms}$, cada requisição ocupa <em>HBM</em> de <em>Decode</em> por $20\text{ s}$, significando que $N_{\text{conc}} = 20 \times 20 = 400$ <em>KV caches</em> ativos precisam residir na <em>HBM</em> simultaneamente. Durante seu tempo de vida em <em>Decode</em>, uma requisição média ocupa memória <em>KV</em> para todos os <em>tokens</em> do <em>prompt</em> mais metade dos seus <em>tokens</em> gerados ($\bar{L}_{\text{in}} + \frac{1}{2}\bar{L}_{\text{out}}$), mais qualquer fator de <em>buffer</em> de retenção de <em>prefix cache</em> $\gamma_{\text{cache}} \ge 1$ (ex.: $\gamma_{\text{cache}} = 1.25$ para reter prefixos quentes):</p>
+<div class="math-block">$$N_D^{\text{mem}} = \left\lceil \frac{\gamma_{\text{cache}} \cdot \lambda \cdot \bar{L}_{\text{out}} \cdot \text{ITL}_{\text{avg}} \cdot \left(\bar{L}_{\text{in}} + \frac{1}{2}\bar{L}_{\text{out}}\right) \cdot \text{KV}_{\text{bytes/tok}}}{\text{VRAM}_{\text{KV\_per\_GPU}}} \right\rceil$$</div>
+<p>Portanto, a contagem real necessária de GPUs de <em>Decode</em> é o máximo entre o limite de largura de banda e o limite de capacidade de memória:</p>
+<div class="math-block">$$N_D = \max\!\Big(N_D^{\text{bw}},\; N_D^{\text{mem}}\Big)$$</div>
+<h3>Passo 4: A Razão Ótima <em>Prefill-to-Decode</em></h3>
+<p>Quando o <em>Decode</em> é <em>bandwidth-bound</em> ($N_D = N_D^{\text{bw}}$), $\lambda$ cancela de forma limpa, revelando a <strong>Equação Fundamental da Razão <em>P/D</em></strong>:</p>
+<div class="math-block">$$\frac{N_P}{N_D} = \underbrace{\frac{(1 - \rho) \cdot \bar{L}_{\text{in}}}{\bar{L}_{\text{out}}}}_{\text{Razão da Carga de Trabalho}} \times \underbrace{\frac{\eta_D \cdot R_D(B^*)}{\eta_P \cdot R_P}}_{\text{Razão de Eficiência de Hardware}}$$</div>
+<p>E quando o <em>Decode</em> é <em>memory-capacity-bound</em> ($N_D = N_D^{\text{mem}}$), $\lambda$ também cancela, mostrando que a retenção de <em>KV</em> em contexto longo empurra $N_D$ para cima e puxa $N_P / N_D$ de volta para baixo!</p>
+<h3>Passo 5: Correção de Enfileiramento e Latência de Cauda ($\eta_P$ vs. $\eta_D$)</h3>
+<p>Por que não podemos simplesmente definir $\eta_P = \eta_D = 0.95$? Pela <strong>Aproximação de Filas M/G/1 de <em>Kingman</em></strong>, o tempo esperado de espera em fila $W_q$ escala como:</p>
+<div class="math-block">$$W_q \approx \left(\frac{\eta}{1 - \eta}\right) \cdot \left(\frac{C_a^2 + C_s^2}{2}\right) \cdot \bar{S}_{\text{service}}$$</div>
+<p>Observe duas armadilhas multiplicativas nessa equação: primeiro, $\frac{\eta}{1 - \eta}$ explode hiperbolicamente conforme a utilização $\eta \to 1$ (mover de $\eta = 0.70$ para $\eta = 0.95$ multiplica a espera na fila por <strong>8.1x</strong>); segundo, $C_a^2 + C_s^2$ amplifica o tempo de espera sempre que o tráfego chega em rajadas ($C_a^2$) ou requisições têm tempos de execução extremamente diferentes ($C_s^2$):</p>
+<ul><li><strong>O <em>Prefill</em> tem variância extrema no tempo de serviço ($C_s^2 \gg 1$):</strong> <em>Prompts</em> variam de 100 <em>tokens</em> (~8 ms) a 64.000 <em>tokens</em> (~5.000 ms). Um único <em>prompt</em> de 64k age como um caminhão lento bloqueando uma estrada de pista única, travando <em>prompts</em> pequenos atrás dele por segundos a menos que $\eta_P$ seja mantido conservador (<strong>$\eta_P \approx 0.60\text{–}0.75$</strong>) ou <em>prompts</em> longos sejam roteados para uma faixa dedicada de <em>prefill</em> de contexto longo.</li><li><strong>O <em>Decode</em> tem baixa variância por passo ($C_s^2 \ll 1$):</strong> O <em>Continuous Batching</em> suaviza passos de iteração para ~20–30 ms cada, permitindo utilização sustentável mais alta (<strong>$\eta_D \approx 0.80\text{–}0.85$</strong>) sem estourar o <em>P99 ITL</em>.</li></ul>
+<hr />
+<h2>3. Comparações de Regimes de Carga: Como o Tráfego Inverte a Razão <em>P/D</em></h2>
+<p>Vamos aplicar as equações derivadas a um <em>benchmark</em> concreto de produção: <strong>Llama-3.1-70B (<em>FP8</em>)</strong> rodando em um ponto de referência homogêneo ou pareado <strong>H100-SXM (80 GB)</strong> / <strong>H200 (141 GB)</strong>:</p>
+<ul><li>Pesos do modelo (<em>FP8</em>): ~70 GB totais $\implies$ em $TP=4$ na H100 (320 GB <em>HBM</em> total), ~17.5 GB/GPU de pesos + ~5 GB <em>workspace</em> $\implies \text{VRAM}_{\text{KV\_per\_GPU}} \approx 57.5\text{ GB/GPU}$.</li><li>Tamanho do <em>KV Cache</em> (<em>GQA</em> $n_{\text{kv}}=8$, <em>FP8 KV</em>): $160\text{ KB/token}$ (<code>0.00016 GB/token</code>).</li><li>Capacidade medida de <em>Prefill</em>: $R_P = 12,000\text{ prefill tok/s/GPU}$ (sob $\text{TTFT} \le 500\text{ ms}$ para <em>prompts</em> típicos).</li><li>Capacidade medida de <em>Decode</em> (em $B^* = 48$/GPU, $\text{ITL}_{\text{avg}} = 25\text{ ms} \le 30\text{ ms SLO}$): $R_D = \frac{48}{0.025} = 1,920\text{ output tok/s/GPU}$.</li><li>Folgas alvo: $\eta_P = 0.70$, $\eta_D = 0.80$.</li><li>Razão de Eficiência de Hardware: $\frac{\eta_D \cdot R_D}{\eta_P \cdot R_P} = \frac{0.80 \times 1920}{0.70 \times 12000} = \frac{1536}{8400} \approx \mathbf{0.183}$.</li><li>Tráfego alvo: $\lambda = 20\text{ req/s}$.</li></ul>
+<table><thead><tr><th>Regime de Carga</th><th>$\bar{L}_{\text{in}}$</th><th>$\bar{L}_{\text{out}}$</th><th>Acerto Prefixo ($\rho$)</th><th>Efetivo $\bar{L}_{\text{eff}}$</th><th>$\Lambda_P$ (tok/s)</th><th>$\Lambda_D$ (tok/s)</th><th>$N_P$ (GPUs)</th><th>$N_D^{\text{bw}}$ / $N_D^{\text{mem}}$</th><th>Ótimo $N_P : N_D$</th><th>Gargalo Dominante</th></tr></thead><tbody><tr><td><strong>A. Chat Interativo</strong></td><td>400</td><td>800</td><td>0.10</td><td>360</td><td>7,200</td><td>16,000</td><td><strong>1</strong> <em>(mín. 1 instância)</em></td><td><strong>11</strong> / 1</td><td><strong>~1 : 12</strong> <em>(0.08 : 1)</em></td><td><strong>Largura de Banda <em>Decode</em></strong> ($L_{\text{in}} \ll L_{\text{out}}$)</td></tr><tr><td><strong>B. <em>RAG</em> / Sumarização de Docs</strong></td><td>16,000</td><td>300</td><td>0.25</td><td>12,000</td><td>240,000</td><td>6,000</td><td><strong>29</strong></td><td><strong>4</strong> / 1</td><td><strong>~7 : 1</strong></td><td><strong>Computação <em>Prefill</em></strong> ($L_{\text{in}} \gg L_{\text{out}}$)</td></tr><tr><td><strong>C1. <em>Agentic Coding</em> (Sem <em>Prefix Cache</em>)</strong></td><td>24,000</td><td>400</td><td>0.00</td><td>24,000</td><td>480,000</td><td>8,000</td><td><strong>58</strong></td><td><strong>6</strong> / 2</td><td><strong>~10 : 1</strong></td><td><strong>Computação <em>Prefill</em> Extrema</strong></td></tr><tr><td><strong>C2. <em>Agentic Coding</em> (Com <em>Prefix Cache</em>)</strong></td><td>24,000</td><td>400</td><td><strong>0.80</strong></td><td><strong>4,800</strong></td><td><strong>96,000</strong></td><td>8,000</td><td><strong>12</strong></td><td><strong>6</strong> / 2</td><td><strong>~2 : 1</strong></td><td><strong>Balanceado</strong> (<em>Prefix cache</em> cortou $N_P$ em $5\times$!)</td></tr><tr><td><strong>D. Raciocínio Multi-Turno Contexto Longo</strong></td><td>64,000</td><td>4,000</td><td>0.75</td><td>16,000</td><td>320,000</td><td>80,000</td><td><strong>39</strong></td><td>53 / <strong>63</strong></td><td><strong>~1 : 1.6</strong></td><td><strong><em>VRAM</em> <em>KV</em> de <em>Decode</em></strong> ($N_D^{\text{mem}} &gt; N_D^{\text{bw}}$!)</td></tr></tbody></table>
+<h3><em>Insights</em> Críticos de Engenharia da Tabela</h3>
+<ol><li><strong>A Oscilação de 80x na Razão (<em>Chat</em> vs. <em>RAG</em>):</strong> Ir de <em>Chat Interativo</em> ($1:12$) para <em>RAG</em> ($7:1$) desloca a razão exigida $N_P : N_D$ em <strong>~84x</strong>. Um <em>cluster</em> estático colocalizado ou rigidamente particionado não consegue servir ambas as cargas de trabalho sem subutilização catastrófica.</li><li><strong><em>Prefix Caching</em> É um Multiplicador de Dimensionamento de <em>Cluster</em>:</strong> Em <em>Agentic Coding</em> (C1 vs. C2), elevar a taxa de acerto de <em>prefix cache</em> $\rho$ de $0\%$ para $80\%$ reduz as GPUs de <em>Prefill</em> necessárias de <strong>58 para 12</strong>, economizando 46 GPUs H100 no mesmo <em>throughput</em>!</li><li><strong>Raciocínio de Contexto Longo Atinge a Parede de Memória (Regime D):</strong> Em $\bar{L}_{\text{in}} = 64\text{k}, \bar{L}_{\text{out}} = 4\text{k}$, o <em>Decode</em> exige $N_D^{\text{bw}} = 53$ GPUs para largura de banda, <em>mas</em> comportar $20 \times (4000 \times 0.025) = 2,000$ requisições concorrentes a $\sim 10.5\text{ GB}$ de <em>KV</em> cada exige $\sim 21\text{ TB}$ de <em>VRAM</em> <em>KV</em> — forçando <strong>$N_D^{\text{mem}} = 63$ GPUs H100</strong> (ou trocar o <em>Decode Pool</em> para GPUs <strong>H200 141 GB</strong>, o que mais que dobra $\text{VRAM}_{\text{KV\_per\_GPU}}$ de $57.5\text{ GB}$ para $118.5\text{ GB}$ e corta $N_D^{\text{mem}}$ pela metade para <strong>31 GPUs H200</strong>!).</li></ol>
+<hr />
+<h2>4. <em>Pipeline</em> Analítico de Planejamento de Capacidade</h2>
+<div class="mermaid">
+flowchart TD
+    Workload["Telemetria de Carga (lambda, dist L_in, dist L_out, Prefix Hit rho)"] --&gt; Demand["Computar Taxas de Demanda de Tokens (Lambda_P, Lambda_D, N_conc)"]
+    Bench["Benchmarks de Silício (R_P, R_D em B*, VRAM_KV, T_exposed_kv)"] --&gt; Caps["Determinar Capacidades por GPU sob SLOs de TTFT e ITL"]
+    SLOs["Metas de SLO + Folga de Filas Kingman (eta_P, eta_D)"] --&gt; Caps
+
+    Demand --&gt; PrefillEq["Dimensionamento Prefill: N_P = ceil(Lambda_P / (eta_P * R_P))"]
+    Caps --&gt; PrefillEq
+
+    Demand --&gt; DecodeBW["Dimensionamento Decode BW: N_D_bw = ceil(Lambda_D / (eta_D * R_D))"]
+    Caps --&gt; DecodeBW
+
+    Demand --&gt; DecodeMem["Dimensionamento Capacidade KV Decode: N_D_mem (Lei de Little * KV_bytes)"]
+    Caps --&gt; DecodeMem
+
+    DecodeBW --&gt; MaxD["N_D = max(N_D_bw, N_D_mem)"]
+    DecodeMem --&gt; MaxD
+
+    PrefillEq --&gt; Ratio["Arredondar para Múltiplos de TP*PP -&gt; Razão Ótima N_P : N_D e Seleção de SKU"]
+    MaxD --&gt; Ratio
+</div>
+<hr />
+<h2>5. Troca Dinâmica de Papéis e Rebalanceamento Elástico de <em>Pool</em></h2>
+<p><em>Clusters</em> reais de produção enfrentam <strong>mudanças de regime diurnas e em rajadas</strong>: <em>pipelines</em> de <em>RAG</em> em <em>batch</em> dominam durante a noite, enquanto <em>chat</em> interativo e <em>agentic coding</em> disparam durante o horário comercial. Provisionar capacidade de pico separada tanto para $N_P$ quanto para $N_D$ desperdiça 30–50% dos gastos do <em>cluster</em>.</p>
+<p>Planos de controle desagregados modernos (<em>NVIDIA Dynamo Planner</em>, <em>Splitwise Mixed/Elastic Pools</em>, <em>SGLang Router</em>) resolvem isso com <strong>Troca Dinâmica de Papéis <em>Zero-Cold-Start</em></strong>:</p>
+<h3>Por que a Troca de Papéis É Rápida (Segundos vs. Minutos)</h3>
+<p>Carregar um <em>checkpoint</em> de modelo de 70B–671B (<code>safetensors</code>) do S3/NVMe para a <em>HBM</em> da GPU leva <strong>30–180 segundos</strong> (<em>cold start</em>). Entretanto, instâncias de <em>Prefill</em> e <em>Decode</em> armazenam <strong>exatamente os mesmos pesos de modelo</strong> (<code>state_dict</code>) na <em>HBM</em> da GPU! Converter um trabalhador de <em>Decode</em> em um trabalhador de <em>Prefill</em> (ou vice-versa) exige <strong>zero recarregamento de pesos</strong> — apenas reconfigurar o modo do escalonador, formatos de <em>batch</em> do <em>CUDA Graph</em> e reserva do alocador de blocos <em>KV</em> na memória.</p>
+<h3>Protocolo de Rebalanceamento Elástico Passo a Passo</h3>
+<ol><li><strong>Coleta Contínua de Telemetria (janela de 1–5 s):</strong> O <em>Planner</em> monitora:<ul><li>Pressão de <em>Prefill</em>: <em>Tokens</em> de <em>prefill</em> não cacheados pendentes ($Q_P$), <em>P95</em>/<em>P99 TTFT</em> vs. $\text{SLO}_{\text{TTFT}}$.</li><li>Pressão de <em>Decode</em>: Utilização ativa de blocos <em>KV</em> ($U_{\text{KV}}$), <em>batch size</em> ativo $B / B^*$, <em>P95</em>/<em>P99 ITL</em> vs. $\text{SLO}_{\text{ITL}}$.</li></ul></li><li><strong>Detecção de Desequilíbrio e Histerese:</strong> Suponha que o tráfego matinal de <em>RAG</em> empurre a fila de <em>Prefill</em> $Q_P$ para cima e $\text{TTFT}_{P99} &gt; 0.85 \cdot \text{SLO}_{\text{TTFT}}$, enquanto o <em>Decode Pool</em> reporta $U_{\text{KV}} = 35\%$ e $\text{ITL}_{P99} = 14\text{ ms} \ll 30\text{ ms}$. Para evitar oscilação (<em><strong>flapping</strong></em>), a histerese exige desequilíbrio sustentado por ex. $30\text{ s}$ e verifica se remover $k$ instâncias de <em>Decode</em> mantém a $U_{\text{KV}}$ restante do <em>Decode</em> $&lt; 75\%$.</li><li><strong>Drenagem Graciosa da Instância Alvo de <em>Decode</em> ($D_k$):</strong><ul><li>O Plano de Controle coloca $D_k$ no estado <code>DRAINING</code>; o <em>Smart Router</em> para imediatamente de atribuir novas reservas <em>KV</em> a $D_k$.</li><li>$D_k$ termina requisições ativas de <em>decode</em> até <code>EOS</code> (tipicamente 2–10 segundos).</li><li><strong>Migração de Sequências de Cauda Longa (Opcional):</strong> Se 1–2 sequências ultra-longas permanecerem em $D_k$ além de um <em>timeout</em> de drenagem (ex.: 10 s), $D_k$ transfere seus blocos <em>KV</em> ativos via <em>GPUDirect RDMA</em> para um nó par de <em>Decode</em> $D_j$, migrando perfeitamente o <em>stream</em> <em>SSE</em> ao vivo sem derrubar o cliente!</li></ul></li><li><strong>Reconfiguração de Papel <em>In-Place</em> ($D_k \to P_{\text{new}}$):</strong><ul><li>$D_k$ limpa sua arena <em>KV</em> de <em>Decode</em>, atualiza sua política local de escalonador para <code>PREFILL_MODE</code> (alto <code>max_num_batched_tokens</code>, <em>chunked prefill</em> habilitado, <em>ring buffer</em> transiente de <em>KV</em>) e registra seu <em>endpoint</em> emissor <em>NIXL</em>/<em>RDMA</em>.</li><li><strong>Latência de troca:</strong> ~50–500 ms (sem recarregamento de modelo!).</li></ul></li><li><strong>Ressalva Heterogênea e Padrão de <em>Pool</em> de Transbordo:</strong> Se o <em>Decode Pool</em> usar GPUs de baixo <em>FLOP</em> (ex.: <code>L40S</code>) e o <em>Prefill</em> usar <code>H100</code>, uma <code>L40S</code> não consegue igualar o <em>TTFT</em> da <code>H100</code> em <em>prompts</em> de 32k. Em <em>clusters</em> heterogêneos, os operadores:<ul><li>Mantêm um pequeno <em><strong>Elastic Homogeneous Pool</strong></em> (ex.: 15–20% nós <code>H100</code>/<code>H200</code>) que troca de papel livremente entre <em>P</em> e <em>D</em>, enquanto a capacidade base especializada permanece fixa; ou</li><li>Roteiam apenas <strong><em>prompts</em> curtos</strong> ($L_{\text{in}} \le 1024$) para trabalhadores <code>L40S</code> de transbordo durante picos de <em>prefill</em>, reservando as <code>H100</code>s para <em>prompts</em> longos.</li></ul></li></ol>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Tel as "Agregador de Telemetria"
+    participant Plan as "Dynamic Pool Planner"
+    participant Router as "Smart Router"
+    participant DecK as "Nó Decode D_k (Alvo)"
+    participant DecJ as "Nó Decode Par D_j"
+    participant PrePool as "Prefill Pool"
+
+    Note over Tel,PrePool: Carga muda de Chat (L_out pesado) para RAG (L_in pesado)
+    Tel-&gt;&gt;Plan: Reportar: Prefill TTFT_P99 = 460ms (perto de 500ms SLO), Decode U_KV = 32%
+    Plan-&gt;&gt;Plan: Avaliar equações de dimensionamento + histerese (30s sustentado) -&gt; Mover 1 nó D -&gt; P
+    Plan-&gt;&gt;Router: Marcar Nó Decode D_k como DRAINING (parar novas admissões KV)
+    
+    loop Drenar Sequências Ativas (0 a 10s)
+        DecK-&gt;&gt;Router: Concluir tokens de decode em andamento -&gt; transmitir aos clientes
+    end
+
+    alt Requisição de cauda longa excede timeout de drenagem (10s)
+        Plan-&gt;&gt;DecK: Migrar 2 requisições restantes via RDMA para par D_j
+        DecK-&gt;&gt;DecJ: GPUDirect RDMA_WRITE (blocos KV ativos + posição do token)
+        Router-&gt;&gt;DecJ: Revincular roteamento de stream SSE para D_j
+    end
+
+    DecK--&gt;&gt;Plan: Requisições ativas = 0 (Drenagem Concluída)
+    Plan-&gt;&gt;DecK: Reconfigurar Papel: DECODE -&gt; PREFILL (Manter pesos na HBM, resetar escalonador)
+    DecK-&gt;&gt;DecK: Mudar para orçamento de chunk Prefill + modo NIXL TX (~200 ms)
+    DecK--&gt;&gt;Router: Registrar endpoint como Trabalhador PREFILL Saudável
+    Router-&gt;&gt;PrePool: Rebalancear despacho de prompts pelo Prefill Pool expandido -&gt; TTFT cai para 210ms
+</div>
+<hr />
+<blockquote><p><strong>Navegação:</strong> <a href="04-distributed-moe-systems-engineering.html">Ant.: 04 — Engenharia de Sistemas <em>MoE</em> Distribuídos</a> | <a href="README.html">Índice do Estágio 9</a> | <a href="../../README.html">Raiz da Documentação</a></p></blockquote>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

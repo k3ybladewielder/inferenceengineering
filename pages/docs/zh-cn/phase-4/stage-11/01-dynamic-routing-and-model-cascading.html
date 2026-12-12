@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — 动态路由与 Model Cascading — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-4/stage-11/01-dynamic-routing-and-model-cascading.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-11/01-dynamic-routing-and-model-cascading.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-11/01-dynamic-routing-and-model-cascading.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-11/01-dynamic-routing-and-model-cascading.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01 — 动态路由与 <em>Model Cascading</em></h1>
+<p><a href="README.html">← 关卡 11 概览</a> | <a href="02-semantic-caching.html">下一篇：02 — <em>Semantic Caching</em> →</a></p>
+<hr />
+<p>多层级推理集群会将简单请求路由至小型低成本模型，同时将大型前沿模型保留给复杂推理任务。本文讲解构建生产级 <em>AI gateways</em> 所需的硬件经济学、前置路由分类器、生成后验证级联以及评估指标。</p>
+<h2>核心概念与基础术语</h2>
+<ul><li><strong><em>LLM</em>（大语言模型）与 <em>Token</em>：</strong> 经训练用于理解和生成文本或代码的神经网络。文本会被切分为 <em><strong>tokens</strong></em>——大约 3–4 个字符（约 0.75 个英文单词）的子词单元，作为模型输入与输出的原子单位。</li><li><strong><em>Prefill</em> 与自回归 <em>Decode</em>：</strong> LLM 推理分为两个阶段。<em><strong>Prefill</strong></em> 并行处理全部输入 <em>prompt tokens</em> 以构建初始内部表征。**自回归 <em>Decode</em>（<em>Autoregressive Decode</em>）**随后在顺序循环中每次生成一个输出 <em>token</em>，并将每个新产生的 <em>token</em> 反馈作为下一步的输入。</li><li><strong><em>HBM</em>（高带宽显存）与 <em>SRAM</em>（静态随机存取存储器）：</strong> <em><strong>HBM</strong></em> 是 GPU 封装上用于存放模型权重与对话状态的大容量堆叠显存；<em><strong>SRAM</strong></em> 是 GPU 计算核心内部执行活跃算术运算的极小、超高速片上内存。</li><li><strong><em>FLOP</em>、<em>GEMV</em> 与算术强度（<em>Arithmetic Intensity</em>）：</strong> 一个 <em><strong>FLOP</strong></em> 指一次浮点算术运算。**<em>GEMV</em>（通用矩阵-向量乘法）**在 <em>decode</em> 期间将一个大权重矩阵乘以单个 <em>token</em> 向量。<strong>算术强度</strong>指每从显存读取一字节所执行的数学运算次数（$\text{FLOP/byte}$）；低算术强度使得单请求 <em>decode</em> 成为 <em><strong>memory-bandwidth-bound</strong></em>（受限于 <em>HBM</em> 传输速度而非算力速度）。</li><li><strong><em>KV Cache</em>（<em>Key-Value Cache</em>）：</strong> 存储先前已处理 <em>tokens</em> 的中间注意力向量（Keys 与 Values），使引擎无需在每个 <em>decode</em> 步重新计算它们。</li><li><strong>精度（<em>Precision</em>）与量化（<em>FP8</em>、<em>INT4</em>）：</strong> <strong>精度</strong>指用于存储数值的位宽。<strong>量化</strong>将权重从 16 位/32 位格式压缩为 <em><strong>FP8</strong></em>（8 位浮点）或 <em><strong>INT4</strong></em>（4 位整数），以缩减 <em>HBM</em> 占用与显存流量。</li><li><strong><em>Tensor Parallelism</em>（<em>TP</em>）与 <em>NVLink</em>：</strong> <em><strong>Tensor Parallelism</strong></em> 将单个模型层切分到通过 <em><strong>NVLink</strong></em>（高速 GPU 直连总线）互联的多颗 GPU 上（例如 <code>TP=8</code>），共同计算每个 <em>token</em>。</li><li><strong><em>TTFT</em> 与 <em>E2E</em> 延迟：</strong> **<em>TTFT</em>（<em>Time to First Token</em>）**是从请求到达至发出第一个输出 <em>token</em> 的等待时间。<strong><em>E2E</em>（端到端）延迟</strong>是从请求到达至最后一个输出 <em>token</em> 完成的总耗时。</li><li><strong><em>AI Gateway</em>：</strong> 位于客户端应用与 LLM 后端之间的集中式代理，负责路由、缓存、<em>rate limiting</em>、<em>failover</em> 与遥测。</li><li><strong>动态路由（<em>Dynamic Routing</em>）vs. <em>Model Cascading</em>：</strong> <strong>动态路由</strong>在调用任何 LLM <em>之前</em>检查 <em>prompt</em>，并一次性将其分发至预期能够胜任的最小模型层级。<em><strong>Model Cascading</strong></em> 则乐观地先运行一个小型快速模型，用验证器检查其输出，仅当验证失败时才**升级（<em>escalate</em>）**至前沿大模型。</li><li><strong><em>AST</em>（抽象语法树）与圈复杂度（<em>Cyclomatic Complexity</em>）：</strong> <em><strong>AST</strong></em> 是由解析器（如 <code>tree-sitter</code>）生成的源代码句法结构树。<strong>圈复杂度</strong>统计代码中独立分支路径（<code>if</code>、<code>match</code>、<code>try</code>）的数量。</li><li><strong><em>RoPE</em> 与注意力稀释（<em>Attention Dilution</em>）：</strong> **<em>RoPE</em>（旋转位置编码）**通过旋转注意力向量来编码 <em>token</em> 位置，若外推超过训练上下文长度则可能退化。<strong>注意力稀释</strong>指关键约束被淹没在极长 <em>prompt</em> 内部的现象。</li><li><strong><em>Logits</em>、<em>Softmax</em> 与对数概率（<code>logprobs</code>）：</strong> <em><strong>Logits</strong></em> 是模型最后一层输出的未经归一化的原始分数。<em><strong>Softmax</strong></em> 将 <em>logits</em> 转换为和为 $1$ 的概率分布。<strong>对数概率</strong>（$\log P$）在对数尺度上表达 <em>token</em> 的置信度。</li><li><strong>困惑度（<em>Perplexity / PPL</em>）与香农熵（<em>Shannon Entropy</em>，$H$）：</strong> <strong>困惑度</strong>衡量参考语言模型对某段 <em>prompt</em> 的“惊讶”程度（高 <em>PPL</em> 意味着生僻术语或异常句法）。<strong>香农熵</strong>以比特为单位衡量下一个可能 <em>token</em> 上的不确定性；高熵表明模型在如何起笔作答上存在较高的<strong>认知不确定性（<em>epistemic uncertainty</em>）</strong>。</li><li><strong>双向编码器分类器（<em>DeBERTa</em>、<em>ModernBERT</em>）：</strong> 与自回归 LLM 不同，双向编码器一次性读取整段 <em>prompt</em> 进行分类。<em><strong>DeBERTa</strong></em> 使用解耦的内容-位置注意力，而 <em><strong>ModernBERT</strong></em> 结合 <em><strong>RoPE</strong></em>、<em><strong>FlashAttention</strong></em>（内存高效的精确注意力）与<strong>序列去填充（<em>sequence unpadding</em>）</strong>（打包变长 <em>prompts</em> 而不浪费 <code>[PAD]</code> 计算），从而在毫秒级支持 8,192 <em>token</em> 上下文。</li><li><strong><em>ONNX Runtime</em>、<em>AVX-512 VNNI</em> 与 <em>TensorRT</em>：</strong> <em><strong>ONNX Runtime</strong></em> 是运行导出为 ONNX 格式模型的跨平台推理引擎，在 CPU 上通过用于 <em>INT8</em> 数学运算的 <em><strong>AVX-512 VNNI</strong></em> 向量指令加速。<em><strong>TensorRT</strong></em> 则是 NVIDIA 的高吞吐 GPU 推理编译器与运行时。</li><li><strong>温度缩放（<em>Temperature Scaling</em>）：</strong> 一种校准步骤，在送入 <em>softmax</em>/<em>sigmoid</em> 前将原始分类器 <em>logits</em> 除以调优后的标量 $T$，使预测概率与实际经验通过率相匹配。</li><li><strong><em>RouteLLM</em>、矩阵分解（<em>MF</em>）、<em>Bradley-Terry</em>、<em>SW Ranking</em> 与 <em>LoRA</em>：</strong> <em><strong>RouteLLM</strong></em> 在成对人类偏好数据（如 Chatbot Arena / LMSYS-1M）上训练路由器。**矩阵分解（<em>MF</em>）**将每个模型表示为潜向量，并将 <em>prompt embeddings</em> 投影到同一空间以计算 <em><strong>Bradley-Terry</strong></em> 一对一胜率。<strong>相似性加权（<em>SW</em>）排序</strong>在历史 <em>prompts</em> 上使用 $k$-近邻余弦相似度，而 **<em>LoRA</em>（低秩自适应）**则能高效微调小型因果 LLM 路由器。</li><li><strong>验证器信号（符号验证、自洽性、<em>PRM</em>）：</strong> <strong>符号验证器</strong>运行确定性检查（JSON Schema、Pydantic、SQL <code>EXPLAIN</code>、Python <em>AST</em>/单元测试）。**自洽性（<em>Self-consistency</em>）**采样 $K$ 个答案并检查多数一致率。**奖励模型 / 过程奖励模型（<em>PRM</em>）**是经过训练的神经网络评分器，用于评估 <code>(prompt, draft_response)</code> 的质量。</li><li><strong><em>SSE</em>（<em>Server-Sent Events</em>）与 <code>RST_STREAM</code>：</strong> <em><strong>SSE</strong></em> 是一种 HTTP 流式格式，将生成的 <em>tokens</em> 作为 <code>data:</code> 事件增量推送。<strong><code>RST_STREAM</code></strong> 是一个 HTTP/2 帧，用于立即取消正在进行中的后端流。</li><li><strong>质量–成本 <em>Pareto</em> 前沿、<em>CPT</em>、<em>PGR</em> 与 <em>APGR</em>：</strong> <strong><em>Pareto</em> 前沿</strong>刻画了在不增加成本的情况下无法提升质量的最优权衡边界。**<em>CPT</em>（<em>Cost-Performance Threshold</em>）**是达到目标质量（如前沿模型 90% 水平）所需的最低成本/前沿模型调用比例。**<em>PGR</em>（<em>Performance Gap Recovered</em>）**衡量路由器在弱模型与强模型之间追回了多少质量差距，而 **<em>APGR</em>（<em>Average Performance Gain Ratio</em>）**则汇总了 <em>PGR</em> 曲线相对于随机路由的归一化面积。</li><li><strong>分布偏移（<em>Distribution Shift</em>）与影子流量（<em>Shadow Traffic</em>）：</strong> 当线上流量偏离分类器训练数据时即发生<strong>分布偏移</strong>。<strong>影子流量</strong>异步将一小部分线上请求镜像至前沿模型（或离线裁判），在不增加用户延迟的前提下监测质量漂移。</li></ul>
+<hr />
+<h2>1. 多模型路由的第一性原理经济学与物理学</h2>
+<p>在生产级 LLM 集群中，<em>prompt</em> 难度呈重尾分布：<strong>60%–80%</strong> 的入站请求（分类、抽取、摘要、样板代码补全、简单 FAQ 检索）并不需要前沿大模型的推理能力，但将全部流量都路由至前沿端点会同时浪费金钱与芯片带宽。</p>
+<p>根据第 3 关可知，自回归 <em><strong>decode</strong></em> 是 <em><strong>memory-bandwidth-bound</strong></em> 的（<code>GEMV</code>，每条 <em>batch</em> 项的算术强度 $\approx 1\text{–}2\text{ FLOP/byte}$）。每生成一个 <em>token</em> 都需要将几乎所有激活模型权重从 <em>HBM</em> 流式读取到 <em>SRAM</em>：</p>
+<div class="math-block">$$t_{\text{decode\_step}} \approx \frac{\text{Bytes}_{\text{active\_weights}} + \text{Bytes}_{\text{KV\_cache}}}{\text{BW}_{\text{HBM\_effective}}}$$</div>
+<p>考察两个层级在 <em>batch size</em> $B=1$ 下的具体物理差距：</p>
+<table><thead><tr><th>层级</th><th>模型示例</th><th>精度</th><th>每 <em>Token</em> 读取激活权重</th><th>每 <em>Token</em> 计算量（<em>Decode</em>）</th><th>硬件占用</th><th>相对成本 / 1M <em>Tokens</em></th></tr></thead><tbody><tr><td><strong>小型本地层级</strong></td><td>Llama-3.1-8B</td><td><em>INT4</em> / <em>FP8</em></td><td>$\sim 4.5\text{ GB}$（<em>INT4</em>）/ $8.5\text{ GB}$（<em>FP8</em>）</td><td>$1.6 \times 10^{10}$ <em>FLOPs</em></td><td>$1\times$ L4 / L40S / 消费级 GPU</td><td><strong>$\$0.03\text{–}\$0.08$</strong> ($1\times$)</td></tr><tr><td><strong>前沿稠密层级</strong></td><td>Llama-3.1-405B</td><td><em>FP8</em></td><td>$\sim 405\text{ GB}$</td><td>$8.1 \times 10^{11}$ <em>FLOPs</em></td><td>$8\times$ H100 (<em>TP</em>=8, <em>NVLink</em>)</td><td><strong>$\$1.50\text{–}\$5.00$</strong> ($50\times\text{–}100\times$)</td></tr></tbody></table>
+<p>即便配合 <em>Tensor Parallelism</em>（$TP=8$）与高带宽 <em>HBM3e</em>（每颗 H200 为 $4.8\text{ TB/s}$），服务 405B 层级每 <em>token</em> 消耗的 <strong><em>HBM</em> 搬运字节数与 GPU 秒数仍比 8B 量化模型高出 $50\times\text{–}90\times$</strong>。因此，<strong>动态路由</strong>与 <em><strong>Model Cascading</strong></em> 的核心目标，就是通过将每个查询的本质难度匹配至能够满足准确率阈值的最小模型，来最大化每美元的质量调整后吞吐量。</p>
+<hr />
+<h2>2. 前置动态路由 vs. 投机式 <em>Model Cascading</em></h2>
+<p>多层级分发存在两种截然不同的架构范式。用 PyTorch 的术语来类比，前置路由器就像一个在决定调用哪个模型 <em>checkpoint</em> 前先跑一个极小的 20M 参数 CPU 分类器的快速 <code>if/else</code> 门控；而投机式级联则先运行 8B 小模型，检查其输出的 <code>logprobs</code> 或奖励验证器后，再决定是否丢弃草稿并转而调用 405B 模型：</p>
+<ol><li><strong>前置动态路由（推理前分类）：</strong> 在调用任何 LLM <em>之前</em>，使用低成本启发式规则、熵估计器或已训练分类器（$&lt;5\text{ ms}$）检查 <em>prompt</em>，并一次性分发至小模型 $M_s$ 或前沿模型 $M_f$。</li><li><strong>投机式 <em>Model Cascading</em>（推理后验证）：</strong> 乐观地先将 <em>prompt</em> 发送至便宜/快速的模型 $M_s$，在 $M_s$ 的输出上评估置信度或验证器信号，仅当 $M_s$ 表现出低置信度或未通过验证时才<strong>升级</strong>至 $M_f$。</li></ol>
+<div class="mermaid">
+flowchart TD
+    Req["入站 Prompt P"] --&gt; Mode{"Gateway 策略"}
+
+    Mode --&gt;|"前置路由器"| Cls["轻量级分类器 / 熵 / AST (&lt;5 ms)"]
+    Cls --&gt;|"难度分数 &lt; Tau"| SmallR["小型 8B 模型 (快速 / 便宜)"]
+    Cls --&gt;|"难度分数 &gt;= Tau"| FrontierR["前沿模型 (405B / 推理)"]
+    SmallR --&gt; OutR["返回流式响应"]
+    FrontierR --&gt; OutR
+
+    Mode --&gt;|"投机式级联"| SmallC["1. 先运行小型 8B 模型"]
+    SmallC --&gt; Ver{"2. 输出验证器 (Logprobs / Reward / Schema)"}
+    Ver --&gt;|"高置信度 / 校验通过"| OutC["返回小模型响应"]
+    Ver --&gt;|"低置信度 / 校验失败"| Esc["3. 丢弃草稿并升级至前沿模型"]
+    Esc --&gt; OutC
+</div>
+<h3>成本与延迟解析对比</h3>
+<p>令 $c_s, c_f$ 分别表示小模型与前沿模型的单次请求成本（$c_f \gg c_s$），$T_s, T_f$ 表示它们的端到端延迟，$c_{\text{cls}}, T_{\text{cls}}$ 表示前置分类器的成本与延迟（$c_{\text{cls}} \approx 0$，$T_{\text{cls}} \approx 2\text{–}8\text{ ms}$）。</p>
+<ul><li><strong>前置路由器：</strong> 设路由至 $M_f$ 的请求比例为 $r_f$：</li></ul>
+<div class="math-block">$$E[C]_{\text{router}} = c_{\text{cls}} + (1 - r_f)\,c_s + r_f\,c_f$$</div>
+<div class="math-block">$$E[T]_{\text{router}} = T_{\text{cls}} + (1 - r_f)\,T_s + r_f\,T_f$$</div>
+<p>零浪费 LLM 调用：一次请求绝不会同时支付 $M_s$ 与 $M_f$。客户端流式输出可在 $T_{\text{cls}} + \text{TTFT}_s$ 或 $T_{\text{cls}} + \text{TTFT}_f$ 后立即开始。</p>
+<ul><li><strong>投机式级联：</strong> 设升级率（被验证器拒绝的请求比例）为 $r_{\text{esc}}$，验证器开销为 $c_{\text{ver}}, T_{\text{ver}}$：</li></ul>
+<div class="math-block">$$E[C]_{\text{cascade}} = c_s + c_{\text{ver}} + r_{\text{esc}}\,c_f$$</div>
+<div class="math-block">$$E[T]_{\text{cascade}} = T_s + T_{\text{ver}} + r_{\text{esc}}\,T_f$$</div>
+<p>注意被升级查询上的<strong>双重执行惩罚</strong>：一次升级请求需要支付 <strong>$c_s + c_f$</strong> 的成本与 <strong>$T_s + T_f$</strong> 的延迟。此外，除非验证器仅作用于极短前缀，否则<strong>级联会破坏即时 <em>token</em> 流式传输</strong>（必须先缓冲小模型的完整响应才能向用户释放 <em>tokens</em>）。</p>
+<hr />
+<h2>3. <em>Prompt</em> 复杂度分类技术</h2>
+<p>前置路由器必须在严格延迟预算（$&lt;5\text{–}10\text{ ms}$）内<em>仅凭 prompt</em> $p$ 预测 $M_s$ 能否匹敌 $M_f$ 的质量。生产级 <em>gateways</em> 按从最快到语义保真度最高的顺序叠加四层互补机制。</p>
+<h3>3.1 结构与 <em>AST</em> 启发式规则（亚毫秒级预过滤器）</h3>
+<p>用 Rust 或 C++ 编写的确定性解析器可在 $50\text{–}500\text{ }\mu\text{s}$ 内运行，在触及神经编码器之前就隔离出明显的结构性复杂度：</p>
+<ul><li><strong>上下文与约束密度：</strong> 超过长度阈值的 <em>prompts</em>（例如用于多文档大海捞针综合的 $L_{\text{in}} &gt; 16\text{k}$ <em>tokens</em>）或包含 $&gt;3$ 个嵌套工具/函数 JSON schemas 的请求，由于注意力稀释与 <em>RoPE</em> 外推敏感性，在重度量化的 8B 模型上经常严重退化。</li><li><strong>代码 <em>AST</em> 与圈复杂度：</strong> 使用 <code>tree-sitter</code> 解析围栏代码块，统计 <em>AST</em> 节点深度、分支（<code>if</code>/<code>match</code>/<code>try</code>）、并发原语或跨文件 diff。5 行的 docstring 请求交给 8B；包含 4 个 CTE 和窗口函数的 SQL 或 300 行 Rust 生命周期报错则升级至前沿模型。</li><li><strong>领域与安全触发器：</strong> 正则/关键词匹配形式化数学证明、医疗/法律合规指令，或显式的多步约束关键词（<code>&quot;prove&quot;</code>、<code>&quot;step-by-step&quot;</code>、<code>&quot;strictly conform to&quot;</code>）。</li></ul>
+<h3>3.2 <em>Token</em> 级熵与困惑度评分</h3>
+<p>信息论评分衡量一段 <em>prompt</em> 在微型参考语言模型（例如 125M–1B 因果 LM，甚至小模型自身的 <em>prefill</em> 步）下的<strong>可预测性</strong>或<strong>分布内程度</strong>：</p>
+<ol><li><strong><em>Prompt</em> 困惑度（$\text{PPL}$）：</strong> 给定微型评分 LM $\theta$（例如在 $&lt;3\text{ ms}$ 内完成 <em>prefill</em> 的 Qwen2.5-0.5B 或 GPT-2 small），计算 $N$ 个 <em>prompt tokens</em> 上的负对数似然：</li></ol>
+<div class="math-block">$$\text{PPL}(p) = \exp\left( -\frac{1}{N} \sum_{t=1}^{N} \log P_\theta(x_t \mid x_{&lt;t}) \right)$$</div>
+<p>高困惑度指示罕见领域术语、混淆句法、对抗性措辞或小模型缺乏参数化知识的非常规逻辑。</p>
+<ol><li><strong>下一个 <em>Token</em> 香农熵（$H$）：</strong> 在最后一个 <em>prompt</em> 位置（或对前 $k$ 个探测 <em>tokens</em> 取平均），计算 <em>softmax</em> 词表分布 $\mathcal{V}$ 的香农熵：</li></ol>
+<div class="math-block">$$H(x_{N+1} \mid p) = -\sum_{v \in \mathcal{V}} P_\theta(v \mid p)\,\log_2 P_\theta(v \mid p)$$</div>
+<p>当 $P_\theta$ 在众多候选续写上趋于平坦时（高熵，如 $H &gt; 4.5\text{ bits}$），表明模型在如何开始作答上存在高度的<strong>认知不确定性</strong>。</p>
+<blockquote><p><strong>失效模式 —— 原始字符/字节熵 vs. 语义难度：</strong> 切勿将原始字符串的香农熵与推理难度混为一谈。一个 base64 编码字符串或 UUID（<code>&quot;9f8a1c4e-...&quot;</code>）拥有接近极限的字符熵（$\sim 5.8\text{ bits/char}$），但需要零推理；相反，一个带有陷阱的逻辑谜题（<code>&quot;A bat and a ball cost $1.10...&quot;</code>）词汇极其简单、<em>token</em> 困惑度极低，却能轻易难倒小模型。因此，LM 困惑度/熵必须与语义编码器搭配使用。</p></blockquote>
+<h3>3.3 已训练轻量级编码器分类器（BERT / ModernBERT / DeBERTa）</h3>
+<p>生产级 <em>AI gateways</em> 的主力是经过微调的双向编码器，用于预测 $P(M_{\text{small}} \text{ succeeds} \mid p)$ 或多类别层级标签（<code>tier_0_8b</code>、<code>tier_1_70b</code>、<code>tier_2_frontier</code>）。</p>
+<ul><li><strong>模型选择与架构机制：</strong><ul><li><strong>DeBERTa-v3-small / base（44M–86M 参数）：</strong> 采用解耦的内容-位置注意力，在不超过 512 <em>tokens</em> 的微妙推理线索上具有极高准确率。</li><li><strong>ModernBERT-base / large（149M–395M 参数）：</strong> 用 <em><strong>RoPE</strong></em> 取代绝对位置编码，采用交替局部/全局注意力、<em><strong>FlashAttention</strong></em> 以及序列 <em><strong>unpadding</strong></em>（将变长 <em>prompts</em> 拼接进单个 1D <em>batch</em>，不浪费 <code>[PAD]</code> <em>token</em> 计算，类似于不规则张量 ragged tensors），在个位数毫秒内原生支持 <strong>8,192-<em>token</em> 上下文</strong>。</li></ul></li><li><strong>部署延迟优化：</strong> 导出为 <em><strong>INT8 ONNX Runtime</strong></em>（带 <em>AVX-512 VNNI</em> 的 CPU）或 <em><strong>FP16 TensorRT</strong></em>（混布在轻量级 T4/L4 或 <em>sidecar</em> GPU 上），可在 <strong>$2\text{–}6\text{ ms}$</strong> 内完成 512 <em>token</em> 的前向传播。</li><li><strong>概率校准：</strong> 原始分类器 <em>logits</em> 未经校准。<em>Gateways</em> 在留出验证集上拟合<strong>温度缩放（<em>Temperature Scaling</em>）</strong>（$p = \sigma(z / T)$），使得设定路由阈值 $\tau = 0.85$ 能够可靠保证小模型达到 $\ge 85\%$ 的预期通过率。</li></ul>
+<pre><code class="language-python"># 概念示例：带温度校准的 INT8 ONNX 路由分类器
+import numpy as np
+import onnxruntime as ort
+
+class ComplexityRouter:
+    def __init__(self, onnx_path: str, tokenizer, temperature: float = 1.35, threshold: float = 0.62):
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 4
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        self.session = ort.InferenceSession(onnx_path, opts, providers=["CPUExecutionProvider"])
+        self.tokenizer = tokenizer
+        self.temperature = temperature
+        self.threshold = threshold  # 在成本-质量 Pareto 曲线上调优得出
+
+    def route(self, prompt: str) -&gt; tuple[str, float]:
+        enc = self.tokenizer(prompt, truncation=True, max_length=2048, return_tensors="np")
+        # Logits 形状: [1, 2] -&gt; [logit_small_ok, logit_needs_frontier]
+        logits = self.session.run(None, {
+            "input_ids": enc["input_ids"].astype(np.int64),
+            "attention_mask": enc["attention_mask"].astype(np.int64),
+        })[0][0]
+        scaled = logits / self.temperature
+        exp_s = np.exp(scaled - np.max(scaled))
+        prob_frontier = float(exp_s[1] / np.sum(exp_s))
+        tier = "frontier-405b" if prob_frontier &gt;= self.threshold else "local-8b-fp8"
+        return tier, prob_frontier</code></pre>
+<h3>3.4 <em>RouteLLM</em>：矩阵分解与基于偏好的路由</h3>
+<p>传统二元分类器假定固定的 <code>(small_model, large_model)</code> 组合，每当有新模型发布就必须重新标注。<em><strong>RouteLLM</strong></em>（Ong et al., 2024）将路由建模为<strong>潜在偏好预测（<em>latent preference prediction</em>）</strong>，直接在成对人类评估数据集（如 Chatbot Arena / LMSYS-1M）上训练。</p>
+<p>给定 <em>prompt</em> $p$、强模型 $M_s$（如 GPT-4 / 405B）与弱模型 $M_w$（如 Llama-3-8B），路由器建模 <strong><em>Bradley-Terry</em> 胜率</strong> $P(\text{win}_{M_s \succ M_w} \mid p)$：</p>
+<ol><li><strong>矩阵分解（<em>MF</em>）路由器：</strong> 每个模型 $m$ 由一个低秩潜能力向量 $v_m \in \mathbb{R}^{d_m}$ 表示，而 <em>prompt embedding</em> $e_p = \text{Embed}(p) \in \mathbb{R}^{d_p}$ 通过学得的线性映射 $W_p e_p + b_p$ 投影至同一潜空间：</li></ol>
+<div class="math-block">$$\delta(m, p) = v_m^\top \tanh(W_p e_p + b_p)$$</div>
+<p>强模型与弱模型之间的成对偏好概率为：</p>
+<div class="math-block">$$P(\text{win}_{M_s \succ M_w} \mid p) = \sigma\big(\delta(M_s, p) - \delta(M_w, p)\big) = \frac{1}{1 + \exp\big(-(\delta(M_s, p) - \delta(M_w, p))\big)}$$</div>
+<p><strong>关键系统优势：</strong> 由于每个模型仅由单个向量 $v_m$ 参数化，向模型池添加新发布的模型只需学习其 $d_m$ 维向量（几百组偏好对），而无需重新训练深度分类器。此外，在 $P(\text{win}_{M_s \succ M_w} \mid p) &gt; \alpha$ 上调整单个标量阈值 $\alpha \in [0, 1]$，即可在不重训的情况下动态调节前沿模型的准确流量比例（$0\% \to 100\%$）。</p>
+<ol><li><strong>相似性加权（<em>SW</em>）排序：</strong> 一种非参数 k-NN 替代方案，计算 $e_p$ 与历史 Arena <em>prompts</em> $e_i$ 之间的余弦相似度，并以 $\exp(-\beta (1 - \cos(e_p, e_i)))$ 对历史成对胜负结果加权，从而即时拟合局部 <em>Bradley-Terry</em> 分数。</li><li><strong>因果 LLM 路由器：</strong> 微调一个小型指令模型（如 Llama-3-8B <em>LoRA</em>）在路由前先输出难度 <em>token</em>（<code>1</code>–<code>5</code>）；在微妙的指令遵循陷阱上准确率更高，但路由延迟成本（$\sim 15\text{–}30\text{ ms}$）高于 <em>MF</em>（$\sim 3\text{–}5\text{ ms}$）。</li></ol>
+<hr />
+<h2>4. <em>Model Cascading</em> 机制与验证器信号</h2>
+<p>当错误代价高昂或 <em>prompts</em> 难以<em>事先</em>分类时（例如多跳 QA、代码生成、工具调用），<em><strong>Model Cascading</strong></em> 将决策从<em>前置 prompt 预测</em>转移至<em>生成后验证</em>。</p>
+<h3>4.1 验证器信号分类</h3>
+<table><thead><tr><th>验证器类型</th><th>机制</th><th>延迟开销</th><th>最适用工作负载</th><th>失效模式</th></tr></thead><tbody><tr><td><strong><em>Token</em> 概率 / 熵</strong></td><td>若平均对数概率 $&lt; \tau_1$、最小 $k\%$ <em>token</em> 对数概率 $&lt; \tau_2$ 或归一化序列熵 $&gt; \tau_3$ 则拒绝。</td><td>$\sim 0\text{ ms}$（由 <em>serving engine</em> 内联输出）</td><td>通用 QA、事实回忆、翻译</td><td><strong>过度自信的幻觉：</strong> 量化 8B 模型经常以 $p &gt; 0.95$ 输出错误事实。</td></tr><tr><td><strong>确定性 / 符号验证器</strong></td><td>JSON Schema / Pydantic 解析器、SQL <code>EXPLAIN</code> 语法检查、Python <em>AST</em>/单元测试运行器或正则不变量。</td><td>$0.5\text{–}20\text{ ms}$</td><td>结构化抽取、SQL/代码生成、智能体工具调用</td><td>无法捕获语法合法但语义错误的逻辑。</td></tr><tr><td><strong>自洽性（一致性投票）</strong></td><td>在 $T=0.7$ 下从 $M_s$ 采样 $K$ 个输出；若多数一致率 $&lt; K/2 + 1$ 则升级。</td><td>若批处理（$K=3\text{–}5$）则额外挂钟时间 $\sim 0\text{ ms}$，但消耗 $K\times$ <em>tokens</em></td><td>数学、推理、分类</td><td>$K\times$ 小模型算力成本；一致错误的答案仍会放行。</td></tr><tr><td><strong>已训练标量验证器 / <em>PRM</em></strong></td><td>轻量级奖励模型或过程奖励模型联合对 <code>(prompt, draft_response)</code> 打分。</td><td>$8\text{–}25\text{ ms}$</td><td>开放式指令遵循、<em>RAG</em> 忠实度</td><td>会为<em>每一次</em>未升级请求增加尾部延迟。</td></tr></tbody></table>
+<h3>4.2 级联中的流式传输张力</h3>
+<p>在交互式对话应用中，用户期望 <strong>$\text{TTFT} &lt; 500\text{ ms}$</strong>。如果朴素级联等待 $M_s$ 生成完 400 个 <em>tokens</em> 后才运行验证器，即便在未升级路径上也会彻底毁掉 <em>TTFT</em>（$T_s \approx 2\text{–}4\text{ s}$！）。生产级 <em>gateways</em> 通过三种模式解决这一矛盾：</p>
+<ol><li><strong>非流式 / 批处理后台流水线：</strong> 异步智能体、ETL 抽取、评测与分类作业没有 <em>TTFT</em> 约束——完整响应验证最为理想。</li><li><strong>前缀窗口验证（早退级联）：</strong> 仅缓冲前 $W$ 个 <em>tokens</em>（例如 $W=16\text{–}32$ <em>tokens</em>，在 8B 上约 $\sim 150\text{ ms}$），检查开篇推理步骤的平均熵/<em>logprobs</em>，然后要么刷新缓冲区继续流式输出 $M_s$ 剩余部分，要么立即中止 $M_s$（<code>RST_STREAM</code> / 请求取消）并升级至 $M_f$。</li><li><strong>路由器 + 级联混合：</strong> 使用前置分类器分流明显的 <code>easy</code>（跳过验证器，立即流式输出）与明显的 <code>hard</code>（直达前沿模型）区间，仅对不确定的中间地带（如分类器概率 $0.40 \le p \le 0.65$）应用完整响应级联。</li></ol>
+<h3>4.3 端到端执行时序（前置分类 + 置信度升级）</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as "客户端应用"
+    participant GW as "AI Gateway"
+    participant Cls as "ModernBERT 分类器"
+    participant Small as "8B 量化副本"
+    participant Big as "前沿 405B 副本"
+
+    Client-&gt;&gt;GW: "POST /v1/chat/completions (stream=true)"
+    GW-&gt;&gt;Cls: "分类 prompt (超时 10ms)"
+    Cls--&gt;&gt;GW: "p_frontier=0.48 (边界区间, 4.2 ms)"
+
+    GW-&gt;&gt;Small: "分发 prompt (logprobs=true)"
+    Note over GW,Small: "缓冲初始窗口或完整草稿以供验证"
+    Small--&gt;&gt;GW: "草稿 tokens + token logprobs (320 ms)"
+
+    alt "高置信度 (min_k_logprob &gt;= -1.2 且 schema 合法)"
+        GW--&gt;&gt;Client: "流式返回小模型 SSE 响应"
+        Note over Client,GW: "成本 = 1x 小模型, 延迟 = 325 ms"
+    else "低置信度 (熵飙升或验证器失败)"
+        GW-&gt;&gt;Small: "若仍在流式生成则取消剩余部分"
+        GW-&gt;&gt;Big: "将原始 prompt 升级至前沿 405B"
+        Big--&gt;&gt;GW: "流式返回前沿模型 SSE 分块"
+        GW--&gt;&gt;Client: "转发前沿模型 SSE 响应"
+        Note over Client,GW: "成本 = 小模型 + 前沿模型, 升级保住准确率"
+    end
+</div>
+<hr />
+<h2>5. 延迟 vs. 成本 vs. 质量权衡分析</h2>
+<p>孤立地仅用准确率或仅用成本来评估路由器具有误导性。系统工程师使用标准化指标沿<strong>质量–成本 <em>Pareto</em> 前沿</strong>评估路由策略：</p>
+<ol><li><strong>成本-性能阈值（<em>CPT</em> / <em>CPT-90</em>）：</strong> 达到前沿模型基准分数 <strong>90%</strong>（或 95%/99%）所需的最低平均推理成本（或前沿模型调用占比 $r_f$），例如 MT-Bench、MMLU-Pro、HumanEval 或生产环境裁判胜率。</li><li><strong>性能差距追回率（<em>PGR</em>）：</strong> 相对于弱基线与强基线对质量进行归一化：</li></ol>
+<div class="math-block">$$\text{PGR}(r_f) = \frac{Q_{\text{router}}(r_f) - Q_{\text{weak}}}{Q_{\text{strong}} - Q_{\text{weak}}} \in [0, 1]$$</div>
+<p>随机路由器达成 $\text{PGR}(r_f) = r_f$（对角线）。经过良好校准的 ModernBERT 或 RouteLLM <em>MF</em> 路由器通常可在 $r_f = 0.25\text{–}0.35$ 时实现 <strong>$\text{PGR} \ge 0.85\text{–}0.92$</strong>，即在削减 <strong>65%–75%</strong> 前沿 GPU 消耗的同时追回约 90% 的前沿质量。</p>
+<ol><li><strong>平均性能增益比（<em>APGR</em>）：</strong> 路由器 <em>PGR</em> 曲线与随机路由基线之间的面积，按理想上限（<em>oracle ceiling</em>）归一化。</li></ol>
+<h3>示意 <em>Pareto</em> 权衡曲线（成本 vs. 质量追回率）</h3>
+<div class="mermaid">
+xychart-beta
+    title "质量追回率 (PGR %) vs. 前沿模型流量占比 (%)"
+    x-axis "路由至前沿模型的流量 (%)" [0, 10, 20, 30, 50, 70, 100]
+    y-axis "追回的前沿质量 (%)" 0 --&gt; 100
+    line "随机路由器" [0, 10, 20, 30, 50, 70, 100]
+    line "熵启发式" [0, 28, 48, 63, 81, 91, 100]
+    line "已训练 ModernBERT / MF 路由器" [0, 46, 74, 88, 95, 98, 100]
+</div>
+<h3>生产路由中的常见运行失效模式</h3>
+<ul><li><strong>分布偏移与静默退化：</strong> 如果分类器是在干净的 ChatGPT 风格查询上训练的，而生产流量偏移至嘈杂的 OCR 转录文本或多轮智能体工具输出，分类器校准就会崩溃——将困难的智能体状态路由至 8B。<strong>缓解措施：</strong> 持续采样 1%–2% 路由至 <code>small</code> 的流量作为<strong>影子流量</strong>发送给前沿模型（或离线 <em>LLM-as-a-judge</em>），以追踪实时 <em>PGR</em> 漂移。</li><li><strong>系统 <em>Prompt</em> 稀释：</strong> 许多应用会在前置拼接一段包含规则与 <em>few-shot</em> 示例的 4,000 <em>token</em> 系统 <em>prompt</em>。如果路由器对<em>整个</em>字符串做嵌入，所有查询在向量空间中看起来都会有 98% 相似！<strong>缓解措施：</strong> 剥离或单独哈希静态 <code>system</code> <em>prompt</em>，仅将动态 <code>user</code> 查询（外加压缩后的工具数量/上下文长度特征向量）送入语义路由分类器。</li><li><strong>级联中的尾部延迟放大：</strong> 在高负载下，若 8B 层级发生排队，级联会将 <code>queue_8B + decode_8B</code> 直接叠加到前沿层级的 <em>TTFT</em> 上，将 <em>P99 E2E</em> 延迟推高至超越客户端超时。<strong>缓解措施：</strong> 每当小模型层级的队列深度超过 <em>SLA</em> 阈值时，动态绕过级联并直连目标层级（或执行主动卸荷 <em>load shedding</em>）。</li></ul>
+<hr />
+<p><a href="README.html">← 关卡 11 概览</a> | <a href="02-semantic-caching.html">下一篇：02 — <em>Semantic Caching</em> →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

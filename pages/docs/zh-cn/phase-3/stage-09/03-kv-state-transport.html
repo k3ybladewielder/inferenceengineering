@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — KV 状态传输 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-3/stage-09/03-kv-state-transport.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-09/03-kv-state-transport.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-09/03-kv-state-transport.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-09/03-kv-state-transport.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03 — <em>KV</em> 状态传输</h1>
+<blockquote><p><strong>页面导航：</strong> <a href="02-disaggregated-prefill-decode-architecture.html">上一篇：02 — 分离式 Prefill/Decode 架构</a> | <a href="README.html">关卡 9 目录</a> | <strong>下一篇：</strong> <a href="04-distributed-moe-systems-engineering.html">04 — 分布式 MoE 系统工程</a></p></blockquote>
+<p>当提示词处理（<em>Prefill</em>）与 <em>token</em> 生成（<em>Decode</em>）运行在不同的服务器上时，<em>Prefill</em> 期间算出的中间注意力状态必须在 <em>Decode</em> 生成第二个 <em>token</em> 之前跨网络搬运过去。本文档详述在数毫秒内搬运吉字节级状态所需的数学计算、传输软件栈、流水线技术以及 GPU 显存布局。</p>
+<hr />
+<h2>核心概念与术语</h2>
+<p>下文按依赖顺序定义了本文使用的全部模型参数、网络原语与 GPU 显存机制：</p>
+<h3>1. 模型与注意力状态基础</h3>
+<ul><li><strong><em>Prefill</em>、<em>Decode</em>、<em>TTFT</em> 与 <em>KV Cache</em>：</strong> <em>Prefill</em> 并行处理全部提示词 <em>token</em> 并输出第一个 <em>token</em>（完成 <em><strong>TTFT</strong></em>，首字延迟）。<em>Decode</em> 逐个生成后续 <em>token</em>。<strong><em>KV</em>（键值）<em>Cache</em></strong> 保存所有已处理 <em>token</em> 的 <em>Key</em> 与 <em>Value</em> 注意力向量，使 <em>Decode</em> 无需重复计算。</li><li><strong><em>Transformer</em> 层组件（$L_{\text{layers}}$、<em>QKV Proj</em>、<em>RoPE</em>、<em>FlashAttention</em>、<em>FFN/MLP</em>）：</strong> LLM 堆叠 $L_{\text{layers}}$ 个 <em>Transformer</em> 层。每一层计算 <em>Query</em>、<em>Key</em> 与 <em>Value</em> 向量（<em><strong>QKV Projection</strong></em>），对 $Q$ 与 $K$ 施加位置旋转（<em><strong>RoPE</strong></em>，旋转位置编码），计算注意力（<em><strong>FlashAttention</strong></em>），最后以一个前馈网络收尾（<em><strong>FFN/MLP</strong></em>：<code>Gate + Up + Down</code> 投影，消耗了该层约 65–75% 的数学运算即 <em><strong>FLOPs</strong></em>）。</li><li><strong><em>GQA</em>（分组查询注意力）与 <em>MLA</em>（多头潜在注意力）：</strong> <em><strong>GQA</strong></em> 通过在多个 <em>Query</em> 头间共享 $n_{\text{kv\_heads}}$ 个 <em>Key</em>/<em>Value</em> 头（每个头维度为 $d_{\text{head}}$）来缩减 <em>KV cache</em> 体积。<em><strong>MLA</strong></em>（用于 DeepSeek-V3）将每个 <em>token</em> 的 <em>Keys</em> 与 <em>Values</em> 压缩进单个长度为 $d_c + d_R$ 的紧凑潜在向量。</li><li><strong><em>BF16</em> / <em>FP16</em> vs. <em>FP8</em>：</strong> <strong><em>BF16</em>/<em>FP16</em></strong> 每个数占 2 字节；<em><strong>FP8</strong></em> 使用 1 字节，直接将 <em>KV cache</em> 显存与网络传输字节数减半。</li></ul>
+<h3>2. 硬件总线、互联与 <em>RDMA</em> 原语</h3>
+<ul><li><strong><em>NIC</em>、400G <em>NDR</em>、100GbE 与多轨条带化（<em>Multi-Rail Striping</em>）：</strong> <em><strong>NIC</strong></em> 是服务器的网络适配器（例如有效速度约 48 GB/s 的 400 Gbps <em>InfiniBand NDR</em>，或 100 Gbps 以太网 <em>100GbE</em>）。<em><strong>Multi-rail striping</strong></em> 将一次大传输并行切分到 8-GPU 服务器的全部 8 块 <em>NIC</em> 上（聚合约 384 GB/s）。</li><li><strong><em>PCIe</em>、<em>BAR1</em>、<code>MaxReadReqSize</code>、<em>QPI</em>/<em>UPI</em>、<em>NVMe-oF</em>、<em>CXL</em> 与 <em>SRAM</em>：</strong> <em><strong>PCIe</strong></em> 是连接 CPU、GPU 与 <em>NIC</em> 的主板总线；<em><strong>BAR1</strong></em> 是向 <em>NIC</em> 暴露 GPU <em>HBM</em> 的 <em>PCIe</em> 地址窗口；<strong><code>MaxReadReqSize</code></strong> 是 <em>PCIe</em> 对单次读事务大小的硬件限制。<strong><em>QPI</em>/<em>UPI</em></strong> 是插槽间 CPU 链路（跨越它们会拖慢 <em>PCIe</em> 传输）。<em><strong>NVMe-oF</strong></em>（基于网络的 NVMe）与 <em><strong>CXL</strong></em> 连接远端 SSD/DRAM；<em><strong>SRAM</strong></em> 是高速片上内存（在 <em>NIC</em> 内部用于缓存地址翻译）。</li><li><strong><em>RDMA</em>、<code>libibverbs</code>、<code>ibv_reg_mr</code>、<code>ibv_reg_dmabuf_mr</code>、<code>nvidia-peermem</code>、<code>dma-buf</code> 与 <em>MTT</em>：</strong> <em><strong>RDMA</strong></em> 允许 <em>NIC</em> 绕过操作系统内核直接读写远端内存。<code>libibverbs</code> 是 Linux <em>RDMA</em> 库。<strong>内存注册</strong>（<code>ibv_reg_mr</code> 或通过 <code>nvidia-peermem</code>/<code>dma-buf</code> 的现代 <code>ibv_reg_dmabuf_mr</code>）锁定 GPU 页面并将其物理 <em>BAR1</em> 地址写入 <em>NIC</em> 的 <strong><em>MTT</em>（内存翻译表）</strong>，返回 <strong><code>lkey</code></strong>（本地访问键）与 <strong><code>rkey</code></strong>（远端访问键）。</li><li><strong><em>WQE</em>、<em>SQ</em>、<code>ibv_post_send</code>、门铃批处理（<em>Doorbell Batching</em>）、<code>ibv_sge</code> 与 <code>max_sge</code>：</strong> 软件通过 <code>ibv_post_send</code> 向 **发送队列（<em>SQ</em>）**提交 **<em>WQEs</em>（工作队列元素）**并敲响 <em>NIC</em> 的 <em><strong>Doorbell</strong></em>。<strong>门铃批处理</strong>将多个 <em>WQEs</em> 串成链后只敲响一次门铃。一个 **<code>ibv_sge</code>（散射-聚集元素）**允许单个 <em>WQE</em> 描述最多 <code>max_sge</code> 个非连续内存块。</li><li><strong>单边 <em>Verbs</em>（<code>RDMA_WRITE</code>、<code>RDMA_WRITE_WITH_IMM</code>、<code>RDMA_READ</code>）：</strong> <code>RDMA_WRITE</code> 利用 <code>rkey</code> 将数据推送到远端虚拟地址（<code>remote_va</code>），零远端 CPU 参与（<code>WITH_IMM</code> 额外附带一个 32 位通知标志）。<code>RDMA_READ</code> 从远端对等体拉取数据。</li></ul>
+<h3>3. 传输中间件与 GPU 流水线化</h3>
+<ul><li><strong><em>NCCL</em> / <code>PyNccl</code>：</strong> NVIDIA 的集合通信库；它假设一个固定的 GPU 组，其中任何单个节点失效都会导致整个通信器崩溃重建。</li><li><strong><em>NIXL</em>、<em>UCX</em>（<code>UCT</code>、<code>UCP</code>、<code>rc_mlx5</code>、<code>dc_mlx5</code>、<code>cuda_ipc</code>、<code>gdr_copy</code>、<code>RNDV</code>）与 <em>Mooncake TE</em>：</strong> **<em>NIXL</em>（<em>NVIDIA Inference Transfer Library</em>）**在可插拔后端（<em><strong>UCX</strong></em>、<em><strong>GPUDirect RDMA</strong></em>、<em><strong>GPUDirect Storage (GDS)</strong></em> 以及 GPU 发起 <em>RDMA</em> 的 <em><strong>NVSHMEM</strong></em>）之上提供动态点对点代理（<code>nixlAgent</code>）与异步传输列表（<code>nixlXferDescList</code>）。<em><strong>UCX</strong></em> 分为 <strong><code>UCT</code></strong>（硬件传输层：可靠连接 <code>rc_mlx5</code>、避免 $O(N^2)$ 队列对的动态连接 <code>dc_mlx5</code>、<em>NVLink</em> <code>cuda_ipc</code>、低延迟 BAR 映射 <code>gdr_copy</code>）与 <strong><code>UCP</code></strong>（协议层：针对 $&lt;8\text{ KB}$ 选择内联拷贝 <em><strong>Eager</strong></em>，针对大张量选择零拷贝会合 <em><strong>Rendezvous <code>RNDV</code></strong></em>）。<em><strong>Mooncake TE</strong></em> 是一个具备拓扑感知多轨路由能力的 C++ <em>RDMA</em>/NVMe-oF 传输引擎。</li><li><strong><em>CUDA Streams</em> 与事件（<code>ComputeStream</code>、<code>TransferStream</code>、<code>cudaEventRecord</code>、<code>cudaStreamWaitEvent</code>）：</strong> <em><strong>CUDA Streams</strong></em> 是相互独立的 GPU 操作队列。在 <code>ComputeStream</code> 上记录 <code>cudaEventRecord</code> 并在 <code>TransferStream</code> 上通过 <code>cudaStreamWaitEvent</code> 等待它，可完全在 GPU 上完成数据传输与计算的同步，而不阻塞宿主机 CPU。</li></ul>
+<h3>4. <em>PagedAttention</em> 布局、<em>TP</em> 重分片与 <em>CUDA VMM</em></h3>
+<ul><li><strong><em>PagedAttention</em>、<em>NHD</em> vs. <em>HND</em> 布局与 <em>Triton</em>/CUDA 暂存 <em>Kernel</em>：</strong> <em><strong>PagedAttention</strong></em> 将 <em>KV cache</em> 存放在固定大小的虚拟页块（<code>block_size</code> 个 <em>token</em>）中。<em><strong>NHD</strong></em> 布局（<code>[num_blocks, 2, num_layers, ...]</code>）将每层的数据分散在数千个块中；<em><strong>HND</strong></em> 布局（<code>[num_layers, 2, num_blocks, ...]</code>）先按层对块分组。轻量级 <strong><em>Triton</em>/CUDA <em>kernel</em></strong> 能在约 15–20 µs 内将分散的块打包进连续的 GPU <strong>暂存缓冲区（<em>staging buffer</em>）</strong>，使 <em>RDMA</em> 只需发出单次批量写操作。</li><li><strong>非对称张量并行（$TP_P \neq TP_D$）与 <em>GQA</em> 头去重：</strong> <em>Prefill</em> 常比 <em>Decode</em> 使用更多 GPU（如 $TP_P = 8$ vs. $TP_D = 4$）。传输层必须将每张 <em>Prefill</em> GPU 的 <em>KV</em> 头映射到 <em>Decode</em> 上正确的头切片位置——且当 $TP_P &gt; n_{\text{kv\_heads}}$ 时，跳过发送奇数 <em>rank</em> 上重复保存的 <em>KV</em> 头副本。</li><li><strong><em>CUDA VMM</em>（<code>cudaMalloc</code>、<code>cuMemCreate</code>、<code>cuMemMap</code>、2 MB 粒度）与静态 <em>KV Arena</em>：</strong> 引擎不再逐请求注册内存，而是在启动时利用 CUDA 虚拟内存管理（2 MB 物理页粒度的 <code>cuMemCreate</code> + <code>cuMemMap</code>）分配一块 <strong>静态 <em>KV Arena</em></strong> 并一次性完成注册，实现 <strong>0 µs</strong> 的逐请求注册开销并杜绝 <em>NIC MTT</em> 缓存未命中。</li></ul>
+<hr />
+<h2>1. <em>KV Cache</em> 数据量数学与网络带宽预算</h2>
+<p><em>Prefill</em> 与 <em>Decode</em> 的物理分离在计算提示词表征与生成第二个 <em>token</em> 之间引入了一个强制性的数据搬运步骤：<strong>KV 状态传输</strong>。如果采用朴素实现（宿主机中转 <em>TCP</em>、无流水线的全上下文传输、逐请求动态 <code>ibv_reg_mr</code>，或成千上万次微小的非连续 <em>RDMA</em> 写），<em>KV</em> 传输会为 <em>TTFT</em> 凭空增加数百毫秒，彻底毁掉分离架构的收益。</p>
+<p>对于标准的分组查询注意力（<em>GQA</em>）<em>Transformer</em>，长度为 $S$ 个 <em>token</em> 的提示词的 <em>KV cache</em> 对应一个形状为 <code>[L_layers, 2, S, n_kv_heads, d_head]</code> 的 PyTorch 张量。其总字节数为：</p>
+<div class="math-block">$$\text{Bytes}_{\text{KV}}(S) = 2 \times L_{\text{layers}} \times n_{\text{kv\_heads}} \times d_{\text{head}} \times S \times b_{\text{dtype}}$$</div>
+<p>其中因子 $2$ 对应 $K$ 与 $V$，$b_{\text{dtype}}$ 在 <em>FP16</em>/<em>BF16</em> 下为 $2\text{ bytes}$，在 <em>FP8</em> 下为 $1\text{ byte}$。例如，在 <em>BF16</em> 下的 Llama-3.1-70B（$L_{\text{layers}} = 80$，$n_{\text{kv\_heads}} = 8$，$d_{\text{head}} = 128$）上，每个 <em>token</em> 消耗 $2 \times 80 \times 8 \times 128 \times 2 = 327,680\text{ bytes} = 320\text{ KB}$，因此一个 32k-<em>token</em> 提示词会产生 <strong>10.0 GB</strong> 必须跨越网络的 <em>KV</em> 状态。</p>
+<h3>具体规模示例（<em>BF16</em> vs. <em>FP8</em>）</h3>
+<table><thead><tr><th>模型</th><th>$L_{\text{layers}}$</th><th>$n_{\text{kv\_heads}}$</th><th>$d_{\text{head}}$</th><th>每 <em>Token KV</em> 字节（<em>BF16</em>）</th><th>$S=8\text{k}$ 时 <em>KV</em></th><th>$S=32\text{k}$ 时 <em>KV</em></th><th>非流水线 @ 400G（单 <em>NIC</em>, 48 GB/s）</th><th>流水线化多轨 @ 8x 400G（384 GB/s）</th></tr></thead><tbody><tr><td><strong>Llama-3.1-8B</strong></td><td>32</td><td>8</td><td>128</td><td>128 KB</td><td>1.0 GB</td><td>4.0 GB</td><td>83 ms（$32\text{k}$）</td><td>~10.4 ms（$32\text{k}$）</td></tr><tr><td><strong>Llama-3.1-70B</strong></td><td>80</td><td>8</td><td>128</td><td><strong>320 KB</strong></td><td><strong>2.5 GB</strong></td><td><strong>10.0 GB</strong></td><td><strong>208 ms</strong>（$32\text{k}$）</td><td><strong>~26.0 ms</strong>（$32\text{k}$）</td></tr><tr><td><strong>Llama-3.1-405B</strong></td><td>126</td><td>8</td><td>128</td><td>504 KB</td><td>3.94 GB</td><td>15.75 GB</td><td>328 ms（$32\text{k}$）</td><td>~41.0 ms（$32\text{k}$）</td></tr><tr><td><strong>DeepSeek-V3 (<em>MLA</em>)</strong></td><td>61</td><td>$d_c + d_R = 576$ <em>（潜在向量）</em></td><td>—</td><td><strong>~70 KB</strong> <em>（BF16）</em></td><td><strong>547 MB</strong></td><td><strong>2.19 GB</strong></td><td><strong>45.6 ms</strong>（$32\text{k}$）</td><td><strong>~5.7 ms</strong>（$32\text{k}$）</td></tr></tbody></table>
+<p><em>工程洞察：</em> 即使拥有 8x 400G <em>InfiniBand NDR</em> 轨道（总计 384 GB/s），在 32k 上下文下为 Llama-3.1-70B 非流水线传输 10 GB <em>KV</em> 也要耗时 <strong>26 ms</strong>（单 400G <em>NIC</em> 上为 <strong>208 ms</strong>——在 <em>100GbE</em> 上更是高达 <strong>833 ms</strong>！）。这使得 <strong>多轨条带化（<em>multi-rail striping</em>）</strong>、<strong><em>FP8 KV</em> 量化</strong>以及 <strong>逐层计算/通信重叠</strong>成为必选项。</p>
+<hr />
+<h2>2. 传输中间件栈：<em>NIXL</em>、<em>UCX</em> 与 <em>Mooncake TE</em></h2>
+<p>标准的 PyTorch 分布式训练依赖以 <em><strong>NCCL</strong></em> 为后端的 <code>torch.distributed</code>，它是专为跨固定 GPU 世界组的对称集合操作（<code>AllReduce</code>、<code>AllGather</code>）而设计的。然而，在分离式 <em>serving</em> 集群中，<em>Prefill</em> 与 <em>Decode</em> 池独立扩缩容，节点还会动态失效或弹性伸缩——只要有一个节点从 <em>NCCL</em> 通信器中掉线，整个通信器就会中止并必须重建。因此，生产级推理引擎既避开了冗长的原始 <code>libibverbs</code> 样板代码，也避开了僵硬的 <em>NCCL</em> 世界组，转而采用专用的点对点传输抽象：</p>
+<h3>1. NVIDIA <em>NIXL</em>（<em>NVIDIA Inference Transfer Library</em>）</h3>
+<p>专为分离式推理（NVIDIA Dynamo、vLLM、TensorRT-LLM）打造的统一数据平面：</p>
+<ul><li><strong>统一的点对点抽象：</strong> 不同于 <em>NCCL</em>（需要全局世界组初始化，单节点故障即拖垮通信器），<em>NIXL</em> 采用 <strong>非对称、动态的点对点代理</strong>（<code>nixlAgent</code>）。节点可动态加入/退出，无需全局屏障。</li><li><strong>异构后端插件：</strong> 在单一非阻塞描述符 API（<code>nixlXferDescList</code>）之下封装可插拔后端：<ul><li><strong><em>UCX</em> / <em>Libfabric</em></strong>：用于 <em>InfiniBand</em> 与 <em>RoCEv2 GPUDirect RDMA</em>。</li><li><strong><em>NVLink</em> / <em>NVSHMEM</em></strong>：用于节点内或 <em>GB200 NVL72</em> 内存语义拷贝。</li><li><strong><em>GPUDirect Storage (GDS)</em> / <em>POSIX</em> / <em>S3</em></strong>：用于向 NVMe SSD 或对象存储的分层 <em>KV</em> 卸载。</li></ul></li><li><strong>异步句柄模型：</strong> <code>createXferReq</code> -&gt; <code>postXferReq</code> -&gt; 非阻塞轮询 <code>getXferStatus</code>，实现与 <em>CUDA streams</em> 的无缝重叠。</li></ul>
+<h3>2. <em>UCX</em>（<em>Unified Communication X</em>）</h3>
+<p>成熟的 HPC 传输框架，被 <em>NIXL</em>、vLLM（<code>PyNccl</code>/<em>UCX</em> 连接器）与 SGLang 作为底层引擎使用：</p>
+<ul><li><strong>分层架构：</strong><ul><li><code>UCT</code>（传输层）：直接驱动硬件（<code>rc_mlx5</code> 可靠连接 <em>IB</em>、在大规模集群中避免 $O(N^2)$ <em>QPs</em> 的 <code>dc_mlx5</code> 动态连接 <em>IB</em>、<code>cuda_ipc</code> <em>NVLink</em>、<code>gdr_copy</code> 低延迟 <em>PCIe BAR</em> 映射）。</li><li><code>UCP</code>（协议层）：自动为微小元数据（$&lt; 8\text{ KB}$）选择 <strong><em>Eager</em> 协议</strong>（内联拷贝），为大块 <em>KV</em> 张量选择 <strong>会合（<em>Rendezvous</em>, <code>RNDV</code>）协议</strong>（零拷贝 <code>RDMA_WRITE</code>/<code>RDMA_READ</code>），并负责跨多块 <em>NIC</em> 的多轨条带化。</li></ul></li></ul>
+<h3>3. <em>Mooncake Transfer Engine</em>（<em>TE</em>）</h3>
+<p>专为 Kimi 的 <em>Mooncake</em> 架构在 <code>libibverbs</code>、<em>NVMe-oF</em> 与 <em>CXL</em>/DRAM 之上直接构建的开源 C++ 引擎：</p>
+<ul><li><strong>批量非连续散射-聚集：</strong> 通过硬件 <strong>门铃批处理（<em>doorbell batching</em>）</strong>（在 <em>SQ</em> 中链接多个 <em>WQEs</em> 并仅敲响一次 <em>NIC</em> 门铃）优化，在单次调用中传输数百个不连续的 <em>PagedAttention</em> 块。</li><li><strong>拓扑感知多轨路由：</strong> 自动将 GPU 显存缓冲区绑定到其 <em>PCIe</em> 本地 <em>NIC</em>（避免跨插槽 <em>QPI</em>/<em>UPI</em> 惩罚），并在健康 <em>NICs</em> 之间均衡 <em>KV</em> 流量，当某条轨道降级时自动故障转移。</li></ul>
+<hr />
+<h2>3. <em>Push</em> vs. <em>Pull</em> 传输模式</h2>
+<p>分离式引擎在两种基本的 <em>RDMA</em> 传输方向间做出选择：<em><strong>Push</strong></em>（每当一层算完，<em>Prefill</em> 立即直接写入 <em>Decode</em> 预分配的 <em>HBM</em>）与 <em><strong>Pull</strong></em>（<em>Prefill</em> 将 <em>KV</em> 块暂存在本地或共享缓冲区，<em>Decode</em> 仅在准备准入该请求时再去拉取）：</p>
+<h3><em>Push</em> 模式（<em>Prefill</em> 发起 <code>IBV_WR_RDMA_WRITE</code>）</h3>
+<ol><li><em>Decode</em> 预分配目标 <em>KV</em> 块并将 <code>(rkey, dest_VAs[])</code> 发给 <em>Prefill</em>。</li><li>随着 <em>Prefill</em> 计算出 <em>KV</em> 张量，<em>Prefill</em> 通过 <code>RDMA_WRITE</code> 将其直接推送进 <em>Decode</em> 的 <em>HBM</em>（完成后附带 <code>IMM</code> 通知）。</li></ol>
+<ul><li><strong>优势：</strong><ul><li><strong>支持逐层流式传输：</strong> <em>Prefill</em> 在第 $l$ 层注意力一算完就能立即传输第 $l$ 层的 <em>KV</em> 块——将网络传输重叠在第 $l+1 \dots L-1$ 层的 <em>prefill</em> 计算之下。</li><li><strong>零 <em>Decode</em> 计算停顿：</strong> <em>Decode</em> GPU 无需消耗 <em>SM</em>/CPU 周期发起读请求；<em>token</em> 状态通过 <em>NIC DMA</em> 直接物化在 <em>Decode HBM</em> 中。</li></ul></li><li><strong>劣势：</strong><ul><li><strong>准入耦合：</strong> <em>Prefill</em> 必须在开始 <em>prefill</em> <em>之前</em>就知道要写入<em>哪台</em> <em>Decode</em> 实例以及<em>哪些</em>物理块 <em>VAs</em>（或者在本地缓存直到分配完成）。</li><li><strong><em>Prefill</em> 队头风险：</strong> 若目标 <em>Decode</em> 节点在 <em>prefill</em> 中途停顿或掉线，<em>Prefill</em> 的发送队列会堆积阻塞。</li></ul></li></ul>
+<h3><em>Pull</em> 模式（<em>Decode</em> 发起 <code>IBV_WR_RDMA_READ</code>）</h3>
+<ol><li><em>Prefill</em> 将算好的 <em>KV</em> 块写入本地已注册缓冲区（或卸载到分布式 CPU/NVMe <em>Mooncake Store</em>），并向 <em>Router</em>/索引发布 <code>(rkey, src_VAs[])</code> 元数据。</li><li>当 <em>Decode</em> 节点准备好将该请求准入其 <em>batch</em> 时，<em>Decode</em> 发起 <code>RDMA_READ</code> 将 <em>KV</em> 块拉入本地 <em>HBM</em>。</li></ol>
+<ul><li><strong>优势：</strong><ul><li><strong>严格的时间解耦：</strong> <em>Prefill</em> 算完后（可选地将 <em>KV</em> 暂存到廉价的宿主机 DRAM/<em>Mooncake Store</em>），立即释放 GPU <em>HBM</em> 服务下一个提示词——即使此时所有 <em>Decode</em> GPU 暂时都处于饱和状态。</li><li><strong>原生多消费者前缀复用：</strong> 多个 <em>Decode</em> 副本可以直接从中央 DRAM 缓存 <code>RDMA_READ</code> 共享的系统提示词 <em>KV</em> 块，无需协调推送目标。</li></ul></li><li><strong>劣势：</strong><ul><li><strong>难以做逐层重叠：</strong> 除非 <em>Prefill</em> 通过共享内存/原子标志显式通知每一层的就绪状态，否则 <em>Decode</em> 很难提前开始拉取第 $l$ 层。</li><li><strong>更高的协议延迟：</strong> <code>RDMA_READ</code> 需要一次完整的网络往返（<code>Read Request</code> $\to$ <code>Read Response</code>），且消耗远端 <em>PCIe</em> 读完成信用（通常比单向投递的 <code>RDMA_WRITE</code> 更慢，也对 <em>PCIe</em> <code>MaxReadReqSize</code> 更敏感）。</li></ul></li></ul>
+<hr />
+<h2>4. 逐层流水线化 <em>KV</em> 流式传输</h2>
+<p>在标准的 <em>Transformer</em> 第 $l$ 层中，注意力投影在 <em>FlashAttention</em> 结束<strong>之前</strong>、更是在该层繁重的 <em>FFN/MLP</em>（<code>Gate + Up + Down</code> 投影，消耗了该层约 65–75% 的 <em>FLOPs</em>！）开始<strong>很久之前</strong>，就已经算出了 $K_l$ 和 $V_l$。</p>
+<p><strong>逐层流水线化（<em>Layer-wise pipelining</em>）</strong> 利用这一层内结构，将约 95–99% 的 <em>KV</em> 传输延迟隐藏在 <em>Prefill</em> 计算背后。默认情况下，PyTorch 在单条 <em>CUDA stream</em> 上顺序执行所有操作；通过将计算与网络传输拆到两条由 GPU 端事件同步的独立 <em>CUDA streams</em> 上，<em>NIC</em> 在 GPU 的 <em>Tensor Cores</em> 立即转向第 $l$ 层繁重的 <em>MLP</em> 的同时，就开始传输第 $l$ 层的 <em>KV</em> 张量：</p>
+<ol><li><strong>双流架构：</strong> <em>Prefill</em> 在 <code>ComputeStream</code> 上运行层计算，并在 <code>TransferStream</code>（或专用的 CPU <em>RDMA</em> 轮询线程 / GPU 发起的 <em>NVSHMEM</em> <em>kernel</em>）上执行传输。</li><li><strong>逐层信号通知：</strong> 在 <code>ComputeStream</code> 上的 $K_l, V_l$ 写回 <em>kernel</em>（以及 $K_l$ 上的 <em>RoPE</em>）完成之后，引擎立即记录一个轻量级的 <code>cudaEventRecord(kv_ready[l], ComputeStream)</code>。</li><li><strong>并发执行：</strong> <code>TransferStream</code> 等待 <code>kv_ready[l]</code>（通过 <code>cudaStreamWaitEvent</code>，零 CPU 阻塞！）并触发第 $l$ 层 <em>KV</em> 块的非阻塞 <em>NIXL</em> / <code>RDMA_WRITE</code>，与此同时 <code>ComputeStream</code> 毫不停歇地继续执行注意力输出投影、第 $l$ 层 <em>MLP</em> 以及第 $l+1 \dots L-1$ 层。</li><li><strong>暴露的关键路径延迟：</strong> 设 $T_{\text{comp}}(l)$ 为单层的计算时间（<em>MLP</em> + 下一层注意力），$T_{\text{comm}}(l) = \frac{\text{Bytes}_{\text{KV}}(l)}{\text{BW}_{\text{eff}}}$ 为单层 <em>KV</em> 切片的 <em>RDMA</em> 传输时间。叠加到 <em>TTFT</em> 上的暴露网络延迟为：</li></ol>
+<div class="math-block">$$T_{\text{exposed\_kv}} = \sum_{l=0}^{L-2} \max\!\Big(0,\; T_{\text{comm}}(l) - T_{\text{comp}}(l)\Big) + T_{\text{comm}}(L-1)$$</div>
+<p><em>数值验算（Llama-3.1-70B，$S=16,384$，H100 上 TP=8 + 8x 400G IB）：</em></p>
+<ul><li>总 <em>prefill</em> 计算时间 $\approx 450\text{ ms} \implies T_{\text{comp}}(l) \approx 5.6\text{ ms/layer}$。</li><li>总 <em>KV</em> 大小 $= 5.0\text{ GB} \implies 64\text{ MB/layer}$。在 8x 400G <em>NICs</em>（384 GB/s）上，$T_{\text{comm}}(l) \approx 0.17\text{ ms/layer} \ll 5.6\text{ ms/layer}$！</li><li>甚至在<em>单块</em> 400G <em>NIC</em>（48 GB/s）上，$T_{\text{comm}}(l) \approx 1.33\text{ ms/layer} &lt; 5.6\text{ ms/layer}$！</li><li><strong>结果：</strong> 第 $0 \dots 78$ 层被 <strong>100% 隐藏</strong>（$T_{\text{exposed}} = 0$），只有最后一层 $L-1$（$0.17\text{ ms}$ 至 $1.33\text{ ms}$）落在 <em>TTFT</em> 关键路径上——将暴露的传输开销从 <strong>104 ms 暴降至 1.3 ms</strong>！</li></ul>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Comp as "Prefill ComputeStream (GPU)"
+    participant Evt as "CUDA Event / 轮询器"
+    participant Trans as "TransferStream / ConnectX NIC"
+    participant Dec as "Decode GPU HBM"
+
+    Note over Comp,Dec: 第 0 层执行
+    Comp-&gt;&gt;Comp: 第 0 层 QKV Proj + RoPE -&gt; 将 K_0, V_0 写入 HBM
+    Comp-&gt;&gt;Evt: cudaEventRecord(kv_ready[0])
+    par 第 0 层计算尾部 + 第 1 层
+        Comp-&gt;&gt;Comp: 第 0 层 Attention + O_Proj + MLP (5.6 ms)
+        Comp-&gt;&gt;Comp: 第 1 层 QKV Proj + RoPE -&gt; 写入 K_1, V_1
+    and 第 0 层网络传输 (0.2 - 1.3 ms)
+        Evt--&gt;&gt;Trans: 触发 RDMA_WRITE(K_0, V_0)
+        Trans-&gt;&gt;Dec: 零拷贝 PCIe P2P DMA -&gt; IB 网络 -&gt; Decode HBM[第 0 层]
+    end
+
+    Note over Comp,Dec: 流水线稳态 (第 1 到 L-2 层完全隐藏)
+    Comp-&gt;&gt;Evt: cudaEventRecord(kv_ready[1])
+    Evt--&gt;&gt;Trans: 在第 1 层 MLP + 第 2 层执行期间异步 RDMA_WRITE(K_1, V_1)
+
+    Note over Comp,Dec: 最终层 L-1
+    Comp-&gt;&gt;Comp: 第 L-1 层 QKV + Attn + MLP + LM Head -&gt; 输出 t1 (TTFT!)
+    Comp-&gt;&gt;Evt: cudaEventRecord(kv_ready[L-1])
+    Evt--&gt;&gt;Trans: RDMA_WRITE_WITH_IMM(K_(L-1), V_(L-1), imm=req_done)
+    Trans-&gt;&gt;Dec: 投递最后一层 + 完成标志 (仅暴露约 1.3 ms)
+</div>
+<hr />
+<h2>5. 分页块散射-聚集 vs. 连续布局与 <em>TP</em> 重分片</h2>
+<p>生产环境中的 <em>KV cache</em> 传输很少是一次简单的连续 <code>memcpy</code>。这里存在两大结构性复杂问题：<strong><em>PagedAttention</em> 碎片化</strong> 与 <strong>非对称张量并行（$TP_P \neq TP_D$）</strong>。</p>
+<h3>问题 A：<em>PagedAttention</em> 显存布局与散射-聚集爆炸</h3>
+<p>推理引擎以固定大小的虚拟页（例如 <code>block_size = 16</code> 个 <em>token</em>）分配 <em>KV cache</em>。存在两种常见的物理张量布局：</p>
+<ol><li><strong><em>NHD</em>（块优先 / 交错布局）：</strong> <code>[num_blocks, 2, num_layers, num_kv_heads_local, block_size, head_dim]</code><ul><li>在 <em>NHD</em> 中，一个 32k-<em>token</em> 提示词（<code>2,048</code> 个块）的单层 <em>KV</em> 切片被<strong>打散在 2,048 个非连续显存孤岛上</strong>，甚至在单个块内部，第 $l$ 层与第 $l+1$ 层也被微小的步长隔开。</li><li>为每个请求发出 <code>80 层 * 2 (K,V) * 2,048 块 = 327,680</code> 次独立的 <em>RDMA</em> 工作请求（<code>ibv_post_send</code>），会直接撑爆硬件发送队列深度（通常 1K–16K <em>WQEs</em>），并卡死在 <em>NIC WQE</em> 处理极限上（约 10–50M <em>WQEs/s</em> -&gt; 单纯 <em>WQE</em> 瓶颈就高达约 6–30 ms！）。</li></ul></li><li><strong><em>HND</em> / 层优先布局：</strong> <code>[num_layers, 2, num_blocks, num_kv_heads_local, block_size, head_dim]</code><ul><li>按 <code>[layer, K/V]</code> 分组使第 $l$ 层的所有块都留在同一片连续块池中，从而允许将连续块（在单提示词 <em>prefill</em> 中很常见！）合并成每层 <strong>1–16 个大型 <em>SGE</em>（<code>ibv_sge</code>）段</strong>。</li></ul></li></ol>
+<h4>硬件散射-聚集（<code>ibv_sge</code>）vs. GPU 连续暂存缓冲区</h4>
+<p>当块处于非连续状态时（例如碎片化的前缀分配或 <em>NHD</em> 布局）：</p>
+<ul><li><strong>硬件散射-聚集（<code>ibv_sge</code>）：</strong> 单个 <em>WQE</em> 接受一个 <code>sge_list[]</code> 指针数组（ConnectX-7 上每个 <em>WQE</em> 至多 <code>max_sge</code> $\approx 16\text{–}30$ 个条目）。当碎片化程度低（连续块 ID 居多）时效果很好，可省去额外的 GPU 拷贝。</li><li><strong>GPU 聚集/打包暂存 <em>Kernel</em>（高碎片化或布局转置时的首选）：</strong> 一个轻量级 <em>Triton</em>/CUDA <em>kernel</em> 将第 $l$ 层零散的 <em>PagedAttention</em> 块聚集到一个预分配的 <strong>连续 GPU 暂存缓冲区</strong>（<code>64 MB</code> 乒乓环）中。由于 <em>HBM3</em>/<em>HBM3e</em> 带宽高达 <strong>3.35–4.8 TB/s</strong>，在 GPU <em>HBM</em> 内打包 64 MB 仅需 <strong>~15–20 µs</strong>——却能把 2,048 次零散的 <em>RDMA</em> 写折叠成 <strong>1 次全速 48 GB/s 线速的批量 <code>RDMA_WRITE</code></strong>！<em>Decode</em> 端到达后运行逆向散射 <em>kernel</em>（若已预先转置则直接就地写入）。</li></ul>
+<h3>问题 B：非对称张量并行（$TP_P \neq TP_D$）与 <em>GQA</em> 重分片</h3>
+<p>在分离式集群中，<em>Prefill</em> 常以 $TP_P = 8$ 运行，而 <em>Decode</em> 则以 $TP_D = 4$ 或 $TP_D = 2$ 运行（甚至同为 $TP_D = 8$ 但头/页布局不同）。考虑一个拥有 <strong>$n_{\text{kv\_heads}} = 8$</strong> 的模型（如 Llama-3.1-70B）：</p>
+<ul><li><strong>情形 1：头聚合（$TP_P = 8 \to TP_D = 4$）</strong><ul><li>在 <em>Prefill</em>（$TP_P=8$）上，每张 GPU 持有 $8 / 8 = 1$ 个 <em>KV</em> 头（<code>P_GPU0</code> 持 <code>head_0</code>，<code>P_GPU1</code> 持 <code>head_1</code>，依此类推）。</li><li>在 <em>Decode</em>（$TP_D=4$）上，每张 GPU 持有 $8 / 4 = 2$ 个 <em>KV</em> 头（<code>D_GPU0</code> 持 <code>head_0, head_1</code>；<code>D_GPU1</code> 持 <code>head_2, head_3</code>，依此类推）。</li><li><strong>传输映射：</strong> <code>P_GPU0</code> 与 <code>P_GPU1</code> 两者各自将自己的单个头传输到 <code>D_GPU0</code> 目标缓冲区内<strong>互不重叠的头切片偏移处</strong>！</li><li><strong>关键布局要求：</strong> 为了让 <code>P_GPU0</code> 与 <code>P_GPU1</code> 无需中间拷贝就能直接写入 <code>D_GPU0</code> 的块，<code>num_kv_heads_local</code> 必须是相对于 <code>(block_size, head_dim)</code> 更外层的维度——即 <code>[layer, 2, head_local, block_id, block_size, head_dim]</code> 或 <code>[layer, 2, block_id, head_local, block_size, head_dim]</code>，其中 <code>P_GPU0</code> 写入步长偏移 <code>head=0</code> 处，<code>P_GPU1</code> 写入步长偏移 <code>head=1</code> 处。如果 <code>block_id</code> 在外层且 <code>head_local</code> 在内层，<code>P_GPU0</code> 与 <code>P_GPU1</code> 会在每个块内部交错，使得不做 <em>Decode</em> 端散射/转置的直接 <em>RDMA</em> 每块需要 1 个 <em>WQE</em>——此时采用 GPU 暂存转置会快得多。</li></ul></li><li><strong>情形 2：<em>GQA</em> 头去重（$TP_P &gt; n_{\text{kv\_heads}}$，例如 $TP_P = 8, n_{\text{kv\_heads}} = 4 \to TP_D = 4$）</strong><ul><li>当 $TP_P = 8$ 且 $n_{\text{kv\_heads}} = 4$ 时，<em>Prefill</em> GPU <code>(0,1)</code>、<code>(2,3)</code>、<code>(4,5)</code>、<code>(6,7)</code> 分别持有 <code>head 0, 1, 2, 3</code> <strong>完全相同的冗余副本</strong>。</li><li>朴素的传输层会把全部 8 份分片都传过去——白白浪费 <strong>50% 的 <em>RDMA</em> 带宽</strong>！</li><li>拓扑感知传输层（<em>NIXL</em> / <em>Mooncake</em>）仅指定<strong>偶数 <em>ranks</em></strong>（<code>P_GPU0, P_GPU2, P_GPU4, P_GPU6</code>）作为发送方——以零额外计算把 <em>KV</em> 传输字节数直接砍半！</li></ul></li></ul>
+<div class="mermaid">
+flowchart TD
+    subgraph PrefillPool["Prefill 节点 (TP_P = 8, 每 GPU 1 个 KV 头, NHD 分页布局)"]
+        P0["P_GPU 0: KV Head 0 (分散页)"] --&gt; Pack0["GPU 打包/转置 Kernel -&gt; 连续层缓冲区"]
+        P1["P_GPU 1: KV Head 1 (分散页)"] --&gt; Pack1["GPU 打包/转置 Kernel -&gt; 连续层缓冲区"]
+        P2["P_GPU 2..7: KV Heads 2..7"] --&gt; PackN["GPU 打包/转置 Kernels"]
+    end
+
+    subgraph Transport["NIXL / Mooncake 多轨 GPUDirect RDMA"]
+        Pack0 --&gt;|"RDMA Write (Rail 0 -&gt; D_GPU0 Head 0 切片)"| Rail0["IB 交换机 Rail 0"]
+        Pack1 --&gt;|"RDMA Write (Rail 1 -&gt; D_GPU0 Head 1 切片)"| Rail1["IB 交换机 Rail 1"]
+        PackN --&gt;|"RDMA Writes -&gt; D_GPU1..3"| RailN["IB 交换机 Rails 2..7"]
+    end
+
+    subgraph DecodePool["Decode 节点 (TP_D = 4, 每 GPU 2 个 KV 头)"]
+        Rail0 --&gt;|"BAR1 直写暂存区 / Head 0"| D0["D_GPU 0: 将 Heads 0 与 1 组装进 PagedAttention 块"]
+        Rail1 --&gt;|"BAR1 直写暂存区 / Head 1"| D0
+        RailN --&gt;|"BAR1 直写"| D1["D_GPU 1..3: 将 Heads 2..7 组装进 PagedAttention 块"]
+    end
+</div>
+<hr />
+<h2>6. 内存注册（<code>ibv_reg_mr</code>）开销与缓解</h2>
+<p>在 PyTorch 中，调用 <code>torch.empty(...)</code> 通常能从 PyTorch 内部缓存分配器中飞快地拿到显存。然而对于 <em>RDMA</em>，除非一个新分配张量的虚拟页已被锁定在物理内存中并通过 <code>ibv_reg_mr()</code> 映射进 <em>NIC</em> 的硬件翻译表，否则 <em>NIC</em> 无法安全地从它执行 <em>DMA</em>。在推理热路径上对 GPU 显存调用 <code>ibv_reg_mr()</code> <strong>代价极其高昂</strong>：</p>
+<ol><li><strong>内核陷入与页面锁定：</strong> 陷入 Linux 内核，锁定虚拟地址范围，跨全部 2 MB / 64 KB GPU 页向 <code>nvidia-peermem</code> / <code>dma-buf</code> 查询物理 <em>BAR1</em> 映射。</li><li><strong><em>NIC MTT</em> 编程：</strong> 发送 <em>PCIe</em> 命令将数千条内存翻译表条目写入 ConnectX <em>NIC</em> 的板载 <em>SRAM</em>/缓存。</li><li><strong>延迟代价：</strong> 注册单个 100 MB 缓冲区耗时 <strong>约 500 µs 到 5 ms</strong>（而注册 100 个独立的 1 MB 张量可超过 <strong>50 ms</strong>），彻底串行化请求执行。</li></ol>
+<h3>生产级缓解措施</h3>
+<ol><li><strong>静态 <em>KV Arena</em> 预注册（强制要求）：</strong><ul><li>在引擎启动时，将整个 <em>KV Cache</em> 池分配为<strong>单个连续的虚拟内存区域（<em>arena</em>）</strong>（例如通过 <code>cudaMalloc</code> 或 <code>cuMemCreate</code> + <code>cuMemMap</code> 分配 60 GB），外加一小池<strong>连续对齐的暂存缓冲区（<em>Staging Buffers</em>）</strong>（例如 $4 \times 128\text{ MB}$）。</li><li>在<strong>启动时仅调用一次</strong> <code>ibv_reg_dmabuf_mr()</code>（或通过 <em>NIXL</em> <code>registerMem</code> 调用 <code>ibv_reg_mr()</code>），并在整个进程生命周期内缓存得到的 <code>(lkey, rkey)</code> 对。</li><li><strong>逐请求注册开销：</strong> <strong>0 µs</strong>。每一个 <em>PagedAttention</em> 块 ID <code>b</code> 只需使用同一个预注册的 <code>rkey</code>/<code>lkey</code> 映射到 <code>base_va + b * block_bytes</code>。</li></ul></li><li><strong>大页 / 2 MB 连续物理分配：</strong><ul><li>使用具备 2 MB 物理粒度的 <em>CUDA VMM</em>（<code>cuMemCreate</code>）可将 ConnectX <em>NIC</em> 上缓存的 <em>MTT</em> 条目数降至最低——防止在跨越 100 GB <em>KV arena</em> 随机散射写入时于 <em>NIC</em> 硬件内部发生 <strong><em>MTT</em> 缓存未命中</strong>。</li></ul></li><li><strong>对等端内存句柄缓存（<code>rkey</code> 仅交换一次）：</strong><ul><li><em>Prefill</em> 与 <em>Decode</em> 代理不再逐请求交换 <code>rkey</code> 元数据，而是在集群握手期间交换一次各自静态 <em>arena</em> 的 <code>(base_va, rkey, block_stride)</code> 描述符。逐请求控制消息仅携带紧凑的整型 **块 ID（<em>Block IDs</em>）**数组（例如 <code>[104, 105, 819, ...]</code>），使控制 <em>RPCs</em> 体积始终控制在 1–2 KB 以内。</li></ul></li></ol>
+<hr />
+<blockquote><p><strong>页面导航：</strong> <a href="02-disaggregated-prefill-decode-architecture.html">上一篇：02 — 分离式 Prefill/Decode 架构</a> | <a href="README.html">关卡 9 目录</a> | <strong>下一篇：</strong> <a href="04-distributed-moe-systems-engineering.html">04 — 分布式 MoE 系统工程</a></p></blockquote>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — 可观测性与 Chaos Engineering — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-4/stage-11/05-observability-and-chaos-engineering.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-11/05-observability-and-chaos-engineering.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-11/05-observability-and-chaos-engineering.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-11/05-observability-and-chaos-engineering.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05 — 可观测性与 <em>Chaos Engineering</em></h1>
+<p><a href="04-traffic-control-and-reliability.html">← 上一篇：04 — 流量控制与可靠性</a> | <a href="README.html">关卡 11 概览</a></p>
+<hr />
+<p>聚合请求计时器既无法诊断流式 LLM 的卡顿，也无法证明容错机制在真实 GPU 故障下有效工作。本文讲解面向生产级 <em>AI gateways</em> 的分阶段推理指标、端到端分布式追踪以及受控故障注入实验。</p>
+<h2>核心概念与基础术语</h2>
+<ul><li><strong><em>OpenTelemetry</em>（<em>OTel</em>）、<em>OTLP</em>、<em>Prometheus</em>、<em>Tempo</em>/<em>Jaeger</em> 与 <em>Grafana</em>：</strong> <em><strong>OpenTelemetry</strong></em> 是通过 <em><strong>OTLP</strong></em>（OpenTelemetry 协议，通常基于 gRPC）发射指标与链路追踪的厂商中立标准。<em><strong>Prometheus</strong></em>（或 <em><strong>Mimir</strong></em>）抓取并存储时序指标；<em><strong>Tempo</strong></em> 与 <em><strong>Jaeger</strong></em> 存储分布式链路追踪；<em><strong>Grafana</strong></em> 可视化仪表盘并通过 <em><strong>Alertmanager</strong></em> 路由告警。</li><li><strong>分阶段推理指标（<code>TTFT</code>、<code>ITL</code>、<code>TPOT</code>、<code>E2E</code>、<code>Goodput</code>）：</strong> **<em>TTFT</em>（<em>Time to First Token</em>）**衡量直到第 1 个 <em>token</em> 到达的等待时间。**<em>ITL</em>（<em>Inter-Token Latency</em>）**衡量连续 <em>decode tokens</em> 之间的每一个单步间隔，暴露流中途冻结。**<em>TPOT</em>（<em>Time Per Output Token</em>）<em><em>是单请求平均 <em>decode</em> 时间（它会掩盖单步停顿）。<strong><em>E2E</em> 延迟</strong>是直到 <code>EOS</code>（序列结束）的总时间。<em><strong>Goodput</strong></em> 仅统计</em>同时</em>满足 <em>TTFT</em> 与 <em>ITL</em> <em><strong>SLOs</strong></em>（服务等级目标）的每秒请求数（<code>req/s</code>）。</li><li><strong>队列等待、<em>Prefill</em>、<em>KEDA</em> 与活跃 <em>KV</em> 利用率：</strong> <strong>队列等待时间</strong>是在引擎调度器中等待 GPU <em><strong>Tensor Core prefill</strong></em> 开始的时间，用于驱动 <em><strong>KEDA</strong></em>（<em>Kubernetes Event-Driven Autoscaling</em>）与有界负载溢出。<strong>活跃 <em>KV</em> 利用率</strong>追踪 GPU <em><strong>HBM</strong></em> 中已分配的 <em>Key-Value</em> 缓存块；超过 $85\%$ 就有触发 <strong><em>KV</em> 淘汰震荡</strong>（活跃请求被 <em><strong>preemption</strong></em>）或 <em><strong>OOM</strong></em>（显存溢出）的风险。</li><li><strong>不可加百分位数、<em>HDR</em> 直方图与 <em>Prometheus Native Histograms</em>：</strong> 百分位数（如 <em><strong>P99</strong></em>）不能跨 <em>Pod</em> 求平均——必须先将原始直方图桶计数相加。<strong><em>HDR</em>（高动态范围）直方图</strong>与 **<em>Prometheus Native Histograms</em>（<em>DDSketch</em>）**采用对数/指数分桶，无需手动调桶即可在 $1\text{ ms}$ 至 $100,000\text{ ms}$ 范围内维持 $\le 1\%$ 的相对误差。</li><li><strong>标签基数（<em>Label Cardinality</em>）与 <em>WAL</em>：</strong> <strong>标签基数</strong>指唯一指标标签组合的数量；无界 ID（<code>user_id</code>、<code>request_id</code>）会耗尽 Prometheus RAM 与 <em><strong>WAL</strong></em>（预写日志）I/O。</li><li><strong>分布式追踪、W3C <code>traceparent</code>、<em>Spans</em> 与 <em>RDMA</em>/<em>NIXL</em>：</strong> <strong>分布式追踪</strong>利用标准化的 <strong>W3C <code>traceparent</code></strong> 请求头与 <em><strong>OTel GenAI Semantic Conventions</strong></em>（<code>gen_ai.*</code> 属性），将跨 <em>Gateway</em>、<em>Router</em>、<em>Prefill</em>、<strong><em>RDMA</em>/<em>NIXL</em></strong>（零拷贝 <em>KV</em> 传输）与 <em>Decode workers</em> 的计时操作（<em><strong>spans</strong></em> 与 <em><strong>span events</strong></em>）串联起来。</li><li><strong><em>Prometheus Exemplars</em>：</strong> 附着在直方图分桶增量上的采样 <code>(trace_id, value, timestamp)</code> 指针，使在 Grafana 中点击一个异常点即可直接跳转至其分布式链路追踪。</li><li><strong><em>Chaos Engineering</em>、爆炸半径（<em>Blast Radius</em>）与故障注入工具：</strong> <em><strong>Chaos Engineering</strong></em> 在受控<strong>爆炸半径</strong>（如金丝雀流量）内配合自动<strong>错误预算</strong>中止机制测试系统韧性，所用工具包括 <em><strong>Chaos Mesh</strong></em>（<code>HTTPChaos</code>）、Linux <strong><code>tc netem</code></strong>（网络延迟/抖动注入）、<code>SIGKILL</code> <em>Pod</em> 强杀，以及 <strong><code>nvidia-smi</code></strong>（将 GPU <em><strong>SM</strong></em> 频率锁低以模拟<strong>灰故障</strong>）。</li><li><strong><em>SSE</em>、<em>TCP RST</em> 与 <em>EOF</em>：</strong> **<em>SSE</em>（<em>Server-Sent Events</em>）**是 HTTP <em>token</em> 流式协议；流中途崩溃会表现为意外的 <em><strong>TCP <code>RST</code></strong></em>（连接重置）或 <em><strong>EOF</strong></em>（文件结束）。</li></ul>
+<hr />
+<h2>1. 细粒度 LLM 推理遥测（<em>OpenTelemetry</em> 与 <em>Prometheus</em>）</h2>
+<p>传统微服务可观测性仅追踪粗粒度的 <code>http_requests_total</code> 与 <code>http_request_duration_seconds</code>。对于流式 LLM 推理，聚合请求耗时几乎毫无用处：一条耗时 $4\text{ s}$ 的 $50$-<em>token</em> 回复让人觉得系统坏了，而一条耗时 $10\text{ s}$ 的 $1,000$-<em>token</em> 回复（$100\text{ tok/s}$）却显得瞬间完成。生产级 <em>AI Gateways</em> 与推理引擎必须埋点<strong>分阶段物理指标</strong>。</p>
+<h3>1.1 精确指标定义与测量边界</h3>
+<table><thead><tr><th>指标</th><th>精确数学定义</th><th>测量的物理阶段</th><th>主要故障诊断</th></tr></thead><tbody><tr><td><em><strong>TTFT</strong></em>（首 <em>Token</em> 时间）</td><td>$t_{\text{first\_non\_empty\_token\_sent}} - t_{\text{request\_received\_at\_gateway}}$</td><td><em>Gateway</em> 开销 + 队列等待 + <em>Prefill</em> + 第 1 步 <em>decode</em></td><td>高 <em>TTFT</em> 指示<strong>队列积压</strong>、<strong>冷前缀缓存</strong>或 <strong><em>compute-bound prefill</em> 饱和</strong>。</td></tr><tr><td><em><strong>ITL</strong></em>（<em>Token</em> 间延迟）</td><td>对所有 $i \ge 2$，$\Delta t_i = t_{\text{token}_i} - t_{\text{token}_{i-1}}$</td><td>单次自回归 <em>decode</em> 迭代</td><td>捕获<strong>单步停顿</strong>（<em>KV</em> 抢占、<em>chunked-prefill</em> 干扰、GC 暂停、<em>RDMA</em> 抖动）。</td></tr><tr><td><em><strong>TPOT</strong></em>（每输出 <em>Token</em> 时间）</td><td>$\frac{t_{\text{EOS}} - t_{\text{first\_token}}}{N_{\text{out}} - 1}$</td><td>单请求平均 <em>decode</em> 时间</td><td>适用于单位成本与平均流式速度；<strong>会掩盖流中途冻结！</strong></td></tr><tr><td><strong><em>E2E</em> 延迟</strong></td><td>$t_{\text{EOS}} - t_{\text{request\_received}} = \text{TTFT} + \sum_{i=2}^{N_{\text{out}}} \text{ITL}_i$</td><td>完整请求生命周期</td><td>客户端感知的总完成时间；决定 <em>worker</em> 连接占用时长。</td></tr><tr><td><strong>队列等待时间</strong></td><td>$t_{\text{scheduled\_on\_gpu}} - t_{\text{enqueued\_in\_engine}}$</td><td>调度器积压</td><td>在 <em>TTFT</em> 违反 <em>SLOs</em> 之前触发 <em><strong>KEDA autoscaling</strong></em> 与<strong>有界负载溢出</strong>。</td></tr><tr><td><strong><em>Prefill</em> 持续时间</strong></td><td>$t_{\text{first\_logit\_complete}} - t_{\text{scheduled\_on\_gpu}}$</td><td>纯 <em>Tensor Core prefill</em> 计算</td><td>隔离出前缀缓存效率与 <em>prompt</em> 长度缩放（$O(L)$ / $O(L^2)$）。</td></tr><tr><td><strong><em>Token</em> 吞吐与 <em>Goodput</em></strong></td><td>$\text{tok/s}$（输入与输出分别统计）；<em><strong>Goodput</strong></em> = <em>同时</em>满足 $\text{TTFT} \le S_1$ 与 $\text{ITL}_{\text{P99}} \le S_2$ 的 $\text{req/s}$</td><td>有效集群产出</td><td>防止以牺牲用户体验为代价通过过载 <em>batch</em> 制造虚假的容量提升。</td></tr><tr><td><strong>缓存命中率</strong></td><td>语义：$\frac{\text{sem\_hits}}{\text{total\_reqs}}$；前缀：$\frac{\text{cached\_prompt\_tokens}}{\text{total\_prompt\_tokens}}$</td><td><em>Gateway</em> 向量命中率与 GPU <em>Radix</em>/<em>APC</em> 复用</td><td>验证路由粘性与嵌入阈值健康度。</td></tr><tr><td><strong>活跃 <em>KV</em> 利用率</strong></td><td>$\frac{\text{allocated\_kv\_blocks}}{\text{total\_kv\_blocks}}$（+ 抢占计数器）</td><td>GPU <em>HBM</em> 压力</td><td>预警即将发生的 <strong><em>KV</em> 淘汰震荡</strong>或 <em>OOM</em>/换出停顿（$&gt;85\%$ 告警）。</td></tr></tbody></table>
+<h3>1.2 平均值为何撒谎：<em>ITL</em> vs. <em>TPOT</em> 与尾部百分位数</h3>
+<p>设想一次 $100$-<em>token</em> 生成，其中 $98$ 个 <em>decode</em> 步平稳运行在 $20\text{ ms}$，但在第 $50$ 个 <em>token</em> 时一个长 <em>prompt</em> 触发了一次长达 $2,000\text{ ms}$ 的 <em>KV Cache</em> 抢占暂停：</p>
+<ul><li><strong>平均 <em>TPOT</em>：</strong> $\frac{98 \times 20 + 2000}{99} = \mathbf{40.0\text{ ms}}$（$25\text{ tok/s}$ —— 在均值仪表盘上看起来完全健康！）。</li><li><strong>单步 <em>ITL P99</em>：</strong> <strong>$\mathbf{2,000\text{ ms}}$</strong> —— 用户在句子中间经历了长达 2 秒的刺眼卡死！</li></ul>
+<p>同理，在 Grafana 中跨 16 个 <em>Pod</em> 对 <em>P99</em> 延迟求平均（<code>avg(p99_ttft)</code>）在数学上是错误的——百分位数不可相加。你必须先跨所有 <em>Pod</em> 聚合<strong>原始直方图分桶</strong>（<code>histogram_quantile(0.99, sum by (le, model) (rate(llm_ttft_seconds_bucket[5m])))</code>）。</p>
+<h3>1.3 经典分桶直方图 vs. 原生 / <em>HDR</em> 直方图</h3>
+<p>LLM 延迟跨越 <strong>4–5 个数量级</strong>——从 $3\text{ ms}$ 的语义缓存命中到 $45,000\text{ ms}$ 的长推理 <em>E2E</em> 轨迹：</p>
+<ul><li><strong>固定线性分桶失效：</strong> 粗糙分桶（<code>[0.1, 0.5, 1.0, 5.0, 10.0]</code>）会彻底毁掉 $&lt;50\text{ ms}$ <em>ITL</em> 与缓存命中的分辨率（在 <code>0</code> 到 <code>100 ms</code> 之间做线性插值会产生巨大的 <em>P99</em> 误差），而为每个指标标签增加 100 个细粒度分桶又会撑爆 Prometheus 时序内存。</li><li><strong><em>HDR</em>（高动态范围）直方图与 <em>Prometheus Native Histograms</em>（<em>DDSketch</em>）：</strong><ul><li><strong><em>HDR</em> 直方图</strong>使用<strong>对数指数 + 有界精度尾数</strong>（如 2–3 位有效数字）编码数值，以极低内存保证在 $1\text{ ms}$ 至 $100,000\text{ ms}$ 范围内一致实现 <strong>$\le 1\%$ 相对误差</strong>。</li><li><em><strong>Prometheus Native Histograms</strong></em>（稀疏指数分桶）消除了抓取期手工调桶的负担，并支持无插值失真的精确跨 <em>Pod</em> 合并。</li></ul></li></ul>
+<h3>1.4 标签基数卫生规范</h3>
+<p>每一个唯一的标签组合都会创建一个独立的 Prometheus 时间序列（占用约 ~3 KB RAM + <em>WAL</em> 刷写开销）：</p>
+<ul><li><strong>允许（有界基数）：</strong> <code>model</code>、<code>tier</code>、<code>region</code>、<code>replica_pool</code>、<code>cache_status</code>（<code>hit_l1</code>、<code>hit_semantic</code>、<code>miss</code>）、<code>finish_reason</code>（<code>stop</code>、<code>length</code>、<code>error</code>、<code>cancelled</code>）。</li><li><strong>严禁放入指标（无界基数）：</strong> <code>request_id</code>、<code>trace_id</code>、<code>user_id</code>、<code>session_id</code>、<code>prompt_hash</code>。把 <code>user_id</code> 放到一个 30 桶的直方图上，只要有 $10^5$ 个用户就会制造 <strong>$3 \times 10^6$ 条时间序列</strong>，直接打崩 Prometheus！高基数标识符必须严格放进 <em><strong>OpenTelemetry Traces</strong></em> 与 <em><strong>Prometheus Exemplars</strong></em> 中。</li></ul>
+<hr />
+<h2>2. 贯穿 <em>Gateway</em> → <em>Router</em> → <em>Prefill</em> → <em>Decode</em> 的分布式追踪</h2>
+<p>当单个请求遭遇 $4.2\text{ s}$ 的 <em>P99 TTFT</em> 尖峰时，指标只告诉你<em>发生</em>了尖峰；<strong>分布式追踪</strong>则告诉你这 4.2 秒究竟耗在了流水线的<em>哪一处</em>——就像 <code>torch.profiler</code> 将慢速训练步拆解为 DataLoader 等待、CPU 派发与 <em>CUDA kernel</em> 时间一样：</p>
+<h3>2.1 端到端 W3C <code>traceparent</code> 上下文传播</h3>
+<p><em>AI Gateway</em> 在入口处注入 <strong>W3C Trace Context</strong> 请求头（<code>traceparent: 00-&lt;128bit-trace-id&gt;-&lt;64bit-span-id&gt;-01</code>）并将其传播至每一跳——包括<strong>跨分离式 <em>Prefill</em> $\to$ <em>RDMA</em>/<em>NIXL KV</em> 传输 $\to$ <em>Decode workers</em></strong>（通过将 <code>traceparent</code> 附着到 <em>KV</em> 传输控制面 RPC 元数据中实现！）：</p>
+<ol><li><code>gateway.ingress</code>（根 <em>Span</em>）<ul><li><code>gateway.rate_limit.reserve</code>（<code>token_est</code>, <code>tpm_remaining</code>）</li><li><code>gateway.semantic_cache.lookup</code>（<code>embed_ms</code>, <code>hnsw_ms</code>, <code>top_cosine</code>, <code>guardrail_result</code>）</li><li><code>gateway.dynamic_router</code>（<code>classifier_ms</code>, <code>p_frontier</code>, <code>selected_tier</code>）</li><li><code>gateway.prefix_lb</code>（<code>matched_prefix_tokens</code>, <code>target_replica</code>, <code>spillover_triggered</code>）</li></ul></li><li><code>engine.prefill</code>（服务端/生产者 <em>Span</em>）<ul><li><code>engine.scheduler.queue_wait</code>（<code>queue_depth</code>, <code>pending_prefill_tokens</code>）</li><li><code>engine.prefill.forward</code>（<code>kv_cache_hit_tokens</code>, <code>computed_tokens</code>）</li><li><code>engine.kv_transfer.rdma</code>（<code>bytes_transferred</code>, <code>nic_bw_gbps</code>）<em>（在分离式集群中）</em></li></ul></li><li><code>engine.decode</code>（消费者/流式 <em>Span</em>）<ul><li><em>Span Event</em>：<code>gen_ai.first_token</code>（精确标记 <em>TTFT</em> 边界！）</li><li><em>Span Event</em>：<code>gen_ai.fallback_triggered</code> / <code>gen_ai.itl_stall</code>（若 $\Delta t_i &gt; 250\text{ ms}$）</li><li>属性（<em>OTel GenAI Semantic Conventions</em>）：<code>gen_ai.system</code>、<code>gen_ai.request.model</code>、<code>gen_ai.usage.input_tokens</code>、<code>gen_ai.usage.output_tokens</code>、<code>gen_ai.response.finish_reasons</code>。</li></ul></li></ol>
+<h3>2.2 <em>Prometheus Exemplars</em>（打通指标与链路追踪）</h3>
+<p>当某个请求超过 <em>SLO</em> 阈值时（或通过蓄水池采样），<em><strong>Exemplar</strong></em> 会把采样的 <code>(trace_id, value, timestamp)</code> 元组直接附着到 Prometheus 直方图分桶增量上。在 Grafana 中点击 <strong><em>P99 TTFT</em> 热力图</strong>上的一个异常点，即可直接跳进对应的 Jaeger/Tempo 分布式链路，清楚看到 <code>prefill-pod-07</code> 上出现了 <code>queue_wait = 3,850 ms</code>！</p>
+<hr />
+<h2>3. 可观测性与 <em>Chaos Engineering</em> 架构</h2>
+<div class="mermaid">
+flowchart TD
+    Client["客户端流量 + 合成探测"] --&gt; GW["AI Gateway (OTel SDK + Chaos 过滤器)"]
+    ChaosCtrl["Chaos 控制器 (Chaos Mesh / 故障策略)"] -.-&gt;|"1. HTTP 503 风暴"| GW
+    ChaosCtrl -.-&gt;|"2. tc netem 延迟 / 抖动"| Net["Gateway &lt;-&gt; 副本网络"]
+    ChaosCtrl -.-&gt;|"3. SIGKILL / OOM Pod 强杀"| P1["Prefill / Decode 副本 1"]
+    ChaosCtrl -.-&gt;|"4. nvidia-smi 锁频降频"| P2["副本 2 (灰故障)"]
+
+    GW --&gt;|"W3C traceparent"| Net
+    Net --&gt; P1
+    Net --&gt; P2
+
+    GW --&gt;|"OTLP gRPC 链路 + 指标"| Col["OTel Collector"]
+    P1 --&gt;|"OTLP + /metrics"| Col
+    P2 --&gt;|"OTLP + /metrics"| Col
+
+    Col --&gt;|"Exemplars + Native Histograms"| Prom["Prometheus / Mimir"]
+    Col --&gt;|"完整 Span 树"| Tempo["Tempo / Jaeger 追踪存储"]
+    Prom --&gt; Graf["Grafana SLO 仪表盘 + Alertmanager"]
+    Tempo --&gt; Graf
+</div>
+<hr />
+<h2>4. 面向 LLM 推理韧性的 <em>Chaos Engineering</em></h2>
+<p><em>Chaos Engineering</em> 是在<strong>受控爆炸半径内对分布式系统开展实验</strong>的工程学科，用于在真实线上事故暴露出超时配置错误或重试风暴之前，实证容错机制（<em>circuit breakers</em>、有界负载溢出、流中途续传 <em>fallback</em>、<em>KEDA autoscaling</em>）在真实故障物理条件下确实有效。</p>
+<h3>4.1 混沌实验协议（安全不变量）</h3>
+<p>每一次混沌实验都遵循四项严格控制：</p>
+<ol><li><strong>稳态假设（<em>Steady-State Hypothesis</em>）：</strong> 在注入前量化正常行为（例如：<em>“在 200 RPS 混合负载下，Goodput $\ge 99.5\%$，P99 TTFT $\le 1.2\text{ s}$，P99 ITL $\le 80\text{ ms}$，零跨租户泄露。”</em>）。</li><li><strong>爆炸半径收敛：</strong> 仅针对镜像真实流量的专用预发布影子集群，或单个可用区内严格划定的金丝雀切片（<code>x-chaos-eligible: true</code> / $\le 5\%$ 非关键流量）。</li><li><strong>自动中止条件：</strong> 若全局错误预算燃烧率超阈值，或健康 <em>fallback</em> 容量趋于饱和（$&gt;85\%$ <em>KV</em> 利用率），立即停止故障注入。</li><li><strong>验证可观测性 + 恢复：</strong> 除非<strong>同时</strong>满足用户 <em>SLOs</em> 守住<em>且</em> <em>OTel</em> 链路/Prometheus 告警准确诊断出所注入的故障，否则绝不能宣布混沌测试通过！</li></ol>
+<h3>4.2 LLM 专属故障注入场景</h3>
+<table><thead><tr><th>故障类别</th><th>注入机制</th><th>暴露的目标失效模式</th><th>预期 <em>Gateway</em> 行为</th></tr></thead><tbody><tr><td><strong>1. HTTP 503 / 429 风暴</strong></td><td>Envoy / <em>Gateway</em> 故障过滤器或 <em>Chaos Mesh</em> <code>HTTPChaos</code> 对 $40\%$ 的主区域响应返回 <code>503</code>。</td><td>重试风暴（缺少全抖动）、<code>Half-Open</code> 下的非原子 <em>circuit breaker</em> 惊群。</td><td>熔断器在 $&lt;5\text{ s}$ 内完成 <code>CLOSED -&gt; OPEN</code>；流量干净切换至备用区域；<code>Half-Open</code> 探针限制为 $k=3$。</td></tr><tr><td><strong>2. 合成网络延迟尖峰</strong></td><td>在副本 <em>Pod</em> 或 <em>gateway</em> 出口执行 Linux <code>tc qdisc add dev eth0 root netem delay 600ms 250ms distribution normal</code>。</td><td>缺失读取/<em>TTFT</em> 超时、卡死 <em>SSE</em> 流无限挂起、对冲风暴放大。</td><td>对冲请求在 $t_{\text{hedge}}$ 触发并取消慢速落败者；<em>SLO</em> 感知 <em>circuit breaker</em> 因 <em>TTFT</em> 违约跳闸；<em>SSE</em> 保活机制检测出卡死链路。</td></tr><tr><td><strong>3. 副本 <em>OOM</em> / <code>SIGKILL</code> 强杀</strong></td><td>当副本持有 30 条活跃流与热门 <em>KV Cache</em> 时，在 <em>decode</em> 中途执行 <code>kubectl delete pod vllm-rep-0 --grace-period=0 --force</code> 或 <code>kill -9</code>。</td><td>流中途静默 <em>TCP</em> 截断、一致性哈希环重映射风暴、承接流量的剩余副本发生级联 <em>OOM</em>。</td><td>有界负载路由器剔除死亡节点；其余节点优雅溢出而不突破 <em>KV</em> 上限；<em>gateway</em> 为活跃流执行<strong>流中途续传 <em>fallback</em></strong>！</td></tr><tr><td><strong>4. GPU 温控 / 时钟降频（灰故障）</strong></td><td>锁低 GPU <em>SM</em> 时钟（<code>nvidia-smi -lgc 300,300</code>）或注入单步 <em>kernel</em> 休眠，使 <em>decode</em> 速度恶化 $5\times$ 但仍返回 <code>HTTP 200</code>。</td><td>朴素 <code>200 OK</code> 健康检查让降频 GPU 无限留在轮转池中，彻底毁掉 <em>P99 ITL</em>！</td><td><em>Gateway</em> 追踪每副本滚动 <code>P95_ITL &gt; 100 ms</code> -&gt; 触发 <strong><em>SLO</em> 感知 <em>Circuit Breaker</em></strong> -&gt; 自动隔离灰故障 GPU！</td></tr></tbody></table>
+<hr />
+<h2>5. 混沌注入的流中途故障与追踪恢复时序</h2>
+<p>下方时序图追踪了一次在 <code>Replica 1</code> <em>decode</em> 中途执行的端到端 <strong>Chaos <code>SIGKILL</code> 实验</strong>，验证 <strong>W3C <code>traceparent</code> <em>spans</em></strong>、<strong>流中途续传恢复</strong>与 <strong>Prometheus <em>SLO</em> 指标</strong>协同工作无间。</p>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as "客户端 / 压测生成器"
+    participant GW as "AI Gateway"
+    participant Chaos as "Chaos 控制器"
+    participant R1 as "副本 1 (主)"
+    participant R2 as "副本 2 (Fallback)"
+    participant OTel as "OTel Collector / Prom"
+
+    Client-&gt;&gt;GW: "POST /v1/chat/completions (stream=true)"
+    GW-&gt;&gt;GW: "开启根 Span (trace_id=9a4f...)"
+    GW-&gt;&gt;R1: "转发 prompt + traceparent: 00-9a4f...-01"
+    R1--&gt;&gt;GW: "流式返回 tokens 1..85 (TTFT=190 ms)"
+    GW--&gt;&gt;Client: "转发 SSE 分块 1..85 (缓冲 partial_text)"
+
+    Note over Chaos,R1: "混沌注入: 生成中途硬 SIGKILL"
+    Chaos-&gt;&gt;R1: "SIGKILL Pod (优雅期 0s)"
+    R1--&gt;&gt;GW: "在第 85 个 token 处出现 TCP RST / 意外 EOF"
+
+    GW-&gt;&gt;GW: "记录 Span Event: stream_interrupted + 熔断 Circuit(R1)"
+    GW-&gt;&gt;R2: "流中途续传 (partial_text + traceparent: 00-9a4f...-02)"
+    R2--&gt;&gt;GW: "流式返回续传 tokens 86..240"
+    GW--&gt;&gt;Client: "转发 SSE 分块 86..240 + [DONE] (客户端零错误)"
+
+    GW-)OTel: "导出 Trace 9a4f (展示 R1 prefill + R1 失败 + R2 恢复)"
+    GW-)OTel: "递增 fallback_total{reason='mid_stream_reset'} + 记录 E2E HDR 直方图"
+</div>
+<hr />
+<p><a href="04-traffic-control-and-reliability.html">← 上一篇：04 — 流量控制与可靠性</a> | <a href="README.html">关卡 11 概览</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

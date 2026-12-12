@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — Profiling e Análise Roofline — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-3/stage-08/05-profiling-and-roofline-analysis.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-08/05-profiling-and-roofline-analysis.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-08/05-profiling-and-roofline-analysis.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-08/05-profiling-and-roofline-analysis.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05 — <em>Profiling</em> e Análise <em>Roofline</em></h1>
+<p><a href="04-exact-attention-algorithms-flashattention.html">Anterior: Algoritmos Exatos de Atenção</a> | <a href="README.html">Índice do Estágio 8</a></p>
+<hr />
+<p>Este guia explica como medir a eficiência de hardware de um <em>kernel</em> de GPU usando as ferramentas de <em>profiling</em> da NVIDIA e o <strong>Modelo <em>Roofline</em></strong>, transformando gargalos de desempenho de adivinhações em correções exatas de engenharia. Cada ferramenta de <em>profiling</em>, contador de hardware, métrica de <em>stall</em> e termo <em>Roofline</em> usado abaixo é definido em ordem de dependência antes de seu primeiro uso.</p>
+<h2>Conceitos e Terminologia Principais</h2>
+<h3>1. Ferramentas de <em>Profiling</em> e Medição em Hardware</h3>
+<ul><li><strong><em>Nsight Systems</em> (<code>nsys</code>) vs. <em>Nsight Compute</em> (<code>ncu</code>):</strong> <strong><code>nsys</code></strong> é um <em>profiler</em> de linha do tempo em nível de sistema (microssegundos a segundos) para <em>threads</em> de CPU, intervalos de lançamento de <em>kernels</em>, <em>CUDA Streams</em> e transferências <em>PCIe</em>/<em>NVLink</em>. <strong><code>ncu</code></strong> é um <em>profiler</em> microarquitetural de <em>kernel</em> único que inspeciona contadores de hardware dentro da GPU.</li><li><strong><em>PMU</em> (<em>Hardware Performance Monitoring Unit</em>), Multiplexação de Contadores e <em>Kernel Replay</em>:</strong> <em><strong>PMUs</strong></em> são contadores físicos de eventos dentro de cada <strong><em>SM</em> (<em>Streaming Multiprocessor</em>)</strong>, <em>cache</em> e controlador de memória. Como um <em>SM</em> possui apenas 8–32 <em>slots</em> físicos de contadores, <code>ncu</code> coleta centenas de métricas via <em><strong>Kernel Replay</strong></em>: ele tira um <em>snapshot</em> da memória da GPU, reexecuta o <em>kernel</em> 15–45+ vezes com diferentes grupos de contadores e restaura a memória entre passagens.</li></ul>
+<h3>2. Execução em GPU, Camadas de Memória e Instruções</h3>
+<ul><li><strong><em>Warp</em>, <em>CTA</em> (<em>Thread Block</em>), <em>Warp Scheduler</em> e <em>PC</em> (<em>Program Counter</em>):</strong> Um <em><strong>warp</strong></em> são 32 <em>threads</em> executando juntas; um <em><strong>CTA</strong></em> é um <em>thread block</em> em um <em>SM</em>. A cada ciclo, o <em><strong>Warp Scheduler</strong></em> de um <em>SM</em> verifica o <em><strong>PC</strong></em> (endereço da instrução atual) de cada <em>warp</em> e escolhe um <em>warp</em> <strong>elegível</strong> (pronto) para emitir, ou registra por que ele está <strong>travado</strong> (<em>stalled</em>).</li><li><strong>Camadas de Memória da GPU (<code>HBM/DRAM</code>, <code>L2</code>, <code>L1/TEX</code>, <code>SRAM</code>, <code>Local Memory</code>):</strong> <em><strong>HBM/DRAM</strong></em> <em>off-chip</em> (~3.35 TB/s, ~500 ciclos de latência), <em><strong>L2 Cache</strong></em> compartilhado (~12 TB/s), <strong><em>L1/TEX Cache</em> e <em>Shared Memory</em> (<em>SRAM</em>)</strong> por <em>SM</em> (~30+ TB/s, ~25 ciclos, 32 bancos) e <strong><em>Local Memory</em> (<code>lmem</code>)</strong> (<em>HBM</em> <em>off-chip</em> usada quando registradores da <em>thread</em> sofrem <em>spill</em>).</li><li><strong><em>Pipelines</em> de Computação do <em>SM</em> (<code>Tensor Pipe</code>, <code>FP32 FMA</code>, <code>INT32</code>, <code>SFU / XU</code>, <code>LSU</code>):</strong> <em><strong>Tensor Cores</strong></em> (<code>HMMA</code>/<code>GMMA</code>) executam matemática matricial; <em><strong>FP32 <code>FMA</code></strong></em> e <em><strong>INT32</strong></em> executam matemática escalar de ponto flutuante/inteiro; <em><strong>SFU / XU</strong></em> (<em>Special Function Unit</em>) executa <code>exp2f</code> (<code>MUFU.EX2</code>) e raiz quadrada recíproca (<code>RSQ</code>); <em><strong>LSU</strong></em> (<em>Load/Store Unit</em>) cuida de operações de memória.</li><li><strong>Instruções e Técnicas Principais (<code>LDG.E.128</code>, <code>LDL</code>/<code>STL</code>, <code>LDS</code>, <code>ldmatrix</code>, <code>SHFL</code>, <code>S2R</code>, <code>cp.async</code>, <code>TMA</code>, <code>bar.sync</code>, <code>mbarrier</code>, <code>XOR Swizzling</code>):</strong> Carga global de 128 bits (<code>LDG.E.128</code>), carga/armazenamento de <em>register spill</em> (<code>LDL</code>/<code>STL</code>), carga de <em>shared memory</em> (<code>LDS</code>, <code>ldmatrix</code>), <em>warp shuffle</em> (<code>SHFL</code>), leitura de registrador especial (<code>S2R</code>), <em>DMA</em> assíncrono <em>HBM</em>-para-<em>SRAM</em> (<code>cp.async</code>, <em><strong>TMA</strong></em> do <em>Hopper</em>), barreiras (<code>bar.sync</code>, <code>mbarrier</code>) e <em><strong>XOR swizzling</strong></em> livre de <em>bank conflicts</em>.</li></ul>
+<h3>3. <em>SpeedOfLight</em>, <em>Warp Stalls</em>, <em>Occupancy</em> e Efeitos de Onda</h3>
+<ul><li><strong><em>SpeedOfLight</em> (<code>SOL</code>), <code>Compute (SM) %</code> e <code>Memory %</code>:</strong> O resumo de topo do <code>ncu</code> mostrando a utilização de pico do <em>kernel</em> através dos <em>pipelines</em> de computação do <em>SM</em> (<code>sm__throughput...</code>) e subsistemas de memória (<code>gpu__compute_memory_throughput...</code>).</li><li><strong>Motivos Críticos de <em>Warp Stall</em> (<code>Warp State Statistics</code>):</strong><ul><li><strong><code>stall_long_scoreboard</code>:</strong> O <em>warp</em> está esperando por uma carga lenta fora do <em>SM</em> (<code>LDG</code> para L2/<em>HBM</em>, ou <em>register spill</em> <code>LDL</code>).</li><li><strong><code>stall_math_pipe_throttle</code>:</strong> Os operandos estão prontos, mas a unidade matemática alvo (<em>Tensor Core</em>, <em>FP32</em> ou <em>SFU</em>) está 100% ocupada.</li><li><strong><code>stall_barrier</code>:</strong> O <em>warp</em> está esperando em <code>__syncthreads()</code> / <code>bar.sync</code> / <code>mbarrier</code> pelos <em>warps</em> irmãos em seu <em>CTA</em>.</li><li><strong><code>stall_short_scoreboard</code>:</strong> O <em>warp</em> está esperando por uma operação rápida local ao <em>SM</em> (<code>LDS</code>/<code>ldmatrix</code>, acerto em L1, <code>SHFL</code>, <code>S2R</code>), frequentemente elevada por <em>bank conflicts</em> de <em>SRAM</em>.</li></ul></li><li><strong><em>Occupancy</em> Teórico vs. Alcançado, Lei de <em>Little</em> e <em>ILP</em>:</strong> <strong><em>Occupancy</em> teórico</strong> é a fração máxima de <em>slots</em> de <em>warp</em> do <em>SM</em> que a pegada de <em>CTA</em>/registrador/<em>SRAM</em> de um <em>kernel</em> permite; <strong><em>occupancy</em> alcançado</strong> (<code>sm__warps_active...</code>) é a fração ativa média no tempo. Pela <strong>Lei de <em>Little</em></strong> ($\text{Concorrência} = \text{Largura de Banda} \times \text{Latência}$), <em>kernels</em> com alto <strong><em>ILP</em> (<em>Instruction-Level Parallelism</em>)</strong> e <code>LDG.E.128</code> saturam a <em>HBM</em> com apenas 25–50% de <em>occupancy</em>.</li><li><strong><em>Wave Quantization</em>, <em>Persistent Kernels</em> e <em>Split-K</em>:</strong> Lançar um <em>grid</em> de <em>CTAs</em> que não é múltiplo da contagem de <em>SMs</em> da GPU (ex.: 133 <em>CTAs</em> em 132 <em>SMs</em>) deixa <em>SMs</em> ociosos na onda final (<em><strong>tail effect</strong></em>). <em><strong>Persistent Kernels</strong></em> (1 <em>CTA</em>/<em>SM</em> puxando de uma fila de trabalho) e <em><strong>Split-K</strong></em> (dividindo redução matricial entre <em>CTAs</em>) eliminam ondas de cauda.</li></ul>
+<h3>4. Modelo <em>Roofline</em> e Regimes de Inferência de <em>LLM</em></h3>
+<ul><li><strong>Modelo <em>Roofline</em>, Intensidade Aritmética ($I$), <em>Ridge Point</em> ($I^*$) e <em>Roofline</em> Hierárquico:</strong> Plota $I = \text{FLOPs} / \text{Bytes}$ contra o desempenho $P = \min(P_{\text{peak}}, \text{BW}_{\text{peak}} \times I)$ em um gráfico log-log. O <em><strong>Ridge Point</strong></em> ($I^* = P_{\text{peak}} / \text{BW}_{\text{peak}}$) separa a inclinação <em>memory-bound</em> do platô <em>compute-bound</em>. O <strong><em>Roofline</em> Hierárquico</strong> plota tetos separados para <em>HBM</em> (<code>dram__bytes.sum</code>), L2 (<code>lts__t_bytes.sum</code>) e L1/<em>SMEM</em> (<code>l1tex__t_bytes.sum</code>) usando contadores <em>SASS</em> de <em>FLOPs</em> (<code>FADD</code>, <code>FMUL</code>, <code>FFMA</code>, <code>TensorOps</code>) e <code>gpu__time_duration.sum</code>.</li><li><strong>Regimes de <em>LLM</em> e Correções (<code>Prefill GEMM</code>, <code>Decode GEMV</code>, <code>W4A16</code>/<code>FP8</code>, <code>2:4 Sparsity</code>, <code>Operator Fusion</code>, <code>Split-Q</code>, <code>FA-3 Ping-Pong</code>):</strong> <em><strong>Prefill GEMM</strong></em> é <em>compute-bound</em>; <em><strong>Decode GEMV</strong></em> é <em>HBM-bound</em>. <strong>Quantização <em>W4A16</em>/<em>FP8</em></strong> e <em><strong>Operator Fusion</strong></em> elevam $I$; <em><strong>2:4 Sparsity</strong></em> dobra o pico dos <em>Tensor Cores</em> via poda estruturada de 50%; <em><strong>Split-Q</strong></em> e <em><strong>FlashAttention-3 Ping-Pong</strong></em> cortam barreiras e sobrepõem <em>WGMMA</em> com <em>SFU Softmax</em>.</li></ul>
+<hr />
+<h2>1. Mecânica do NVIDIA <em>Nsight Compute</em> (<code>ncu --set full</code>)</h2>
+<p>Ao otimizar um <em>pipeline</em> de inferência de <em>LLM</em>, o <code>torch.profiler</code> embutido do PyTorch mostra apenas nomes de operadores e durações totais de <em>kernels</em> — ele não consegue dizer <em>por que</em> um <em>kernel</em> está lento dentro da GPU. Para isso, você usa duas ferramentas complementares da NVIDIA em escalas de tempo diferentes:</p>
+<ul><li><strong><em>Nsight Systems</em> (<code>nsys</code>):</strong> <em>Profiler</em> de linha do tempo em nível de sistema (microssegundos a segundos). Captura <em>threads</em> Python/C++ da CPU, chamadas de lançamento do <em>driver</em> <em>CUDA</em>, concorrência de <em>streams</em>, transferências <em>PCIe</em>/<em>NVLink</em> e intervalos de lançamento entre <em>kernels</em> — ideal para diagnosticar oportunidades de <em>CUDA Graph</em> e travamentos de sincronização <em>host-device</em>.</li><li><strong><em>Nsight Compute</em> (<code>ncu</code>):</strong> <em>Profiler</em> microarquitetural de <em>kernel</em> único. Intercepta <em>kernels</em> <em>CUDA</em> individuais e consulta as <strong><em>Hardware Performance Monitoring Units</em> (<em>PMUs</em>)</strong> da GPU dentro de cada <em>SM</em>, <em>cache</em> L1/<em>TEX</em>, fatia L2 e controlador <em>HBM</em> para reportar contagens exatas de ciclos, distribuições de <em>warp stall</em>, <em>bank conflicts</em> e utilização no <em>Roofline</em>.</li></ul>
+<h3>Invocação CLI em Produção</h3>
+<p>Nunca faça <em>profiling</em> de um laço inteiro de geração autorregressiva de 100 <em>tokens</em> com <code>--set full</code> — cada <em>kernel</em> analisado sofre <em>replay</em> dezenas de vezes. Isole a invocação exata do <em>kernel</em> alvo após o <em>warmup</em>:</p>
+<pre><code class="language-bash"># Fazer profiling de 1 lançamento de um kernel Triton/CUDA específico após pular iterações de warmup
+ncu --set full \
+    --kernel-name "regex:fused_add_rmsnorm.*" \
+    --launch-skip 5 \
+    --launch-count 1 \
+    --target-processes all \
+    -o rmsnorm_profile \
+    python bench_kernel.py</code></pre>
+<ul><li><code>--set full</code>: Coleta todas as seções embutidas de métricas (<code>SpeedOfLight</code>, <code>SpeedOfLight_RooflineChart</code>, <code>MemoryWorkloadAnalysis</code>, <code>ComputeWorkloadAnalysis</code>, <code>SchedulerStats</code>, <code>WarpStateStats</code>, <code>Occupancy</code>, <code>SourceCounters</code>).</li><li><strong>Exportando resumo CSV/CLI sem interface gráfica:</strong> <code>ncu --import rmsnorm_profile.ncu-rep --page details</code> ou <code>--csv --metrics ...</code>.</li></ul>
+<h3>Por que o <code>ncu</code> Reexecuta <em>Kernels</em>: Multiplexação de Contadores <em>PMU</em> de Hardware</h3>
+<p>Um <em>SM</em> NVIDIA contém apenas um número pequeno e fixo de registradores físicos de contadores <em>PMU</em> (tipicamente 8–32 contadores de eventos de hardware ativos simultaneamente por passagem). Ainda assim, <code>--set full</code> coleta <strong>centenas de métricas distintas de hardware</strong> (setores <em>DRAM</em> lidos/escritos, taxa de acerto L2, ciclos do <em>pipe</em> dos <em>Tensor Cores</em>, 15+ motivos de <em>warp stall</em>, <em>bank conflicts</em> de <em>shared memory</em>).</p>
+<p>Para medir todas elas sem interferência, o <code>ncu</code> usa <em><strong>Kernel Replay</strong></em> (padrão):</p>
+<ol><li>Antes de lançar o <em>kernel</em> alvo, o <code>ncu</code> tira um <em>snapshot</em> de todas as páginas mutáveis de memória do dispositivo GPU tocadas (ou potencialmente tocadas) pelo <em>kernel</em> para um <em>buffer</em> de salvamento (ou <em>RAM</em> <em>pinned</em>/<em>host</em>).</li><li>O <code>ncu</code> lança o <em>kernel</em> na Passagem 1 com o Grupo 1 de <em>PMU</em> armado, lê os contadores, <strong>restaura a memória mutada da GPU</strong> para o estado exato pré-<em>kernel</em> e relança na Passagem 2 com o Grupo 2 de <em>PMU</em> armado — repetindo <strong>15 a 45+ passagens de <em>replay</em></strong>.</li><li><strong>Ressalva Crítica:</strong> <strong>Não</strong> leia carimbos de tempo <em>wall-clock</em> de uma captura <code>ncu</code> como latência ponta a ponta de <em>serving</em>; o <code>ncu</code> serializa <em>streams</em> e injeta <em>overhead</em> de <em>replay</em>. Entretanto, as <strong>contagens de ciclos de <em>SM</em> por passagem (<code>gpc__cycles_elapsed</code>), porcentagens de <em>throughput</em> e <em>FLOPs</em>/Bytes do <em>Roofline</em></strong> são medições físicas exatas de hardware!</li></ol>
+<div class="mermaid">
+sequenceDiagram
+    participant CLI as "ncu CLI / Daemon do Profiler"
+    participant Target as "Processo Alvo CUDA"
+    participant Mem as "Gerenciador de Snapshot de Memória da GPU"
+    participant PMU as "PMUs de Hardware de SM e Memória"
+
+    CLI-&gt;&gt;Target: "Interceptar cuLaunchKernel(target_kernel)"
+    Target-&gt;&gt;Mem: "Salvar estado mutável da memória do dispositivo GPU (Pré-Kernel)"
+    loop "Passagem k = 1 .. N (tipicamente 15 a 45 passagens)"
+        CLI-&gt;&gt;PMU: "Configurar contadores PMU para o Grupo de Métricas k"
+        CLI-&gt;&gt;Target: "Reexecutar target_kernel deterministicamente"
+        Target-&gt;&gt;PMU: "Executar nos SMs / L2 / HBM e incrementar contadores"
+        PMU--&gt;&gt;CLI: "Ler valores brutos dos contadores de hardware para Passagem k"
+        CLI-&gt;&gt;Mem: "Restaurar estado da memória da GPU para snapshot Pré-Kernel"
+    end
+    CLI-&gt;&gt;Target: "Retomar execução normal (Kernel Replay concluído)"
+    CLI-&gt;&gt;CLI: "Sintetizar SOL %, Warp Stalls, Roofline no arquivo .ncu-rep"
+</div>
+<hr />
+<h2>2. Lendo o <em>SpeedOfLight</em> (<code>SOL</code>): <em>Throughput</em> de Memória vs. Computação</h2>
+<p>O primeiro painel em qualquer relatório <code>ncu</code> é o <strong><em>GPU Speed Of Light Throughput</em> (<em>SOL</em>)</strong>, reportando duas porcentagens resumidas em relação ao pico sustentado de hardware da GPU alvo:</p>
+<ol><li><strong><code>Compute (SM) Throughput [%]</code></strong> (<code>sm__throughput.avg.pct_of_peak_sustained_elapsed</code>): A utilização máxima através de todos os <em>pipelines</em> de execução do <em>SM</em> (<em>Tensor Core</em> <code>HMMA</code>/<code>GMMA</code>, <em>FP32</em> <code>FMA</code>, <em>INT32</em>, <em>SFU</em> <code>XU</code>, emissão <em>Load/Store</em>).</li><li><strong><code>Memory Throughput [%]</code></strong> (<code>gpu__compute_memory_throughput.avg.pct_of_peak_sustained_elapsed</code>): A utilização máxima através de todas as camadas do subsistema de memória da GPU (<code>DRAM/HBM Bandwidth %</code>, <code>L2 Cache Throughput %</code> e <code>L1/TEX / Shared Memory Throughput %</code>).</li></ol>
+<h3>Interpretando os Quatro Quadrantes do <em>SOL</em></h3>
+<table><thead><tr><th><code>Compute (SM) %</code></th><th><code>Memory %</code></th><th>Regime Físico</th><th><em>Kernel</em> Típico de <em>LLM</em> e Ação Diagnóstica</th></tr></thead><tbody><tr><td><strong>Baixo (&lt; 50%)</strong></td><td><strong>Alto (&gt; 75%)</strong></td><td><em><strong>Memory-Bound</strong></em></td><td><em>Decode GEMV</em>, <em>RMSNorm</em>, <em>RoPE</em>, <em>Softmax</em>. Inspecione <code>Memory Workload Analysis</code> para checar se <em><strong>DRAM/HBM</strong></em> está saturada (ótimo para <em>streaming</em>!) vs. <em><strong>L1/SMEM</strong></em> (<em>bank conflicts</em>!) vs. <em><strong>L2</strong></em>.</td></tr><tr><td><strong>Alto (&gt; 75%)</strong></td><td><strong>Baixo (&lt; 60%)</strong></td><td><em><strong>Compute-Bound</strong></em></td><td><em>Prefill GEMM</em> de <em>batch</em> grande, <em>FlashAttention-3</em>. Cheque <code>Compute Workload Analysis</code> -&gt; verifique se <em><strong>Tensor Pipe</strong></em> é o limitador ativo, e não <em>FP32</em>/<em>SFU</em> (estrangulamento de <code>exp2f</code>).</td></tr><tr><td><strong>Alto (&gt; 75%)</strong></td><td><strong>Alto (&gt; 75%)</strong></td><td><strong>Balanceado / <em>Ridge-Point</em></strong></td><td><em>GEMM</em> de <em>batch</em> médio ótimo ou Atenção pesadamente com <em>tiling</em>. Próximo ao máximo teórico de hardware.</td></tr><tr><td><strong>Baixo (&lt; 50%)</strong></td><td><strong>Baixo (&lt; 50%)</strong></td><td><strong><em>Latency / Stall-Bound</em>!</strong></td><td><em>Grid</em> pequeno / subutilização de ondas nos <em>SMs</em>, <code>__syncthreads()</code> excessivo, travamentos de memória serializada não coalescida ou <em>register spilling</em>. <strong>Não adivinhe — inspecione <code>Warp State Statistics</code> imediatamente.</strong></td></tr></tbody></table>
+<hr />
+<h2>3. Motivos de <em>Warp Stall</em> (<code>Warp State Statistics</code>)</h2>
+<p>A cada ciclo de <em>clock</em>, um <em>SM Warp Scheduler</em> inspeciona todos os <em>warps</em> residentes alocados em sua partição. Um <em>warp</em> está <strong>Elegível</strong> (todos os operandos de entrada estão prontos em registradores para que possa emitir uma instrução imediatamente), <strong>Emitido</strong> (<em>Issued</em>, escolhido pelo escalonador para este ciclo de <em>clock</em>) ou <strong>Travado</strong> (<em>Stalled</em>, bloqueado esperando por memória, hardware matemático ou uma barreira). O <em>Nsight Compute</em> amostra motivos de <em>stall</em> por <em>PC</em> (<em>Program Counter</em>) via <code>smsp__pcsamp_warps_issue_stalled_*</code> e reporta ciclos médios por instrução gastos em cada estado de <em>stall</em>.</p>
+<p>Entender os <strong>quatro motivos críticos de <em>stall</em></strong> transforma a otimização de <em>kernels</em> de adivinhação em engenharia determinística:</p>
+<h3>1. <code>stall_long_scoreboard</code> (<em>Long-Scoreboard</em> / Espera de Memória Global)</h3>
+<ul><li><strong>Significado em Hardware:</strong> O <em>warp</em> tentou executar uma instrução cujo registrador fonte ainda está esperando o retorno de uma <strong>carga de memória fora do <em>SM</em> de latência variável</strong> (<code>LDG</code> atingindo L2 ou <em>HBM</em>, ou um <em>register spill</em> <code>LDL</code> da <em>Local Memory</em>).</li><li><strong>Causas Raiz em <em>Kernels</em> de <em>LLM</em>:</strong><ul><li>Cargas globais síncronas sem <em>prefetching</em> multiestágio <code>cp.async</code> / <em>TMA</em> (<code>num_stages = 1</code>).</li><li>Baixo <em>occupancy</em> (poucos <em>warps</em> ativos por <em>SM</em> para cobrir ~400–800 ciclos de latência de <em>HBM</em>).</li><li>Leituras não coalescidas (<em>replays</em> de setor de 32x esticando o tempo de retorno) ou <em>register spilling</em> (<code>LDL</code>/<code>STL</code>).</li></ul></li><li><strong>Correções Concretas:</strong> Habilite <em>software pipelining</em> multiestágio (<code>num_stages = 3..4</code>), use cargas vetorizadas de 128 bits (<code>LDG.E.128</code>) com <code>stride = 1</code> coalescido, reduza a contagem de registradores abaixo de 255 para eliminar <em>spills</em>, ou aumente <code>num_warps</code> / <em>CTAs</em> ativos por <em>SM</em>.</li></ul>
+<h3>2. <code>stall_math_pipe_throttle</code> (<em>Pipeline</em> de Execução Saturado)</h3>
+<ul><li><strong>Significado em Hardware:</strong> A próxima instrução do <em>warp</em> está pronta (todos os operandos em registradores), <strong>mas a unidade de execução matemática alvo já está 100% ocupada</strong> atendendo instruções de <em>warps</em> anteriores.</li><li><strong>Nuance Crítica (Estrangulamento Bom vs. Ruim):</strong><ul><li><strong>Estrangulamento Saudável:</strong> Se os <em>Tensor Cores</em> (<code>HMMA</code> / <code>GMMA</code>) estão em 85–95% de utilização em um <em>kernel</em> de <em>GEMM</em> ou <em>FlashAttention</em>, <code>stall_math_pipe_throttle</code> alto significa que você <strong>saturou com sucesso o silício de computação</strong>!</li><li><strong>Estrangulamento Patológico:</strong> Em <em>kernels</em> de atenção ou ativação, se <code>stall_math_pipe_throttle</code> for causado pela <strong><em>SFU</em> / <em>XU</em> (<code>MUFU.EX2</code>, <code>RSQ</code>)</strong> ou pelo <strong><em>pipe</em> <em>FP32</em></strong> enquanto os <em>Tensor Cores</em> ficam ociosos, suas operações não-<em>matmul</em> (ex.: <code>exp()</code> do <em>Softmax</em>, reescalonamento <em>FP32</em> ou aritmética de endereço <code>int64</code>) estão gargalando o <em>kernel</em>!</li></ul></li><li><strong>Correções Concretas (quando patológico):</strong> Use <code>exp2f</code> em vez de <code>expf</code>, isole divisões invariantes (<code>1/sqrt(d)</code>), adie a divisão do <em>Softmax</em> para o epílogo (<em>FA-2</em>), sobreponha <em>SFU</em> com <em>WGMMA</em> entre <em>warpgroups</em> (<em>FA-3 Ping-Pong</em>) ou mantenha deslocamentos internos em <code>int32</code>.</li></ul>
+<h3>3. <code>stall_barrier</code> (Espera de Sincronização de <em>CTA</em>)</h3>
+<ul><li><strong>Significado em Hardware:</strong> O <em>warp</em> alcançou uma barreira de <em>thread-block</em> (<code>__syncthreads()</code>, <code>bar.sync</code>, ou espera de <code>mbarrier</code> do <em>Hopper</em>) e está ocioso até que <em>warps</em> irmãos no mesmo <em>CTA</em> cheguem.</li><li><strong>Causas Raiz:</strong><ul><li>Desbalanceamento de trabalho entre <em>warps</em> (ex.: no <em>FlashAttention</em> causal, o <em>Warp</em> 0 atinge a máscara causal cedo e termina enquanto o <em>Warp</em> 3 processa <em>K-tiles</em> completos).</li><li>Barreiras demais dentro de laços internos (ex.: reduções em <em>SMEM</em> entre <em>warps</em> em cada passo em vez de <em>Split-Q</em> ou <em>warp shuffles</em>).</li><li>Incompatibilidade de taxa Produtor-Consumidor em <em>kernels</em> <em>warp-specialized</em> (<em>warps</em> <em>Producer TMA</em> ultrapassam <em>Consumers</em> ou vice-versa).</li></ul></li><li><strong>Correções Concretas:</strong> Substitua reduções <code>__syncthreads()</code> em todo o <em>CTA</em> por <code>__shfl_xor_sync</code> intra-<em>warp</em>, mude de <em>Split-K</em> para <em>Split-Q</em> entre <em>warps</em> (eliminando barreiras) ou reequilibre as proporções de <em>warpgroups</em> Produtor/Consumidor.</li></ul>
+<h3>4. <code>stall_short_scoreboard</code> (Espera de <em>Shared Memory</em> / Latência Curta)</h3>
+<ul><li><strong>Significado em Hardware:</strong> O <em>warp</em> está esperando por uma <strong>operação local ao <em>SM</em> de latência fixa/curta</strong> — principalmente uma carga de <em>Shared Memory</em> (<code>LDS</code>, <code>ldmatrix</code>), acerto no <em>L1 cache</em>, <em>warp shuffle</em> (<code>SHFL</code>) ou leitura de registrador especial (<code>S2R</code>).</li><li><strong>Causas Raiz:</strong><ul><li><strong><em>Bank Conflicts</em> de <em>Shared Memory</em>!</strong> Um <em>bank conflict</em> de 16 ou 32 vias estica uma carga de <em>SRAM</em> de ~25 ciclos para 400+ ciclos, disfarçando-se como um pico enorme de <code>stall_short_scoreboard</code>!</li><li>Falta de intercalação de instruções (emitir <code>LDS</code> imediatamente seguido na próxima instrução por <code>FMA</code>/<code>MMA</code> naquele registrador, expondo a latência de 20–30 ciclos da <em>SRAM</em>).</li></ul></li><li><strong>Correções Concretas:</strong> Aplique <em><strong>XOR swizzling</strong></em> aos <em>layouts</em> de <em>SRAM</em> (verifique via <code>l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum</code> no <code>ncu</code> caindo para 0) e desenrole/intercale matemática independente entre <code>ldmatrix</code> e <code>mma</code>.</li></ul>
+<hr />
+<h2>4. <em>Occupancy</em> vs. Ocultação de Latência e <em>Wave Quantization</em></h2>
+<h3><em>Occupancy</em> Teórico vs. Alcançado</h3>
+<ul><li><strong><em>Occupancy</em> Teórico:</strong> A porcentagem máxima de <em>slots</em> de <em>warp</em> de hardware por <em>SM</em> (ex.: 64 <em>warps</em>/<em>SM</em> no <em>Hopper</em> H100 / <em>Ampere</em> A100; 48 <em>warps</em>/<em>SM</em> no GA102/Ada) que <em>podem</em> residir concorrentemente dada a pegada de recursos do <em>kernel</em>:</li></ul>
+<div class="math-block">$$\text{Occupancy}_{\text{theo}} = \frac{\min\left(W_{\max}, \; C_{\max} \cdot W_{\text{CTA}}, \; \left\lfloor \frac{\text{SMEM}_{\max}}{\text{SMEM}_{\text{CTA}}} \right\rfloor \cdot W_{\text{CTA}}, \; \left\lfloor \frac{R_{\max}}{R_{\text{thread}} \cdot 32} \right\rfloor\right)}{W_{\max}}$$</div>
+<ul><li><strong><em>Occupancy</em> Alcançado (<code>sm__warps_active.avg.pct_of_peak_sustained_active</code>):</strong> Os <em>warps</em> ativos reais em média no tempo observados durante a execução. Mesmo com 100% de <em>occupancy</em> teórico, o <em>occupancy</em> alcançado despenca se o <em>grid</em> for pequeno demais ou sofrer de desbalanceamento de cauda.</li></ul>
+<h3>Desmascarando o Mito de "100% de <em>Occupancy</em>" (Lei de <em>Little</em>)</h3>
+<p>Um equívoco generalizado na otimização de GPU é que maximizar o <em>occupancy</em> para 100% maximiza a velocidade. <strong>Na realidade, <em>kernels</em> <em>GEMM</em> e <em>FlashAttention-3</em> de mais alto desempenho rodam rotineiramente entre 25% e 50% de <em>occupancy</em> (16–32 <em>warps</em>/<em>SM</em>)!</strong></p>
+<p>Pela <strong>Lei de <em>Little</em></strong> aplicada ao <em>pipeline</em> de memória de um <em>SM</em> (análoga a manter requisições de E/S assíncronas concorrentes suficientes abertas para saturar um <em>link</em> de rede de alta latência), os bytes (ou requisições independentes) em voo necessários para saturar a largura de banda da <em>HBM</em> são:</p>
+<div class="math-block">$$\text{Concorrência Necessária} = \text{Bandwidth}_{\text{SM}} \times \text{Latency}_{\text{HBM}}$$</div>
+<p>Considere um <em>SM</em> da H100:</p>
+<ul><li>Largura de banda <em>HBM3</em> total da GPU = $3,350\text{ GB/s}$ entre $132\text{ SMs} \implies \approx 25.4\text{ GB/s por SM}$.</li><li>A um <em>clock</em> de <em>SM</em> de $1.83\text{ GHz}$, isso dá $\approx \mathbf{13.9\text{ bytes/ciclo por SM}}$.</li><li>Com $L_{\text{HBM}} \approx 500\text{ ciclos}$, cada <em>SM</em> precisa de <strong>$13.9 \times 500 \approx 6,950\text{ bytes}$ (~54 <em>cache lines</em>)</strong> em voo simultaneamente para ocultar completamente a latência da <em>HBM</em>.</li><li>Se um <em>kernel</em> alcançar concorrência via <strong><em>Instruction-Level Parallelism</em> (<em>ILP</em>)</strong> e <strong>cargas vetorizadas de 128 bits (<code>LDG.E.128</code>)</strong>: um único <em>warp</em> de 32 <em>threads</em> emitindo um <code>LDG.E.128</code> coloca $32 \times 16 = 512\text{ bytes}$ em voo! Apenas <strong>14 <em>warps</em> por <em>SM</em> (~22% de <em>occupancy</em>)</strong> — ou até <strong>4–8 <em>warps</em></strong> emitindo 2–4 <em>prefetches</em> independentes via <code>cp.async</code> — saturam todo o <em>pipe</em> da <em>HBM</em>!</li><li>Enquanto isso, forçar 100% de <em>occupancy</em> limita registradores a 32/<em>thread</em>, encolhendo tamanhos de <em>tile</em> ($B_M, B_N$), cortando a Intensidade Aritmética e causando <em>register spills</em>.</li></ul>
+<h3><em>Wave Quantization</em> (Efeitos de Cauda)</h3>
+<p>Uma NVIDIA H100 SXM5 possui <strong>132 <em>SMs</em></strong>. Suponha que um <em>kernel</em> lance $G$ <em>CTAs</em> onde 1 <em>CTA</em> cabe por <em>SM</em>:</p>
+<ul><li>Lançar $G = 132$ <em>CTAs</em> executa em <strong>1 onda completa</strong> (<strong>100% de utilização de <em>SM</em></strong>).</li><li>Lançar $G = 133$ <em>CTAs</em> força <strong>2 ondas</strong>: a Onda 1 executa 132 <em>CTAs</em>; a Onda 2 executa <strong>1 único <em>CTA</em> enquanto 131 <em>SMs</em> ficam completamente ociosos!</strong> A utilização média de <em>SM</em> despenca para $133 / (2 \times 132) = \mathbf{50.4\%}$ — quase uma <strong>penalidade de latência de 2x</strong> por 1 bloco extra!</li></ul>
+<p>É por isso que <em>kernels</em> <em>Triton</em>/<em>CUDA</em> de produção ajustam <code>BLOCK_M</code>/<code>BLOCK_N</code> ou usam <em><strong>Persistent Kernels</strong></em> (lançando exatamente <code>132</code> <em>CTAs</em> trabalhadores que puxam <em>tiles</em> dinamicamente de uma fila atômica de trabalho) e <em><strong>Split-K</strong></em> para garantir que o tamanho total do <em>grid</em> seja um múltiplo inteiro da contagem de <em>SMs</em>.</p>
+<hr />
+<h2>5. Plotagem Empírica no <em>Roofline</em> e Tetos Hierárquicos</h2>
+<p>O <strong>Modelo <em>Roofline</em></strong> (Williams et al., 2009) plota a <strong>Intensidade Aritmética</strong> empírica de um <em>kernel</em> ($I$, eixo x) contra o <strong>Desempenho Atingível</strong> ($P$, eixo y) em uma <strong>escala log-log</strong>, limitado pelos tetos físicos de silício da GPU. Fisicamente, o tempo total de execução do <em>kernel</em> é limitado pelo mais lento de dois recursos: $T_{\min} = \max(\text{FLOPs} / P_{\text{peak}}, \; \text{Bytes} / \text{BW}_{\text{peak}})$. Dividir $\text{FLOPs}$ por $T_{\min}$ produz a equação do <em>Roofline</em> abaixo:</p>
+<h3>Equações Exatas do <em>Roofline</em> e Números Concretos da H100</h3>
+<ol><li><strong>Intensidade Aritmética ($I$):</strong></li></ol>
+<div class="math-block">$$I = \frac{\text{Total de FLOPs Úteis}}{\text{Total de Bytes Transferidos (na camada } \tau\text{)}} \quad \left[\frac{\text{FLOPs}}{\text{Byte}}\right]$$</div>
+<ol><li><strong>Teto de Desempenho Atingível ($P_{\text{roof}}(I)$):</strong></li></ol>
+<div class="math-block">$$P_{\text{roof}}(I) = \min\left(P_{\text{peak}}, \; \text{BW}_{\text{peak}} \times I\right)$$</div>
+<ol><li><strong><em>Ridge Point</em> ($I^*$):</strong> A intensidade crítica que separa a <strong>inclinação <em>Memory-Bound</em></strong> do <strong>platô <em>Compute-Bound</em></strong>:</li></ol>
+<div class="math-block">$$I^* = \frac{P_{\text{peak}}}{\text{BW}_{\text{peak}}}$$</div>
+<p>Para uma <strong>NVIDIA H100 SXM5</strong> ($3.35\text{ TB/s}$ <em>HBM3</em>, $\sim 12\text{ TB/s}$ de largura de banda sustentada de L2):</p>
+<table><thead><tr><th>Unidade de Computação / Precisão</th><th>Computação de Pico ($P_{\text{peak}}$)</th><th><em>Ridge Point</em> <em>HBM3</em> ($I^*_{\text{HBM}}$)</th><th><em>Ridge Point</em> L2 ($I^*_{\text{L2}}$)</th></tr></thead><tbody><tr><td><em><strong>FP32 CUDA Cores</strong></em></td><td>$67\text{ TFLOP/s}$</td><td>$67 / 3.35 = \mathbf{20.0\text{ FLOP/B}}$</td><td>$67 / 12 \approx \mathbf{5.6\text{ FLOP/B}}$</td></tr><tr><td><em><strong>FP16 / BF16 Tensor Cores</strong></em></td><td>$989\text{ TFLOP/s}$</td><td>$989 / 3.35 = \mathbf{295.2\text{ FLOP/B}}$</td><td>$989 / 12 \approx \mathbf{82.4\text{ FLOP/B}}$</td></tr><tr><td><em><strong>FP8 Tensor Cores</strong></em></td><td>$1,979\text{ TFLOP/s}$</td><td>$1,979 / 3.35 = \mathbf{590.7\text{ FLOP/B}}$</td><td>$1,979 / 12 \approx \mathbf{164.9\text{ FLOP/B}}$</td></tr></tbody></table>
+<h3><em>Roofline</em> Hierárquico (<em>HBM</em> + L2 + L1/<em>SMEM</em>)</h3>
+<p>Um único <em>Roofline</em> de <em>HBM</em> pode enganar engenheiros quando um <em>kernel</em> exibe alto reuso no <em>L2 cache</em> (ex.: lendo uma pequena matriz de pesos entre muitos <em>tokens</em>, ou <em>FlashDecoding</em> lendo <em>queries</em> compartilhadas). Se você dividir <em>FLOPs</em> apenas por <code>dram__bytes.sum</code>, um <em>kernel</em> pode parecer <strong>acima</strong> do <em>Roofline</em> da <em>HBM</em> — o que é fisicamente possível porque aqueles bytes foram servidos pelo <strong><em>L2 Cache</em> mais rápido (~12 TB/s)</strong> ou pela <strong>L1/<em>SMEM</em> (~30+ TB/s)</strong>!</p>
+<p>Portanto, <code>--section SpeedOfLight_RooflineChart</code> (e <code>HierarchicalRoofline</code>) do <em>Nsight Compute</em> plota <strong>três tetos aninhados de largura de banda</strong> no mesmo gráfico usando Intensidades Aritméticas específicas de camada:</p>
+<ul><li>$I_{\text{HBM}} = \text{FLOPs} / \text{HBM Bytes}$ (<code>dram__bytes.sum</code>) vs. Teto <em>HBM3</em> ($3.35\text{ TB/s}$).</li><li>$I_{\text{L2}} = \text{FLOPs} / \text{L2 Bytes}$ (<code>lts__t_bytes.sum</code>) vs. Teto L2 ($\sim 12\text{ TB/s}$).</li><li>$I_{\text{L1}} = \text{FLOPs} / \text{L1/SMEM Bytes}$ (<code>l1tex__t_bytes.sum</code>) vs. Teto L1/<em>SMEM</em> ($\sim 30+\text{ TB/s}$).</li></ul>
+<p>Se $P_{\text{achieved}}$ ficar muito abaixo do <strong>teto da <em>HBM</em></strong> em $I_{\text{HBM}} &lt; I^*$, você tem ineficiência de <em>HBM</em> (leituras não coalescidas, <em>stalls</em>, baixo <em>occupancy</em> de onda). Se $I_{\text{HBM}}$ ficar sobre o teto da <em>HBM</em>, a <strong>única</strong> maneira de ir mais rápido é mover-se para a direita ao longo do eixo x (aumentar $I$ via <strong>quantização <em>W4A16</em>/<em>FP8</em></strong> ou <em><strong>operator fusion</strong></em>!).</p>
+<h3>Gráfico Log-Log do <em>Roofline</em> Hierárquico da H100 (Pico <em>BF16 Tensor Core</em>)</h3>
+<p><em>(Eixos plotados em escala $\log_{10}$: o eixo x mostra a Intensidade Aritmética $I \in [0.25, 4096]$ FLOPs/Byte; o eixo y mostra $\log_{10}(\text{GFLOP/s})$ onde $3.0 = 1\text{ TFLOP/s}$, $4.0 = 10\text{ TFLOP/s}$, $5.0 = 100\text{ TFLOP/s}$, $6.0 = 1,000\text{ TFLOP/s}$.)</em></p>
+<div class="mermaid">
+xychart-beta
+    title "H100 SXM5 Hierarchical Roofline (BF16: 989 TFLOP/s Peak, 3.35 TB/s HBM3, 12 TB/s L2)"
+    x-axis ["0.25", "1", "4", "16", "64", "256", "1024", "4096"]
+    y-axis "Log10 Performance (GFLOP/s)" 2.8 --&gt; 6.2
+    line [2.92, 3.53, 4.13, 4.73, 5.33, 5.93, 6.00, 6.00]
+    line [3.48, 4.08, 4.68, 5.28, 5.89, 6.00, 6.00, 6.00]
+</div>
+<p><em>Linha inferior = Teto HBM3 ($3.35\text{ TB/s}$, Ridge em $I^* = 295\text{ FLOP/B}$, Decode GEMV BF16 fica perto de $I \approx 1..8$, Prefill GEMM / FA-3 fica em $I \ge 300$). Linha superior = Teto L2 Cache ($\sim 12\text{ TB/s}$, Ridge em $I^* = 82\text{ FLOP/B}$).</em></p>
+<h3>Extraindo Coordenadas do <em>Roofline</em> pelo <em>Nsight Compute</em></h3>
+<pre><code class="language-bash"># Coletar FLOPs exatos e bytes de DRAM/L2 para plotagem empírica no Roofline
+ncu --metrics \
+  sm__sass_thread_inst_executed_op_fadd_pred_on.sum,\
+  sm__sass_thread_inst_executed_op_fmul_pred_on.sum,\
+  sm__sass_thread_inst_executed_op_ffma_pred_on.sum,\
+  sm__ops_path_tensor_src_bf16_dst_fp32.sum,\
+  dram__bytes.sum,\
+  lts__t_bytes.sum,\
+  gpu__time_duration.sum \
+  --csv python bench_kernel.py &gt; roofline_raw.csv</code></pre>
+<p>A partir da saída CSV:</p>
+<div class="math-block">$$\text{Total de FLOPs} = \text{FADD} + \text{FMUL} + 2 \cdot \text{FFMA} + \text{TensorOps}$$</div>
+<div class="math-block">$$I_{\text{HBM}} = \frac{\text{Total de FLOPs}}{\text{dram\_\_bytes.sum}}, \qquad P_{\text{empirical}} = \frac{\text{Total de FLOPs}}{\text{gpu\_\_time\_duration.sum (segundos)} \times 10^{9}}\text{ [GFLOP/s]}$$</div>
+<hr />
+<h2>6. Fluxo de Decisão de Diagnóstico de Gargalos Ponta a Ponta</h2>
+<div class="mermaid">
+flowchart TD
+    Start["Executar ncu --set full -&gt; Checar SOL Throughput %"] --&gt; CheckQuadrant{"Compute % vs Memory %"}
+
+    CheckQuadrant --&gt;|"Memory &gt; 75%, Compute &lt; 50%"| MemBound["Regime Memory-Bound (À Esquerda do Ridge Point)"]
+    MemBound --&gt; CheckTier{"Qual Camada Saturada? (HBM vs L2 vs L1/SMEM)"}
+    CheckTier --&gt;|"DRAM/HBM Saturada"| OptHBM["Streaming Ótimo: Fusionar Ops, Quantizar (W4A16/FP8) para Elevar Intensidade I"]
+    CheckTier --&gt;|"L1/SMEM Saturada"| OptSMEM["Checar Bank Conflicts -&gt; Aplicar XOR Swizzling"]
+    CheckTier --&gt;|"Baixa Eficiência de Setor (&lt; 50%)"| OptCoal["Acesso Não Coalescido -&gt; Corrigir Alinhamento Stride-1 e Usar LDG.E.128"]
+
+    CheckQuadrant --&gt;|"Compute &gt; 75%, Memory &lt; 60%"| CompBound["Regime Compute-Bound (À Direita do Ridge Point)"]
+    CompBound --&gt; CheckPipe{"Checar Utilização de Pipe e stall_math_pipe_throttle"}
+    CheckPipe --&gt;|"Tensor Pipe Saturado"| OptDone["Próximo ao Pico do Silício (Usar FP8 / 2:4 Sparsity para Elevar Teto)"]
+    CheckPipe --&gt;|"SFU / FP32 Pipe Saturado"| OptSFU["Cortar FLOPs Não-Matmul: exp2f, Softmax Adiado, FA-3 Ping-Pong"]
+
+    CheckQuadrant --&gt;|"Ambos &lt; 50% (Latency / Stall-Bound)"| LatBound["Regime Latency-Bound (Abaixo de Ambos os Tetos!)"]
+    LatBound --&gt; CheckStall{"Inspecionar Principal Motivo de Warp Stall"}
+    CheckStall --&gt;|"stall_long_scoreboard"| FixLong["Adicionar Estágios cp.async/TMA, Corrigir Register Spills (LDL/STL), Elevar Occupancy"]
+    CheckStall --&gt;|"stall_short_scoreboard"| FixShort["Corrigir Bank Conflicts SRAM (XOR Swizzle), Intercalar Matemática Independente"]
+    CheckStall --&gt;|"stall_barrier"| FixBar["Substituir bar.sync por Warp Shuffles, Balancear Causal Tiles / Warpgroups"]
+    CheckStall --&gt;|"Baixo Achieved Occupancy / Wave Tail"| FixGrid["Ajustar BLOCK_SIZE / Split-K / Persistent Kernel para Múltiplo de SMs"]
+</div>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Anterior:</strong> <a href="04-exact-attention-algorithms-flashattention.html">04 — Algoritmos Exatos de Atenção (<em>FlashAttention</em>)</a></li><li><strong>Índice:</strong> <a href="README.html">Visão Geral do Estágio 8</a></li><li><strong>Currículo:</strong> <a href="../../syllabus.html">Syllabus Completo</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03. 注意力显存与长上下文 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-1/stage-03/03-attention-memory-and-long-contexts.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-03/03-attention-memory-and-long-contexts.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-03/03-attention-memory-and-long-contexts.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-03/03-attention-memory-and-long-contexts.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03. 注意力显存与长上下文</h1>
+<p><a href="02-kv-cache-mathematics.html">← 02. KV Cache 数学计算</a> | <a href="README.html">关卡 3 概览</a> | <a href="04-mixture-of-experts-architectures.html">下一篇：04. Mixture-of-Experts 架构 →</a></p>
+<p>处理数万甚至数十万 <em>tokens</em> 的提示词会撞上两堵截然不同的显存墙：提示词处理阶段在注意力内部生成的临时得分表，以及词元生成阶段不断膨胀的历史缓冲区。本文档阐述这两大瓶颈背后的精确数学原理，以及使长上下文推理成为可能的算法——<em>tiling</em>、<em>online softmax</em>、位置缩放与滑动窗口。</p>
+<hr />
+<h2>核心概念与术语</h2>
+<p>以下概念按依赖顺序排列，确保后面的定义仅建立在前面的基础之上：</p>
+<ul><li><strong><em>Token</em>、序列长度（$N$ 或 $S$）与 <em>Batch Size</em>（$B$）：</strong> <em><strong>token</strong></em> 是文本的基本单位；$N$（或 $S$）是序列中的 <em>token</em> 数量；$B$ 是同时处理的序列数。</li><li><strong>自注意力（$Q, K, V$，$d_{\text{head}}$）、因果掩码（$M_{\text{causal}}$）与 <em>Softmax</em>：</strong> 每个注意力头将查询（$Q$）与键（$K$）矩阵相乘得到原始得分 $S = QK^T / \sqrt{d_{\text{head}}}$，施加<strong>因果掩码</strong> $M_{\text{causal}}$（将未来位置 $j &gt; i$ 设为 $-\infty$），应用 <em><strong>softmax</strong></em>（将得分转换为总和为 $1$ 的正权重），再乘以值（$V$）生成输出 $O = PV$。</li><li><strong>渐近记号（$O(\cdot)$、$\Theta(\cdot)$）与二次方（$O(N^2)$）复杂度：</strong> $O(N^2)$ 表示显存或计算量随序列长度 $N$ 的平方增长（$N$ 翻倍则开销变为四倍）；$\Theta(\cdot)$ 表示增长的紧确上下界。</li><li><strong><em>HBM</em>（高带宽内存，如 <em>HBM3</em>）、<em>VRAM</em> 与 <em>OOM</em>：</strong> <em><strong>HBM</strong></em> 是 GPU 主片外显存（<em><strong>VRAM</strong></em>，例如 H100 上为 80 GB）。超出其容量会引发 **<em>OOM</em>（显存溢出）**崩溃。</li><li><strong><em>SRAM</em>（片上共享内存）与 <em>SM</em>（流式多处理器）：</strong> 直接构建在每个 GPU 计算模块（<em><strong>SM</strong></em>，例如 H100 上每 <em>SM</em> 约 ~228 KB）内部的极小、超高速存储器。</li><li><strong>GPU <em>Kernel</em>、<em>GEMM</em> 与 <em>Kernel Fusion</em>：</strong> <em><strong>kernel</strong></em> 是在 GPU 上发射的函数。<em><strong>GEMM</strong></em> 是通用矩阵-矩阵乘法。**<em>Kernel fusion</em>（算子融合）**将多个连续步骤合并进单个 <em>kernel</em>，使中间结果留在 <em>SRAM</em> 中而不必反复往返 <em>HBM</em>。</li><li><strong><em>Tiling</em> 与 <em>FlashAttention</em>：</strong> **<em>Tiling</em>（分块）**将 $Q, K, V$ 切分为能够装入 <em>SRAM</em> 的小块（$B_r, B_c$）。<em><strong>FlashAttention</strong></em> 利用分块仅使用 $O(N)$ 的 <em>HBM</em> 显存而非 $O(N^2)$ 即可算出精确注意力。</li><li><strong><em>Online Softmax</em>：</strong> 一种流式方法，通过追踪运行中的行最大值 $m_i$ 并用 $\alpha = \exp(m_i^{(j-1)} - m_i^{(j)})$ 重缩放先前的部分和，在单遍遍历 $K, V$ 分块的过程中算出精确 <em>softmax</em>。</li><li><strong><em>RoPE</em>（旋转位置编码）、频率（$\theta_i$）、波长（$\lambda_i$）与 <em>Perplexity</em>：</strong> <em><strong>RoPE</strong></em> 通过将二维向量分量对旋转角度 $m\theta_i$ 来编码 <em>token</em> 位置 $m$，其中 $\theta_i$ 是旋转<strong>频率</strong>，而 $\lambda_i = 2\pi / \theta_i$ 是其<strong>波长</strong>（完成一次完整 $2\pi$ 旋转所需的 <em>tokens</em> 数）。**<em>Perplexity</em>（困惑度）**衡量模型在文本上的预测误差（越低越好；数值骤飙意味着质量崩塌）。</li><li><strong><em>RoPE</em> 缩放（$L_{\text{train}}$，$s = L_{\text{target}} / L_{\text{train}}$）：<em>Linear PI</em>、<em>NTK-Aware</em> 与 <em>YaRN</em>：</strong> 将模型扩展到超出其训练长度 $L_{\text{train}}$ 达 $s$ 倍的方法：<ul><li><strong>线性位置插值（<em>Linear PI</em>）：</strong> 将位置除以 $s$，强行压缩进 $[0, L_{\text{train}}]$。</li><li><strong><em>NTK-Aware</em> 缩放：</strong> 增大 <em>RoPE</em> 底数 $\theta_{\text{base}}$，使快速旋转（局部）维度保持原样，而缓慢旋转（长程）维度按比例拉伸。</li><li><strong><em>YaRN</em>（<em>Yet another RoPE extensioN</em>）：</strong> 按波长分频段混合缩放（“<em>NTK-by-parts</em>”），并调整注意力<strong>温度</strong> $t$ 以在更长上下文中保持得分锐度。</li></ul></li><li><strong><em>Prefill</em>、<em>Decode</em>、<em>TTFT</em>、<em>KV Cache</em> 与激活值（<em>Activations</em>）：</strong> <em><strong>Prefill</strong></em> 并行处理全部 $N$ 个 <em>prompt tokens</em>（决定 <em><strong>TTFT</strong></em>，首字延迟）；<em><strong>Decode</strong></em> 每步生成 1 个 <em>token</em> 并读取 <em><strong>KV Cache</strong></em>（保存过去 <em>tokens</em> 的 $K, V$ 向量）。<strong>激活值</strong>是每层的临时张量（如 <em><strong>SwiGLU MLP</strong></em> 的 $d_{\text{ffn}}$ 缓冲区），每层用完即弃。</li><li><strong>抢占（<em>Preemption</em>）、<em>KV</em> 逐出（<em>KV Eviction</em>）与 CPU 卸载（<em>CPU Offloading</em>）：</strong> 当并发 <em>KV Caches</em> 超出 <em>VRAM</em> 时引擎采取的兜底动作：暂停请求（<em><strong>preemption</strong></em>）、丢弃其缓存的 KV 块（<em><strong>eviction</strong></em>），或将其拷贝至较慢的 CPU RAM（<em><strong>offloading</strong></em>）。</li><li><strong>滑动窗口注意力（<em>SWA</em>, <em>Sliding Window Attention</em>）、环形缓冲区（<em>Ring Buffer</em>）与感受野（<em>Receptive Field</em>）：</strong> <em><strong>SWA</strong></em> 使用固定大小的循环<strong>环形缓冲区</strong>，限制每个 <em>token</em> 仅关注最近的 $W$ 个 <em>tokens</em>。跨越 $L$ 个堆叠层，信息依然能在 $L \times W$ 个 <em>tokens</em> 的<strong>感受野</strong>内传播。</li><li><strong>注意力汇（<em>Attention Sinks</em>, <em>StreamingLLM</em>）与 <code>&lt;bos&gt;</code> <em>Token</em>：</strong> 由于 <em>softmax</em> 权重总和必须为 $1$，注意力头会将未使用的概率质量倾倒在最开始的几个 <em>tokens</em>（如 <code>&lt;bos&gt;</code> 序列起始符）上，称为 <em><strong>attention sinks</strong></em>。将最初的 $k_{\text{sink}}$ 个 <em>tokens</em> 固定保留在滑动窗口旁可防止长流式生成时质量崩塌。</li></ul>
+<hr />
+<h2>1. 二次方 $O(N^2)$ 注意力复杂度 vs. 显存线性化</h2>
+<p>在 <em>Prefill</em>（或训练）期间，自注意力对每个头接收矩阵 $Q, K, V \in \mathbb{R}^{N \times d_{\text{head}}}$（序列长度为 $N$）并计算：</p>
+<div class="math-block">$$S = \frac{Q K^T}{\sqrt{d_{\text{head}}}} \in \mathbb{R}^{N \times N}, \qquad P = \text{softmax}(S + M_{\text{causal}}) \in \mathbb{R}^{N \times N}, \qquad O = P V \in \mathbb{R}^{N \times d_{\text{head}}}$$</div>
+<p>在标准 PyTorch 代码（<code>scores = (Q @ K.transpose(-2, -1)) / math.sqrt(d_h); P = torch.softmax(scores + mask, dim=-1); O = P @ V</code>）中，每一行都会发射一个独立的 GPU <em>kernel</em>，从 <em><strong>HBM</strong></em>（片外 <em>VRAM</em>）读取输入并将完整的中间张量写回 <em>HBM</em>。随着序列长度 $N$ 增长，这制造了<strong>两个截然不同的二次方瓶颈</strong>：</p>
+<ol><li><strong>二次方计算量（$O(N^2 d)$ <em>FLOPs</em>）：</strong><ul><li>$Q K^T$ 每个头需要 $2 N^2 d_{\text{head}}$ <em>FLOPs</em>。</li><li>$P V$ 每个头需要 $2 N^2 d_{\text{head}}$ <em>FLOPs</em>。</li><li>加上因果掩码（跳过 $j &gt; i$ 的上三角），跨越 $B$ 个序列和 $n_q$ 个头的精确注意力 <em>FLOPs</em> 为：</li></ul></li></ol>
+<div class="math-block">$$\text{FLOPs}_{\text{causal\_attn}} \approx 2 \cdot B \cdot n_q \cdot N^2 \cdot d_{\text{head}}$$</div>
+<ul><li>即使采用 $O(N)$ 显存算法，精确注意力的<strong>计算量依然是 $O(N^2)$</strong>（这就是为何一旦 $N$ 变得极大，如 $128\text{k}\to 1\text{M}$，<em>Prefill TTFT</em> 仍呈平方级增长）。</li></ul>
+<ol><li><strong>二次方 <em>HBM</em> 显存物化（$O(N^2)$ 字节）：</strong><ul><li>标准（“朴素”）注意力执行三个分离的 <em>kernels</em>，迫使 GPU 在 <em>HBM</em> 中分配并写出两个庞大的 <code>[B, n_q, N, N]</code> 得分矩阵，尽管最终输出 $O$ 仅仅只有 <code>[B, n_q, N, d_head]</code>：<ol><li><em>GEMM</em> 将 $S \in \mathbb{R}^{B \times n_q \times N \times N}$ 写入 <em>HBM</em>。</li><li><em>Softmax</em> 从 <em>HBM</em> 读取 $S$ 并将 $P \in \mathbb{R}^{B \times n_q \times N \times N}$ 写入 <em>HBM</em>。</li><li><em>GEMM</em> 从 <em>HBM</em> 读取 $P$ 和 $V$ 并将 $O$ 写入 <em>HBM</em>。</li></ol></li><li>看看仅为 Llama-3 8B（$n_q = 32$，BF16 = 2 字节，$B = 1$）<strong>单个层</strong>物化 $S$ 和 $P$ 所需的 <em>HBM</em> 显存占用：</li></ul></li></ol>
+<div class="math-block">$$\text{Bytes}(S) = 1 \times 32 \times N^2 \times 2 = 64 N^2\text{ bytes}$$</div>
+<ul><li>在 $N = 8{,}192$ 时：光 $S$ 就要 $64 \times 8192^2 = 4.00\text{ GiB}$（$4.29\text{ GB}$）（加上 $4.00\text{ GiB}$ 的 $P$ = <strong>$8.0\text{ GiB}$</strong>）！</li><li>在 $N = 32{,}768$ 时：光 $S$ 就要 $64 \times 32768^2 = 64.00\text{ GiB}$（$68.72\text{ GB}$）（在 80 GB H100 上<strong>瞬间 <em>OOM</em></strong>）！</li><li>在 $N = 131{,}072$ 时：每层需要 $64 \times 131072^2 = \mathbf{1{,}024\text{ GiB}\ (1.10\text{ TB})}$！</li></ul>
+<h3>1.1 通过 <em>Tiling</em> 与 <em>Online Softmax</em> 实现显存线性化（$O(N)$）</h3>
+<p><em><strong>FlashAttention</strong></em>（Dao 等人，2022/2023）彻底消除了 $O(N^2)$ 的 <em>HBM</em> 分配，在计算出<strong>完全精确</strong>的数学注意力输出（零近似）的同时，将 <em>HBM</em> 注意力显存降至 <strong>$O(N)$</strong>。</p>
+<p>它通过将 $QK^T$、掩码、<em>softmax</em> 与 $PV$ 融合进<strong>单个 GPU <em>kernel</em></strong> 来实现：在高速片上 **<em>SRAM</em>（<em>Shared Memory</em>，H100 上每 <em>SM</em> 约 ~228 KB）**内部，将 $Q$ 切分为大小为 $B_r$ 的行块，将 $K, V$ 切分为大小为 $B_c$ 的列块——自始至终绝不将 $S$ 或 $P$ 写入 <em>HBM</em>。</p>
+<p>为什么不能朴素地直接分块计算 <code>torch.softmax</code>？因为标准 <em>softmax</em> 需要对长度为 $N$ 的整行进行两遍扫描：第一遍找出全局行最大值 $m = \max_j(s_j)$（为了数值稳定性，防止 <code>exp</code> 上溢）与全局分母 $\ell = \sum_j e^{s_j - m}$；第二遍用 $\ell$ 去除每一个 $e^{s_j - m}$，然后再乘以 $V_j$。<em><strong>Online Softmax</strong></em>（Milakov &amp; Gimelshein，2018）通过将 <em>softmax</em> 改写为跨越 $K, V$ 分块 $j = 1, \dots, T_c$ 的流式单遍递推解决了这一问题：每当新分块出现更大的最大值 $m_i^{(j)}$ 时，我们只需将先前累加的和 $\ell_i^{(j-1)}$ 与输出 $O_i^{(j-1)}$ 乘以精确的修正因子 $\alpha = \exp(m_i^{(j-1)} - m_i^{(j)})$，将它们重缩放至新最大值的坐标系中即可。</p>
+<p>对于给定的 $Q$ 分块 $Q_i \in \mathbb{R}^{B_r \times d_h}$，在寄存器/<em>SRAM</em> 中初始化运行状态：</p>
+<div class="math-block">$$m_i^{(0)} = -\infty, \qquad \ell_i^{(0)} = 0, \qquad O_i^{(0)} = 0$$</div>
+<p>对于加载进 <em>SRAM</em> 的每一个 $K_j, V_j \in \mathbb{R}^{B_c \times d_h}$ 分块：</p>
+<ol><li>在 <em>SRAM</em>/<em>Tensor Cores</em> 中计算局部分块得分：$S_{i,j} = Q_i K_j^T / \sqrt{d_h}$（施加因果掩码）。</li><li>计算分块局部行最大值：$\tilde{m}_{i,j} = \text{rowmax}(S_{i,j})$。</li><li>更新全局运行最大值：$m_i^{(j)} = \max\!\left(m_i^{(j-1)},\; \tilde{m}_{i,j}\right)$。</li><li>计算未归一化的局部指数：$\tilde{P}_{i,j} = \exp\!\left(S_{i,j} - m_i^{(j)}\right)$ 与局部行和 $\tilde{\ell}_{i,j} = \text{rowsum}(\tilde{P}_{i,j})$。</li><li>使用修正因子 $\alpha = \exp\!\left(m_i^{(j-1)} - m_i^{(j)}\right)$ 重缩放先前的分母与累加器：</li></ol>
+<div class="math-block">$$\ell_i^{(j)} = \alpha \cdot \ell_i^{(j-1)} + \tilde{\ell}_{i,j}$$</div>
+<div class="math-block">$$O_i^{(j)} = \text{diag}(\alpha) \cdot O_i^{(j-1)} + \tilde{P}_{i,j} V_j$$</div>
+<p>在最后一个 $K_{T_c}, V_{T_c}$ 分块处理完毕后，执行一次归一化并将 $O_i = \text{diag}(\ell_i^{(T_c)})^{-1} O_i^{(T_c)}$ 写回 <em>HBM</em>。</p>
+<p><strong>最终复杂度：</strong></p>
+<ul><li><strong><em>HBM</em> 显存占用：</strong> $Q, K, V, O$ 仅需 $O(N \cdot d_{\text{head}})$，若需 log-sum-exp 统计量则外加 $O(N)$——完全与 $N^2$ 无关！</li><li><strong><em>HBM</em> I/O 流量：</strong> 从 $\Theta(N d + N^2)$ 次读写骤降至 $\Theta\!\left(\frac{N^2 d^2}{M_{\text{SRAM}}}\right)$ 次读取（因为 $K, V$ 分块流经 <em>SRAM</em> 而无需让 $S, P$ 往返 <em>HBM</em>），在实现 $O(N)$ 显存的同时带来 $3\times\text{--}9\times$ 的挂钟时间提速。</li></ul>
+<div class="mermaid">
+flowchart LR
+    subgraph Naive["朴素注意力: O(N^2) HBM"]
+        N1["HBM: 读取 Q, K"] --&gt; N2["计算 S = Q K^T"]
+        N2 --&gt; N3["HBM 写入 S (N x N)"]
+        N3 --&gt; N4["HBM 读取 S -&gt; Softmax -&gt; HBM 写入 P (N x N)"]
+        N4 --&gt; N5["HBM 读取 P, V -&gt; O = P V -&gt; HBM 写入 O"]
+    end
+
+    subgraph Tiled["FlashAttention 分块 Online Softmax: O(N) HBM"]
+        T1["HBM: 加载 Q_i 块至 SRAM"] --&gt; T2["循环 j: 流式加载 K_j, V_j 块至 SRAM"]
+        T2 --&gt; T3["SRAM: S_ij = Q_i K_j^T"]
+        T3 --&gt; T4["SRAM: 更新运行最大值 m_i, 求和 l_i, 重缩放 O_i"]
+        T4 --&gt;|"下一个 K_j, V_j 分块"| T2
+        T4 --&gt;|"所有分块完成"| T5["HBM 写入最终归一化的 O_i (N x d)"]
+    end
+</div>
+<hr />
+<h2>2. 用于长上下文外推的 <em>RoPE</em> 缩放</h2>
+<p>现代 LLM（Llama、Mistral、Qwen、DeepSeek）通过**旋转位置编码（<em>RoPE</em>）**而非可学习的绝对位置表来编码 <em>token</em> 位置。对于位于 <em>token</em> 位置 $m$ 的二维子空间 $(x_{2i}, x_{2i+1})$，<em>RoPE</em> 将向量旋转角度 $m \theta_i$：</p>
+<div class="math-block">$$R_{\Theta, m}^{(i)} \begin{pmatrix} x_{2i} \\ x_{2i+1} \end{pmatrix} = \begin{pmatrix} \cos(m \theta_i) &amp; -\sin(m \theta_i) \\ \sin(m \theta_i) &amp; \cos(m \theta_i) \end{pmatrix} \begin{pmatrix} x_{2i} \\ x_{2i+1} \end{pmatrix}, \qquad \theta_i = \theta_{\text{base}}^{-2i / d_{\text{head}}}$$</div>
+<p>其中 $i \in \{0, 1, \dots, d_{\text{head}}/2 - 1\}$，且 $\theta_{\text{base}}$ 通常为 $10{,}000$（Llama-2）、$500{,}000$（Llama-3）或 $1{,}000{,}000$（Qwen2.5）。</p>
+<h3>为何超出 $L_{\text{train}}$ 时外推会失效</h3>
+<p>把 <em>RoPE</em> 中的每一对二维分量 $(x_{2i}, x_{2i+1})$ 想象成一根以角速度 $\theta_i$ 旋转的时钟指针。低索引维度（$i = 0, 1, \dots$）像秒针一样飞速旋转，在短短一段提示词内就能转完许多个完整的 $2\pi$ 圆周，使模型得以区分相邻的 <em>tokens</em>。</p>
+<ul><li>高索引维度（$i \approx d_{\text{head}}/2$）具有极小的频率 $\theta_i$（长波长 $\lambda_i = 2\pi / \theta_i \gg L_{\text{train}}$）——它们像时针一样缓慢转动。在最长为 $L_{\text{train}}$（例如 $4{,}096$）的预训练期间，这些维度仅仅转过一段狭窄的弧度 $[0, L_{\text{train}} \theta_i]$——从未经历过完整的 $2\pi$ 周期。</li><li>在 $m &gt; L_{\text{train}}$ 处进行推理会把这些慢速维度推入模型从未见过的相位角，导致注意力点积发散，<em>perplexity</em> 在超过 $L_{\text{train}}$ 后瞬间爆炸。</li></ul>
+<p>三种数学缩放方法可将上下文长度扩展 $s = L_{\text{target}} / L_{\text{train}}$ 倍：</p>
+<table><thead><tr><th>方法</th><th>数学变换</th><th>物理直觉与权衡</th></tr></thead><tbody><tr><td><strong>线性位置插值（<em>Linear PI</em>）</strong></td><td>$m' = \frac{m}{s} \iff \theta'_i = \frac{\theta_i}{s}$</td><td>将所有位置均匀压缩进 $[0, L_{\text{train}}]$。修复了低频外推，<strong>但</strong>压缩了高频维度（$i \approx 0$）的相位间距，使相邻 <em>tokens</em> 挤在一起，除非经过重度微调否则会削弱局部细粒度注意力。</td></tr><tr><td><strong><em>NTK-Aware</em> 缩放</strong></td><td>$\theta'_{\text{base}} = \theta_{\text{base}} \cdot s^{\frac{d}{d - 2}}$</td><td>增大 <em>RoPE</em> 底数而非线性缩放 $m$。高频分量（$i=0, \theta'_0 = 1$）保持<strong>原封不动</strong>，保留了局部 <em>token</em> 顺序，而低频分量（$i \approx d/2$）按 $\approx s^{-1}$ 缩小，避免了外推。</td></tr><tr><td><strong><em>YaRN</em>（<em>Yet another RoPE extensioN</em>）</strong></td><td>分频段插值 $\gamma(r_i)$ + 注意力温度 $t$</td><td>认识到 <em>NTK</em> 对中频仍略有过度压缩。按波长比 $r_i = L_{\text{train}} / \lambda_i$ 切分维度（“<em>NTK-by-parts</em>”）：高频不缩放（$\gamma=1$），低频线性插值（$\gamma=0$），中频平滑混合。在 <em>softmax</em> 前增加 <em>logit</em> 温度缩放 $\sqrt{1/t} = 0.1 \ln(s) + 1$，以抵消长上下文中的熵扩散。</td></tr></tbody></table>
+<p><em>（在 Llama-3.1 中，Meta 使用 <em>YaRN/NTK-by-parts</em> 变体配合 $\theta_{\text{base}} = 500{,}000, s = 8$，干净地将 $8\text{k} \to 128\text{k}$；DeepSeek-V3 则在其解耦 <em>RoPE</em> 键 $k_t^R$ 上应用带 $m_{\text{scale}}$ <em>logit</em> 温度调整的 <em>YaRN</em>。）</em></p>
+<hr />
+<h2>3. 为何长上下文 <em>Decode</em> 期间 <em>KV Cache</em> 主导激活显存</h2>
+<p>在对 $N$ 个 <em>tokens</em> 进行 <em><strong>Prefill</strong></em> 期间，瞬时激活值（$X$、<em>MLP</em> 中间态 $3 \times N \times d_{\text{ffn}}$）非常庞大，因为 $M = N$，不过 <em>FlashAttention</em> 将注意力中间态压在了 $O(N)$。</p>
+<p>然而在 <em><strong>Decode</strong></em> 期间，模型每步仅处理 $M = B$ 个 <em>tokens</em>（每个序列 $1$ 个 <em>token</em>）。对比 **Llama-3 8B（$B = 8, S = 65{,}536$，BF16）**在 <em>Decode</em> 期间 <em>VRAM</em> 中的两类显存消耗者：</p>
+<ol><li><strong>瞬时层激活显存：</strong><ul><li>输入/输出隐藏状态：$8 \times 1 \times 4096 \times 2\text{ B} = 64\text{ KiB}$。</li><li>最大瞬时张量（<em>SwiGLU</em> 中间态 $d_{\text{ffn}} = 14336$）：$8 \times 1 \times 14336 \times 2\text{ B} = 224\text{ KiB}$。</li><li>总瞬时 <em>decode</em> 激活缓冲：<strong>$&lt; 5\text{ MiB}$</strong>（逐层复用）。</li></ul></li><li><strong>持久化 <em>KV Cache</em> 显存：</strong><ul><li>$8 \times 65{,}536 \times 128\text{ KiB/tok} = \mathbf{64.00\text{ GiB}\ (68.72\text{ GB})}$！</li></ul></li></ol>
+<p>在长上下文 <em>decode</em> 期间，<em>KV Cache</em> 比瞬时激活张量大出 <strong>13,000 倍以上</strong>，并严格按 <strong>$O(B \cdot S)$</strong> 线性增长。即使只有单个请求（$B=1$），多轮智能体或编程会话的每一轮都会向 <em>KV Cache</em> 追加数千 <em>tokens</em> 的工具输出和代码文件，直到 <em>HBM</em> 耗尽。</p>
+<div class="mermaid">
+sequenceDiagram
+    participant User as "多轮 Agent 客户端"
+    participant Engine as "推理引擎"
+    participant VRAM as "GPU HBM3 显存池 (60 GiB KV 预算)"
+
+    Note over VRAM: Llama-3 8B GQA = 128 KiB/token (8192 tok = 1.0 GiB)
+    User-&gt;&gt;Engine: 第 1 轮: System Prompt + 代码库 (16k tokens)
+    Engine-&gt;&gt;VRAM: 分配 16k KV 块 (已用 2.0 GiB / 剩余 58.0 GiB)
+    Engine--&gt;&gt;User: 助手第 1 轮回复 (2k tokens -&gt; 总计 18k, 2.25 GiB)
+
+    User-&gt;&gt;Engine: 第 2 轮: 工具输出 + 仓库 Diff (46k 新 tokens -&gt; 总计 64k)
+    Engine-&gt;&gt;VRAM: 分配 46k KV 块 (已用 8.0 GiB / 剩余 52.0 GiB)
+    Engine--&gt;&gt;User: 助手第 2 轮回复 (4k tokens -&gt; 总计 68k, 8.5 GiB)
+
+    Note over Engine,VRAM: 并发负载尖峰: 7 个类似的 68k 会话同时抵达
+    Engine-&gt;&gt;VRAM: 尝试驻留 B = 8 个会话 x 68k tokens
+    VRAM--&gt;&gt;Engine: 需分配 68.0 GiB &gt; 60.0 GiB KV 预算 -&gt; VRAM 耗尽!
+    Engine-&gt;&gt;Engine: 触发 Preemption / KV 逐出 / Offloading 至 CPU RAM
+</div>
+<hr />
+<h2>4. 限制长上下文增长：滑动窗口注意力与 <em>Attention Sinks</em></h2>
+<p>为了在流式或超长上下文负载中阻止 <em>KV Cache</em> 无界地按 $O(B \cdot S)$ 增长，常采用两种互补机制：</p>
+<h3>4.1 滑动窗口注意力（<em>SWA</em>, <em>Sliding Window Attention</em>）</h3>
+<ul><li><strong>机制：</strong> 用于 Mistral 7B（$W = 4096$）、Gemma-2/3（局部 <em>SWA</em> 层与全局层交替）以及 Longformer。位置 $t$ 的每个 <em>token</em> <strong>仅</strong>关注最近的 $W$ 个 <em>tokens</em> $[t - W + 1, t]$。</li><li><strong>显存上界：</strong> 由于早于 $t - W$ 的 <em>tokens</em> 绝不会被后续层或后续步骤再次查询，每个 <em>SWA</em> 层的 <em>KV Cache</em> 可实现为固定长度 $W$ 的<strong>环形缓冲区（<em>ring buffer</em>）</strong>：</li></ul>
+<div class="math-block">$$\text{KV Cache per SWA Layer} = O(B \cdot W) \quad (\text{当 } S &gt; W \text{ 时关于 } S \text{ 为常数})$$</div>
+<ul><li><strong>堆叠感受野：</strong> 跨越 $L$ 个堆叠的 <em>Transformer</em> 层，信息依然能以每层 $W$ 个 <em>tokens</em> 的速率向后传播，产生 <strong>$L \times W$</strong> <em>tokens</em> 的理论有效感受野（例如 Mistral 7B 为 $32 \times 4096 = 131{,}072$ <em>tokens</em>），不过超过 $W$ 后的逐字精确检索保真度会有所衰减。</li><li><strong>全局 + <em>SWA</em> 混合模式：</strong> Gemma-2/3 和 Command-A 等模型交替排布（例如 5 个 $W = 512\text{--}4096$ 的局部 <em>SWA</em> 层配 1 个全局全上下文层），在保留精确大海捞针检索能力的同时将总 <em>KV Cache</em> 占用削减 $4\times\text{--}6\times$。</li></ul>
+<h3>4.2 <em>Attention Sinks</em>（<em>StreamingLLM</em>）</h3>
+<p>在一个用全因果注意力训练的模型上，朴素的滑动窗口逐出策略会在第 $0$ 个 <em>token</em>（通常是 <code>&lt;bos&gt;</code> 或最开始的几个 <em>tokens</em>）被踢出窗口的瞬间灾难性崩溃：<em>perplexity</em> 从 $\sim 5$ 飙升至 $&gt; 1000$。</p>
+<p><strong>为何会出现 <em>Attention Sinks</em>（Xiao 等人，2023）：</strong> <em>Softmax</em> 要求在键 $1 \dots t$ 上的注意力权重之和必须严格等于 $1.0$：$\sum_{j=1}^t P_{t,j} = 1$。每当某个注意力头在当前上下文中找不到相关语义匹配（一个“无操作 <em>no-op</em>”头）时，它仍然必须把概率质量倾倒到某个地方。由于最初的几个 <em>tokens</em>（$j \in \{0, 1, 2, 3\}$）在因果预训练中对<strong>每一个</strong>后续 <em>token</em> 都可见，模型便学会了往这些初始 <em>tokens</em> 上推高巨大的偏置得分，让它们充当概率垃圾回收站——尽管承载的语义内容微乎其微，却常常吸走超过 $&gt;50\%\text{--}90\%$ 的总 <em>softmax</em> 注意力权重。</p>
+<ul><li><strong>朴素逐出的失效模式：</strong> 一旦 $t &gt; W$ 时 <em>token</em> $0$ 被逐出，分母 $\sum e^{s_j}$ 就会骤降，将原本的“<em>no-op</em>”质量重新分配给窗口内的随机内容 <em>tokens</em>，破坏每一层的残差流。</li><li><strong><em>Attention Sink</em> 解法：</strong> 将最初的 $k_{\text{sink}}$ 个初始 <em>tokens</em>（通常 $k_{\text{sink}} = 4$）永久钉死在 <em>KV Cache</em> 中，再加上最近的 $W$ 个 <em>tokens</em> 滑动窗口（为缓存条目分配相对 <em>RoPE</em> 位置 $[0, 1, \dots, k_{\text{sink}}+W-1]$ 而非其绝对流位置，从而确保 <em>RoPE</em> 绝不外推）：</li></ul>
+<div class="math-block">$$\text{Cached KV Indices at step } t = \{0, 1, \dots, k_{\text{sink}}-1\} \;\cup\; \{t - W + 1, \dots, t\}$$</div>
+<p>这将显存严格限定在 $O(B \cdot (k_{\text{sink}} + W))$ 的常数水平，同时在 $4\text{M}+$ 个流式 <em>tokens</em> 上保持稳定的 <em>perplexity</em>。</p>
+<hr />
+<p><strong>页面导航：</strong> <a href="02-kv-cache-mathematics.html">← 02. KV Cache 数学计算</a> | <a href="README.html">关卡 3 概览</a> | <a href="04-mixture-of-experts-architectures.html">下一篇：04. Mixture-of-Experts 架构 →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

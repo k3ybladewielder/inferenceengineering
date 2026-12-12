@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04. 推理 Unit Economics — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-4/stage-10/04-inference-unit-economics.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-10/04-inference-unit-economics.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-10/04-inference-unit-economics.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-10/04-inference-unit-economics.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04. 推理 <em>Unit Economics</em></h1>
+<p><strong>导航：</strong> <a href="README.html">← 关卡 10 概览</a> | <a href="03-spot-orchestration-and-resilience.html">← 上一篇：<em>Spot</em> 编排与高可用韧性</a> | <strong>主题 04 / 05</strong> | <a href="05-multi-tenant-governance.html">下一篇：多租户治理 →</a></p>
+<hr />
+<p>在生产环境中运行 AI 模型成本高昂，准确为 <em>tokens</em> 定价需要理解每颗 GPU 的物理硬件极限。本章从第一性原理出发，推导出每百万输入与输出 <em>tokens</em> 的精确成本，解释为何输出 <em>tokens</em> 的成本比输入 <em>tokens</em> 高出 3×–10×，以及 <em>batch size</em> 与 GPU 硬件选型如何决定盈利能力。</p>
+<h2>核心概念与基础术语</h2>
+<p>下文按依赖顺序定义了本文中使用的每一个金融、硬件与数学术语：</p>
+<h3>A. 财务与利用率指标（<em>FinOps</em>）</h3>
+<ul><li><strong><em>FinOps</em> 与 <em>Unit Economics</em>（<code>$/1M tokens</code>）：</strong> 云财务运营——度量并优化生产 1,000,000 个输入或输出 <em>tokens</em> 所需精确美元成本的实践。</li><li><strong>$C_{\text{gpu}}$ 与 $C_{\text{sec}}$（GPU 成本与 <em>CapEx</em> 折旧）：</strong> $C_{\text{gpu}}$ 是每颗 GPU 的全口径小时成本（<code>$/hr</code>），既可以是云厂商租用价格，也可以是将硬件采购成本（<strong><em>CapEx</em> 折旧</strong>）、电力、散热与网络按 3 年生命周期摊销的结果。$C_{\text{sec}} = C_{\text{gpu}} / 3600$ 为每秒成本。</li><li><strong>$U_{\text{avg}}$（平均集群占用率 / 昼夜负载系数）：</strong> 在所租用的 GPU 小时中，真正用于服务用户请求的时间比例（0 到 1 之间），扣除了夜间低谷（<strong>昼夜波谷，<em>diurnal troughs</em></strong>）、<em>cold-start</em> 预热或安全余量所造成的闲置时间。</li></ul>
+<h3>B. 模型架构、数值精度与芯片物理特性</h3>
+<ul><li><strong>参数量（$P_{\text{active}}$ vs. $P_{\text{total}}$）与稀疏 <em>MoE</em>：</strong> 模型学得的权重。在**稠密（<em>dense</em>）<strong>模型中，每个 <em>token</em> 都会执行全部参数（$P_{\text{active}} = P_{\text{total}}$）。在</strong>稀疏 <em>Mixture-of-Experts</em>（<em>MoE</em>）**模型中，每个 <em>token</em> 仅运行一部分“专家”权重（$P_{\text{active}} \ll P_{\text{total}}$），但全部 $P_{\text{total}}$ 权重依然必须装入 <em>VRAM</em>。</li><li><strong>精度与每参数字节数（$b_w$）：</strong> 在精度、速度与显存节省之间权衡的数值格式：<strong><em>FP16</em>/<em>BF16</em></strong>（$b_w = 2\text{ bytes}$）、<strong><em>FP8</em>/<em>INT8</em></strong>（$b_w = 1\text{ byte}$）以及 <strong><em>FP4</em>/<em>INT4</em>/<em>NVFP4</em></strong>（$b_w = 0.5\text{ bytes}$）。<strong>稀疏性（<em>Sparsity</em>）</strong>（2:4 结构化稀疏）跳过零权重以使理论 <em>TFLOPS</em> 翻倍。</li><li><strong><em>Transformer</em> 维度（$L, d_{\text{model}}, n_q, n_{\text{kv}}, d_h$）：</strong> $L$ 为层数；$d_{\text{model}}$ 为隐藏向量宽度；$n_q$ 与 $n_{\text{kv}}$ 分别为查询（Query）与 Key/Value 注意力头数（<em><strong>GQA</strong></em>，<em>Grouped-Query Attention</em>，通过设置 $n_{\text{kv}} &lt; n_q$ 来压缩 <em>KV Cache</em>）；$d_h$ 为每个注意力头的维度宽度。</li><li><strong>$\Phi_{\text{peak}}$（峰值算力）与 $\beta_{\text{HBM}}$（峰值显存带宽）：</strong> $\Phi_{\text{peak}}$ 是 GPU <em>Tensor Core</em> 的最高数学运算速度（<em>TFLOPS</em> = 每秒万亿次浮点运算）。$\beta_{\text{HBM}}$ 是数据从高带宽显存（<em>HBM</em>）搬运至计算核心的速率（TB/s）。</li><li><strong>算术强度（<em>Arithmetic Intensity</em>）与脊点（<em>Ridge Point</em>）：</strong> <strong>算术强度</strong>是每读取一字节内存所执行的数学运算次数（<code>FLOPs/byte</code>）。<strong>脊点</strong>（$\Phi_{\text{peak}} / \beta_{\text{HBM}}$，在现代 GPU 的 <em>FP8</em> 下约为 300–600 FLOPs/byte）是工作负载从 <em><strong>memory-bandwidth-bound</strong></em>（受限于 $\beta_{\text{HBM}}$）过渡到 <em><strong>compute-bound</strong></em>（受限于 $\Phi_{\text{peak}}$）的临界阈值。</li><li><strong><em>MFU</em>（$\eta_{\text{MFU}}$）与 <em>MBU</em>（$\eta_{\text{MBU}}$）：</strong> <em><strong>Model FLOPs Utilization</strong></em> 是实际达到的 $\Phi_{\text{peak}}$ 比例；<em><strong>Model Bandwidth Utilization</strong></em> 是实际达到的 $\beta_{\text{HBM}}$ 比例。</li></ul>
+<h3>C. 推理阶段、批处理与多 GPU 扩展</h3>
+<ul><li><strong><em>Prefill</em> vs. <em>Decode</em>：</strong> <em><strong>Prefill</strong></em> 通过大型矩阵-矩阵乘法（<em><strong>GEMMs</strong></em>）与<strong>因果注意力（<em>causal attention</em>）</strong>（包含 $QK^T$ 与 $PV$ 矩阵，并使用<strong>因果掩码 <em>causal masking</em></strong> 使 <em>tokens</em> 仅关注先前 <em>tokens</em>，由 <em><strong>FlashAttention-3</strong></em> 加速）并行处理全部输入 <em>prompt tokens</em>。<em><strong>Decode</strong></em> 逐个生成输出 <em>tokens</em>，每一步都必须从 <em>HBM</em> 读取全部模型权重与 <em><strong>KV Cache</strong></em>（每条长度为 $S$ 的序列占用 $K_{\text{seq}}(S)$ 字节）。</li><li><strong>混布（<em>Colocated</em>）vs. 分离式（<em>Disaggregated</em>）<em>Serving</em> 与 <em>Chunked Prefill</em>：</strong> <em><strong>Colocated</strong></em> 引擎在同一颗 GPU 上同时运行 <em>prefill</em> 与 <em>decode</em>；<em><strong>chunked prefill</strong></em> 将长 <em>prompt</em> 切分为较小片段并与 <em>decode</em> 步交错执行，以限制延迟干扰。<em><strong>Disaggregated</strong></em> <em>serving</em> 则将 <em>prefill</em> 与 <em>decode</em> 物理分离到专用的 GPU 资源池。</li><li><strong><em>Continuous Batching</em>、$B_{\max}$ 与 <em>KV</em> 驻留（“<em>VRAM</em> 租金”）：</strong> <em><strong>Continuous batching</strong></em> 将 $B$ 个活跃 <em>decode</em> 请求编组在一起，使昂贵的模型权重读取在单步内由 $B$ 个用户分摊。由于每条活跃流都会将其 <em>KV Cache</em> 锁定在 <em>HBM</em> 中长达数秒（<em><strong>KV residency</strong></em>），总 <em>VRAM</em> 容量限制了最大 <em>batch size</em> $B_{\max}$。</li><li><strong><em>Tensor Parallelism</em>（$N_{\text{TP}}$）与 <code>AllReduce</code>（$t_{\text{comm}}$）：</strong> 将模型切分至 $N_{\text{TP}}$ 颗 GPU 上。每经过一层，GPU 都必须通过 <strong><code>AllReduce</code></strong> 集合通信操作同步部分和（通过 <em><strong>NVLink</strong></em> 耗时微秒级，通过 <em><strong>PCIe</strong></em> 则耗时毫秒级）。</li></ul>
+<h3>D. 延迟 <em>SLA</em> 与数据中心 GPU <em>SKUs</em></h3>
+<ul><li><strong><em>TTFT</em>、<em>ITL</em>、<em>P99</em>、<em>SLA</em> 与 <em>Pareto</em> 前沿：</strong> <em><strong>TTFT</strong></em> 是首 <em>Token</em> 时间；<em><strong>ITL</strong></em> 是 <em>Token</em> 间延迟（相邻输出 <em>tokens</em> 之间的 $t_{\text{step}}$）；<em><strong>P99</strong></em> 是第 99 百分位延迟；<em><strong>SLA</strong></em> 是可靠性契约。<em><strong>Pareto frontier</strong></em> 是这样一组最优配置：在不恶化 <em>ITL</em> 的前提下，无法进一步降低单位成本。</li><li><strong><em>LoRA Adapters</em>：</strong> 服务于共享基座模型之上的轻量级微调权重补丁。</li><li><strong><em>GPU SKUs</em>：</strong><ul><li><strong>NVIDIA L40S：</strong> 48 GB 较慢的 <em><strong>GDDR6</strong></em> 显存（0.864 TB/s），仅支持 <em>PCIe Gen4</em>（无 <em>NVLink</em>）。</li><li><strong>NVIDIA H100 SXM：</strong> 80 GB <em>HBM3</em>（3.35 TB/s），900 GB/s <em>NVLink 4</em>。</li><li><strong>NVIDIA H200 SXM：</strong> 141 GB <em>HBM3e</em>（4.80 TB/s），900 GB/s <em>NVLink 4</em>。</li><li><strong>NVIDIA B200 SXM：</strong> 192 GB <em>HBM3e</em>（8.00 TB/s），1,800 GB/s <em>NVLink 5</em>，原生支持 <em><strong>NVFP4</strong></em>。</li></ul></li></ul>
+<hr />
+<h2>1. 每百万 <em>Tokens</em> 成本的第一性原理数学推导</h2>
+<p>每一个 LLM <em>serving</em> 平台本质上都是在将<strong>租用的 GPU 秒数（$C_{\text{gpu}} / 3600$）<strong>转化为</strong>交付的 <em>tokens</em></strong>。由于 LLM 推理包含两个物理特性正交的阶段——<strong>算力受限的 <em>Prefill</em></strong>（处理输入 <em>tokens</em>）与<strong>显存带宽受限的 <em>Decode</em></strong>（生成输出 <em>tokens</em>）——单一的混合 <em>token</em> 成本会掩盖巨大的利润漏洞。严谨的 <em>FinOps</em> 模型必须从芯片物理特性出发，分别推导输入与输出的单位成本。</p>
+<h3>1.1 核心变量与硬件参数</h3>
+<p>设：</p>
+<ul><li>$C_{\text{gpu}}$：每颗 GPU 的全口径小时价格（$/hr），包含实例租金（或按 3 年生命周期摊销的 <em>CapEx</em> 折旧 + 电力/散热/网络成本）除以每节点 GPU 数量。</li><li>$C_{\text{sec}} = \frac{C_{\text{gpu}}}{3600}$：每颗 GPU 的每秒成本（$/s）。</li><li>$\Phi_{\text{peak}}$：目标服务精度（例如 <em>FP8</em> 或 <em>FP16</em>）下的峰值稠密 <em>Tensor Core</em> 计算吞吐量（FLOP/s）。</li><li>$\beta_{\text{HBM}}$：峰值 <em>HBM</em> 显存带宽（bytes/s）。</li><li>$P_{\text{active}}$：每 <em>token</em> 实际执行的激活参数量（对于稠密模型，$P_{\text{active}} = P_{\text{total}}$；对于稀疏 <em>MoE</em>，$P_{\text{active}} \ll P_{\text{total}}$，但 <strong><em>VRAM</em> 容量需求</strong>仍取决于 $P_{\text{total}}$）。</li><li>$b_w$：每个参数的字节数（例如 <em>BF16</em>/<em>FP16</em> 为 $2\text{ B}$，<em>FP8</em>/<em>INT8</em> 为 $1\text{ B}$，<em>FP4</em>/<em>INT4</em> 为 $0.5\text{ B}$）。</li><li>$U_{\text{avg}} \in (0, 1]$：<strong>平均集群占用率 / 昼夜负载系数</strong>——在所租用的 GPU 小时中，真正用于执行客户工作负载、而非处于夜间低谷、<em>cold-start</em> 预热或余量缓冲闲置的时间比例。</li></ul>
+<h3>1.2 第一阶段：每百万输入 <em>Tokens</em> 成本（<em>Compute-Bound Prefill</em>）</h3>
+<p>在长度为 $S_{\text{in}}$ <em>tokens</em> 的 <em>prompt prefill</em> 期间，全部 $S_{\text{in}}$ 个 <em>tokens</em> 通过大型矩阵-矩阵乘法（<code>GEMM</code>）并行执行。在短/中等上下文（$S_{\text{in}} \le 8\text{K}$）下忽略注意力项时，每个 <em>token</em> 执行约 $\approx 2 P_{\text{active}}$ 次线性投影 <em>FLOPs</em>；而在长上下文下，跨 $L$ 层的因果注意力会额外增加 $4 L d_{\text{model}} S_{\text{in}}$ 次 <em>FLOPs</em>（具体而言，$QK^T$ 为 $2 L n_q d_{\text{head}} S_{\text{in}}$，$PV$ 为 $2 L n_q d_{\text{head}} S_{\text{in}}$，受因果掩码影响均摊 $1/2$ $\implies 2 L d_{\text{model}} S_{\text{in}}$）：</p>
+<div class="math-block">$$F_{\text{tok}}(S_{\text{in}}) \approx 2 P_{\text{active}} + 2 L d_{\text{model}} S_{\text{in}}$$</div>
+<p>给定实证 <strong>Model FLOPs Utilization（<em>MFU</em>）</strong> $\eta_{\text{MFU}} \in (0, 1)$（在 <em>FlashAttention-3</em> + <em>FP8 GEMMs</em> 上通常为 $0.35\text{–}0.60$），单颗 GPU（或由 $N_{\text{TP}}$ 颗 GPU 组成的 <em>TP</em> 组）的可持续 <em>prefill</em> 吞吐量为：</p>
+<div class="math-block">$$T_{\text{prefill}} = \frac{N_{\text{TP}} \cdot \Phi_{\text{peak}} \cdot \eta_{\text{MFU}}}{F_{\text{tok}}(S_{\text{in}})} \quad [\text{tokens/s}]$$</div>
+<p>计入平均集群占用率 $U_{\text{avg}}$ 后，精确的<strong>每 1,000,000 输入 <em>tokens</em> 成本</strong>为：</p>
+<div class="math-block">$$\text{Cost}_{1\text{M, input}} = \frac{10^6 \cdot (N_{\text{TP}} \cdot C_{\text{gpu}})}{3600 \cdot T_{\text{prefill}} \cdot U_{\text{avg}}} = \frac{10^6 \cdot C_{\text{gpu}} \cdot F_{\text{tok}}(S_{\text{in}})}{3600 \cdot \Phi_{\text{peak}} \cdot \eta_{\text{MFU}} \cdot U_{\text{avg}}}$$</div>
+<p><em>（注：若 $N_{\text{TP}}$ 按完美效率线性扩展，$N_{\text{TP}}$ 会在原始计算成本中相互抵消——不过随着 $N_{\text{TP}}$ 增大，<em>Tensor Parallel</em> <code>AllReduce</code> 开销会略微拉低 $\eta_{\text{MFU}}$）。</em></p>
+<h3>1.3 第二阶段：每百万输出 <em>Tokens</em> 成本（<em>Bandwidth-Bound Decode</em>）</h3>
+<p>在活跃 <em>batch size</em> 为 $B$、平均上下文长度为 $S = S_{\text{in}} + \frac{S_{\text{out}}}{2}$ 的自回归 <em>decode</em> 期间，每一个前向步生成 <strong>$B$ 个 <em>tokens</em></strong>，同时需要读取：</p>
+<ol><li>激活模型权重：$W_{\text{bytes}} = P_{\text{active}} \cdot b_w$（对于 <em>MoE</em>，若 $B$ 较大，会有多个专家同时被激活，因此每步实际读取的有效权重字节数趋近于 $\min(P_{\text{total}}, B \cdot P_{\text{active\_routed}}) \cdot b_w$）。</li><li>全部 $B$ 条序列跨 $L$ 层的 <em>KV Cache</em>（设 <em>GQA</em> 头数为 $n_{\text{kv}}$，头维度为 $d_h$）：</li></ol>
+<div class="math-block">$$K_{\text{seq}}(S) = 2 \cdot L \cdot n_{\text{kv}} \cdot d_h \cdot b_{\text{kv}} \cdot S \quad [\text{bytes/sequence}]$$</div>
+<p>给定实证 <strong>Model Bandwidth Utilization（<em>MBU</em>）</strong> $\eta_{\text{MBU}} \in (0, 1)$（对于合并访存的 <em>CUDA</em>/<em>Triton</em> <em>kernels</em> 通常为 $0.65\text{–}0.85$）以及总 <em>HBM</em> 带宽 $N_{\text{TP}} \cdot \beta_{\text{HBM}}$（为简洁忽略微小的 <em>TP</em> <code>AllReduce</code> 延迟 $t_{\text{comm}}$，或显式加上 $+ t_{\text{comm}}$）：</p>
+<div class="math-block">$$t_{\text{step}}(B, S) = \frac{W_{\text{bytes}} + B \cdot K_{\text{seq}}(S)}{N_{\text{TP}} \cdot \beta_{\text{HBM}} \cdot \eta_{\text{MBU}}} + t_{\text{comm}}(N_{\text{TP}})$$</div>
+<p><em>（一旦 $B$ 超过硬件算术强度脊点，该耗时将受到算力下界 $\frac{2 B P_{\text{active}}}{N_{\text{TP}} \cdot \Phi_{\text{peak}} \cdot \eta_{\text{MFU}}}$ 的约束）。</em></p>
+<p>总 <em>decode</em> 吞吐量为 $T_{\text{decode}}(B, S) = \frac{B}{t_{\text{step}}(B, S)}$ tokens/s，由此得出精确的<strong>每 1,000,000 输出 <em>tokens</em> 成本</strong>：</p>
+<div class="math-block">$$\text{Cost}_{1\text{M, output}}(B, S) = \frac{10^6 \cdot (N_{\text{TP}} \cdot C_{\text{gpu}})}{3600 \cdot T_{\text{decode}}(B, S) \cdot U_{\text{avg}}} = \frac{10^6 \cdot C_{\text{gpu}} \cdot \left(W_{\text{bytes}} + B \cdot K_{\text{seq}}(S)\right)}{3600 \cdot B \cdot \beta_{\text{HBM}} \cdot \eta_{\text{MBU}} \cdot U_{\text{avg}}}$$</div>
+<p><em>（在单 GPU 或高速 <em>NVLink</em> 上满足 $t_{\text{comm}} \approx 0$ 时）。</em></p>
+<h3>1.4 完整实战演算：Llama-3.1-70B <em>FP8</em> 在 1× H100 SXM vs. 1× H200 SXM</h3>
+<p>让我们代入 <strong>Llama-3.1-70B</strong> 的真实芯片参数（$P = 70.6\text{B}$，$L = 80$，$n_{\text{kv}} = 8$ <em>GQA</em>，$d_h = 128$，<em>FP8</em> 权重 $W_{\text{bytes}} = 70.6\text{ GB}$，<em>FP8 KV Cache</em> $b_{\text{kv}} = 1\text{ B} \implies$ 每条 4K-<em>token</em> 序列占用 $K_{\text{seq}}(4096) = 2 \cdot 80 \cdot 8 \cdot 128 \cdot 1 \cdot 4096 = 671\text{ MB}$）：</p>
+<p>假设我们在 <strong>1× NVIDIA H200 SXM</strong> 上运行（141 GB <em>HBM3e</em>，$\beta_{\text{HBM}} = 4.8\text{ TB/s}$，$\Phi_{\text{peak}} = 1,979\text{ TFLOPS FP8}$，$C_{\text{gpu}} = \$3.50/\text{hr}$，$U_{\text{avg}} = 0.65$，$\eta_{\text{MFU}} = 0.48$，$\eta_{\text{MBU}} = 0.75$）：</p>
+<ol><li><strong>输入成本（$S_{\text{in}} = 4,096$）：</strong><ul><li>$F_{\text{tok}} = 2(70.6 \times 10^9) + 2(80)(8192)(4096) = 141.2\text{ GFLOP} + 5.37\text{ GFLOP} = 146.6\text{ GFLOP/tok}$。</li><li>$T_{\text{prefill}} = \frac{1,979,000 \times 0.48}{146.6} = 6,480\text{ tokens/s}$。</li><li><strong>$\text{Cost}_{1\text{M, input}}$：</strong></li></ul></li></ol>
+<div class="math-block">$$\frac{10^6 \times \$3.50}{3600 \times 6,480 \times 0.65} = \mathbf{\$0.231\text{ per 1M input tokens}}$$</div>
+<ol><li><strong>输出成本（$B = 32$，$S = 4,096$）：</strong><ul><li>$B=32$ 时的 <em>KV Cache</em> 占用：$32 \times 0.671\text{ GB} = 21.47\text{ GB}$（总 <em>VRAM</em> 占用 = $70.6 + 21.5 + 3\text{ GB 开销} \approx 95\text{ GB} &lt; 141\text{ GB}$ —— 轻松装入单张 H200！）。</li><li>单步耗时：</li></ul></li></ol>
+<div class="math-block">$$t_{\text{step}} = \frac{70.6\text{ GB} + 21.47\text{ GB}}{4.8\text{ TB/s} \times 0.75} = \frac{92.07\text{ GB}}{3,600\text{ GB/s}} = 25.58\text{ ms} \quad (\text{每用户} \sim 39\text{ tok/s})$$</div>
+<ul><li>总 <em>decode</em> 吞吐量：$T_{\text{decode}} = \frac{32}{0.02558} = 1,251\text{ tokens/s}$。</li><li><strong>$\text{Cost}_{1\text{M, output}}$：</strong></li></ul>
+<div class="math-block">$$\frac{10^6 \times \$3.50}{3600 \times 1,251 \times 0.65} = \mathbf{\$1.196\text{ per 1M output tokens}}$$</div>
+<p>在这个具体的单节点计算中，<strong>1M 输出 <em>tokens</em> 的成本比 1M 输入 <em>tokens</em> 高出 $5.18\times$</strong>（\$1.196 vs. \$0.231）——几乎与商业 API 的定价比例完全一致！</p>
+<hr />
+<h2>2. 为何输出 <em>Tokens</em> 比输入 <em>Tokens</em> 贵 3x–10x</h2>
+<p>补全 <em>tokens</em> 上 3x–10x 的价格倍率并非随意的市场营销策略；它反映了三重叠加的硬件约束。用 PyTorch 的语言来说，处理一条 4,000 <em>token</em> 的输入 <em>prompt</em> 相当于一次并行的 <code>[4000, d_model] @ [d_model, d_ffn]</code> 矩阵乘法，而生成 1,000 个输出 <em>tokens</em> 则需要运行 1,000 次顺序的 <code>[B, d_model] @ [d_model, d_ffn]</code> 步骤——每一步都要从 <em>HBM</em> 重新读取整块数十 GB 的权重矩阵，同时在 <em>VRAM</em> 中长期钉住不断增长的 <em>KV Cache</em>：</p>
+<ol><li><strong>算力 vs. 显存带宽吞吐差距（4x–15x）：</strong> 在现代数据中心 GPU（H100/H200/B200）上，<em>FP8</em> 下的<strong>脊点</strong>（$\Phi_{\text{peak}} / \beta_{\text{HBM}}$）大约为 <strong>300–600 FLOPs/byte</strong>。<em>Prefill</em> 运行在脊点之上（跨数千个 <em>prompt tokens</em> 同时并行），在 70B 模型上可达 <strong>6,000+ tok/s</strong>。而 <em>Decode</em> 在实际交互式 <em>batch sizes</em>（$B = 16\text{–}64$，算术强度 $\approx 32\text{–}128$ FLOPs/byte）下运行在脊点远下方，仅产出 <strong>400–1,500 tok/s</strong>。由于成本与交付的 tokens/sec 成反比，<em>decode</em> 直接导致每 <em>token</em> 消耗 4x–15x 的 GPU 时间。</li><li><strong><em>KV Cache</em> 驻留与 <em>VRAM</em> 机会成本（“<em>VRAM</em> 租金”）：</strong> 一个输入 <em>token</em> 在 ~100–300 ms 内即可完成 <em>prefill</em>。相比之下，一条以 40 tok/s 速率生成 $N_{\text{out}} = 1,000$ 个 <em>tokens</em> 的输出序列会将自己的 <em>KV Cache</em> 页<strong>锁定在稀缺的 <em>HBM</em> 中整整 25 秒</strong>。因为总 <em>HBM</em> 容量限制了最大 <em>batch size</em> $B_{\max}$：</li></ol>
+<div class="math-block">$$\text{Cost}_{\text{residency}} \propto \text{GB}_{\text{KV}} \times \text{seconds}_{\text{occupied}}$$</div>
+<p>每一条长周期 <em>decode</em> 流都在挤占原本可以分摊那 $70\text{ GB}$ 权重读取开销的其他并发租户——降低了可达到的 $B$，从而推高了单位输出成本！</p>
+<ol><li><strong>尾部延迟与混布干扰惩罚：</strong> 在混布式 <em>serving engines</em> 中（未启用 <em>Prefill</em>/<em>Decode</em> 分离），较长的 <em>decode</em> <em>batch</em> 会挤压新入站 <em>prefill</em> 的余量空间，迫使系统要么忍受 <em>chunked-prefill</em> 停顿，要么为了守住 <em>P99 TTFT</em> 和 <em>ITL SLO</em> 而保留额外的闲置副本容量（$U_{\text{avg}} \downarrow$）。</li></ol>
+<hr />
+<h2>3. 成本 vs. <em>Batch Size</em> vs. 延迟曲线（<em>Pareto</em> 前沿）</h2>
+<p>观察输出成本公式可以揭示一个根本性的张力：</p>
+<div class="math-block">$$\text{Cost}_{1\text{M, output}}(B) \propto \frac{W_{\text{bytes}}}{B} + K_{\text{seq}}(S) \qquad \text{同时} \qquad \text{ITL}(B) = t_{\text{step}}(B) \propto W_{\text{bytes}} + B \cdot K_{\text{seq}}(S)$$</div>
+<ul><li><strong>低 <em>Batch</em>（$B = 1\text{–}4$）：</strong> 极低的 <em>ITL</em>（H200 上约 19–22 ms = 每用户 ~45–52 tok/s），但<strong><em>unit economics</em> 惨不忍睹</strong>（每 1M 输出 <em>tokens</em> 高达 \$7–\$25，因为仅 1–4 个用户承担了每步整整 70.6 GB 的权重读取）。</li><li><strong>甜蜜点交互式 <em>Batch</em>（$B = 16\text{–}64$）：</strong> 权重读取成本骤降 $16\times\text{–}64\times$，而 <em>KV</em> 读取开销（$B \cdot 0.67\text{ GB}$）仅使单步耗时增加约 20–40%。<em>ITL</em> 仅温和上升（从 20 ms 升至 ~26–35 ms，依然快于人类阅读速度！），而成本却暴跌 <strong>&gt;85%</strong>。</li><li><strong>高吞吐 <em>Batch</em>（$B = 128\text{–}256+$）：</strong> 此时权重读取已被充分摊销，<em>KV</em> 读取开始主导 <em>HBM</em> 流量（且注意力计算变得显著），将 <em>ITL</em> 推高至 <strong>60–150+ ms</strong>（每用户 &lt;15 tok/s），且除非上下文长度 $S$ 很短，否则极易触发 <em>KV OOM</em>。单位成本渐近趋平（边际收益递减）。</li></ul>
+<p>这形成了几类截然不同的 <strong><em>Pareto</em> 运行区间</strong>：</p>
+<ul><li><strong>交互式 / 语音智能体 <em>SLA</em>（$\text{ITL} \le 25\text{ ms}$）：</strong> 将 $B$ 限制在 $\le 24$，对应高端溢价定价。</li><li><strong>标准对话 / 编程助手（$\text{ITL} \le 45\text{ ms}$）：</strong> 通过 <em>continuous batching</em> 瞄准 $B \approx 32\text{–}64$。</li><li><strong>离线批处理 / 合成数据 API（$\text{ITL} \le 250\text{ ms}$）：</strong> 将 $B$ 推至 $256+$（通常提供 50% 的 API 批处理折扣）。</li></ul>
+<hr />
+<h2>4. 硬件 <em>SKU</em> 选型经济学（H100 vs. H200 vs. B200 vs. L40S）</h2>
+<p>选择按小时租金最低的 GPU（<code>$/hr</code>）几乎从未带来最低的<strong>每百万 <em>tokens</em> 成本（<code>$/1M</code>）</strong>。<em>SKU</em> 选型必须匹配模型体积（$W_{\text{bytes}}$）、所需的 <em>KV</em> 并发度（$B_{\max}$）以及阶段瓶颈（<em>FLOPs</em> vs. <em>HBM</em> 带宽）。</p>
+<table><thead><tr><th><em>GPU SKU</em></th><th><em>VRAM</em> 与显存类型</th><th>显存带宽（$\beta$）</th><th>峰值 <em>FP8</em> 稠密算力</th><th><em>NVLink</em> / 互联</th><th>典型云价格（$C_{\text{gpu}}$）</th><th>最优 LLM 推理生态位</th></tr></thead><tbody><tr><td><strong>NVIDIA L40S</strong></td><td>48 GB <em>GDDR6</em></td><td><strong>0.864 TB/s</strong></td><td>733 TFLOPS（带稀疏 <em>FP8</em>: 1,466）</td><td>仅 <em>PCIe Gen4</em>（<strong>无 <em>NVLink</em></strong>）</td><td><strong>~$1.00 – $1.80 / hr</strong></td><td>小模型（7B–14B <em>FP8</em>）、<em>LoRA</em> 多租户、<em>embeddings</em>、低并发 <em>prefill</em>/批处理。极不适合 70B 高 <em>batch decode</em>（需 4× 跨 <em>PCIe TP</em> 且带宽极低）。</td></tr><tr><td><strong>NVIDIA H100 SXM</strong></td><td>80 GB <em>HBM3</em></td><td><strong>3.35 TB/s</strong></td><td>1,979 TFLOPS</td><td><strong>900 GB/s <em>NVLink 4</em></strong></td><td><strong>~$2.50 – $3.80 / hr</strong></td><td><strong><em>Prefill</em> 主力</strong>与 8B–32B <em>serving</em>。在合理上下文/<em>batch</em> 下跑 70B <em>FP8</em> 需要 <strong>TP=2</strong>（单卡 80 GB 在 TP=1 下仅余约 9 GB <em>KV</em>）。</td></tr><tr><td><strong>NVIDIA H200 SXM</strong></td><td><strong>141 GB <em>HBM3e</em></strong></td><td><strong>4.80 TB/s</strong> (+43%)</td><td>1,979 TFLOPS</td><td><strong>900 GB/s <em>NVLink 4</em></strong></td><td><strong>~$3.20 – $4.50 / hr</strong></td><td><strong>70B–120B <em>Decode</em> 冠军。</strong> 为 70B <em>FP8</em> 省去 TP=2（单卡即留出 ~70 GB <em>KV</em>！），仅高出 ~20% 时薪却带来 +43% <em>decode</em> 速度 -&gt; 相比 H100 <strong>每百万输出 <em>tokens</em> 成本降低约 30–40%</strong>。</td></tr><tr><td><strong>NVIDIA B200 SXM</strong></td><td><strong>192 GB <em>HBM3e</em></strong></td><td><strong>8.00 TB/s</strong> (+139%)</td><td><strong>~4,500 TFLOPS <em>FP8</em></strong>（~9,000 TFLOPS <em>FP4</em>）</td><td><strong>1,800 GB/s <em>NVLink 5</em></strong></td><td><strong>~$5.50 – $8.50 / hr</strong></td><td><strong>前沿 <em>MoE</em>（400B–671B）与 <em>FP4 Decode</em>。</strong> 2.4× <em>HBM</em> 带宽 + 原生 <em>NVFP4</em> 将权重字节数（$W_{\text{bytes}}$）减半，提供比 H100 高约 2.5–4× 的 tokens/sec -&gt; 在高 <em>batch</em> 下每百万 <em>tokens</em> 成本击败 H100。</td></tr></tbody></table>
+<h3>4.1 为何 L40S 尽管时薪便宜却在 70B <em>Decode</em> 上惨败</h3>
+<p>假设有人试图通过跨 <strong>2× L40S</strong>（$2 \times \$1.40 = \$2.80/\text{hr}$，共 96 GB <em>VRAM</em>，聚合 1.73 TB/s <em>GDDR6</em>，无 <em>NVLink</em>）运行 70B <em>FP8</em> 来省钱，对比 <strong>1× H200</strong>（\$3.50/hr，141 GB <em>HBM3e</em>，4.8 TB/s）：</p>
+<ul><li><strong>2× L40S</strong> 的显存带宽比 H200 <strong>低 2.77×</strong>，仅剩下约 25 GB 总 <em>KV Cache</em>（H200 上为 70 GB），<em>而且</em>还要承受 <em>PCIe</em> <code>AllReduce</code> 同步惩罚（每层 ~15–25 µs × 160 次 <code>AllReduce</code> = 每个 <em>token</em> 凭空浪费 2.4–4.0 ms！）。</li><li>结果：1× H200 产出的输出 tokens/sec 是 2× L40S 的 <strong>~3×</strong>，而小时成本仅高出 25%——这意味着<strong>H200 的每百万 <em>tokens</em> 成本比 L40S 便宜 2 倍以上</strong>！</li></ul>
+<p>反过来，对于 <strong>Llama-3-8B <em>FP8</em></strong> 模型（8 GB 权重，极低的 <em>KV</em> 占用），1× L40S 以 \$1.40/hr 的价格即可提供 H100 约 45% 的算力（而价格仅为约 40%），并能容纳 40 GB 的 <em>KV Cache</em>/<em>LoRA adapters</em>——这使得 L40S 在小模型与 <em>embeddings</em> 场景极具竞争力。</p>
+<hr />
+<h2>5. <em>Unit Economics</em> 模型与 <em>Batch</em> 摊销图示</h2>
+<h3>5.1 <em>Unit Economics</em> 成本拆解模型</h3>
+<div class="mermaid">
+flowchart TD
+    GPU["GPU 小时成本 (C_gpu / 3600)"] --&gt; OCC["除以集群占用率 (U_avg: 0.40 - 0.75)"]
+    OCC --&gt; EFF["有效 $/GPU-sec"]
+
+    EFF --&gt; PRE["Prefill 成本路径 (算力受限)"]
+    EFF --&gt; DEC["Decode 成本路径 (HBM 带宽 + KV 驻留)"]
+
+    PRE --&gt; P_MATH["T_prefill = (Peak_FLOPS * MFU) / (2 * P_active + Attn_FLOPS)"]
+    P_MATH --&gt; IN_COST["$/1M 输入 Tokens (70B FP8 约 $0.15 - $0.30)"]
+
+    DEC --&gt; D_MATH["t_step = (Weight_Bytes + B * KV_seq) / (HBM_BW * MBU)"]
+    D_MATH --&gt; KV_CAP["VRAM 上限约束最大 Batch B_max"]
+    KV_CAP --&gt; D_TPUT["T_decode = B / t_step"]
+    D_TPUT --&gt; OUT_COST["$/1M 输出 Tokens (约 $0.80 - $2.50，为输入的 3x-10x)"]
+</div>
+<h3>5.2 每百万输出 <em>Tokens</em> 成本 vs. <em>Batch Size</em>（1× H200 上的 Llama-3.1-70B <em>FP8</em>，$S=4096$）</h3>
+<div class="mermaid">
+xychart-beta
+    title "输出成本 ($ / 1M Tokens) vs. 活跃 Batch Size (1x H200, S=4096, U_avg=0.65)"
+    x-axis "活跃 Batch Size (B)" [1, 4, 8, 16, 32, 64, 96]
+    y-axis "成本 ($ / 1M 输出 Tokens)" 0 --&gt; 32
+    bar [29.4, 7.6, 3.9, 2.1, 1.2, 0.75, 0.61]
+    line [29.4, 7.6, 3.9, 2.1, 1.2, 0.75, 0.61]
+</div>
+<p><em>（在这些 batch sizes 下对应的单用户 ITL 从 $B=1$ 时的 <strong>19.8 ms</strong> 增长至 $B=8$ 时的 <strong>21.1 ms</strong>、$B=32$ 时的 <strong>25.6 ms</strong>、$B=64$ 时的 <strong>31.5 ms</strong> 以及 $B=96$ 时的 <strong>37.5 ms</strong>，直观说明了为何 $B=32\text{–}64$ 能在保持流畅流式输出的同时捕获 95% 的成本降幅）。</em></p>
+<h3>5.3 跨并发租户的 <em>Continuous Batching</em> 摊销机制</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant T1 as "租户 1 流 (KV=0.67GB)"
+    participant T2 as "租户 2..31 流"
+    participant T32 as "租户 32 流 (KV=0.67GB)"
+    participant Sched as "Continuous Batch 调度器"
+    participant HBM as "GPU HBM3e (4.8 TB/s)"
+    participant TC as "Tensor Cores"
+
+    Note over T1,T32: "KV 池中有 32 个并发 Decode 请求处于活跃状态"
+    Sched-&gt;&gt;HBM: "单次 Decode 步: 仅加载一次 70.6 GB 权重 + 21.5 GB KV"
+    HBM--&gt;&gt;TC: "在 25.6 ms 内流式传输 92.1 GB (MBU=75%)"
+    TC--&gt;&gt;Sched: "同时产出 32 个输出 Tokens (1,251 tok/s)"
+
+    par 在同一步内向每个租户交付 1 个 Token
+        Sched--&gt;&gt;T1: "输出 token (ITL = 25.6ms, 权重成本由 32 方分摊)"
+        Sched--&gt;&gt;T2: "输出 tokens 2..31 (权重成本由 32 方分摊)"
+        Sched--&gt;&gt;T32: "输出 token (ITL = 25.6ms, 权重成本由 32 方分摊)"
+    end
+
+    Note over Sched: "若 1 个租户占用 64K 上下文 (10.7GB KV)，B_max 萎缩 -&gt; 其余租户单 token 成本上升"
+</div>
+<hr />
+<p><strong>导航：</strong> <a href="README.html">← 关卡 10 概览</a> | <a href="03-spot-orchestration-and-resilience.html">← 上一篇：<em>Spot</em> 编排与高可用韧性</a> | <strong>主题 04 / 05</strong> | <a href="05-multi-tenant-governance.html">下一篇：多租户治理 →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

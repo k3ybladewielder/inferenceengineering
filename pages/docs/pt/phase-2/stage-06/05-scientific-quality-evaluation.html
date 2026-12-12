@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — Avaliação Científica de Qualidade — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-2/stage-06/05-scientific-quality-evaluation.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-06/05-scientific-quality-evaluation.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-06/05-scientific-quality-evaluation.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-06/05-scientific-quality-evaluation.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05 — Avaliação Científica de Qualidade</h1>
+<p><a href="04-sparsity-and-pruning.html">← 04 — Esparsidade e <em>Pruning</em></a> · <a href="README.html">Índice do Estágio 6</a></p>
+<hr />
+<p>Um modelo de linguagem comprimido ainda pode escrever texto fluente em inglês enquanto falha silenciosamente em matemática, geração de código, <em>tool calling</em> ou recuperação em contexto longo. Avaliar a compressão cientificamente exige medir tanto deslocamentos sutis de probabilidade quanto a acurácia concreta em tarefas contra o <em>baseline</em> não comprimido.</p>
+<h2>Conceitos e Terminologia</h2>
+<p>Todos os termos técnicos, métricas de avaliação, suítes de <em>benchmark</em> e mecanismos de modelo usados neste documento são definidos abaixo em ordem de dependência:</p>
+<ol><li><strong>Formatos de Modelo, Arquitetura e Mecanismos de Inferência:</strong><ul><li><strong><code>FP16</code>, <code>BF16</code>, <code>FP32</code>, <code>FP8</code>, <code>FP4</code>, <code>INT4</code>, <code>W4A16</code>, <code>W8A8</code> e <code>2:4</code>:</strong> Formatos numéricos de precisão (16, 8, 4 e 32 bits), esquemas de largura em bits de peso/ativação (<code>W4A16</code>, <code>W8A8</code>) e esparsidade estruturada <code>2:4</code> (50% de zeros com padrão de hardware).</li><li><strong><em>KV Cache</em>, Projeções <code>Q</code>/<code>K</code>/<code>V</code>, <code>RoPE</code> e <em>Attention Sink</em>:</strong> O <em>KV Cache</em> armazena vetores passados de <em>Key</em> e <em>Value</em>; <code>Q</code>/<code>K</code>/<code>V</code> são projeções lineares de <em>Query</em>, <em>Key</em> e <em>Value</em>; <code>RoPE</code> (<em>Rotary Position Embeddings</em>) codifica posições de <em>tokens</em> via rotações vetoriais; <em>attention sinks</em> são <em>tokens</em> iniciais/âncora que atraem grande massa de atenção.</li><li><strong><code>GPTQ</code>, <code>AWQ</code>, <code>SmoothQuant</code>, <em>Group Size</em>, $\alpha$ e Hessiana ($H$):</strong> Algoritmos de calibração pós-treinamento, seus hiperparâmetros (<em>group size</em>, $\alpha$ de suavização) e estatísticas de calibração ($s_X, H$).</li><li><strong><code>SFT</code>, <code>RLHF</code>, <code>DPO</code> e <em>Tokens</em> de <em>Chat Template</em> (<code>&lt;|start_header_id|&gt;</code>, <code>&lt;|eot_id|&gt;</code>):</strong> Métodos de alinhamento pós-treinamento — <em>Supervised Fine-Tuning</em> (<code>SFT</code>), <em>Reinforcement Learning from Human Feedback</em> (<code>RLHF</code>) e <em>Direct Preference Optimization</em> (<code>DPO</code>) — que dependem de <em>tokens</em> especiais delimitadores de chat.</li><li><strong><em>Grammar-Constrained Decoding</em> (<code>FSM</code> / <code>XGrammar</code>):</strong> <em>Engines</em> de decodificação baseados em máquina de estados finitos (<code>FSM</code>) (como <code>XGrammar</code>) que mascaram <em>tokens</em> inválidos a cada passo para que as saídas correspondam estritamente a um esquema JSON ou de API.</li><li><strong><em>Speculative Decoding</em>:</strong> Uma técnica de aceleração em que um modelo <em>draft</em> pequeno propõe múltiplos <em>tokens</em> que um modelo <em>target</em> maior verifica em paralelo.</li><li><strong><em>Pareto Benchmarking</em> (<code>TTFT</code>, <code>ITL</code>):</strong> Mapear a fronteira de <em>trade-off</em> entre qualidade do modelo e velocidade de <em>serving</em> — especificamente <em>Time to First Token</em> (<code>TTFT</code>) e <em>Inter-Token Latency</em> (<code>ITL</code>).</li></ul></li><li><strong>Probabilidade, Perda e Métricas Distribucionais:</strong><ul><li><strong><em>Logits</em>, <code>softmax</code>, <code>argmax</code>, <code>temperature</code>, <code>top_p</code> e <em>Beam Search</em>:</strong> <em>Logits</em> são pontuações brutas não normalizadas sobre o vocabulário $V$; <code>softmax</code> transforma <em>logits</em> em probabilidades. <code>argmax</code> guloso (<em>greedy</em>) escolhe o <em>token</em> de topo, ao passo que amostragem com <code>temperature &gt; 0</code> / <code>top_p</code> (<em>nucleus</em>) e <em>beam search</em> dependem da distribuição completa de probabilidades.</li><li><strong><em>Negative Log-Likelihood</em> (<code>NLL</code>), <code>CrossEntropyLoss</code> (máscara <code>-100</code>) e <em>Perplexity</em> (<code>PPL</code>):</strong> <em>NLL</em> é $-\log P(x_t \mid x_{&lt;t})$; o <code>CrossEntropyLoss</code> do PyTorch faz a média da <em>NLL</em> ignorando rótulos mascarados definidos como <code>-100</code>. <em>Perplexity</em> (<code>PPL</code>) é $\exp(\text{média NLL})$ (menor é melhor).</li><li><strong>Protocolo de Janela Deslizante (<code>max_length</code> $L$, <code>stride</code> $S$, <em>Teacher Forcing</em>):</strong> Avaliar texto longo em janelas sobrepostas de comprimento $L$ avançando por $S$, mascarando o contexto de prefixo para que cada <em>token</em> seja pontuado uma única vez. <em>Teacher forcing</em> alimenta prefixos reais (<em>ground-truth</em>) $x_{&lt;t}$ em vez de <em>tokens</em> gerados.</li><li><strong><code>WikiText-2</code>, <code>C4</code>, <code>PG-19</code> e <code>The Stack</code>:</strong> <em>Corpora</em> padrão de avaliação — prosa da Wikipédia (<code>WikiText-2</code>), texto da web (<code>C4</code>), livros longos (<code>PG-19</code>) e código-fonte (<code>The Stack</code>).</li><li><strong>Divergência <em>KL</em> ($D_{\text{KL}}$), <code>nats</code>, <em>P99</em> $D_{\text{KL}}$ e <em>Top-1 Flip Rate</em>:</strong> A divergência de Kullback–Leibler ($D_{\text{KL}}$) mede o quanto uma distribuição de probabilidade quantizada $Q$ diverge do <em>baseline</em> <code>FP16</code> $P$ (em <code>nats</code> para logaritmos naturais). <code>P99</code> é o pico no 99º percentil ao longo dos <em>tokens</em>; <em>Top-1 Flip Rate</em> é com que frequência $\arg\max P \neq \arg\max Q$.</li><li><strong><em>Total Variation Distance</em> (<code>TVD</code>) e Desigualdade de Pinsker:</strong> $\text{TVD}(P, Q) = \frac{1}{2}\sum_v |P(v)-Q(v)|$ governa a aceitação no <em>speculative decoding</em> e é limitada por $\sqrt{\frac{1}{2} D_{\text{KL}}(P \| Q)}$ via desigualdade de Pinsker.</li></ul></li><li><strong><em>Benchmarks</em> <em>Downstream</em> e de Contexto Longo:</strong><ul><li><strong><code>lm-evaluation-harness</code> e <code>evalplus</code>:</strong> Suítes padrão de código aberto para avaliação de LLMs.</li><li><strong><code>MMLU</code> (<em>5-shot</em>):</strong> <em>Massive Multitask Language Understanding</em> — questões de múltipla escolha em 57 disciplinas pontuadas por <em>log-likelihood</em> sobre <code>{A, B, C, D}</code> dados 5 exemplos ("<em>5-shot</em>").</li><li><strong><code>GSM8K</code> (<em>CoT</em>):</strong> <em>Grade School Math 8K</em> — problemas matemáticos multi-etapas pontuados via raciocínio generativo <em>Chain-of-Thought</em> (<code>CoT</code>) e correspondência numérica exata.</li><li><strong><code>HumanEval</code> / <code>MBPP</code> (<code>pass@1</code>):</strong> <em>Benchmarks</em> de programação em Python pontuados executando funções geradas contra testes unitários (<code>pass@1</code> = resolvido na primeira tentativa).</li><li><strong><code>IFEval</code>:</strong> <em>Instruction-Following Evaluation</em> — verifica regras de formatação verificáveis (limites de palavras, JSON válido, caracteres proibidos).</li><li><strong><em>Needle-in-a-Haystack</em> (<code>NIAH</code>) e <code>RULER</code>:</strong> Testes de recuperação em contexto longo que escondem fatos-alvo ("agulhas") dentro de 32K–128K <em>tokens</em> de texto distrator ("palheiro").</li></ul></li></ol>
+<hr />
+<h2>1. Por que a Avaliação da Compressão Precisa Ser Científica, Não Anedótica</h2>
+<p>Conversar com um modelo quantizado por três <em>prompts</em> ("Escreva um haicai sobre GPUs") <strong>não</strong> é validação de qualidade. Artefatos de compressão são insidiosos: um <em>checkpoint</em> <code>INT4</code> ou <code>FP8</code> quebrado pode escrever prosa fluente em inglês enquanto falha silenciosamente em matemática multi-etapas, emite argumentos malformados de <em>tool-call</em>, ignora restrições negativas ou perde a recuperação de agulha além de 16K <em>tokens</em>.</p>
+<p>A engenharia de inferência rigorosa trata a quantização como um experimento científico controlado comparando um <strong>Tratamento Quantizado ($Q$)</strong> contra a <strong>Referência Não Quantizada ($P_{\text{fp16/bf16}}$)</strong> em quatro camadas ortogonais de sinal:</p>
+<ol><li><strong>Densidade intrínseca de modelagem de linguagem:</strong> <strong><em>Perplexity</em> (<em>PPL</em>)</strong> em janela deslizante no <em>WikiText-2</em> / <em>C4</em>.</li><li><strong>Fidelidade distribucional:</strong> <strong>Divergência <em>KL</em></strong> ($D_{\text{KL}}$) sobre todo o vocabulário nas distribuições de <em>logits</em> de saída.</li><li><strong>Suítes de capacidade <em>downstream</em> (<code>lm-evaluation-harness</code>):</strong> Conhecimento (<code>MMLU</code>), raciocínio aritmético (<code>GSM8K</code>), programação com sintaxe estrita (<code>HumanEval</code>) e aderência a restrições (<code>IFEval</code>).</li><li><strong>Testes de estresse de contexto longo e agênticos:</strong> <em>Needle-in-a-Haystack</em> (<code>NIAH</code>), <code>RULER</code> e acurácia de <em>tool-calling</em> estruturado.</li></ol>
+<hr />
+<h2>2. <em>Perplexity</em> (<em>PPL</em>): Matemática Exata e Protocolo de Janela Deslizante</h2>
+<h3>2.1 Definição</h3>
+<p>Dada uma sequência tokenizada $X = (x_1, x_2, \dots, x_N)$ de comprimento $N$, um modelo de linguagem autorregressivo fatora a probabilidade da sequência como $\prod_{t=1}^N P_\theta(x_t \mid x_{&lt;t})$. <em><strong>Perplexity</strong></em> é a exponenciação da <em>negative log-likelihood</em> média (<em>cross-entropy</em>) por <em>token</em>:</p>
+<div class="math-block">$$\text{PPL}(X) = \exp\!\left( -\frac{1}{N} \sum_{t=1}^{N} \log P_\theta(x_t \mid x_{&lt;t}) \right)$$</div>
+<p>Intuitivamente, $\text{PPL} = 5.60$ significa que o modelo está, em média, tão incerto quanto se estivesse escolhendo uniformemente entre $5.60$ próximos <em>tokens</em> igualmente prováveis. Menor é melhor.</p>
+<h3>2.2 Por que <em>Chunks</em> Sem Sobreposição Corrompem a <em>Perplexity</em> (E Como Janelas Deslizantes Corrigem Isso)</h3>
+<p><em>Corpora</em> padrão como o <strong><em>split</em> de teste do <em>WikiText-2</em></strong> (~280K–340K <em>tokens</em> concatenados) ou <strong>fatias de validação do <em>C4</em></strong> são muito mais longos que a janela de avaliação $L$ de um modelo (ex.: $L = 2048$ ou $4096$). Dois <em>bugs</em> de avaliação invalidam comparações:</p>
+<ul><li><strong><em>Bug</em> 1 — <em>Chunks</em> sem sobreposição (<code>stride = L</code>):</strong> Cortar o texto em blocos disjuntos $[0, L), [L, 2L), \dots$ força os primeiros <em>tokens</em> de cada <em>chunk</em> (<code>t = 0, 1, 2, ...</code> dentro do <em>chunk</em>) a serem previstos com quase zero contexto precedente! Isso infla artificialmente a <em>perplexity</em> e introduz ruído arbitrário de fronteira.</li><li><strong><em>Bug</em> 2 — Janelas deslizantes sobrepostas não mascaradas:</strong> Se você avançar uma janela de comprimento $L$ por <code>stride</code> $S &lt; L$ (ex.: $L = 2048, S = 512$) e fizer a média da perda sobre <em>todos</em> os $L$ <em>tokens</em> em cada janela, <em>tokens</em> interiores são pontuados até $L/S = 4\times$ enquanto <em>tokens</em> de borda são pontuados uma vez — violando a definição matemática de $\frac{1}{N}\sum_{t=1}^N$.</li></ul>
+<h4>O Protocolo Exato de Janela Deslizante (<code>stride = S</code>, Mascaramento de Rótulos)</h4>
+<p>Para cada janela começando em <code>begin_loc</code>, alimente <code>input_ids[:, begin_loc : end_loc]</code> (até o comprimento $L$) em um único <em>forward pass</em> com <em>teacher forcing</em>, <strong>mascare os <em>tokens</em> de contexto do prefixo (<code>target_ids[:, :-trg_len] = -100</code>)</strong> para que <code>nn.CrossEntropyLoss(ignore_index=-100)</code> do PyTorch os exclua tanto do numerador quanto do denominador, e acumule a <em>negative log-likelihood</em> exata <strong>apenas sobre os <code>trg_len</code> <em>tokens</em> finais recém-revelados</strong> (garantindo que todo <em>token</em> no <em>corpus</em> seja pontuado uma única vez com pelo menos $L - S$ <em>tokens</em> de contexto precedente):</p>
+<pre><code class="language-python">import math, torch
+
+def compute_sliding_window_ppl(model, encodings, max_length=2048, stride=512):
+    input_ids = encodings.input_ids  # formato: [1, seq_len]
+    seq_len = input_ids.size(1)
+    nlls = []
+    total_eval_tokens = 0
+    prev_end_loc = 0
+
+    for begin_loc in range(0, seq_len, stride):
+        end_loc = min(begin_loc + max_length, seq_len)
+        trg_len = end_loc - prev_end_loc  # número exato de tokens não vistos a pontuar
+        window_ids = input_ids[:, begin_loc:end_loc].to(model.device)
+        target_ids = window_ids.clone()
+        target_ids[:, :-trg_len] = -100  # mascara prefixo de contexto da perda NLL
+
+        with torch.no_grad():
+            outputs = model(window_ids, labels=target_ids)
+            # outputs.loss é a NLL média sobre tokens != -100; note que HF desloca logits em 1 internamente
+            num_valid = (target_ids[:, 1:] != -100).sum().item()
+            nlls.append(outputs.loss.float() * num_valid)
+            total_eval_tokens += num_valid
+
+        prev_end_loc = end_loc
+        if end_loc == seq_len:
+            break
+
+    return math.exp(torch.stack(nlls).sum().item() / total_eval_tokens)</code></pre>
+<p><strong>Higiene Experimental Crítica:</strong></p>
+<ul><li>Relate sempre <code>(dataset, split, max_length, stride, tokenizer)</code> juntos — comparar <code>WikiText-2 (L=2048, S=512)</code> contra <code>L=4096, S=4096</code> é comparar maçãs com laranjas!</li><li><strong>Cuidado com vazamento de calibração (<em>calibration leakage</em>):</strong> Se você calibrou <em>GPTQ</em>/<em>AWQ</em> em <code>WikiText-2 train</code> ou <code>C4</code>, avalie a <em>PPL</em> em <em>ambos</em> <code>WikiText-2 test</code> E um domínio retido não calibrado (ex.: <code>PG-19</code> ou código de <code>The Stack</code>) para detectar <em>overfitting</em> de calibração!</li></ul>
+<hr />
+<h2>3. Divergência <em>KL</em> em Distribuições de <em>Logits</em> de Saída</h2>
+<p>Mesmo quando a <em>PPL</em> do <em>WikiText-2</em> desloca apenas <code>+0.04</code> (ex.: <code>5.62</code> $\to$ <code>5.66</code>) e o <code>argmax</code> <em>greedy</em> concorda em 97% dos <em>tokens</em>, a quantização ainda pode distorcer severamente a <strong>distribuição de massa de probabilidade</strong> sobre o vocabulário $V$ (ex.: $|V| = 128{,}256$ no Llama-3).</p>
+<h3>3.1 Formulação Exata</h3>
+<p>Em cada posição de <em>token</em> $t$, capture os <em>logits</em> completos pré-<em>softmax</em> $z^{(P)}_t, z^{(Q)}_t \in \mathbb{R}^{|V|}$ do <em>baseline</em> <code>FP16</code> e do modelo quantizado (usando prefixos de entrada idênticos $x_{&lt;t}$ com <em>teacher forcing</em> em <code>FP16</code> para que erros não se acumulem entre passos durante a comparação distribucional):</p>
+<div class="math-block">$$P(v \mid x_{&lt;t}) = \text{softmax}(z^{(P)}_t)_v, \qquad Q(v \mid x_{&lt;t}) = \text{softmax}(z^{(Q)}_t)_v$$</div>
+<p>A <strong>Divergência de Kullback–Leibler (<em>KL</em>) direta</strong> do <em>baseline</em> $P$ para o quantizado $Q$ mede a informação extra esperada (em <code>nats</code>) perdida ao aproximar $P$ com $Q$:</p>
+<div class="math-block">$$D_{\text{KL}}\!\left(P_{\text{fp16}} \,\|\, Q_{\text{quant}}\right) = \sum_{v \in V} P_{\text{fp16}}(v \mid x_{&lt;t}) \log \frac{P_{\text{fp16}}(v \mid x_{&lt;t})}{Q_{\text{quant}}(v \mid x_{&lt;t})}$$</div>
+<p>No PyTorch, isso é computado de forma numericamente estável em <code>FP32</code> via <code>F.kl_div(log_probs_Q, log_probs_P, log_target=True, reduction=&quot;batchmean&quot;)</code>, onde ambos os tensores são <code>F.log_softmax(logits.float(), dim=-1)</code> para que probabilidades minúsculas de cauda nunca sofram <em>underflow</em> para <code>0.0</code> antes de tomar logaritmos.</p>
+<h3>3.2 O que a Divergência <em>KL</em> Captura que <code>argmax</code> e <em>PPL</em> Agregada Deixam Passar</h3>
+<ol><li><strong>Inversão de Segundo Colocado e Colapso de Amostragem:</strong> Suponha que <code>FP16</code> atribua <code>[0.51, 0.45, 0.04]</code> aos <em>tokens</em> <code>(A, B, C)</code>, e a quantização desloque isso para <code>[0.52, 0.10, 0.38]</code>. O <code>argmax</code> <em>greedy</em> ainda escolhe <code>A</code> (<code>0%</code> de <em>Top-1 flip</em>!), e a probabilidade do <em>token</em> verdadeiro <code>A</code> quase não se moveu (a <code>PPL</code> parece idêntica!). Contudo, <code>D_KL</code> dispara imediatamente porque a massa deslocou-se catastroficamente de <code>B</code> para <code>C</code>, arruinando amostragem com <code>temperature &gt; 0</code> / <code>top_p</code>, <em>beam search</em> e calibração baseada em <em>logprob</em>.</li><li><strong>Degradação da Aceitação no <em>Speculative Decoding</em>:</strong> No Estágio 7 (<em>Speculative Decoding</em>), a probabilidade de aceitação do <em>token</em> <em>draft</em> $x$ é governada pela <em>Total Variation Distance</em> $\text{TVD}(P, Q) = \frac{1}{2}\sum_v |P(v) - Q(v)|$ (limitada via desigualdade de Pinsker: $\text{TVD}(P, Q) \le \sqrt{\frac{1}{2} D_{\text{KL}}(P \| Q)}$). Se um <em>draft</em> ou <em>target</em> quantizado desloca distribuições ainda que ligeiramente, <code>D_KL</code> prevê a queda na taxa de aceitação de <em>tokens</em> $\alpha$ antes de rodar <em>benchmarks</em> completos de <em>serving</em>.</li><li><strong><em>Top-1 Flip Rate</em> e Sensibilidade à Temperatura do <em>Softmax</em>:</strong> Combine <code>mean D_KL</code> com <em><strong>Top-1 Flip Rate</strong></em> ($\mathbb{P}[\arg\max P \neq \arg\max Q]$) e <strong><em>P99</em> $D_{\text{KL}}$</strong> ao longo dos <em>tokens</em>. Frequentemente a média de $D_{\text{KL}}$ é pequena (<code>0.015 nats</code>), enquanto o <em>P99</em> $D_{\text{KL}}$ dispara para <code>1.8 nats</code> especificamente em dígitos numéricos, <em>tokens</em> de sintaxe JSON ou posições de <em>attention sink</em>!</li></ol>
+<hr />
+<h2>4. Suítes <em>Downstream</em> de Raciocínio, Código e Instruções (<code>lm-evaluation-harness</code>)</h2>
+<p>Padrões de avaliação de código aberto (principalmente <code>lm-evaluation-harness</code> da EleutherAI e <code>evalplus</code>) medem a acurácia concreta em tarefas através de distintos modos cognitivos do <em>Transformer</em>:</p>
+<table><thead><tr><th><em>Benchmark</em></th><th>Categoria da Tarefa</th><th>Mecanismo de Pontuação</th><th>Por que a Quantização o Quebra</th></tr></thead><tbody><tr><td><strong><code>MMLU</code></strong> (<em>5-shot</em>)</td><td>Conhecimento factual amplo e <em>STEM</em> (57 disciplinas)</td><td><em><strong>Log-likelihood</strong></em> sobre opções <code>{A, B, C, D}</code> (ou <em>CoT</em> generativo)</td><td>Sensível ao estreitamento da margem de probabilidade entre as 2 principais letras de múltipla escolha (<code>log P(A) - log P(B)</code>).</td></tr><tr><td><strong><code>GSM8K</code></strong> (<em>5-shot</em> / <em>8-shot</em> <em>CoT</em>)</td><td>Raciocínio matemático multi-etapas escolar</td><td><strong><em>Decode</em> generativo</strong> <em>greedy</em> + correspondência numérica exata por <em>regex</em></td><td><strong>Acúmulo de erro autorregressivo:</strong> uma única troca de dígito quantizado no Passo 2 do <em>Chain-of-Thought</em> invalida a resposta final mesmo se a <em>PPL</em> estiver estável!</td></tr><tr><td><strong><code>HumanEval</code> / <code>MBPP</code></strong></td><td>Síntese de funções Python</td><td><strong>Generativo</strong> + execução de testes unitários em <em>sandbox</em> (<code>pass@1</code>)</td><td><strong>Zero tolerância sintática:</strong> 1 espaço de indentação errado, dois-pontos ausentes ou nome de variável trocado causa <code>0%</code> de aprovação naquele problema.</td></tr><tr><td><strong><code>IFEval</code></strong></td><td>Seguimento Verificável de Instruções</td><td><strong>Generativo</strong> + verificadores programáticos determinísticos de restrições</td><td>Testa restrições estruturais rígidas ("responda em JSON válido", "use &lt;= 300 palavras", "sem a letra 'e'") — fortemente degradado por <code>&lt;4-bit</code> agressivo ou <code>W8A8</code> mal calibrado.</td></tr></tbody></table>
+<h3>Armadilha Crítica de Avaliação: <em>Log-Likelihood</em> vs. Pontuação Generativa</h3>
+<p>No <code>lm-evaluation-harness</code>, o <code>MMLU</code> padrão avalia apenas <strong>1 <em>forward pass</em></strong> para comparar as <em>log-probabilities</em> dos <em>tokens</em> <code>A, B, C, D</code> — ele nunca gera cadeias multi-<em>token</em>! Consequentemente, um modelo quantizado com quantização de <em>KV Cache</em> quebrada ou desvio em camadas finais ainda pode pontuar dentro de <code>0.5%</code> do <code>FP16</code> no <code>MMLU</code> por <em>log-likelihood</em> enquanto desaba <strong><code>-8%</code> a <code>-20%</code> nos generativos <code>GSM8K</code>, <code>HumanEval</code> e <code>IFEval</code></strong>! Inclua sempre <em>benchmarks</em> <strong>generativos</strong> no seu critério de aprovação.</p>
+<hr />
+<h2>5. Por que a <em>Perplexity</em> Sozinha Mascara Falhas Catastróficas</h2>
+<p>Considere uma realidade da indústria observada repetidamente ao implantar modelos <code>W4A16</code>, <code>FP8</code> ou <code>2:4</code>: <strong>A <em>PPL</em> no <em>WikiText-2</em> sobe menos de 1% (ex.: <code>5.12 -&gt; 5.17</code>), mas as taxas de erro em produção disparam.</strong> Quatro mecanismos específicos explicam por que a <em>PPL</em> é cega a falhas catastróficas:</p>
+<h3>5.1 Colapso de Seguimento de Instruções e Formatação</h3>
+<p>O <em>WikiText-2</em> consiste em prosa da Wikipédia, onde a sintaxe de continuação natural é tolerante e redundante. O ajuste de instruções (<code>SFT</code> / <code>RLHF</code> / <code>DPO</code>) concentra o comportamento de alinhamento em fronteiras de decisão delicadas e de alta precisão através de <em>tokens</em> especiais de <em>chat template</em> (<code>&lt;|start_header_id|&gt;</code>, <code>&lt;|eot_id|&gt;</code>) e cabeças de atenção rastreadoras de restrições. A quantização agressiva (especialmente <code>2:4 + INT4</code> ou <code>FP4</code> não calibrado) borra essas margens estreitas, fazendo os modelos ignorarem <em>system prompts</em>, vazarem texto padrão de recusa ou violarem delimitadores JSON/Markdown (<code>IFEval</code> cai enquanto a <em>PPL</em> da Wikipédia permanece plana).</p>
+<h3>5.2 Desvio Semântico em <em>Tool Calling</em> e Saídas Estruturadas</h3>
+<p>Mesmo quando pareado com <strong><em>Grammar-Constrained Decoding</em> do Estágio 4 (<em>FSM</em>/<em>XGrammar</em>)</strong> — que garante JSON sintaticamente válido — a quantização degrada a <strong>seleção semântica de argumentos</strong> dentro de esquemas de ferramentas (escolha errada de <em>enum</em>, IDs de parâmetros alucinados, precisão numérica truncada em cargas úteis <em>SQL</em>/API). Um único <em>token</em> errado dentro de uma carga JSON de <code>tool_call</code> dispara uma chamada de API com falha em produção, ao passo que em uma média de <em>PPL</em> de 100K <em>tokens</em>, 1 <em>token</em> errado em 100.000 desloca a <em>NLL</em> em $0.00001$ — completamente invisível!</p>
+<h3>5.3 Falha de Recuperação em Contexto Longo (<em>Needle-in-a-Haystack</em> e <em>RULER</em>)</h3>
+<p>A <em>PPL</em> padrão avaliada em <code>L = 2048</code> ou <code>4096</code> testa apenas fluência <strong>local</strong> de curto alcance. Ao servir contextos de 32K–128K:</p>
+<ul><li>Quantizar projeções <code>Q</code>/<code>K</code>/<code>V</code> (e/ou <em>KV Cache</em>) introduz pequenas perturbações angulares em <strong><em>Rotary Position Embeddings</em> (<em>RoPE</em>)</strong> e magnitudes de <em><strong>attention sink</strong></em>.</li><li>Ao longo de 64K <em>tokens</em>, as pontuações <em>softmax</em> entre 64.000 chaves tornam-se extraordinariamente nítidas/competitivas: um erro de <em>logit</em> de <code>0.05</code> em uma chave distratora pode fazer com que os pesos de atenção percam exatamente o <em>chunk</em> da agulha!</li><li>Resultado: <code>WikiText-2 PPL</code> muda em <code>+0.03</code>, enquanto a acurácia de recuperação <code>NIAH</code> / <code>RULER</code> em contexto de 64K–128K desaba de <code>98%</code> para <code>&lt;60%</code>.</li></ul>
+<h3>5.4 Descasamento do Conjunto de Calibração (Cegueira de Domínio)</h3>
+<p>Se o <em>GPTQ</em> ou o <em>SmoothQuant</em> forem calibrados exclusivamente em <strong>Wikipédia/<em>C4</em> em inglês</strong>, as estatísticas de <em>activation outliers</em> ($s_X, H$) refletem sintaxe de prosa em inglês. Quando esse <em>checkpoint</em> quantizado encontra subsequentemente <strong>código Python/Rust</strong>, <strong>texto CJK/Português</strong> ou <strong>matemática LaTeX</strong>, canais de <em>features</em> não vistos ativam fortemente sem proteção calibrada — causando picos severos localizados de <em>perplexity</em> em <em>tokens</em> de código/não ingleses que nunca aparecem em um teste <em>WikiText-2</em> em inglês!</p>
+<hr />
+<h2>6. <em>Pipeline</em> de Avaliação de Quantização Multi-Camada e Fluxo de Execução</h2>
+<h3>6.1 <em>Pipeline</em> de Portão de Aceitação em Produção</h3>
+<div class="mermaid">
+flowchart TD
+    CKPT["Candidato de Modelo Quantizado (ex.: AWQ INT4 / FP8 / 2:4)"] --&gt; T1["Camada 1 Portões de Sanidade: Check NaN/Inf, Tokens Chat Template, Faixa de Logits"]
+    T1 --&gt; T2["Camada 2 Sinais Intrínsecos: PPL Janela Deslizante (WikiText-2 + Código) &amp; D_KL de Logits"]
+    T2 --&gt; GATE1{"Delta PPL &lt;= 1.5% e Média D_KL &lt;= 0.03 nats?"}
+    GATE1 -- Não --&gt; REJECT["Rejeita Config: Ajustar Group Size, Alpha, ou Manter Camadas Sensíveis em FP16"]
+    GATE1 -- Sim --&gt; T3["Camada 3 Benchmarks Harness: MMLU, GSM8K, HumanEval, IFEval"]
+    T3 --&gt; T4["Camada 4 Estresse em Produção: Acurácia Tool-Calling + Recuperação NIAH 64K/128K"]
+    T4 --&gt; GATE2{"Todas Quedas em Tarefas &lt;= 1-2% e NIAH &gt;= 95%?"}
+    GATE2 -- Não --&gt; REJECT
+    GATE2 -- Sim --&gt; DEPLOY["Aprovar para Pareto Benchmarking (TTFT, ITL, Custo/1M Tokens)"]
+</div>
+<h3>6.2 Sequência de Avaliação <em>Baseline</em> vs. Quantizado</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Runner as "Orquestrador de Eval"
+    participant FP16 as "Modelo Baseline (FP16/BF16)"
+    participant Quant as "Modelo Quantizado (W4A16 / FP8)"
+    participant Judge as "Agregador de Métricas &amp; Harness"
+
+    Note over Runner,Judge: Fase 1 - Perplexity em Janela Deslizante &amp; Divergência KL de Logits
+    Runner-&gt;&gt;FP16: Janelas deslizantes teacher-forced (L=2048, S=512, mask prefix=-100)
+    FP16--&gt;&gt;Judge: Retorna NLL baseline + log_probs_P completo do vocabulário
+    Runner-&gt;&gt;Quant: Janelas deslizantes idênticas (L=2048, S=512, mask prefix=-100)
+    Quant--&gt;&gt;Judge: Retorna NLL quantizada + log_probs_Q completo do vocabulário
+    Judge-&gt;&gt;Judge: Computa Delta PPL, Divergência KL Média/P99 e Top-1 Flip Rate
+
+    Note over Runner,Judge: Fase 2 - Harness Generativo &amp; de Raciocínio (lm-evaluation-harness)
+    Runner-&gt;&gt;FP16: Executa MMLU (5-shot), GSM8K (CoT), HumanEval (pass@1), IFEval
+    FP16--&gt;&gt;Judge: Registra pontuações baseline das tarefas
+    Runner-&gt;&gt;Quant: Executa prompts &amp; seeds idênticos pelo kernel do serving engine
+    Quant--&gt;&gt;Judge: Registra pontuações quantizadas + taxas de aprovação Tool-Call &amp; NIAH
+    Judge--&gt;&gt;Runner: Emite Relatório Pass/Fail &amp; Ponto de Pareto Qualidade-vs-Throughput
+</div>
+<hr />
+<p><a href="04-sparsity-and-pruning.html">← 04 — Esparsidade e <em>Pruning</em></a> · <a href="README.html">Índice do Estágio 6</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04. Arquiteturas Mixture-of-Experts (MoE) — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-1/stage-03/04-mixture-of-experts-architectures.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-03/04-mixture-of-experts-architectures.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-03/04-mixture-of-experts-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-03/04-mixture-of-experts-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04. Arquiteturas <em>Mixture-of-Experts</em> (<em>MoE</em>)</h1>
+<p><a href="03-attention-memory-and-long-contexts.html">← 03. Memória de Atenção e Contextos Longos</a> | <a href="README.html">Visão Geral do Estágio 3</a> | <a href="05-efficiency-metrics-mfu-and-mbu.html">Próximo: 05. Métricas de Eficiência: MFU e MBU →</a></p>
+<p>Modelos <em>Mixture-of-Experts</em> empacotam centenas de bilhões de parâmetros na memória enquanto executam apenas uma pequena fração deles em cada palavra. Este documento explica como o roteamento esparso funciona, por que ele corta drasticamente a computação durante o processamento do <em>prompt</em> e por que ele bate inesperadamente em uma parede de largura de banda de memória durante a geração <em>token</em> a <em>token</em>.</p>
+<hr />
+<h2>Conceitos e Terminologia Central</h2>
+<p>Cada conceito abaixo é ordenado de modo que definições posteriores dependam apenas das anteriores:</p>
+<ul><li><strong><em>Token</em>, Estado Oculto ($x_t$) e Bloco Transformer:</strong> Um <em>token</em> é a unidade básica de texto, representado dentro de uma camada por um vetor $x_t$ de comprimento $d_{\text{model}}$. Cada bloco Transformer aplica <strong>Atenção</strong>, <strong>RMSNorm</strong> (<em>Root Mean Square Normalization</em>), uma <strong>conexão residual</strong> (<em>residual connection</em>, somando a entrada $x_t$ de volta à saída da subcamada) e uma <strong><em>Feed-Forward Network</em> (FFN)</strong>.</li><li><strong>Transformer Denso vs. <em>Mixture-of-Experts</em> (<em>MoE</em>):</strong> Em um Transformer <strong>denso</strong>, todo <em>token</em> passa por 100% dos pesos de cada camada. O <em><strong>MoE</strong></em> substitui a única grande FFN em cada bloco por $E$ sub-redes FFN menores paralelas chamadas <strong>especialistas (<em>experts</em>)</strong>, ativando apenas $K \ll E$ especialistas por <em>token</em>.</li><li><strong>Parâmetros Totais ($P_{\text{total}}$) vs. Parâmetros Ativos ($P_{\text{active}}$):</strong> $P_{\text{total}}$ é cada peso armazenado na memória da GPU (<em>embeddings</em>, a projeção final de vocabulário <em><strong>LM head</strong></em>, camadas de atenção, normas, roteadores e todos os $E$ especialistas). $P_{\text{active}}$ é o subconjunto de pesos efetivamente executado para processar um <em>token</em>.</li><li><strong>Rede de <em>Gating</em> (<em>Router</em>), <em>Logits</em> ($h_t$) e Roteamento <em>Top-$K$</em>:</strong> Uma pequena camada linear ($W_g$) que pontua cada especialista para o <em>token</em> $x_t$ (produzindo pontuações brutas chamadas <em>logits</em> $h_t$) e seleciona os <em>Top-$K$</em> especialistas de maior pontuação.</li><li><strong><em>Gating Softmax</em> vs. <em>Sigmoid</em>:</strong> <em>Softmax</em> converte <em>logits</em> em probabilidades que somam $1$ (forçando especialistas a competir); <em>Sigmoid</em> ($\sigma(h) = 1 / (1 + e^{-h})$) pontua cada especialista independentemente entre $0$ e $1$ antes da seleção <em>Top-$K$</em> e normalização.</li><li><strong>Colapso de Roteamento (<em>Routing Collapse</em>), Balanceamento de Carga e <em>Perplexity</em>:</strong> <em>Routing collapse</em> ocorre durante o treinamento quando poucos especialistas capturam quase todos os <em>tokens</em> enquanto outros ficam sem uso, criando <em>stragglers</em> (GPUs sobrecarregadas). A <em><strong>Auxiliary loss</strong></em> ($\mathcal{L}_{\text{aux}}$) e a <em><strong>router z-loss</strong></em> penalizam roteamento desigual, enquanto o <strong>balanceamento por viés sem perda auxiliar (<em>auxiliary-loss-free bias balancing</em>)</strong> ajusta um viés de seleção por especialista $b_i$ sem prejudicar a <em>perplexity</em> (erro de predição de texto).</li><li><strong>Especialistas Compartilhados (<em>Shared Experts</em>, $N_s$) vs. Especialistas Roteados (<em>Routed Experts</em>, $N_r$ / $E$):</strong> <em>Shared experts</em> executam incondicionalmente em todo <em>token</em> para capturar padrões comuns da linguagem; <em>routed experts</em> são especialistas de grão fino selecionados condicionalmente pelo roteador.</li><li><strong><em>Expert Capacity</em> ($C$), <em>Capacity Factor</em> ($\text{CF}$) e <em>Token Dropping</em>:</strong> Sistemas <em>MoE</em> iniciais alocavam <em>buffers</em> fixos de $C$ <em>tokens</em> por especialista; se mais que $C$ <em>tokens</em> escolhessem um especialista, os <em>tokens</em> excedentes eram descartados (<em>dropped</em>, pulados) enquanto especialistas subpreenchidos desperdiçavam trabalho em preenchimento com zeros (<em>zero-padding</em>).</li><li><strong><em>Grouped GEMM</em> (<em>Dropless MoE</em>):</strong> Uma multiplicação matricial na GPU que agrupa <em>tokens</em> por ID de especialista e executa multiplicações matriciais de tamanhos variáveis ($M_i \times K \times N$) em um único lançamento sem preencher zeros nem descartar <em>tokens</em>.</li><li><strong>HBM, SRAM, Precisão Numérica (FP32, BF16, FP8, FP4) e FLOPs:</strong> <strong>HBM</strong> é memória da GPU fora do chip (VRAM); <strong>SRAM</strong> é memória rápida <em>on-chip</em>. <strong>FP32</strong> (4 B), <strong>BF16</strong> (2 B), <strong>FP8</strong> (1 B) e <strong>FP4</strong> (0,5 B) são formatos numéricos. <strong>FLOPs</strong> conta operações matemáticas de ponto flutuante.</li><li><strong>GEMV, Intensidade Aritmética ($I$), <em>Ridge Point</em> ($I^*$) e <em>Memory-Bound</em> vs. <em>Compute-Bound</em>:</strong> <strong>GEMM</strong> multiplica duas matrizes ($M &gt; 1$); <strong>GEMV</strong> multiplica um único vetor por uma matriz ($M = 1$). <strong>Intensidade aritmética</strong> ($I = \text{FLOPs} / \text{Bytes}_{\text{HBM}}$) abaixo do <em>ridge point</em> da GPU ($I^*$) é <em>memory-bound</em> (unidades de computação travam esperando leituras da HBM); igual ou acima de $I^*$ é <em>compute-bound</em>.</li><li><strong><em>Prefill</em>, <em>Decode</em>, ITL e Desagregação <em>Prefill</em>/<em>Decode</em>:</strong> <em>Prefill</em> processa <em>tokens</em> do <em>prompt</em> em paralelo; <em>Decode</em> gera 1 <em>token</em> por requisição por passo (medido por <strong>ITL</strong>, <em>Inter-Token Latency</em>). <strong>Desagregação</strong> separa <em>Prefill</em> e <em>Decode</em> em <em>pools</em> independentes de GPUs.</li><li><strong><em>Data Parallelism</em> (DP), <em>Expert Parallelism</em> (EP) e Despacho <em>All-to-All</em>:</strong> <strong>DP</strong> roda <em>batches</em> diferentes de requisições em GPUs separadas; <strong>EP</strong> coloca especialistas diferentes em GPUs (<em>ranks</em>) diferentes. <em><strong>All-to-All</strong></em> é uma troca coletiva em rede onde cada GPU roteia <em>tokens</em> para qualquer GPU que detenha o especialista escolhido.</li></ul>
+<hr />
+<h2>1. Escalonamento Esparso: Parâmetros Totais vs. Parâmetros Ativos por <em>Token</em></h2>
+<p>Em um Transformer denso, todo <em>token</em> passa exatamente pelas mesmas camadas <code>nn.Linear</code> de FFN, acoplando rigidamente a capacidade do modelo (conhecimento armazenado nos pesos) aos FLOPs de computação por <em>token</em> ($\text{FLOPs} \approx 2 \cdot P_{\text{total}}$ por <em>token</em>). O <strong><em>Mixture-of-Experts</em> (<em>MoE</em>)</strong> quebra esse acoplamento substituindo a única grande <em>Feed-Forward Network</em> (FFN) em cada bloco Transformer por uma <code>nn.ModuleList</code> de $E$ <strong>especialistas (<em>experts</em>)</strong> FFN menores paralelos mais uma leve <strong>rede de <em>gating</em> (roteador)</strong> (<code>nn.Linear(d_model, E)</code>) que ativa apenas $K \ll E$ especialistas por <em>token</em>.</p>
+<p>Mesmo que cada <em>token</em> execute apenas $K$ especialistas, <strong>todos os $E$ especialistas precisam permanecer residentes na VRAM da GPU</strong> porque <em>tokens</em> diferentes em um <em>batch</em> — ou <em>tokens</em> consecutivos em uma única sequência — serão roteados para especialistas diferentes. Isso cria uma distinção nítida entre duas contagens de parâmetros:</p>
+<ul><li><strong>Parâmetros Totais ($P_{\text{total}}$):</strong> Cada peso residindo na HBM (<em>embeddings</em>, projeções de atenção, normas, roteadores, especialistas compartilhados e todos os $E$ especialistas roteados). Determina a <strong>capacidade estática de VRAM</strong> e a contagem mínima de GPUs.</li><li><strong>Parâmetros Ativos por <em>Token</em> ($P_{\text{active}}$):</strong> Parâmetros efetivamente executados para o <em>forward pass</em> de um único <em>token</em> (projeções de atenção, especialistas compartilhados e os $K$ especialistas roteados selecionados por camada). Determina os <strong>FLOPs por <em>token</em></strong>.</li></ul>
+<div class="math-block">$$P_{\text{total}} = P_{\text{shared\_backbone}} + L_{\text{moe}} \cdot E \cdot P_{\text{expert}}, \qquad P_{\text{active}} = P_{\text{shared\_backbone}} + L_{\text{moe}} \cdot K \cdot P_{\text{expert}}$$</div>
+<p><em>(Nota: Projeções de atenção e embeddings estão sempre ativos para todo token, então $P_{\text{shared\_backbone}}$ inclui todas as camadas de atenção, especialistas compartilhados se presentes, normas, roteadores e embeddings/LM head não compartilhados.)</em></p>
+<h3>Arquiteturas <em>MoE</em> de Fronteira Concretas</h3>
+<table><thead><tr><th>Modelo</th><th>Parâmetros Totais ($P_{\text{total}}$)</th><th>Parâmetros Ativos / <em>Token</em> ($P_{\text{active}}$)</th><th>Especialistas Roteados ($E$)</th><th><em>Top-$K$</em></th><th>Especialistas Compartilhados ($N_s$)</th><th>VRAM dos Pesos em BF16</th></tr></thead><tbody><tr><td><strong>Mixtral 8x7B</strong></td><td>$46{,}7\text{B}$</td><td>$12{,}9\text{B}$</td><td>$8$</td><td>$2$</td><td>$0$</td><td>$\sim 93{,}4\text{ GB}$</td></tr><tr><td><strong>Mixtral 8x22B</strong></td><td>$141\text{B}$</td><td>$39\text{B}$</td><td>$8$</td><td>$2$</td><td>$0$</td><td>$\sim 282\text{ GB}$</td></tr><tr><td><strong>Qwen2.5 / Qwen3-235B-A22B</strong></td><td>$235\text{B}$</td><td>$22\text{B}$</td><td>$128$</td><td>$8$</td><td>$0$</td><td>$\sim 470\text{ GB}$</td></tr><tr><td><strong>DeepSeek-V3 / R1</strong></td><td>$671\text{B}$</td><td>$37\text{B}$</td><td>$256$</td><td>$8$</td><td>$1$</td><td>$\sim 1.342\text{ GB}$ ($671\text{ GB}$ FP8)</td></tr></tbody></table>
+<p>Observe a alavancagem de escala: o DeepSeek-V3 guarda <strong>671B de parâmetros</strong> de conhecimento do modelo enquanto executa apenas <strong>37B de parâmetros ativos</strong> por <em>token</em> (~5,5% dos pesos totais), dando a ele o perfil de FLOPs de um modelo denso de ~37B durante o treinamento e o <em>Prefill</em> <em>compute-bound</em>.</p>
+<hr />
+<h2>2. Redes de <em>Gating</em>, Funções de Roteamento e Balanceamento de Carga</h2>
+<p>Dado um estado oculto de <em>token</em> de entrada $x_t \in \mathbb{R}^{d_{\text{model}}}$ saindo da subcamada Atenção + Post-Attention RMSNorm, o roteador computa <em>logits</em> escalares de afinidade $h_t \in \mathbb{R}^E$ via uma pequena projeção linear $W_g \in \mathbb{R}^{d_{\text{model}} \times E}$ (quase sempre mantida em FP32 para estabilidade numérica):</p>
+<div class="math-block">$$h_t = x_t W_g$$</div>
+<h3>2.1 <em>Gating Top-$K$ Softmax</em> vs. <em>Sigmoid</em></h3>
+<p>Dois esquemas principais de normalização convertem <em>logits</em> brutos $h_{t,i}$ em pesos de mistura de especialistas $g_{t,i}$:</p>
+<ol><li><strong><em>Gating Top-$K$ Softmax</em> (Switch Transformer, Mixtral):</strong><ul><li><em>Pre-TopK Softmax</em> computa $p_t = \text{softmax}(h_t)$ entre todos os $E$ especialistas, e então seleciona o <em>Top-$K$</em> (e opcionalmente renormaliza).</li><li><em>Top-$K$-then-Softmax</em> (Mixtral 8x7B) seleciona os $K$ maiores <em>logits</em> primeiro, e então aplica <em>softmax</em> estritamente sobre esses $K$ vencedores:</li></ul></li></ol>
+<div class="math-block">$$g_{t,i} = \begin{cases} \dfrac{\exp(h_{t,i})}{\sum_{j \in \text{TopK}(h_t)} \exp(h_{t,j})} &amp; \text{se } i \in \text{TopK}(h_t) \\ 0 &amp; \text{caso contrário} \end{cases}$$</div>
+<ul><li><strong>Comportamento:</strong> <em>Softmax</em> força competição entre especialistas ($\sum g_{t,i} = 1$). Quando $E$ é enorme (ex.: $E = 256$), <em>softmax</em> competitivo sobre todos os $E$ especialistas pode sofrer de gradientes evanescentes e diluição de probabilidade.</li></ul>
+<ol><li><strong><em>Gating Sigmoid</em> com Normalização <em>Top-$K$</em> (DeepSeek-V3):</strong><ul><li>A afinidade de cada especialista é computada independentemente via sigmoide logística:</li></ul></li></ol>
+<div class="math-block">$$s_{t,i} = \sigma(h_{t,i}) = \frac{1}{1 + e^{-h_{t,i}}}$$</div>
+<ul><li>Seleciona $\mathcal{T}_t = \text{TopK}(s_t, K)$, e então normaliza apenas através dos $K$ pesos escolhidos:</li></ul>
+<div class="math-block">$$g_{t,i} = \frac{s_{t,i}}{\sum_{j \in \mathcal{T}_t} s_{t,j}} \quad \text{para } i \in \mathcal{T}_t$$</div>
+<p>A saída FFN roteada é a soma ponderada das saídas dos especialistas selecionados:</p>
+<div class="math-block">$$y_{\text{routed}}(x_t) = \sum_{i \in \mathcal{T}_t} g_{t,i} \cdot \text{FFN}_i(x_t)$$</div>
+<h3>2.2 Balanceamento de Carga: <em>Auxiliary Loss</em> vs. Balanceamento por Viés Sem Perda Auxiliar</h3>
+<p>Sem regularização explícita, roteadores sofrem <em><strong>routing collapse</strong></em>: um ciclo de retroalimentação positiva onde alguns especialistas treinados cedo recebem ligeiramente mais <em>tokens</em>, melhoram mais rápido, ganham <em>logits</em> maiores do roteador e capturam rapidamente 99% de todos os <em>tokens</em> — deixando os demais especialistas como peso morto e criando <em>stragglers</em> severos na GPU sob <em>Expert Parallelism</em>.</p>
+<ol><li><strong>Perda Auxiliar Clássica de Balanceamento de Carga (Switch / GShard / Mixtral):</strong> Adiciona uma penalidade diferenciável à perda de treinamento sobre um <em>batch</em> de $T$ <em>tokens</em>:</li></ol>
+<div class="math-block">$$\mathcal{L}_{\text{aux}} = \alpha \cdot E \sum_{i=1}^{E} f_i \cdot P_i$$</div>
+<p>onde $f_i = \frac{1}{T K} \sum_{t=1}^{T} \mathbb{I}(i \in \mathcal{T}_t)$ é a fração real de seleções roteadas para o especialista $i$, e $P_i = \frac{1}{T} \sum_{t=1}^{T} p_{t,i}$ é a probabilidade média do roteador atribuída ao especialista $i$ (frequentemente pareada com uma pequena <em><strong>router z-loss</strong></em> $\mathcal{L}_z = \frac{1}{T} \sum_t (\log \sum_i e^{h_{t,i}})^2$ para evitar explosão dos <em>logits</em>).</p>
+<ul><li><strong>Desvantagem:</strong> Ajustar $\alpha$ cria um <em>trade-off</em> adversarial: pequeno demais causa <em>routing collapse</em>; grande demais força o roteador a empurrar <em>tokens</em> para especialistas subótimos puramente para satisfazer carga uniforme, degradando diretamente a <em>perplexity</em>.</li></ul>
+<ol><li><strong>Balanceamento por Viés Sem Perda Auxiliar (<em>Auxiliary-Loss-Free Bias Balancing</em>, DeepSeek-V3):</strong> Remove completamente $\mathcal{L}_{\text{aux}}$ do objetivo de gradiente ($\alpha = 0$) e em vez disso introduz um termo de viés dinâmico não diferenciável por especialista $b_i$ usado <strong>apenas durante a seleção do índice <em>Top-$K$</em></strong>:</li></ol>
+<div class="math-block">$$\mathcal{T}_t = \text{TopK}\!\left(\{s_{t,i} + b_i\}_{i=1}^E,\; K\right), \qquad g_{t,i} = \frac{s_{t,i}}{\sum_{j \in \mathcal{T}_t} s_{t,j}}$$</div>
+<p>Note que o viés $b_i$ desloca <em>qual</em> especialista ganha o <em>slot Top-$K$</em>, enquanto o peso de escala da saída $g_{t,i}$ ainda usa a afinidade <strong>pura, sem viés</strong> $s_{t,i}$. Após cada passo de treinamento, se o especialista $i$ recebeu mais <em>tokens</em> que a média, $b_i \leftarrow b_i - \gamma$; se subcarregado, $b_i \leftarrow b_i + \gamma$ (com taxa de atualização $\gamma \approx 10^{-3}$). Em tempo de inferência, $b_i$ é congelado como um vetor estático de viés do roteador, alcançando balanceamento de carga quase perfeito sem comprometer a qualidade da modelagem de linguagem.</p>
+<hr />
+<h2>3. Especialistas Compartilhados vs. Especialistas Roteados (DeepSeekMoE)</h2>
+<p><em>MoEs</em> tradicionais de granularidade grossa (como Mixtral $E=8, K=2$) sofrem de <strong>redundância de conhecimento</strong>: capacidades sintáticas e fundamentais comuns (ex.: pontuação, gramática básica, entidades comuns) precisam ser duplicadas independentemente através de múltiplos especialistas roteados porque nenhum especialista individual enxerga todo <em>token</em>.</p>
+<p>O <strong>DeepSeekMoE</strong> resolve isso através de dois mecanismos arquiteturais:</p>
+<ol><li><strong>Especialistas Compartilhados ($N_s$):</strong> Um conjunto dedicado de $N_s$ especialistas (ex.: $N_s = 1$ ou $2$) que <strong>todo <em>token</em> executa incondicionalmente</strong> com peso $1{,}0$, contornando o roteador. Eles capturam representações universais entre domínios.</li><li><strong>Segmentação Fina de Especialistas ($N_r$):</strong> Em vez de 8 especialistas enormes, a largura intermediária restante da FFN é fatiada em $N_r$ especialistas estreitos (ex.: $N_r = 64$ ou $256$, cada um com $d_{\text{ffn}}^{\text{expert}} = 2048$ no DeepSeek-V3 vs. $14336$ no Mixtral), ativando $K = 8$ deles.<ul><li>As combinações combinatórias saltam de $\binom{8}{2} = 28$ para $\binom{256}{8} \approx 4{,}2 \times 10^{14}$, impulsionando drasticamente a especialização.</li></ul></li></ol>
+<div class="math-block">$$y_{\text{MoE}}(x_t) = x_t + \sum_{s=1}^{N_s} \text{FFN}_s^{\text{shared}}(x_t) + \sum_{i \in \mathcal{T}_t} g_{t,i} \cdot \text{FFN}_i^{\text{routed}}(x_t)$$</div>
+<div class="mermaid">
+flowchart TD
+    In["Estado Oculto x_t após Atenção + RMSNorm"] --&gt; Shared["Shared Experts (N_s sempre ativos, contornam roteador)"]
+    In --&gt; Router["Projeção Linear do Roteador: h = x_t * W_g"]
+    Router --&gt; Gate["Gating: Sigmoid/Softmax + Bias + Seleção Top-K"]
+    Gate --&gt;|"Despachar token para K especialistas ativos"| Exp0["Especialista 0 (Inativo para x_t)"]
+    Gate --&gt;|"Peso g_1"| Exp1["Especialista 1 (Selecionado)"]
+    Gate --&gt;|"Peso g_k"| ExpK["Especialista i (Selecionado)"]
+    Gate --&gt; ExpN["Especialista E-1 (Inativo)"]
+    Shared --&gt; Sum["Soma Residual: x_t + y_shared + Soma(g_i * y_i)"]
+    Exp1 --&gt; Sum
+    ExpK --&gt; Sum
+    Exp0 -.-&gt;|"Pulado"| Sum
+    ExpN -.-&gt;|"Pulado"| Sum
+</div>
+<hr />
+<h2>4. <em>Expert Capacity</em>, <em>Token Dropping</em> e Execução <em>Grouped GEMM</em></h2>
+<p>Como GPUs atingem eficiência de pico em formas uniformes de tensores, <em>frameworks MoE</em> iniciais (GShard, Switch Transformer) impunham um <em>buffer</em> fixo de <strong><em>Expert Capacity</em> ($C$)</strong> por especialista para um <em>batch</em> de $T$ <em>tokens</em>:</p>
+<div class="math-block">$$C = \left\lceil \frac{T \cdot K}{E} \cdot \text{CF} \right\rceil$$</div>
+<p>onde $\text{CF} \ge 1{,}0$ é o <em><strong>Capacity Factor</strong></em> (tipicamente $1{,}0\text{--}1{,}5$).</p>
+<ul><li><strong>Alocação de <em>Buffer</em>:</strong> Cada especialista recebe um tensor de entrada estático de forma <code>[C, d_model]</code>, permitindo uma única multiplicação matricial em lote uniforme (<code>torch.bmm</code>) sobre todos os <code>E</code> especialistas: <code>[E, C, d_model] @ [E, d_model, d_ffn]</code>.</li><li><strong><em>Token Dropping</em>:</strong> Se mais do que $C$ <em>tokens</em> forem roteados para um especialista popular ("quente"), os <em>tokens</em> excedentes além da capacidade $C$ são descartados (<em>dropped</em>) — contornando a FFN do especialista completamente e propagando-se apenas pela conexão residual ($x_t + 0$). Por outro lado, especialistas subcarregados desperdiçam computação e largura de banda HBM multiplicando <em>slots</em> preenchidos com zero (<em>zero-padded</em>).</li><li><strong>Inferência <em>MoE</em> Sem Descarte (<em>Dropless</em>, MegaBlocks / <em>Grouped GEMM</em>):</strong> Motores modernos de inferência (vLLM, SGLang, TensorRT-LLM) evitam o <em>token dropping</em> completamente durante o serviço ($\text{CF} = \infty$). Em vez de preencher todo especialista até um comprimento fixo $C$ ou rodar um <em>loop</em> <code>for</code> lento em Python com $E$ lançamentos separados de <em>kernel</em>, o motor ordena/permuta <em>tokens</em> na memória para que <em>tokens</em> atribuídos ao mesmo especialista fiquem contíguos, e então lança um único <em>kernel</em> <em><strong>Grouped GEMM</strong></em>. Isso executa multiplicações matriciais de $M_i$ variável ($M_i \times K \times N$) através de todos os especialistas ativos em um único lançamento na GPU sem preencher zeros nem descartar <em>tokens</em>.</li></ul>
+<hr />
+<h2>5. O Gargalo de Leitura de Pesos da HBM Durante o <em>Decode</em></h2>
+<p>Um equívoco difundido é que um modelo <em>MoE</em> com $37\text{B}$ parâmetros ativos roda tão rápido quanto um modelo denso de $37\text{B}$ durante o <em>Decode</em>. Na realidade, <strong>em <em>batch sizes</em> pequenos a moderados, o <em>MoE</em> perde sua aceleração de parâmetros ativos para a largura de banda de leitura de pesos da HBM.</strong></p>
+<p>A razão é simples: em um modelo denso, todo <em>token</em> em um <em>batch</em> de $B$ requisições usa os <strong>mesmos</strong> pesos, então a GPU lê esses pesos da HBM uma vez e os reutiliza $B$ vezes. Em um modelo <em>MoE</em>, requisições diferentes no <em>batch</em> roteiam para especialistas <strong>diferentes</strong> — assim, mesmo que cada <em>token</em> individual toque apenas $K$ especialistas, a <em>união</em> dos especialistas necessários pelo <em>batch</em> rapidamente se aproxima de todos os $E$ especialistas, forçando a GPU a transmitir quase todos os $P_{\text{total}}$ pesos da HBM enquanto cada especialista recebe apenas um punhado de <em>tokens</em>.</p>
+<h3>5.1 Prova Matemática: Especialistas Ativos Esperados vs. <em>Batch Size</em> $B$</h3>
+<p>Durante o <em>Decode</em>, um <em>batch</em> de $B$ requisições independentes fornece $M = B$ <em>tokens</em> por passo (1 <em>token</em> por sequência). Suponha que o roteador distribua <em>tokens</em> aproximadamente de forma uniforme entre $E$ especialistas, selecionando $K$ especialistas distintos por <em>token</em>. A probabilidade de qualquer <strong>único</strong> especialista $i$ <strong>não</strong> ser escolhido por um dado <em>token</em> é $1 - \frac{K}{E}$. Através de $B$ <em>tokens</em> independentes, a probabilidade de o especialista $i$ ser selecionado por <strong>pelo menos um</strong> <em>token</em> no <em>batch</em> é:</p>
+<div class="math-block">$$P(\text{especialista } i \text{ atingido}) = 1 - \left(1 - \frac{K}{E}\right)^B$$</div>
+<p>Pela linearidade da esperança, o número esperado de especialistas distintos que precisam ser carregados da HBM e executados em um único passo de <em>Decode</em> é:</p>
+<div class="math-block">$$\mathbb{E}[E_{\text{active}}(B)] = E \cdot \left[1 - \left(1 - \frac{K}{E}\right)^B\right]$$</div>
+<p>Enquanto isso, o número médio de <em>tokens</em> processados <strong>por especialista ativo</strong> é apenas:</p>
+<div class="math-block">$$\bar{M}_{\text{expert}}(B) = \frac{B \cdot K}{\mathbb{E}[E_{\text{active}}(B)]} \xrightarrow{B\text{ grande}} \frac{B \cdot K}{E}$$</div>
+<h3>5.2 Colapso Numérico Concreto: Mixtral 8x7B vs. DeepSeek-V3</h3>
+<p>Avalie ambos os modelos em uma H100 (<em>ridge point</em> BF16 $I^* = 295{,}3\text{ FLOPs/B}$, ou FP8 $I^* = 591\text{ FLOPs/B}$):</p>
+<table><thead><tr><th><em>Batch Size</em> $B$</th><th>Mixtral 8x7B ($E=8, K=2$): $\mathbb{E}[E_{\text{active}}]$</th><th>Mixtral: Média <em>Tokens</em> / Especialista</th><th>DeepSeek-V3 ($E=256, K=8$): $\mathbb{E}[E_{\text{active}}]$</th><th>DeepSeek-V3: Média <em>Tokens</em> / Especialista</th><th>Regime de Intensidade Aritmética</th></tr></thead><tbody><tr><td><strong>$B = 1$</strong></td><td>$2{,}0$ ($25\%$)</td><td>$1{,}00$</td><td>$8{,}0$ ($3{,}1\%$)</td><td>$1{,}00$</td><td><strong>GEMV Severo</strong> ($I \approx 1$ FLOP/B)</td></tr><tr><td><strong>$B = 4$</strong></td><td>$5{,}47$ ($68{,}4\%$)</td><td>$1{,}46$</td><td>$30{,}5$ ($11{,}9\%$)</td><td>$1{,}05$</td><td><strong>GEMV</strong> ($I \approx 1\text{--}1{,}5$ FLOP/B)</td></tr><tr><td><strong>$B = 16$</strong></td><td>$7{,}92$ ($99{,}0\%$)</td><td>$4{,}04$</td><td>$102{,}0$ ($39{,}8\%$)</td><td>$1{,}25$</td><td><em><strong>Memory-Bound</strong></em> ($I \approx 1{,}3\text{--}4$ FLOP/B)</td></tr><tr><td><strong>$B = 64$</strong></td><td>$8{,}00$ ($100\%$)</td><td>$16{,}0$</td><td>$222{,}5$ ($86{,}9\%$)</td><td>$2{,}30$</td><td><em><strong>Memory-Bound</strong></em> ($I \approx 2{,}3\text{--}16$ FLOP/B)</td></tr><tr><td><strong>$B = 256$</strong></td><td>$8{,}00$ ($100\%$)</td><td>$64{,}0$</td><td>$255{,}9$ ($99{,}97\%$)</td><td>$8{,}00$</td><td><strong>Ainda <em>Memory-Bound</em>!</strong> ($I \approx 8\text{--}63$ FLOP/B)</td></tr></tbody></table>
+<p>Olhe de perto para <strong>$B = 64$</strong> no DeepSeek-V3 ($671\text{B}$ totais / $37\text{B}$ ativos):</p>
+<ul><li>Um modelo <strong>Denso de 37B</strong> em $B = 64$ lê <strong>$37\text{B}$ pesos uma vez</strong> da HBM ($M = 64 \implies I_{\text{BF16}} \approx 62\text{ FLOPs/B}$).</li><li>O <strong>DeepSeek-V3</strong> em $B = 64$ atinge <strong>$222{,}5$ de $256$ especialistas</strong> por camada, forçando o <em>cluster</em> de GPUs a transmitir <strong>$\sim 585\text{B}$ parâmetros</strong> da HBM a cada único passo de <em>decode</em> — <strong>15,8x mais tráfego de pesos na HBM</strong> do que um modelo denso de 37B — enquanto cada especialista executa um GEMM ultrafino com uma média de <strong>apenas $2{,}3$ <em>tokens</em></strong> ($I_{\text{BF16}} \approx 2{,}3\text{ FLOPs/B}$)!</li></ul>
+<p>Para empurrar cada especialista roteado no DeepSeek-V3 ($E=256, K=8$) até um <em>ridge point</em> BF16 da H100 de $M^*_{\text{expert}} \approx 326$ <em>tokens</em> por especialista, o <em>batch size</em> total de <em>decode</em> teria de alcançar:</p>
+<div class="math-block">$$B^*_{\text{MoE}} \approx \frac{E}{K} \cdot M^* = \frac{256}{8} \times 326 = \mathbf{10.432\text{ tokens concorrentes}}$$</div>
+<p>Mesmo em $B = 1$ (<em>decode</em> de usuário único), enquanto o <em>MoE</em> lê apenas $P_{\text{active}}$ ($37\text{B}$) em vez de $P_{\text{total}}$ ($671\text{B}$), <strong><em>Prefill</em> vs. <em>Decode</em> divergem drasticamente</strong>:</p>
+<div class="mermaid">
+sequenceDiagram
+    participant Batch as "Batch de Tokens de Entrada"
+    participant Router as "Roteador Top-K"
+    participant HBM as "Pesos dos Especialistas na HBM3"
+    participant TC as "Tensor Cores"
+
+    Note over Batch,TC: PREFILL (M = 4096 tokens, E = 256, K = 8 -&gt; ~128 tokens/especialista)
+    Batch-&gt;&gt;Router: Computar logits para 4096 tokens
+    Router--&gt;&gt;Batch: Agrupar tokens por ID do Especialista (M_i ~ 128)
+    HBM-&gt;&gt;TC: Transmitir Pesos do Especialista uma vez por grupo
+    TC-&gt;&gt;TC: Grouped GEMM Denso (M_i = 128, Alto Reuso)
+
+    Note over Batch,TC: DECODE (M = 64 tokens, E = 256, K = 8 -&gt; ~2,3 tokens/especialista)
+    Batch-&gt;&gt;Router: Computar logits para 64 tokens
+    Router--&gt;&gt;Batch: 222 de 256 especialistas recebem 1 a 3 tokens cada
+    HBM-&gt;&gt;TC: Transmitir 87% de TODOS os 671B Pesos de Especialistas da HBM
+    TC-&gt;&gt;TC: GEMV Fino (M_i ~ 2,3, Travado na Largura de Banda HBM)
+</div>
+<h3>Consequências de Engenharia para Serviço de <em>MoE</em></h3>
+<ol><li><strong>Amplificação de <em>Batch Size</em> via <em>Data Parallel Attention</em> + <em>Expert Parallelism</em> (EP):</strong> Como cada <em>rank</em> de GPU não comporta 671B pesos sozinho (nem 10.432 <em>KV caches</em>), <em>MoEs</em> de fronteira executam <strong>Atenção com <em>Data Parallelism</em></strong> entre ex. 32–64 GPUs (cada uma segurando um pequeno <em>batch</em> local de <em>decode</em> $B_{\text{local}}$) e fazem <strong>despacho <em>All-to-All</em></strong> de todos os <em>tokens</em> para um <em>pool</em> compartilhado de <em><strong>Expert Parallelism</strong></em> de modo que $B_{\text{global}} = 64 \times B_{\text{local}}$ agregue <em>tokens</em> suficientes por especialista para amortizar leituras de pesos da HBM.</li><li><strong>Quantização de Pesos (FP8 / FP4) é Duplamente Valiosa para <em>Decode</em> de <em>MoE</em>:</strong> Reduzir pela metade os pesos dos especialistas de BF16 para FP8 ou FP4 corta a parede de <em>streaming</em> de pesos da HBM pela metade diretamente proporcional à ITL.</li><li><strong>Desagregação <em>Prefill</em>/<em>Decode</em>:</strong> Separar o <em>Prefill</em> ($M_{\text{expert}} \gg 100$) do <em>Decode</em> impede que grandes <em>batches</em> de <em>Prefill</em> travem passos de <em>Decode</em> sensíveis à latência enquanto permite que os <em>pools</em> de <em>Decode</em> escalem <em>batching</em> e EP independentemente.</li></ol>
+<hr />
+<p><strong>Navegação:</strong> <a href="03-attention-memory-and-long-contexts.html">← 03. Memória de Atenção e Contextos Longos</a> | <a href="README.html">Visão Geral do Estágio 3</a> | <a href="05-efficiency-metrics-mfu-and-mbu.html">Próximo: 05. Métricas de Eficiência: MFU e MBU →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

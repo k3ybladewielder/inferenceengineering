@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Pareto 前沿分析 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-4/stage-12/04-pareto-frontier-analysis.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-12/04-pareto-frontier-analysis.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-12/04-pareto-frontier-analysis.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-12/04-pareto-frontier-analysis.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04 — <em>Pareto</em> 前沿分析</h1>
+<p><a href="03-scientific-benchmarking-methodology.html">← 科学 <em>Benchmarking</em> 方法论</a> · <a href="README.html">关卡 12 概览</a> · <a href="../../README.html">主文档</a> · <a href="../../syllabus.html">教学大纲</a> · <a href="05-engineering-technical-communication.html">下一篇：工程技术传播 →</a></p>
+<hr />
+<p>在生产级 LLM <em>serving</em> 中，片面优化单一数字——例如原始每秒 <em>tokens</em> 数或最低延迟——总会破坏另一项关键要求，如成本或用户响应速度。本指南展示如何利用服务等级协议（<em>SLA</em>）约束与多目标 <em>Pareto</em> 分析来联合评估相互竞争的软硬件配置。</p>
+<h2>核心概念与基础术语</h2>
+<p>下文按依赖顺序定义了本文中使用的每一个技术术语、优化概念与硬件缩写：</p>
+<ul><li><strong>延迟指标（<code>TTFT</code>、<code>ITL</code>、<code>TPOT</code>）与吞吐量（$\Theta_{\text{GPU}}$）：</strong> **<em>TTFT</em>（首 <em>Token</em> 时间）**是第一个输出 <em>token</em> 出现前的等待时间；**<em>ITL</em>（<em>Token</em> 间延迟）**是每对相邻 <em>tokens</em> 之间的间隔；**<em>TPOT</em>（每输出 <em>Token</em> 时间）<strong>是每个 <em>token</em> 的平均 <em>decode</em> 时间；而</strong>单 GPU 吞吐量（$\Theta_{\text{GPU}}$）**是每秒生成的总输出 <em>tokens</em> 数除以 GPU 数量。<em><strong>P99</strong></em> 指 99% 的请求快于该阈值。</li><li><strong><em>Batch Size</em>（$B$）、到达率（$\lambda$）与 <em>MFU</em>：</strong> **<em>Batch size</em>（$B$）**是每步一起处理的请求数；**到达率（$\lambda$）**是开环 <em>Poisson</em> 工作负载中每秒平均到达的请求数。**<em>Model FLOPs Utilization</em>（<em>MFU</em>）**是 GPU 理论峰值数学算力实际达到的比例。</li><li><strong><em>SLA</em>、可行性掩码（$\Omega_{\text{SLA}}$）与 <em>Goodput</em>（$\Theta_{\text{good}}$）：</strong> **服务等级协议（<em>SLA</em>）**设定了可接受尾部延迟与错误率的硬上限（例如 $\text{P99 TTFT} \le 500\text{ ms}$、$\text{P99 TPOT} \le 50\text{ ms}$、$0\%$ 错误）。**<em>SLA</em> 掩码（$\Omega_{\text{SLA}}$）**将任何违反这些界限的配置视为不可行并剔除。**<em>Goodput</em>（$\Theta_{\text{good}}$）<em><em>是</em>严格在 <em>SLA</em> 掩码之内</em>所能达到的最大可持续吞吐量。</li><li><strong>利用率（$\rho$）、Little 定律（$L = \lambda W$）与 <em>M/G/1</em> 排队：</strong> **利用率（$\rho = \lambda / \mu$）**是入站请求速率 $\lambda$ 与服务器最大处理容量 $\mu$ 之比。<strong>Little 定律</strong>指出系统中的平均请求数（$L$）等于到达率（$\lambda$）乘以平均等待时间（$W$）。在 <em><strong>M/G/1</strong></em> 排队（<em>Poisson</em> 到达、一般分布服务时间）下，当 $\rho \rightarrow 1$ 时，延迟呈双曲爆炸增长（$\propto \frac{1}{1-\rho}$）。</li><li><strong>多目标优化、<em>Pareto</em> 支配（$A \succ B$）与 <em>Pareto</em> 前沿（$\mathcal{P}^*$）：</strong> 在同时优化多个相互冲突的目标（成本、<em>TTFT</em>、<em>TPOT</em>、<em>goodput</em>）时，如果配置 $A$ 在每个指标上都不劣于 $B$ 且至少在一个指标上严格更优，则称 $A$ <strong>严格支配</strong> $B$（$A \succ B$）。**<em>Pareto</em> 前沿（$\mathcal{P}^*$）**是所有非支配配置的集合——在这些点上，不恶化另一个指标就无法继续改善任一指标。</li><li><strong><em>Pareto</em> 拐点（<em>Pareto Knee</em>）、Min-Max 缩放与乌托邦点（<em>Utopia Point</em>）：</strong> <strong><em>Pareto</em> 拐点</strong>是前沿上的“甜蜜点”，在此处略微继续压榨吞吐或成本就会导致尾部延迟急剧飙升。它通过 <strong>min-max 缩放</strong>（将每个指标归一化到 $[0, 1]$）并选取距离不可企及的<strong>乌托邦点</strong> $\mathbf{0} = (0, \dots, 0)$（零成本、零延迟、最大 <em>goodput</em>）最近的点来定位。</li><li><strong>并行拓扑（$TP$、$DP$、分离式 $P/D$）与 <em>NVLink</em> <code>AllReduce</code>：</strong> **<em>Tensor Parallelism</em>（$TP$）**将每个模型层切分至多颗 GPU 上，借助合并的 <em>HBM</em> 带宽加速单请求延迟，但每层需要两次跨 GPU 的高速 <strong><em>NVLink</em> <code>AllReduce</code></strong> 同步。**<em>Data Parallelism</em>（$DP$）**运行模型的多个独立完整副本。**分离式 <em>Prefill</em>/<em>Decode</em>（$P/D$）**将 <em>prompt prefill</em> 与 <em>token decode</em> 隔离至专用 GPU 池，使 <em>prefill</em> 突发永不阻塞 <em>decode</em> 延迟。</li><li><strong>调度器旋钮（<code>max_num_seqs</code>、<code>max_num_batched_tokens</code>）、前缀缓存（<code>Radix/APC</code>）与注意力 <em>Kernels</em>（<code>FlashInfer</code>、<code>FlashAttention-3</code>、<code>CUDA Graph</code>）：</strong> <strong><code>max_num_seqs</code></strong> 限制最大并发活跃序列数；<strong><code>max_num_batched_tokens</code></strong> 限制每个调度步处理的总 <em>tokens</em> 数（调节 <em>prefill-decode</em> 干扰）。<strong><code>Radix/APC</code></strong> 复用共享 <em>prompt</em> 前缀的 <em>KV Cache</em>，<strong><em>FlashInfer</em> / <em>FlashAttention-3</em></strong> 是经优化的 GPU 注意力 <em>kernels</em>，而 <em><strong>CUDA Graphs</strong></em> 重放预记录的 GPU <em>kernel</em> 序列以消除 CPU 启动开销。</li><li><strong>量化精度（<code>BF16</code>、<code>FP8 (E4M3)</code>、<code>W4A16</code>、<code>NVFP4</code>）与准确率门禁（<code>MMLU</code>、<code>HumanEval</code>）：</strong> <em><strong>BF16</strong></em> 是 16 位脑浮点；<em><strong>FP8 (E4M3)</strong></em> 是 8 位浮点；**<em>W4A16</em>（AWQ/GPTQ）**存储 4 位权重并在计算时解包为 16 位激活；<em><strong>NVFP4</strong></em> 是 NVIDIA 的 4 位浮点格式。<em><strong>MMLU</strong></em>（通用知识）与 <em><strong>HumanEval</strong></em>（编程）是充当质量门禁的标准准确率基准，确保量化不会破坏模型智能水平。</li><li><strong><em>GPU SKUs</em>（<code>L40S</code>、<code>A100</code>、<code>H100-SXM</code>、<code>B200</code>）、<em>TCO</em> 与昼夜利用率（$U_{\text{prod}}$）：</strong> 具有不同显存类型（L40S 上的 <em><strong>GDDR6</strong></em> vs. A100/H100 上的 <em><strong>HBM2e/HBM3</strong></em>）及不同代际 <em>Tensor Cores</em> 的特定 NVIDIA GPU 型号。**<em>TCO</em>（总拥有成本）**结合了硬件采购（<em><strong>CapEx</strong></em>）与电力/机房运营成本（<em><strong>OpEx</strong></em>）。**昼夜利用率（$U_{\text{prod}}$）**计入了真实世界昼夜流量波谷（通常为 $0.65\text{–}0.80$）。</li><li><strong>规范 <em>I:O</em> 比例、<em>SUT</em> 与 <em>JSONL</em>：</strong> <strong>规范输入:输出（<em>I:O</em>）比例</strong>（如对话 <code>3:1</code> 或 <em>RAG</em> <code>10:1</code>）用于标准化重 <em>prompt</em> 与重生成负载间的成本对比。<em><strong>SUT</strong></em> 指<strong>被测系统（<em>System Under Test</em>）</strong>（接受压测的 <em>serving engine</em>），<em><strong>JSONL</strong></em>（JSON Lines）是原始逐请求遥测日志格式。</li></ul>
+<hr />
+<h2>1. LLM 推理中的多目标优化</h2>
+<p>在生产推理工程中，<strong>不存在任何单一标量指标</strong>能够定义“最佳” <em>serving</em> 配置。每一次架构决策都同时在至少四个相互竞争的目标之间做权衡（当量化策略变化时还需加上模型质量）：</p>
+<ol><li><strong>每百万 <em>Tokens</em> 成本（$\text{USD} / 10^6\text{ tok}$）：</strong> 最小化单位算力成本。</li><li><strong>首 <em>Token</em> 时间（$\text{TTFT}_{\text{P99}}$）：</strong> 最小化初始响应延迟。</li><li><strong><em>Token</em> 间延迟 / <em>Decode</em> 节奏（$\text{ITL}_{\text{P99}}, \text{TPOT}_{\text{P99}}$）：</strong> 最小化生成卡顿并最大化单用户阅读速度。</li><li><strong>单 GPU 总吞吐量（$\Theta_{\text{GPU}}$，tok/s/GPU）：</strong> 最大化硬件密度与资本效率。</li></ol>
+<p><strong>为何单指标优化必然失败：</strong></p>
+<ul><li>单独最小化 <strong><em>TTFT</em> / <em>TPOT</em></strong> 会将 <em>batch size</em> 压向 $B \rightarrow 1$ 且将 <em>Tensor Parallelism</em> 推向 $TP \rightarrow 8$：单个请求能拿到 $3\text{ ms}$ <em>TPOT</em>，但 GPU <em>MFU</em> 跌至 $1\%$，每百万 <em>tokens</em> 成本暴涨 $10\text{–}30\times$。</li><li>单独最大化<strong>原始吞吐量</strong>会将 <em>batch size</em> 推向 $B \rightarrow B_{\max}$ 且将到达率推向 $\lambda \rightarrow \lambda_{\text{sat}}$：GPU 在 $95\%$ 带宽/算力处饱和，<strong>但排队延迟会把 <em>P99 TTFT</em> 推高至 $8\text{–}30\text{ 秒}$，且 <em>decode</em> 争用会把 <em>TPOT</em> 推过 $120\text{ ms}$</strong>，彻底毁掉交互式用户体验。</li></ul>
+<hr />
+<h2>2. <em>Goodput</em> vs. 原始吞吐量与硬 <em>SLA</em> 掩码</h2>
+<p>为杜绝虚幻的吞吐量数字，生产评估用 <strong>受 <em>SLA</em> 约束的 <em>Goodput</em></strong> 取代原始吞吐量。</p>
+<h3>2.1 定义可行性掩码（$\Omega_{\text{SLA}}$）</h3>
+<p>在对比引擎或硬件 <em>SKUs</em> 之前，先定义一个与业务层级相匹配的显式<strong>服务等级协议（<em>SLA</em>）约束向量</strong>：</p>
+<table><thead><tr><th>工作负载层级</th><th>$\text{P99 TTFT}$ 上界</th><th>$\text{P99 TPOT}$ 上界</th><th>$\text{P99 ITL}$ 上界</th><th>错误 / 超时率</th></tr></thead><tbody><tr><td><strong>交互式对话 / IDE Copilot</strong></td><td>$\le 500\text{ ms}$</td><td>$\le 50\text{ ms}$（$\ge 20\text{ tok/s}$）</td><td>$\le 100\text{ ms}$</td><td>$= 0.0\%$</td></tr><tr><td><strong>语音 / 实时智能体</strong></td><td>$\le 250\text{ ms}$</td><td>$\le 30\text{ ms}$（$\ge 33\text{ tok/s}$）</td><td>$\le 60\text{ ms}$</td><td>$= 0.0\%$</td></tr><tr><td><strong>异步批处理 / 离线评测</strong></td><td>$\le 30{,}000\text{ ms}$</td><td>$\le 200\text{ ms}$（$\ge 5\text{ tok/s}$）</td><td>$\le 500\text{ ms}$</td><td>$&lt; 0.1\%$</td></tr></tbody></table>
+<p><strong><em>Goodput</em>（$\Theta_{\text{good}}$）<strong>定义为</strong>严格在 $\Omega_{\text{SLA}}$ 内部所能维持的每 GPU 最大持续输出（或总）<em>token</em> 速率</strong>：</p>
+<div class="math-block">$$\Theta_{\text{good}}(c) = \begin{cases} \Theta_{\text{total}}(c) / N_{\text{GPU}}(c) &amp; \text{若 } \text{P99\_TTFT}(c) \le \tau_{\text{TTFT}} \;\land\; \text{P99\_TPOT}(c) \le \tau_{\text{TPOT}} \;\land\; \text{Err}(c) = 0 \\ \text{不可行（剪除）} &amp; \text{否则} \end{cases}$$</div>
+<p>任何延迟百分位数越过 <em>SLA</em> 阈值的配置 $c$ 都会被<strong>掩码剔除为不可行</strong>，无论其原始 tok/s 看起来多高。从排队论来看，Little 定律（$L = \lambda W$）与 <em>M/G/1</em> 响应时间曲线决定了当利用率 $\rho = \lambda / \mu \rightarrow 1$ 时延迟会呈双曲爆炸（$\propto \frac{1}{1 - \rho}$）。<em>Goodput</em> 通常在拐点壁垒前夕（$\rho \approx 0.70\text{–}0.85$）达到峰值。</p>
+<hr />
+<h2>3. <em>Pareto</em> 前沿与拐点的数学形式化</h2>
+<p>考察通过 $\Omega_{\text{SLA}}$ 的可行配置空间 $\mathcal{C}_{\text{feas}} \subseteq \mathcal{C}$。在多目标优化（类似于 scikit-learn 或 Optuna 中的超参数扫描）中，我们不能只顾最大化 tokens/sec 而不检查延迟；每个配置都映射为一个待最小化的目标向量：</p>
+<div class="math-block">$$\mathbf{f}(c) = \big(\text{Cost\_per\_1M}(c),\; \text{P99\_TTFT}(c),\; \text{P99\_TPOT}(c),\; -\Theta_{\text{good}}(c)\big)$$</div>
+<p><em>（等价地，在最小化成本、<em>TTFT</em> 与 <em>TPOT</em> 的同时最大化 $\Theta_{\text{good}}$；注意对于固定的 <em>GPU SKU</em> 与固定的 $N_{\text{GPU}}$，$\text{Cost\_per\_1M}$ 与 $\Theta_{\text{good}}$ 成反比，4 维退化为 3 维——但在跨异构 <em>SKUs</em> 如 L40S vs. H100 vs. B200 时，成本与 $\Theta_{\text{good}}$ 仍保持为两个独立坐标轴！）</em></p>
+<h3>3.1 <em>Pareto</em> 支配与非支配过滤</h3>
+<p>配置 $A$ <strong>严格支配</strong> $B$（$A \succ B$），当且仅当：</p>
+<div class="math-block">$$\forall m \in \{1 \dots M\},\quad f_m(A) \le f_m(B) \quad \text{且} \quad \exists k \in \{1 \dots M\},\quad f_k(A) &lt; f_k(B)$$</div>
+<p><strong><em>Pareto</em> 前沿</strong> $\mathcal{P}^*$ 是所有不被任何其他可行点支配的可行配置子集：</p>
+<div class="math-block">$$\mathcal{P}^* = \{ c \in \mathcal{C}_{\text{feas}} \mid \nexists\, c' \in \mathcal{C}_{\text{feas}} \text{ 使得 } c' \succ c \}$$</div>
+<pre><code class="language-python">import numpy as np
+
+def extract_pareto_frontier(points: np.ndarray) -&gt; np.ndarray:
+    """
+    points: 形状为 (N, M)，其中全部 M 个目标均已转换为【最小化】方向
+            例如 [cost_per_1m, p99_ttft_ms, p99_tpot_ms, -goodput_tok_s]
+    返回非支配 Pareto 最优点的布尔掩码。
+    """
+    n = points.shape[0]
+    is_pareto = np.ones(n, dtype=bool)
+    for i in range(n):
+        if not is_pareto[i]:
+            continue
+        # 若点 j 在所有目标上 &lt;= 点 i 且至少在一个目标上严格 &lt; 点 i，则 j 支配 i
+        dominates_i = np.all(points &lt;= points[i], axis=1) &amp; np.any(points &lt; points[i], axis=1)
+        if np.any(dominates_i):
+            is_pareto[i] = False
+    return is_pareto</code></pre>
+<h3>3.2 识别 <em>Pareto</em> 最优拐点（<em>Pareto Knee</em>）</h3>
+<p>沿着 $\mathcal{P}^*$，工程师会寻找 <strong><em>Pareto</em> 拐点</strong>——即边际权衡曲率最大的点，越过该点后再略微压榨吞吐量或成本就会招致尾部延迟不成比例的剧烈飙升：</p>
+<ul><li><strong>归一化乌托邦点法：</strong> 通过 min-max 缩放将 $\mathcal{P}^*$ 上的每个目标 $m$ 归一化至 $[0, 1]$：</li></ul>
+<div class="math-block">$$\tilde{f}_m(c) = \frac{f_m(c) - f_m^{\min}}{f_m^{\max} - f_m^{\min}}$$</div>
+<p>拐点即为到不可企及的<strong>乌托邦点</strong> $\mathbf{0} = (0, 0, \dots, 0)$ 欧几里得距离最小的点：</p>
+<div class="math-block">$$c_{\text{knee}} = \arg\min_{c \in \mathcal{P}^*} \sqrt{\sum_{m=1}^{M} w_m \, \tilde{f}_m(c)^2}$$</div>
+<ul><li><strong>离散曲率 / 夹角法（2D）：</strong> 沿成本（或 <em>Goodput</em>）对 $\mathcal{P}^*$ 排序，挑选使锐角折角最大（或到连接 $\mathcal{P}^*$ 两端极值点的割线垂直距离最大）的内点。</li></ul>
+<hr />
+<h2>4. 扫描推理设计空间</h2>
+<p>构建一条真实的前沿需要使用<a href="03-scientific-benchmarking-methodology.html">主题 03</a>中的<strong>开环 <em>Poisson</em> 框架</strong>系统性地扫描五个正交控制旋钮：</p>
+<table><thead><tr><th>控制维度</th><th>典型扫描网格</th><th>主要物理影响</th></tr></thead><tbody><tr><td><strong>到达率（$\lambda$）</strong></td><td>$\lambda \in [2, 4, 8, 12, 16, 20, \dots]\text{ req/s}$</td><td>描绘利用率拐点（$\rho \rightarrow 1$）并找出 $\Omega_{\text{SLA}}$ 内的精确 $\lambda_{\max}$。</td></tr><tr><td><strong>调度器 / 批处理</strong></td><td><code>max_num_seqs</code> $\in \{32, 64, 128, 256\}$，<code>max_num_batched_tokens</code> $\in \{512, 2048, 8192\}$</td><td>调节 <em>prefill-decode</em> 干扰：更小的 <code>max_num_batched_tokens</code> 以 <em>prefill TTFT</em> 为代价保护 <em>P99 ITL</em>。</td></tr><tr><td><strong>并行拓扑</strong></td><td>$TP \in \{1, 2, 4, 8\}$，$DP \in \{1, 2, 4\}$，分离式 $P/D$</td><td>更高的 $TP$ 借助聚合 <em>HBM</em> 带宽削减单请求 <em>TTFT</em> 与 <em>TPOT</em>，但引入 <em>NVLink</em> <code>AllReduce</code> 开销并降低 tok/s/GPU 效率。</td></tr><tr><td><strong>量化精度</strong></td><td><code>BF16</code>、<code>FP8 (E4M3)</code>、<code>W4A16 (AWQ/GPTQ)</code>、<code>NVFP4</code></td><td>权重字节数减半使整条前沿向左下方/右下方移动（$2\times$ 带宽效率 + $2\times$ <em>KV Cache</em> 容量），需受准确率门禁约束（如 <em>MMLU</em>/<em>HumanEval</em> 下降 $\le 1\%$）。</td></tr><tr><td><em><strong>Serving Engine</strong></em></td><td><code>vLLM</code>、<code>SGLang</code>、<code>TensorRT-LLM</code></td><td>暴露调度器开销、<em>Radix</em>/<em>APC</em> 效率、<em>FlashInfer</em> vs. <em>FlashAttention-3 kernels</em> 以及 <em>CUDA Graph</em> 覆盖率差异。</td></tr></tbody></table>
+<h3>具体算例：为何 $TP=2$ 在成本上击败 $TP=4$，而 $TP=4$ 赢得严苛延迟</h3>
+<p>考察 <strong>Llama-3.1-70B <em>FP8</em></strong>（$70\text{ GB}$ 权重）运行在 $8 \times \text{H100-SXM}$（每卡 $80\text{ GB}$，$\$3.00/\text{GPU-hr}$）上：</p>
+<ul><li><strong>$TP = 1$：</strong> 不可行（$70\text{ GB}$ 权重仅剩 $10\text{ GB}$ 给 <em>KV</em> + 激活值，并发即崩溃）。</li><li><strong>$TP = 2$（$2 \times \text{H100}$）：</strong> 每卡 $35\text{ GB}$ 权重 $\rightarrow$ 每卡 $45\text{ GB}$ <em>KV Cache</em>！极低的 <code>AllReduce</code> 开销（$1$ 跳 <em>NVLink</em>）。在 $\lambda_{\max}$ 处达成<strong>每 GPU $1{,}850\text{ tok/s}$</strong>（总计 $3{,}700\text{ tok/s}$），$\text{P99 TTFT} = 440\text{ ms}$，$\text{P99 TPOT} = 38\text{ ms}$。<strong>成本 = $\$0.45 / 1\text{M tokens}$</strong>（成本维度 <em>Pareto</em> 最优！）。</li><li><strong>$TP = 4$（$4 \times \text{H100}$）：</strong> 每卡 $17.5\text{ GB}$ 权重。聚合带宽翻倍（$13.4\text{ TB/s}$），将 <strong><em>P99 TTFT</em> 削减至 $210\text{ ms}$ 且 <em>P99 TPOT</em> 削减至 $21\text{ ms}$</strong>，但每层需在 4 颗 GPU 间执行两次 <em>NVLink AllReduce</em>，产出降至<strong>每 GPU $1{,}420\text{ tok/s}$</strong>（总计 $5{,}680\text{ tok/s}$）。<strong>成本 = $\$0.59 / 1\text{M tokens}$</strong>（严格低延迟 <em>SLA</em> 维度 <em>Pareto</em> 最优！）。</li><li><strong>$TP = 8$（$8 \times \text{H100}$）：</strong> <code>AllReduce</code> 延迟 + 更小的每 GPU <em>GEMM</em> 分块将单卡吞吐拉低至<strong>每 GPU $980\text{ tok/s}$</strong>（$\text{成本} = \$0.85/1\text{M}$），而 <em>TPOT</em> 仅微弱改善至 $18\text{ ms}$。若 <em>SLA</em> 要求 $\text{TPOT} \le 25\text{ ms}$，$TP=8$ 虽可行但<strong>昂贵</strong>；若某配置延迟更差<em>且</em>成本高于 $TP=4$，则被<strong>严格支配</strong>并被排除出 $\mathcal{P}^*$。</li></ul>
+<hr />
+<h2>5. 跨 <em>GPU SKUs</em> 归一化每百万 <em>Tokens</em> 成本</h2>
+<p>如果不按每小时 GPU 价格与实际生产利用率进行归一化，在 L40S、A100、H100 与 B200 之间直接对比原始 tok/s 毫无意义。</p>
+<h3>5.1 <em>Unit Economics</em> 归一化公式</h3>
+<p>设 $N_{\text{GPU}}$ 为每个副本的张量/流水线并行 GPU 数量，$C_{\text{hourly}}$ 为每颗 GPU 的标准化小时成本（采用透明定价来源：例如按需云牌价或 3 年 <em>TCO CapEx+OpEx</em> 摊销），$\Theta_{\text{good}}$ 为符合 <em>SLA</em> 的<strong>单副本聚合 <em>goodput</em></strong>（tokens/sec），$U_{\text{prod}} \in (0, 1]$ 为真实持续昼夜利用率系数（计入自动扩缩容余量与夜间低谷后通常为 $0.65\text{–}0.80$；峰值容量基准归一化时取 $U_{\text{prod}} = 1.0$）：</p>
+<div class="math-block">$$\text{每 1M Tokens 成本} = \frac{N_{\text{GPU}} \cdot C_{\text{hourly}}}{3{,}600 \cdot U_{\text{prod}} \cdot \Theta_{\text{good}}} \times 10^6$$</div>
+<p><strong>跨 <em>SKU</em> 归一化示例（Llama-3.1-8B，交互式 <em>SLA</em> <code>P99 TTFT &lt;= 500ms, P99 TPOT &lt;= 50ms</code>，$U_{\text{prod}} = 1.0$）：</strong></p>
+<table><thead><tr><th><em>GPU SKU</em></th><th>小时单价（$C_{\text{hourly}}$）</th><th>精度</th><th>合规 <em>Goodput</em>（$\Theta_{\text{good}}$）</th><th>每 1M 输出 <em>Tokens</em> 成本</th><th><em>Pareto</em> 状态</th></tr></thead><tbody><tr><td><strong>1× L40S (48 GB GDDR6)</strong></td><td>$\$1.14 / \text{hr}$</td><td><em>FP8</em></td><td>$1{,}350\text{ tok/s}$</td><td>$\$0.235 / 1\text{M}$</td><td>在延迟与成本上均被 H100 <em>FP8</em> 支配</td></tr><tr><td><strong>1× A100-80GB SXM</strong></td><td>$\$1.80 / \text{hr}$</td><td><em>BF16</em>（无 <em>FP8 TC</em>）</td><td>$1{,}600\text{ tok/s}$</td><td>$\$0.313 / 1\text{M}$</td><td><strong>被严格支配</strong>（更慢且更贵）</td></tr><tr><td><strong>1× H100-80GB SXM</strong></td><td>$\$3.00 / \text{hr}$</td><td><em>FP8</em></td><td>$5{,}400\text{ tok/s}$</td><td><strong>$\$0.154 / 1\text{M}$</strong></td><td><strong><em>Pareto</em> 最优</strong>（最便宜且最快！）</td></tr></tbody></table>
+<p>尽管一张 H100 的每小时租金是 L40S 的 <strong>$2.63\times$</strong>，但其 $3.35\text{ TB/s}$ <em>HBM3</em>（对比 $864\text{ GB/s}$ <em>GDDR6</em>）与 $1{,}979\text{ TFLOPS FP8 Tensor Cores}$ 提供了 <strong>$4.0\times$ 更高的合规 <em>goodput</em></strong>，使 H100 的每百万 <em>tokens</em> 成本反而<strong>便宜了 $34\%$</strong>！</p>
+<h3>5.2 输入 vs. 输出 <em>Token</em> 成本归属</h3>
+<p>在提示词长度 $N_{\text{in}}$ 与输出长度 $N_{\text{out}}$ 的共享副本基准测试上，纯粹按总 <em>tokens</em>（$\Theta_{\text{in}} + \Theta_{\text{out}}$）计费会掩盖 <em>prefill</em> 与 <em>decode</em> 之间巨大的计算不对称性：</p>
+<ul><li><em><strong>Prefill</strong></em> 运行在 <em>compute-bound</em> 高 <em>MFU</em>（$\sim 60\text{–}75\%$）；<em><strong>Decode</strong></em> 运行在 <em>bandwidth-bound</em> 低有效 <em>MFU</em>（取决于 <em>batch size</em>，仅 $\sim 5\text{–}20\%$）。</li><li>为进行严谨的跨工作负载对比，应当采取以下两种做法之一：<ol><li>在显式的<strong>规范 <em>I:O</em> 比例</strong>（例如对话 <code>3:1</code> 或 <em>RAG</em> <code>10:1</code>）下报告成本，或者</li><li>将 GPU 秒数分别归属至 <em>prefill</em> 与 <em>decode</em>（在<strong>分离式 <em>Prefill</em>/<em>Decode</em></strong> 集群中天然精确：由 $N_{\text{prefill\_GPUs}}$ 独立为输入 <em>tokens</em> 定价，由 $N_{\text{decode\_GPUs}}$ 独立为输出 <em>tokens</em> 定价——通常得出输入 <em>tokens</em> 的单位成本比输出 <em>tokens</em> 低 $3\times\text{–}8\times$）。</li></ol></li></ul>
+<hr />
+<h2>6. 参数扫描与 <em>Pareto</em> 过滤流水线</h2>
+<div class="mermaid">
+flowchart TD
+    Grid["设计矩阵 (Engine x Precision x TP x Batch Budget x Lambda)"] --&gt; Bench["开环 Poisson Benchmark 框架"]
+    Bench --&gt; Raw["原始 JSONL 遥测 (TTFT, ITL, TPOT, Tok/s)"]
+    Raw --&gt; Mask{"检查 SLA 门禁 (P99 TTFT &lt;= 500ms, P99 TPOT &lt;= 50ms, Err = 0)"}
+    Mask --&gt;|"违反 SLA"| Prune["作为不可行点丢弃 (非 Goodput)"]
+    Mask --&gt;|"通过 SLA"| Norm["跨 GPU SKUs 与利用率归一化 $/1M Tokens"]
+    Norm --&gt; Pareto["非支配排序 (提取 Pareto 前沿 P*)"]
+    Pareto --&gt; Knee["计算归一化乌托邦距离 -&gt; 识别 Pareto Knee"]
+</div>
+<hr />
+<h2>7. 并发度扫描与 <em>Pareto</em> 曲线可视化</h2>
+<div class="mermaid">
+sequenceDiagram
+    participant Sweep as "扫描控制器"
+    participant Harness as "开环 Poisson 驱动器"
+    participant Engine as "SUT (vLLM / SGLang / TRT-LLM)"
+    participant Filter as "SLA 与 Pareto 分析器"
+
+    loop 对每组 (Engine, TP, Precision) 配置
+        loop 扫描 Lambda = 4, 8, 12, 16, 20... req/s
+            Sweep-&gt;&gt;Harness: "在 Lambda 下运行 1000 条 ShareGPT 请求"
+            Harness-&gt;&gt;Engine: "流式发送开环请求"
+            Engine--&gt;&gt;Harness: "返回 SSE 分块 + 时间戳"
+            Harness--&gt;&gt;Filter: "输出 JSONL 指标 (P99 TTFT, P99 TPOT, Tok/s)"
+            alt P99 TTFT &lt;= 500ms 且 P99 TPOT &lt;= 50ms
+                Filter-&gt;&gt;Filter: "记录可行 Goodput + $/1M"
+            else 违反 SLA
+                Filter-&gt;&gt;Sweep: "停止为该配置继续增大 Lambda (已达饱和)"
+            end
+        end
+    end
+    Filter-&gt;&gt;Filter: "运行非支配过滤 -&gt; 输出 P* 与 Pareto Knee"
+</div>
+<p>下方展示了在 <code>4x H100 FP8</code> 上跨扫描到达率对两款 <em>serving engines</em> 进行对比的示意<strong>每百万输出 <em>Tokens</em> 成本 vs. <em>Goodput</em></strong> 曲线（上方曲线为 <code>vLLM</code>，下方曲线为 <code>TensorRT-LLM</code>）：</p>
+<div class="mermaid">
+xychart-beta
+    title "每百万输出 Tokens 成本 vs. 合规 Goodput (4x H100 FP8)"
+    x-axis "单 GPU Goodput (tok/s)" [400, 800, 1200, 1600, 2000, 2400]
+    y-axis "成本 ($ / 1M 输出 Tokens)" 0.2 --&gt; 2.2
+    line [2.08, 1.04, 0.69, 0.52, 0.58, 1.45]
+    line [1.85, 0.92, 0.61, 0.46, 0.39, 0.44]
+</div>
+<p><em>曲线解读：</em> 随着 <em>goodput</em> 从 $400 \rightarrow 1{,}600\text{ tok/s/GPU}$ 上升，<em>batch</em> 摊销效应呈双曲线（$1/x$）拉低单位成本。越过上方引擎（<code>vLLM</code>）的 <strong>$1{,}600\text{ tok/s/GPU}$</strong> 与下方引擎（<code>TensorRT-LLM</code>）的 <strong>$2{,}000\text{ tok/s/GPU}$</strong> 之后，排队与 <em>prefill</em> 干扰会将延迟推破 <em>SLA</em> 门禁——迫使系统增加副本或限流——导致成本急剧向上弯曲（<em>Pareto Knee</em> 分别位于 $1{,}600$ 与 $2{,}000\text{ tok/s/GPU}$）。位于拐点右侧的点均<strong>被严格支配</strong>（延迟更高<em>且</em>有效成本更高）。</p>
+<hr />
+<h2>导航</h2>
+<ul><li><strong>上一篇：</strong> <a href="03-scientific-benchmarking-methodology.html">← 03 — 科学 <em>Benchmarking</em> 方法论</a></li><li><strong>上级：</strong> <a href="README.html">关卡 12 概览</a> · <a href="../../README.html">主文档</a> · <a href="../../syllabus.html">教学大纲</a></li><li><strong>下一篇：</strong> <a href="05-engineering-technical-communication.html">05 — 工程技术传播 →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

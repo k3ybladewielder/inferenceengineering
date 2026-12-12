@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Operator Fusion 与 CUDA Graphs — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-3/stage-08/03-operator-fusion-and-cuda-graphs.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-08/03-operator-fusion-and-cuda-graphs.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-08/03-operator-fusion-and-cuda-graphs.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-08/03-operator-fusion-and-cuda-graphs.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03 — <em>Operator Fusion</em> 与 <em>CUDA Graphs</em></h1>
+<p><a href="02-kernel-memory-optimization.html">上一篇：Kernel 内存优化</a> | <a href="README.html">关卡 8 目录</a> | <a href="04-exact-attention-algorithms-flashattention.html">下一篇：精确注意力算法</a></p>
+<hr />
+<p>本指南阐述两种互补的加速大语言模型（<em>LLM</em>）推理的核心技术：<strong>算子融合（<em>Operator Fusion</em>）</strong>（将多个 GPU 操作合并以避免缓慢的内存往返）与 <em><strong>CUDA Graphs</strong></em>（将一整串 GPU 操作录制下来，使 CPU 能够通过单次调用启动全部操作）。下文使用的每一个硬件、编译器与 <em>serving</em> 术语都在首次使用前按依赖顺序加以定义。</p>
+<h2>核心概念与术语</h2>
+<h3>1. GPU 架构与执行开销</h3>
+<ul><li><strong><em>HBM</em>（高带宽内存）、<em>L2 Cache</em> 与寄存器：</strong> <em><strong>HBM</strong></em> 是 GPU 大容量的片外主显存（高带宽，延迟约 400–800 个周期）。<em><strong>L2 Cache</strong></em>（H100 上约 50 MB）由全部 **<em>SMs</em>（流式多处理器）**共享。<strong>寄存器</strong>是每个 <em>SM</em> 内部 0 周期访问的私有片上存储。</li><li><strong><em>CTA</em>（线程块）、<em>Warp</em> 与 <em>Wave Quantization</em>：</strong> <em><strong>warp</strong></em> 是协同执行的 32 个线程；<em><strong>CTA</strong></em> 是调度到单个 <em>SM</em> 上的一组 <em>warps</em>。当 <em>kernel</em> 启动的 <em>CTAs</em> 数量少于 GPU 的 <em>SM</em> 总数（例如 H100 有 132 个 <em>SM</em>）时就会发生 <em><strong>wave quantization</strong></em>，导致其余 <em>SM</em> 空闲。</li><li><strong>即时执行（<em>Eager Execution</em>）与 <em>ATen</em> 分发器：</strong> PyTorch 的默认模式，Python 及其 C++ 张量分发器（<em><strong>ATen</strong></em>）一次一个地提交每个 GPU <em>kernel</em>。</li><li><strong>CPU <em>Kernel</em> 启动路径（<code>cudaLaunchKernel</code>、<em>QMD</em>、<em>Pinned Memory</em>、<em>PCIe MMIO</em>、<em>GigaThread</em>）：</strong> 每次 <em>eager</em> 启动都要求 CPU 与 CUDA 驱动在主机端 <strong>固定（<em>pinned</em>，不可换页）内存</strong>中构造一个 **<em>QMD</em>（队列元数据 <em>Queue Meta Data</em>）**命令包，并敲响 **<em>PCIe MMIO</em>（内存映射 I/O）**门铃，让 GPU 的 <em><strong>GigaThread</strong></em> 调度器分发该 <em>kernel</em>。这需要大约 5–20 微秒（µs）的 CPU 时间；当 GPU <em>kernel</em> 执行时间短于 5–20 µs 时，GPU 就会停滞等待 CPU（即 <em><strong>CPU-launch-bound</strong></em>）。</li></ul>
+<h3>2. LLM 构建块、精度与融合概念</h3>
+<ul><li><strong><em>Transformer</em> 块、注意力、<em>MLP</em> 与线性投影（<code>QKV</code>、<code>O_proj</code>、<code>Gate/Up</code>、<code>Down</code>、<code>LM head</code>）：</strong> 每个 <em>Transformer</em> 层运行<strong>注意力</strong>（针对 <em>Query</em>/<em>Key</em>/<em>Value</em> 的 <code>QKV</code> 投影，随后是 <code>O_proj</code>）与前馈 <em><strong>MLP</strong></em>（<code>Gate/Up</code> 与 <code>Down</code> 投影）。最后的 <strong><code>LM head</code></strong> 将隐藏状态投影到词表概率。**<em>GQA</em>（分组查询注意力）**在多个查询头之间共享 <em>Key</em>/<em>Value</em> 头。</li><li><strong><em>GEMM</em>、<em>GEMV</em>、<em>FLOPs</em> 与 <em>Arithmetic Intensity</em>：</strong> <em><strong>GEMM</strong></em> 是通用矩阵乘法；<em><strong>GEMV</strong></em> 是矩阵-向量乘法（小 <em>batch</em> <em>decode</em>）。<em><strong>FLOPs</strong></em> 是浮点运算次数。<em><strong>Arithmetic Intensity</strong></em> 是从 <em>HBM</em> 每搬运 1 字节所执行的 <em>FLOPs</em>；<em><strong>memory-bound</strong></em> 操作等待 <em>HBM</em> 带宽。</li><li><strong>精度格式（<code>FP32</code>、<code>BF16</code>、<code>FP8</code> E4M3、<code>INT8</code>、<code>W8A8</code>）：</strong> <code>FP32</code>（4 字节）、<code>BF16</code>（2 字节）、<code>FP8</code> E4M3（1 字节，最大值 448.0）、<code>INT8</code>（1 字节整数）以及 <code>W8A8</code>（8 位权重与 8 位激活）。</li><li><strong>非 <em>GEMM</em> 推理操作（<code>Residual Add</code>、<code>RMSNorm</code>、<code>RoPE</code>、<code>KV Cache Scatter</code>、<code>SwiGLU</code> / <code>SiLU</code>、<code>AbsMax</code>）：</strong><ul><li><strong><em>Residual Add</em>：</strong> 加上跳跃连接（$h = x + r$）。</li><li><strong><em>RMSNorm</em>：</strong> 均方根层归一化（$\frac{h}{\text{rms}(h)} \odot \gamma$）。</li><li><strong><em>RoPE</em>：</strong> 旋转位置编码（按 <em>token</em> 位置旋转 Q/K 向量）。</li><li><strong><em>KV Cache Scatter</em>：</strong> 将新产生的 <em>Key</em>/<em>Value</em> 向量写入 <em><strong>KV Cache</strong></em>（存储的历史 <em>token</em>）。</li><li><strong><em>SwiGLU</em>（<code>SiLU * Gate</code>）：</strong> 门控 <em>MLP</em> 激活函数，其中 $\text{SiLU}(z) = z / (1 + e^{-z})$。</li><li><strong>动态量化（<code>AbsMax</code>）：</strong> 在运行时计算一行的最大绝对值（<code>amax</code>），以将 <em>BF16</em> 数值缩放进 <em>FP8</em>/<em>INT8</em>。</li></ul></li><li><strong>底层 GPU 指令（<code>LDG.E.128</code>、<code>STG.E.128</code>、<code>shfl.sync.bfly</code>、<code>MUFU.EX2</code>）：</strong> 128 位合并全局加载/存储、<em>warp</em> 内蝶形洗牌归约（无需 <em>HBM</em>/<em>SRAM</em> 即可交换寄存器值），以及特殊函数单元以 2 为底的指数运算（<code>2^x</code>）。</li><li><strong>算子融合（垂直 vs. 水平）、尾声融合（<em>Epilogue Fusion</em>）与 <em>Grouped GEMM</em>：</strong><ul><li><strong>垂直（生产者-消费者）融合：</strong> 将顺序操作合并入单个 <em>kernel</em>，使中间结果留在寄存器中，无需写入并再次从 <em>HBM</em> 读取（<strong>中间 <em>HBM</em> 实体化</strong>）。<em><strong>Epilogue fusion</strong></em> 将逐元素操作直接附加在 <em>GEMM</em> 末尾。</li><li><strong>水平（兄弟/并行）融合：</strong> 将共享同一输入的并行分支（例如 <code>Q/K/V</code> 或 <code>Gate/Up</code>）合并成单个更宽的 <em>GEMM</em>，或者跨 <strong><em>MoE</em>（混合专家模型）</strong> <em>experts</em> 或 <em><strong>Multi-LoRA</strong></em> 适配器批量执行独立 <em>GEMMs</em>（<em><strong>Grouped GEMM</strong></em>）。</li></ul></li></ul>
+<h3>3. 编译器、<em>Serving Engines</em> 与 <em>CUDA Graphs</em></h3>
+<ul><li><strong>编译器与库（<code>torch.compile</code> / <em>TorchInductor</em>、<em>XLA</em>、<em>TensorRT</em>、<em>Triton JIT</em>、<em>cuBLAS</em>、<em>NCCL</em>、<em>TP</em>、<code>AllReduce</code>）：</strong> 图编译器（<code>TorchInductor</code>、<code>XLA</code>、<code>TensorRT</code>）与 <em><strong>Triton JIT</strong></em> 自动融合 <em>kernels</em>；<em><strong>cuBLAS</strong></em> 运行厂商优化的 <em>GEMMs</em>；<strong><em>TP</em>（张量并行）</strong> 利用 <strong><em>NCCL</em> <code>AllReduce</code></strong> 集合通信跨 GPU 切分网络层。</li><li><strong><em>Serving Engines</em> 与注意力 <em>Kernels</em>（<code>vLLM</code>、<code>SGLang</code>、<code>TensorRT-LLM</code>、<code>PagedAttention</code>、<code>FlashDecoding</code>、<code>FlashInfer</code>）：</strong> 生产级 LLM <em>serving</em> 运行时；<em><strong>PagedAttention</strong></em> 将 <em>KV cache</em> 存放在由 <code>block_tables</code> 索引的固定大小块中，而 <em><strong>FlashDecoding</strong></em> 和 <em><strong>FlashInfer</strong></em> 则跨这些块并行计算注意力。</li><li><strong><em>CUDA Stream</em>、<em>DAG</em> 与 <em>CUDA Graph</em>（<code>cudaStreamBeginCapture</code>、<code>cudaGraph_t</code>、<code>cudaGraphInstantiate</code>、<code>cudaGraphExec_t</code>、<code>cudaGraphLaunch</code>、<code>torch.cuda.CUDAGraph</code>）：</strong> <em><strong>CUDA Stream</strong></em> 是有序的 GPU 命令队列；<em><strong>DAG</strong></em> 是 <em>kernel</em>/内存依赖的有向无环图。<em><strong>CUDA Graph</strong></em> 在 <code>cudaStreamBeginCapture</code> 期间将操作录制为一个 <code>cudaGraph_t</code> <em>DAG</em>，通过 <code>cudaGraphInstantiate</code> 编译固定地址与命令缓冲区为 <code>cudaGraphExec_t</code>，并通过单次 CPU 调用（<code>cudaGraphLaunch</code>）重放全部 <em>kernels</em>。</li><li><strong>图内存池（<em>Graph Pool</em>）与分段 <em>CUDA Graphs</em>（<em>Piecewise CUDA Graphs</em>）：</strong> <code>graph_pool_handle()</code> 允许多个按 <em>batch size</em> 分桶的图共享同一个私有 GPU 内存池。<strong>分段（混合）<em>CUDA Graphs</em></strong> 将静态的线性层/归一化块捕获进图中，同时在图段之间以 <em>eager</em> 模式运行动态长度的注意力。</li></ul>
+<hr />
+<h2>1. <em>Eager</em> <em>Transformer</em> 执行的双重税负</h2>
+<p>在现代 <em>Transformer</em> 块（如 Llama-3、Qwen2.5、Mistral）中，稠密矩阵乘法（<code>QKV</code>、<code>O_proj</code>、<code>Gate/Up</code>、<code>Down</code>）占据了超过 99% 的算术 <em>FLOPs</em>。然而当你剖析一个未融合的 PyTorch <em>decode</em> 步（<code>batch_size=1..16</code>）时，<strong>非 <em>GEMM</em> 的 <em>memory-bound</em> 操作</strong>（<code>Residual Add</code>、<code>RMSNorm</code>、<code>RoPE</code>、<code>KV Cache Scatter</code>、<code>SiLU * Gate</code>、<code>Dynamic FP8/INT8 Quantization</code>）往往吞噬了 <strong>30% 到 60% 的总挂钟延迟</strong>。</p>
+<p>这笔“税负”源自两个截然不同的物理根源：</p>
+<ol><li><strong>中间 <em>HBM</em> 实体化（<em>Intermediate HBM Materialization</em>）：</strong> 在 <em>eager</em> PyTorch 中，写出 <code>h = x + r; h_norm = rmsnorm(h); q = quantize(h_norm)</code> 会在每一步都在片外 <em>HBM</em> 中分配一个全新的 <code>torch.Tensor</code>。每个算子从 <em>HBM</em> 读取输入，在寄存器中执行微不足道的算术运算，然后把完整的中间张量写回 <em>HBM</em>——仅仅几微秒之后，下一个 <em>kernel</em> 又把完全相同的张量从 <em>HBM</em> 原封不动地读回来。</li><li><strong>CPU <em>Kernel</em> 启动开销：</strong> 每一次独立的 <em>kernel</em> 调用都会产生约 5–20 µs 的 CPU/驱动分发开销（如果以 <em>eager</em> 模式运行，还要加上 Python/<em>ATen</em> 开销）。对于一个 80 层的模型，每个 <em>decode</em> 步要发射 500–800 个微小 <em>kernels</em>，单是 CPU 分发就会注入数毫秒纯粹的 GPU 空闲气泡。</li></ol>
+<p><strong>算子融合（<em>Operator Fusion</em>）</strong> 消除了 (1) 并减少了 <em>kernel</em> 数量；<em><strong>CUDA Graphs</strong></em> 消除了 (2)。</p>
+<hr />
+<h2>2. <em>Kernel Fusion</em>：消除中间 <em>HBM</em> 实体化</h2>
+<h3>案例研究 A：融合 <code>Residual Add + RMSNorm + Dynamic FP8/INT8 Quantization</code></h3>
+<p>考察在 <em>FP8</em>/<em>W8A8</em> 量化 LLM 中进入每个注意力或 <em>MLP</em> 块之前的归一化流水线。假设有 $M = B \cdot T$ 个 <em>token</em>，隐藏维度 $d = 8192$，激活 <code>x</code> 与 <code>residual</code> 为 <strong><em>BF16</em>（每元素 2 字节）</strong>，量化输出 <code>q_out</code> 为 <strong><em>FP8</em>/<em>INT8</em>（每元素 1 字节）</strong>，每 <em>token</em> 动态缩放因子 <code>scale</code> 为 <em><strong>FP32</strong></em>（$4 / 8192 \approx 0.0005\text{ B/elem}$，可忽略）。</p>
+<h4>未融合的 PyTorch 执行（4 次独立 <em>Kernel</em> 启动）</h4>
+<ol><li><strong><em>Kernel</em> 1（<code>Residual Add</code>）：</strong> $h = x + r$<ul><li>读 <code>x</code>（2B）+ 读 <code>r</code>（2B）+ 写更新后的 <code>h</code>（2B）= <strong>6 bytes/elem</strong>。</li></ul></li><li><strong><em>Kernel</em> 2（<code>RMSNorm</code>）：</strong> $\hat{h} = \frac{h}{\text{rms}(h)} \odot \gamma$<ul><li>读 <code>h</code>（2B）+ 写 <code>h_norm</code>（2B）= <strong>4 bytes/elem</strong>（注：<code>gamma</code> 在全部 $M$ 行间共享并命中 <em>L2 cache</em>）。</li></ul></li><li><strong><em>Kernel</em> 3（<code>AbsMax Reduction</code>）：</strong> $s_m = \max_j |\hat{h}_{m,j}| / Q_{\max}$<ul><li>读 <code>h_norm</code>（2B）+ 写 <code>scale</code>（~0B）= <strong>2 bytes/elem</strong>。</li></ul></li><li><strong><em>Kernel</em> 4（<code>Quantize &amp; Cast</code>）：</strong> $q = \text{clamp}(\text{round}(\hat{h} / s))$<ul><li>读 <code>h_norm</code>（2B）+ 写 <code>q_out</code>（1B）= <strong>3 bytes/elem</strong>。</li></ul></li></ol>
+<p><strong>未融合 <em>HBM</em> 总流量：</strong> $6 + 4 + 2 + 3 = \mathbf{15\text{ bytes/elem}}$，跨越 <strong>4 次 <em>HBM</em> 往返</strong>与 <strong>4 次 <em>kernel</em> 启动</strong>。</p>
+<h4>融合单遍 <em>Kernel</em>（1 次 <em>Kernel</em> 启动）</h4>
+<p>单个 <em>CTA</em> 独占一个长度为 $d$ 的 <em>token</em> 行 $m$（<code>BLOCK_N = 8192</code>）：</p>
+<ol><li>一次性将 <code>x</code>（2B）和 <code>r</code>（2B）加载进寄存器（<code>LDG.E.128</code>）。</li><li>在 <em>FP32</em> 寄存器中计算 <code>h = x + r</code>；将更新后的残差 <code>h</code>（2B）写回 <em>HBM</em> 一次（<code>STG.E.128</code>），供下一层使用。</li><li>通过 <em>warp-shuffle</em> 归约（<code>shfl.sync.bfly</code>）计算 <code>sum(h * h)</code> -&gt; 在寄存器中求得 <code>inv_rms = rsqrt(mean_sq + eps)</code>。</li><li>加载 <code>gamma</code>（<em>L2</em> 缓存命中），<strong>完全在寄存器中</strong>计算 <code>h_norm = h * inv_rms * gamma</code>。</li><li>在寄存器中通过 <em>warp-shuffle</em> 归约计算行 <code>amax = max(abs(h_norm))</code> -&gt; <code>scale = amax / 448.0</code>（针对 <em>FP8</em> E4M3）。</li><li>在寄存器中量化 <code>q = (h_norm / scale).to(fp8)</code>，并将 <code>q_out</code>（1B）与 <code>scale</code> 一次性写入 <em>HBM</em>！</li></ol>
+<p><strong>融合后 <em>HBM</em> 总流量：</strong> $2 + 2 + 2 + 1 = \mathbf{7\text{ bytes/elem}}$，仅需 <strong>1 次 <em>kernel</em> 启动</strong>（如果无需写回残差张量，例如在最终 <em>LM head</em> 之前，更降至 <strong>5 bytes/elem</strong>）。</p>
+<div class="math-block">$$\text{流量缩减} = \frac{15}{7} = \mathbf{2.14\times\text{ 更少 HBM 字节}} \quad (\text{且启动次数减少 } \mathbf{4\times})$$</div>
+<h3>案例研究 B：融合 <code>SiLU * Gate</code>（<em>SwiGLU</em> 激活）</h3>
+<p>现代 LLM（Llama、Qwen、Gemma）采用门控 <em>MLPs</em>：</p>
+<div class="math-block">$$\text{SwiGLU}(x) = \left(\text{SiLU}(x W_{\text{gate}}) \odot (x W_{\text{up}})\right) W_{\text{down}}, \qquad \text{SiLU}(z) = \frac{z}{1 + e^{-z}}$$</div>
+<p>当 <code>W_gate</code> 与 <code>W_up</code> 被水平拼接成一个 <code>[d, 2 * d_ff]</code> 投影矩阵、产出 <code>[M, 2 * d_ff]</code> 时：</p>
+<ul><li><strong>未融合：</strong> <code>silu(gate)</code> 读 <code>gate</code>（2B）+ 写 <code>tmp</code>（2B）= 4B；<code>mul(tmp, up)</code> 读 <code>tmp</code>（2B）+ 读 <code>up</code>（2B）+ 写 <code>out</code>（2B）= 6B -&gt; <strong>每个输出元素 10 字节</strong>（每个输入元素 5B）。</li><li><strong>融合 <code>silu_and_mul</code>：</strong> 读 <code>gate</code>（2B）+ <code>up</code>（2B），在 <em>FP32</em> 寄存器中计算 <code>gate * sigmoid(gate) * up</code>（<code>MUFU.EX2</code>），写 <code>out</code>（2B）-&gt; <strong>每个输出元素 6 字节</strong>（<strong>带宽流量减少 1.67 倍</strong>，如果进一步与随后对 <code>out</code> 的 <em>FP8</em> 量化融合，更降至 <strong>4 bytes/elem</strong>！）。</li></ul>
+<div class="mermaid">
+flowchart TD
+    subgraph Unfused["未融合流水线: 15 Bytes/Elem + 4 次启动"]
+        U0["HBM: x (2B) + r (2B)"] --&gt;|"读取 4B"| U1["Kernel 1: Add"]
+        U1 --&gt;|"将 h (2B) 写回 HBM"| U2["HBM: h"]
+        U2 --&gt;|"读取 h (2B)"| U3["Kernel 2: RMSNorm"]
+        U3 --&gt;|"将 h_norm (2B) 写回 HBM"| U4["HBM: h_norm"]
+        U4 --&gt;|"读取 h_norm (2B)"| U5["Kernel 3: Row AbsMax"]
+        U5 --&gt;|"再次读取 h_norm (2B)"| U6["Kernel 4: FP8 Cast"]
+        U6 --&gt;|"将 q (1B) 写入 HBM"| U7["HBM: q_out"]
+    end
+
+    subgraph Fused["融合单遍 Kernel: 7 Bytes/Elem + 1 次启动"]
+        F0["HBM: x (2B) + r (2B)"] --&gt;|"单次合并读取 (4B)"| F1["Registers: h = x + r"]
+        F1 --&gt;|"写回更新后的残差 (2B)"| F2["HBM: r_out"]
+        F1 --&gt;|"Warp Shuffle 平方和 + 归一化"| F3["Registers: h_norm"]
+        F3 --&gt;|"Warp Shuffle AbsMax + FP8 缩放"| F4["Registers: q_fp8"]
+        F4 --&gt;|"单次合并写入 (1B)"| F5["HBM: q_out"]
+    end
+</div>
+<hr />
+<h2>3. 水平融合 vs. 垂直融合</h2>
+<p>编译器优化 <em>pass</em>（例如 <code>torch.compile</code> / <em>TorchInductor</em>、<em>XLA</em>、<em>TensorRT</em>）以及手写推理引擎沿着两条正交的图轴对 <em>kernel fusion</em> 进行分类：</p>
+<table><thead><tr><th>属性</th><th>垂直（生产者-消费者）融合</th><th>水平（兄弟 / 并行）融合</th></tr></thead><tbody><tr><td><strong>图拓扑</strong></td><td>顺序链：$A \rightarrow B \rightarrow C$</td><td>共享同一输入或同类操作的独立并行分支：$X \rightarrow B_1, X \rightarrow B_2, \dots$</td></tr><tr><td><strong>主要硬件收益</strong></td><td>消除生产者与消费者之间的中间 <em>HBM</em> 读写</td><td>消除对同一输入的冗余 <em>HBM</em> 读取、提高 <em>GEMM</em> $N$ 维算术强度、解决 <em>SM wave quantization</em></td></tr><tr><td><strong>LLM 推理示例</strong></td><td><code>Add -&gt; RMSNorm -&gt; FP8 Quant</code>；<code>RoPE -&gt; KV Cache Scatter</code>；<code>QK^T -&gt; Softmax -&gt; PV</code>（<em>FlashAttention</em>）；<code>GEMM -&gt; Bias -&gt; Activation</code>（<em>epilogue fusion</em>）</td><td>将 <code>Q, K, V</code> 投影合并为单个 <code>W_qkv</code> <em>GEMM</em>；将 <code>W_gate</code> + <code>W_up</code> 合并为 <code>W_gate_up</code> <em>GEMM</em>；跨 <em>MoE experts</em> 或 <em>multi-LoRA</em> 适配器的 <em>Grouped GEMM</em></td></tr><tr><td><strong>硬性结构限制</strong></td><td>在<strong>全局跨 <em>CTA</em> 归约</strong>（当归约轴超出 1 个 <em>CTA</em>）、不兼容的 <em>tile</em> 布局（例如 <em>GEMM</em> 输出 <code>[M, N]</code> 紧接跨 <code>M</code> 归约）或寄存器/<em>SMEM</em> 溢出处中断</td><td>要求相同的权重/激活或借助 <em>Grouped GEMM</em> 指针间接寻址；过度拼接若导致合并后 $N$ 膨胀过大，反而会降低单分支 <em>L2</em> 局部性</td></tr></tbody></table>
+<h3>为何水平 <code>QKV</code> 与 <code>Gate/Up</code> 融合在物理上至关重要</h3>
+<p>以 Llama-3-8B 上 <code>batch_size = 1</code> 的 <em>decode</em> 为例（$d = 4096$，<em>GQA</em> 8 个 <em>KV</em> 头 $\implies d_Q = 4096, d_K = 1024, d_V = 1024$）：</p>
+<ul><li><strong>分离的 <code>Q</code>、<code>K</code>、<code>V</code> <em>GEMVs</em>：</strong> 启动 3 个 <em>kernels</em>。将输入激活 <code>x</code>（$1 \times 4096 \times 2\text{ B} = 8\text{ KB}$）读取 3 次，支付 3 倍启动开销，且 <code>K_proj</code> / <code>V_proj</code> 的输出维度 $N = 1024$ 极小——如果每个 <em>CTA</em> 计算 128 列，<code>K_proj</code> 在 <strong>132-<em>SM</em> 的 H100</strong> 上仅仅启动 $1024 / 128 = 8$ 个 <em>CTAs</em>（<strong>94% 的 <em>SMs</em> 完全空闲！</strong>）。</li><li><strong>水平融合的 <code>QKV</code> <em>GEMM</em>（<code>[1, 4096] @ [4096, 6144]</code>）：</strong> 仅读取 <code>x</code> 一次，发起 1 次 <em>kernel</em> 启动，并派生出 $6144 / 128 = 48$ 个 <em>CTAs</em>（或跨越全部 132 个 <em>SMs</em> 的 <em>split-K CTAs</em>），在单波次内打满 <em>HBM</em> 带宽。</li></ul>
+<hr />
+<h2>4. <em>CUDA Graph</em> 捕获（<code>cudaStreamBeginCapture</code> / <code>torch.cuda.CUDAGraph</code>）</h2>
+<h3>CPU <em>Kernel</em> 启动瓶颈解剖</h3>
+<p>当 PyTorch 以 <em>eager</em> 模式执行模型时，GPU 并不会自主地循环遍历各层。相反，GPU 就像一个动作飞快的工人，干完一件活就得停下来等经理（CPU）派发下一条指令。对于<strong>每一个单独的 <em>kernel</em></strong>，宿主机 CPU 都必须走完一条漫长的软硬件路径：</p>
+<ol><li>Python 解释器执行方法调用（约 2–5 µs）。</li><li>PyTorch <em>ATen</em> 分发器解析 <code>dtype</code>、设备、步长以及 <em>autograd</em>/分配器元数据（约 3–10 µs）。</li><li>CUDA 运行时调用 <code>cudaLaunchKernel</code> -&gt; CUDA 驱动在主机端 <em>pinned pushbuffer</em> 内存中构造 GPU <strong>命令包（<em>QMD</em> — <em>Queue Meta Data</em>）</strong>，并敲响 <em>PCIe MMIO</em> 门铃（约 3–5 µs）。</li><li>GPU 前端（<em>Pusher</em> / 主机接口）通过 <em>PCIe</em> 取回 <em>QMD</em>，并将网格分发给 <em>GigaThread</em>。</li></ol>
+<p><strong>每个 <em>kernel</em> 的总 CPU 启动延迟：</strong> <strong>约 5–20 µs</strong>（在未编译的 Python 中常达 20–40 µs）。</p>
+<p>现在计算一个 80 层模型（例如运行在 $4\times$ 或 $8\times$ H100 <em>TP</em> 上的 Llama-3-70B）的 <em>decode</em> 账本：</p>
+<ul><li>每个 <em>Transformer</em> 层大约执行 6–8 个 <em>kernels</em>（<code>AllReduce</code> + <code>Add+RMSNorm</code> + <code>QKV</code> + <code>RoPE</code> + <code>FlashDecoding</code> + <code>O_proj</code> + <code>AllReduce</code> + <code>Add+RMSNorm</code> + <code>GateUp</code> + <code>SwiGLU</code> + <code>Down</code>）。</li><li>跨 80 层：每生成 1 个 <em>token</em> 约 $\sim 600$ 个 <em>kernels</em>。</li><li>纯 CPU 启动开销：$600 \times 12\text{ µs} = \mathbf{7.2\text{ ms}}$！</li><li>与此同时，<code>batch_size = 1</code> 在 $8\times$ H100 <em>TP</em> 上的实际 GPU 计算/<em>HBM</em> 执行时间仅仅 <strong>~4–6 ms</strong>！</li></ul>
+<p>当 GPU <em>kernel</em> 持续时间（$T_{\text{gpu}} \approx 5\text{ µs}$）短于 CPU 启动间隔（$T_{\text{cpu}} \approx 12\text{ µs}$）时，GPU 爆发工作 5 µs，然后就<strong>彻底空闲 7 µs</strong> 傻等 CPU 推送下一个 <em>kernel</em>！这使整个集群陷入 <em><strong>CPU-launch-bound</strong></em>，而非 <em>HBM-bandwidth-bound</em>。</p>
+<h3><em>CUDA Graphs</em> 的底层工作原理</h3>
+<p><em><strong>CUDA Graph</strong></em> 将<em>工作定义（work definition）<em>与</em>工作提交（work submission）<em>分离开来。你不再逐个启动 <em>kernels</em>，而是将一整个由 CUDA 操作（<em>kernels</em>、<code>cudaMemcpyAsync</code>、<code>cudaMemsetAsync</code>、<em>NCCL</em> 集合通信、流事件）构成的 <em>DAG</em> 录制进一个由驱动预编译的可执行对象（<code>cudaGraphExec_t</code>）中，然后通过</em></em>单次 CPU 调用**（<code>cudaGraphLaunch</code>）重放全部 600 个 <em>kernels</em>。</p>
+<h4><em>CUDA C++</em> / PyTorch（<code>torch.cuda.CUDAGraph</code>）生命周期</h4>
+<ol><li><strong>预热（<em>Warmup</em>，捕获前）：</strong> 在一条非默认的侧流（<code>torch.cuda.Stream</code>）上运行 2–3 次 <em>eager forward pass</em>。这能保证 <em>cuBLAS</em> 句柄、<em>Triton JIT</em> 编译、<em>NCCL</em> 通信器以及 PyTorch 缓存分配器的内存块均已完成初始化（因为在捕获期间执行 <code>cudaMalloc</code> 或动态宿主机-设备同步是非法的！）。</li><li><strong>捕获（<code>cudaStreamBeginCapture</code>）：</strong> 将该流切换至捕获模式。此时调用 <code>cudaLaunchKernel</code> <strong>不会</strong>敲响 GPU 门铃；相反，CUDA 驱动会拦截每一个 <em>kernel</em> 指针、网格/块维度、共享内存大小、参数缓冲区与事件依赖（<code>cudaStreamWaitEvent</code> / <code>cudaEventRecord</code>），在内存中构建出一张 <em>DAG</em>（<code>cudaGraph_t</code>）。</li><li><strong>实例化（<code>cudaGraphInstantiate</code>）：</strong> 将 <code>cudaGraph_t</code> 编译为 <code>cudaGraphExec_t</code>，预先校验 <em>kernel</em> 参数，并在 <em>pinned</em>/设备内存中预先填充好 GPU 硬件命令 <em>pushbuffers</em>。</li><li><strong>重放（<code>cudaGraphLaunch</code> / <code>graph.replay()</code>）：</strong> CPU 写入单条启动命令（约 1–3 µs）。GPU 主机接口背靠背连续流式送出全部 600 个 <em>kernel QMDs</em>，<em>kernel</em> 间的硬件切换延迟仅为<strong>亚微秒级（约 0.5–1.5 µs）</strong>，且<strong>全程零 CPU 介入</strong>！</li></ol>
+<pre><code class="language-python">import torch
+
+# 1. 预分配静态输入/输出设备缓冲区（固定虚拟地址）
+static_input_ids = torch.zeros((batch_size,), dtype=torch.long, device="cuda")
+static_positions = torch.zeros((batch_size,), dtype=torch.long, device="cuda")
+static_logits = torch.empty((batch_size, vocab_size), dtype=torch.bfloat16, device="cuda")
+
+# 2. 在侧流上预热（对于 cuBLAS / Triton / 分配器稳定性至关重要）
+s = torch.cuda.Stream()
+s.wait_stream(torch.cuda.current_stream())
+with torch.cuda.stream(s):
+    for _ in range(3):
+        _ = model.decode_step(static_input_ids, static_positions)
+torch.cuda.current_stream().wait_stream(s)
+
+# 3. 捕获 CUDA Graph
+g = torch.cuda.CUDAGraph()
+with torch.cuda.graph(g):
+    static_logits.copy_(model.decode_step(static_input_ids, static_positions))
+
+# 4. 运行时推理循环（零 Python/ATen/驱动启动开销！）
+def run_decode(new_token_ids: torch.Tensor, new_positions: torch.Tensor) -&gt; torch.Tensor:
+    # 在重放之前将动态数据拷贝到固定的 GPU 地址中。
+    # 直接重新赋值 (static_input_ids = new_token_ids) 会失败，因为已捕获图的
+    # 编译命令缓冲区中硬编码了原始张量的内存指针。
+    static_input_ids.copy_(new_token_ids)
+    static_positions.copy_(new_positions)
+    g.replay()  # 单次 cudaGraphLaunch（整个 80 层模型仅需约 2 us CPU 时间！）
+    return static_logits</code></pre>
+<h3><em>Eager Launch-Bound Decode</em> vs. 单次调用 <code>cudaGraphLaunch</code></h3>
+<div class="mermaid">
+sequenceDiagram
+    participant CPU as "Host CPU (Python + CUDA Driver)"
+    participant GPU as "GPU Command Processor &amp; SMs"
+
+    Note over CPU,GPU: "情形 1: Eager PyTorch Decode (CPU-Launch-Bound)"
+    CPU-&gt;&gt;CPU: "Python + ATen 分发 (~12 us)"
+    CPU-&gt;&gt;GPU: "cudaLaunchKernel(RMSNorm)"
+    GPU-&gt;&gt;GPU: "执行 RMSNorm (4 us) -&gt; 空闲 8 us 等待！"
+    CPU-&gt;&gt;CPU: "Python + ATen 分发 (~12 us)"
+    CPU-&gt;&gt;GPU: "cudaLaunchKernel(QKV_Proj)"
+    GPU-&gt;&gt;GPU: "执行 QKV_Proj (18 us)"
+    CPU-&gt;&gt;CPU: "Python + ATen 分发 (~12 us)"
+    CPU-&gt;&gt;GPU: "cudaLaunchKernel(RoPE)"
+    GPU-&gt;&gt;GPU: "执行 RoPE (3 us) -&gt; 空闲 9 us 等待！"
+
+    Note over CPU,GPU: "情形 2: CUDA Graph Replay (GPU 饱和)"
+    CPU-&gt;&gt;GPU: "cudaGraphLaunch(graphExec) (~2 us 单次调用)"
+    Note over CPU: "CPU 彻底解放，可用于下一批调度 / tokenization"
+    GPU-&gt;&gt;GPU: "执行 RMSNorm (4 us) -&gt; 硬件切换 (&lt;1 us)"
+    GPU-&gt;&gt;GPU: "执行 QKV_Proj (18 us) -&gt; 硬件切换 (&lt;1 us)"
+    GPU-&gt;&gt;GPU: "执行 RoPE (3 us) -&gt; 执行 FlashDecoding -&gt; ..."
+</div>
+<hr />
+<h2>5. 静态形状约束、<em>Batch Bucketing</em> 与填充</h2>
+<p>由于 <code>cudaGraphInstantiate</code> 在捕获时刻就将<strong>每一个虚拟内存指针、张量步长、网格维度以及标量 <em>kernel</em> 参数</strong>冻结进了硬件 <em>pushbuffers</em> 中，已捕获的 <em>CUDA Graph</em> 具有严格的运行时不变性要求：</p>
+<h3>什么会破坏 <em>CUDA Graph</em> 捕获或重放</h3>
+<ol><li><strong>捕获内部发生 CPU-GPU 同步：</strong> 调用 <code>tensor.item()</code>、<code>.cpu()</code>、<code>torch.nonzero()</code>，或宿主机端动态 <code>if seq_len &gt; threshold:</code> 会直接抛出 <code>cudaErrorStreamCaptureUnsupported</code>。在捕获期间，<em>kernels</em> 只是被录制进蓝图而并未在 GPU 上真正执行，因此 CPU 无法回读运行时张量值来做 Python 控制流决策。</li><li><strong>动态内存分配（<code>cudaMalloc</code> / <code>cudaFree</code>）：</strong> 所有中间激活必须驻留在捕获时录制下的确切虚拟地址上（PyTorch 通过私有的 <code>graph_pool_handle()</code> 来管理这一点）。</li><li><strong>改变张量形状 / <em>batch size</em>：</strong> 如果 <code>batch_size</code> 从 <code>7</code> 变为 <code>12</code>，<code>cudaGraphExec_t</code> 内部固化的 <em>GEMM</em> 网格维度 <code>(cdiv(M, BLOCK_M), ...)</code> 与 <em>kernel</em> 标量参数 <code>M=7</code> 就会失效。</li></ol>
+<h3><em>Serving Engines</em>（vLLM、SGLang、TensorRT-LLM）中的生产缓解策略</h3>
+<ol><li><strong>预分配静态元数据缓冲区：</strong> 在 <em>PagedAttention decode</em> 中，每次迭代都有不同的 <code>block_tables</code> 与 <code>context_lens</code> 值。推理引擎不再重新分配这些张量，而是预分配固定最大容量的 GPU 缓冲区（<code>static_block_tables[MAX_BATCH, MAX_BLOCKS]</code>、<code>static_seq_lens[MAX_BATCH]</code>），并在 <code>g.replay()</code> 之前通过 <code>cudaMemcpyAsync</code> 将当前步的值拷贝进去。<em>地址</em>保持恒定，只有 <em>HBM</em> 内部的<em>内容</em>在变化。</li><li><strong><em>Batch Size Bucketing</em> 与填充（<em>Padding</em>）：</strong> <em>Continuous batching</em> 在每一步都会产生任意的活跃 <em>batch size</em> $b \in [1, B_{\max}]$。为 $1..512$ 中的每一个整数都捕获一张独立的图会白白浪费数 GB 显存去存放图描述符与激活池。相反，引擎只捕获离散的 <strong>分桶（<em>buckets</em>）</strong>：<ul><li><strong>小 <em>batch</em> 处细粒度</strong>（此处填充浪费占比最大）：例如 <code>[1, 2, 4, 8, 12, 16, 24, 32]</code>。</li><li><strong>大 <em>batch</em> 处粗粒度</strong>（例如以 16 或 32 为步长，直至 <code>max_num_seqs = 256</code> 或 <code>512</code>）。</li><li>运行时，一个包含 $b = 13$ 个 <em>token</em> 的活跃 <em>batch</em> 会被填充 3 个虚拟 <em>token</em>（指向一个虚拟暂存 <em>KV</em> 块）凑整到桶 $B = 16$，然后执行 <code>graphs[16].replay()</code>。</li><li><strong>共享内存池（<code>torch.cuda.graph_pool_handle()</code>）：</strong> 所有分桶的图共享<strong>同一个</strong> PyTorch 私有内存池（先由最大桶 $B_{\max}$ 分配管理，随后较小桶复用已保留的虚拟地址），使激活 <em>VRAM</em> 额外开销接近于零！</li></ul></li><li><strong>分段 / 混合 <em>CUDA Graphs</em>（<em>Chunked Prefill</em> 与动态注意力）：</strong> 当变长 <em>prefill token</em> 或复杂的 <em>FlashInfer</em> 工作区规划无法干净地装入单张静态图时，vLLM v1 / SGLang 等引擎会使用 <strong>分段 <em>CUDA Graphs</em></strong>（<em>piecewise CUDA Graphs</em>）：将线性投影、归一化和 <em>MLPs</em> 按 <em>token</em> 数分桶捕获为静态图，而将动态的注意力分发以 <em>eager</em> 方式（或通过单独更新的 <em>kernel</em> 节点）运行在图段之间——在不牺牲任意序列长度灵活性的同时，保留约 85–90% 的启动开销节省收益。</li></ol>
+<hr />
+<h2>页面导航</h2>
+<ul><li><strong>上一篇：</strong> <a href="02-kernel-memory-optimization.html">02 — Kernel 内存优化</a></li><li><strong>目录：</strong> <a href="README.html">关卡 8 概览</a></li><li><strong>下一篇：</strong> <a href="04-exact-attention-algorithms-flashattention.html">04 — 精确注意力算法（FlashAttention）</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

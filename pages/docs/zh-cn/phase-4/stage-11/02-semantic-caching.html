@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — Semantic Caching — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-4/stage-11/02-semantic-caching.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-11/02-semantic-caching.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-11/02-semantic-caching.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-11/02-semantic-caching.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02 — <em>Semantic Caching</em></h1>
+<p><a href="01-dynamic-routing-and-model-cascading.html">← 上一篇：01 — 动态路由与 <em>Model Cascading</em></a> | <a href="README.html">关卡 11 概览</a> | <a href="03-session-aware-and-prefix-routing.html">下一篇：03 — <em>Session-Aware</em> 与前缀路由 →</a></p>
+<hr />
+<p>精确匹配 Web 缓存很少命中自然语言 <em>prompts</em>，因为用户会以略微不同的措辞表达同一个问题。本文讲解 <em>AI gateways</em> 如何利用稠密向量嵌入、内存相似度索引、严格校验护栏（<em>guardrails</em>）以及租户级失效机制，在毫秒级以零 GPU 算力服务重复意图。</p>
+<h2>核心概念与基础术语</h2>
+<ul><li><strong>精确字节缓存与 <code>SHA-256</code>：</strong> 传统缓存以原始输入字符串的精确加密哈希（<code>SHA-256</code>）为键，无法命中同义改写的请求。</li><li><strong>稠密向量嵌入与 <em>Semantic Caching</em>：</strong> **嵌入（<em>embedding</em>）**将文本映射到 $\mathbb{R}^d$ 中表示其语义的定长数值向量。<em><strong>Semantic Caching</strong></em> 为这些向量建立索引，使同义改写的 <em>prompts</em> 无需运行 GPU <em>prefill</em> 或 <em>decode</em> 即可匹配先前的已回答请求。</li><li><strong><em>TTFT</em> 与 <em>E2E</em> 延迟：</strong> **<em>TTFT</em>（<em>Time to First Token</em>）**是直到第一个输出 <em>token</em> 到达的延迟；<strong><em>E2E</em>（端到端）延迟</strong>是直到响应结束的总耗时。</li><li><strong><em>ANN</em>（近似最近邻，<em>Approximate Nearest Neighbor</em>）：</strong> 在亚线性时间内于数据集中找到最接近向量的搜索算法，以极小的精度损失换取免于穷举 $O(N)$ 扫描。</li><li><strong><em>RAG</em>（检索增强生成）与 <em>PII</em>：</strong> <em><strong>RAG</strong></em> 在查询时将检索到的外部文档注入 <em>prompt</em>。**<em>PII</em>（个人身份信息）**是绝不能跨组织边界泄露的敏感用户或租户数据。</li><li><strong>双编码器（<em>Bi-Encoder</em>）vs. 交叉编码器（<em>Cross-Encoder</em>）与 <em>NLI</em>：</strong> <strong>双编码器</strong>将单个 <em>prompt</em> 独立编码为向量，以便缓存条目可以预先建索引。<strong>交叉编码器</strong>通过全注意力联合处理 <code>(query, candidate)</code> 对——非常适合边缘区域的 **<em>NLI</em>（自然语言推理）**蕴含校验，但复杂度为 $O(N)$，对于主检索过慢。</li><li><strong>套娃表征学习（<em>Matryoshka Representation Learning / MRL</em>）：</strong> 一种训练方法，将最具信息量的特征打包进嵌入向量的前导维度中，使向量可以被截断（例如 $d=768 \to 256$）以节省 RAM 与算力。</li><li><strong><em>ONNX Runtime</em>、<em>TensorRT</em>、<em>INT8</em> 量化与 <em>AVX-512 VNNI</em>：</strong> <em><strong>ONNX Runtime</strong></em> 执行导出为开放 ONNX 格式的模型，在 CPU 上常使用由 <em><strong>AVX-512 VNNI</strong></em> 向量指令加速的 <strong><em>INT8</em> 静态量化</strong>（8 位整数）。<em><strong>TensorRT</strong></em> 在 GPU <em><strong>Tensor Cores</strong></em> 上编译并运行量化模型。**序列去填充（<em>Sequence unpadding</em>）<strong>与</strong>微批处理（<em>micro-batching</em>）**可避免在填充 <em>tokens</em> 上浪费算力，并在并发请求间摊销权重读取开销。</li><li><strong>L2 归一化、余弦相似度、<em>SIMD</em> 与 <em>FMA</em>：</strong> <strong>L2 归一化</strong>用向量的欧几里得长度（$\|u\|_2$）对其进行缩放，使其成为长度为 $1$ 的单位向量。<strong>余弦相似度</strong>衡量两个向量间的夹角；在单位向量上，它退化为通过 <em><strong>SIMD</strong></em>（单指令多数据）<em><strong>FMA</strong></em>（融合乘加）CPU 指令执行的点积。</li><li><strong><em>HNSW</em>（分层可导航小世界图）与 <em>SQ8</em>：</strong> <em><strong>HNSW</strong></em> 是一种内存多层邻近图（类似于跳表），支持 $O(\log N)$ <em>ANN</em> 搜索，受 <code>M</code>（每节点边数）、<code>efConstruction</code>（建图束宽）与 <code>efSearch</code>（查询束宽）控制。**<em>SQ8</em>（标量量化）**将 <code>float32</code> 坐标（4 字节）压缩为 <code>int8</code>（1 字节），节省 $4\times$ RAM。**过滤 <em>HNSW</em>（<em>Filtered HNSW</em>）**可避免将向量检索与租户过滤结合时出现图遍历死胡同或空 top-$k$ 结果。</li><li><strong><em>IVF-PQ</em>（倒排文件 + 乘积量化）与 <em>ADC</em>：</strong> <em><strong>IVF</strong></em> 通过 $k$-means 将 $\mathbb{R}^d$ 划分为 $K$ 个 Voronoi 单元（<code>nlist</code>），仅探测最近的 <code>nprobe</code> 个单元。<em><strong>PQ</strong></em> 将每个向量切分为 $m$ 个子向量，并将每段编码为 1 字节的质心 ID。**<em>ADC</em>（非对称距离计算）**预先计算一张小型查询-质心距离表，使候选打分仅需 $m$ 次查表。</li><li><strong>各向异性（<em>Anisotropy</em> / 窄锥现象）：</strong> <em>Transformer</em> 嵌入空间的一种特性，同一领域内毫无关联的句子已经共享 $0.55\text{–}0.75$ 的余弦相似度，迫使语义缓存必须运行在严格的 $0.98+$ 阈值之上。</li><li><strong>词法、字面量与极性护栏（<em>Guardrails</em>）：</strong> 确定性的检索后校验，在返回缓存命中前验证数字、日期、代码标识符以及否定词（<code>not</code>、<code>never</code>、<code>disable</code> vs. <code>enable</code>）完全一致。</li><li><strong><em>SSE</em>（<em>Server-Sent Events</em>）：</strong> 当客户端请求 <code>stream=true</code> 时，缓存命中必须重放的 HTTP 流式格式（<code>data: {...}\n\n</code> + <code>data: [DONE]\n\n</code>）。</li><li><strong><em>TTL</em> 与语料库快照版本控制：</strong> **<em>TTL</em>（<em>Time-To-Live</em>）**限定缓存条目的有效存活期。<strong>语料库快照版本控制</strong>（<code>corpus_version</code> / <code>doc_id:etag</code>）在源文档更新时以 $O(1)$ 使过期 <em>RAG</em> 答案失效。</li><li><strong>回指 / 共指（<em>Anaphora / Coreference</em>）与上下文查询改写：</strong> <strong>回指</strong>指代依赖前序对话轮次的代词或指代语（<code>&quot;Why did it crash?&quot;</code>），在语义缓存前必须完成消解（或直接绕过缓存）。</li></ul>
+<hr />
+<h2>1. 动机：最快、最省钱的 <em>Token</em> 是根本无需生成的 <em>Token</em></h2>
+<p>传统 Web 缓存以精确字节相等（<code>SHA-256(URL + query_params)</code>）作为键。对于自然语言 LLM 工作负载，由于用户表达相同意图时存在轻微的词法变化，精确字节缓存的命中率通常低于 $&lt;5\%$：</p>
+<ul><li><code>&quot;How do I reset my Kubernetes kubeconfig context?&quot;</code></li><li><code>&quot;how to reset kubeconfig context in k8s?&quot;</code></li></ul>
+<p><em><strong>Semantic Caching</strong></em> 用 <em>prompt</em> 嵌入上的稠密向量相似度取代了精确字符串相等，将端到端延迟从 <strong>$800\text{–}4,000\text{ ms}$</strong>（GPU <em>prefill</em> + <em>decode</em>）削减至 <strong>$3\text{–}10\text{ ms}$</strong>（CPU/GPU 嵌入 + 内存 <em>ANN</em> 查找），并为缓存命中消除 <strong>$100\%$ 的 GPU 计算成本</strong>。</p>
+<p>然而，朴素的语义缓存是静默生产缺陷的臭名昭著之源：返回过期 <em>RAG</em> 事实、跨租户泄露 <em>PII</em>，或在单词否定（<code>&quot;not&quot;</code>、<code>&quot;without&quot;</code>、<code>&quot;$100&quot;</code> vs <code>&quot;$1000&quot;</code>）上给出完全相反的答案。因此，生产级语义缓存需要<strong>亚 5 ms 嵌入推理</strong>、<strong>缓存友好的 <em>ANN</em> 索引</strong>、<strong>严格阈值校准</strong>、<strong>确定性词法/实体护栏</strong>以及<strong>上下文感知失效机制</strong>。</p>
+<hr />
+<h2>2. 亚 5 ms 低延迟嵌入模型</h2>
+<p>为了让语义缓存真正降低 <em>TTFT</em>，嵌入 + 向量检索 + 护栏的组合流水线必须在远低于 <strong>$10\text{ ms}$</strong>（理想为 <strong>$3\text{–}7\text{ ms}$</strong>）内完成，从而在典型 GPU <em>TTFT</em>（$100\text{–}500\text{ ms}$）之下留出充裕余量。正如 <code>F.cosine_similarity</code> 比较两个 PyTorch 嵌入向量一样，内存近似最近邻索引在亚毫秒内将入站 <em>prompt</em> 向量与数百万条缓存向量进行比较——前提是必须由确定性护栏校验否定词或数字未曾翻转语义：</p>
+<h3>2.1 双编码器架构与量化执行</h3>
+<p>语义缓存采用<strong>双编码器（<em>bi-encoders</em>）</strong>（将 <em>prompt</em> $p$ 独立嵌入 $\mathbb{R}^d$）而非交叉编码器（交叉编码器需对缓存中的每一对 $(p, c_i)$ 运行全自注意力，每次查询复杂度为 $O(N)$）。</p>
+<ul><li><strong>模型选择：</strong> 紧凑型 <em>Transformer</em> 编码器（$22\text{M–}110\text{M}$ 参数，$6\text{–}12$ 层），如 <code>all-MiniLM-L6-v2</code>（22M，$d=384$）、<code>bge-small-en-v1.5</code>（33M，$d=384$），或支持**套娃表征学习（<em>MRL</em>）**的 <code>nomic-embed-text-v1.5</code>——它将方差最大的语义信息集中在前导维度，使嵌入可以从 $d=768 \to 256$ 截断而召回率几乎不降，同时将 RAM 与点积延迟削减 <strong>$3\times$</strong>。</li><li><strong><em>ONNX Runtime</em> / <em>TensorRT</em> 加速：</strong><ul><li><strong>静态量化（<em>INT8</em>）：</strong> 在 <em><strong>AVX-512 VNNI</strong></em> CPU（或 <em>sidecar</em> GPU 上通过 <em>TensorRT</em> 的 <em>FP16</em>/<em>INT8 Tensor Cores</em>）上将线性投影与注意力矩阵乘量化至 <em>INT8</em>，可减少模型权重访存，在 C++/Rust（<code>ort</code> / <code>onnxruntime</code>）中对短 <em>prompt</em>（$32\text{–}128$ <em>tokens</em>）仅需 <strong>$1.8\text{–}3.5\text{ ms}$</strong>。</li><li><strong>序列去填充与动态批处理：</strong> 哪怕一个仅 $2\text{ ms}$ 的微批窗口（<code>max_batch_size=16</code>）也能在并发 <em>gateway</em> 请求间摊销权重加载开销。</li></ul></li><li><strong>写入/查询时的 L2 归一化：</strong> 预先将向量归一化为单位长度（$\hat{u} = \frac{u}{\|u\|_2}$）可将余弦相似度化简为单次 <em>SIMD</em> 内积（点积）：</li></ul>
+<div class="math-block">$$\cos(u, v) = \frac{\langle u, v \rangle}{\|u\|_2 \|v\|_2} = \langle \hat{u}, \hat{v} \rangle = \sum_{i=1}^{d} \hat{u}_i \hat{v}_i$$</div>
+<p>在 <em>AVX-512</em> 上，一次 384 维 <code>float32</code> 点积仅需 $384 / 16 = 24$ 条 <em>FMA</em> 指令（$\sim 10\text{–}15\text{ ns}$）。</p>
+<hr />
+<h2>3. 内存向量存储与索引内部机制</h2>
+<p>一旦算出查询向量 $\hat{q} \in \mathbb{R}^d$，<em>gateway</em> 便在 $N$ 条缓存条目（$N = 10^5\text{–}10^8$）中展开检索。</p>
+<h3>3.1 <em>HNSW</em>（分层可导航小世界图）</h3>
+<p><em><strong>HNSW</strong></em> 是低延迟语义缓存的主导内存 <em>ANN</em> 结构。它构建了一张类似于概率跳表的多层邻近图：</p>
+<ul><li><strong>层级结构：</strong> 第 $L_{\max}$ 层极其稀疏（长程“高速公路”边）；第 $0$ 层包含全部缓存向量及稠密的局部边。</li><li><strong>搜索机制（$O(\log N)$）：</strong> 查询从顶层入口点进入，贪心地跳向距离 $\hat{q}$ 更近的邻居直到到达局部极小值，再以该节点为新入口点下降至第 $l-1$ 层，最后在第 $0$ 层执行维持大小为 <code>efSearch</code> 的动态候选优先队列的最佳优先束搜索。</li><li><strong>关键调优参数：</strong><ul><li><code>M</code>（$16\text{–}48$）：上层每个节点的最大双向连接数（第 $0$ 层为 $2M$）。更高的 <code>M</code> 以线性 RAM 成本换取高维数据上更高的召回率。</li><li><code>efConstruction</code>（$100\text{–}400$）：索引插入期间的束宽（越高 = 图连通性越好，写入越慢）。</li><li><code>efSearch</code>（$32\text{–}128$）：查询时的束宽——直接在延迟（$0.3\text{–}2\text{ ms}$）与召回率之间做权衡。</li></ul></li><li><strong>精确 RAM 占用：</strong></li></ul>
+<div class="math-block">$$\text{Bytes}_{\text{HNSW}} \approx N \times \Big( 4 \cdot d_{\text{fp32}} + 8 \cdot M_{\text{avg}} \Big) + \text{payload\_metadata}$$</div>
+<p>对于 $N = 10^6$ 个 $d=384$（<code>float32</code>）向量且 $M=16$（含第 0 层在内 $M_{\text{avg}} \approx 32$ 条双向 <code>uint32</code>/<code>uint64</code> 边）：</p>
+<div class="math-block">$$10^6 \times (1,536 + 256) \approx 1.79\text{ GB RAM}$$</div>
+<p>使用**标量量化（<em>SQ8</em> / <em>INT8</em>）**可将向量存储压缩 $4\times$ 至 $384\text{ bytes/vec}$，而在高相似度阈值下召回率损失不到 $0.5\%$。</p>
+<ul><li><strong>过滤 <em>HNSW</em> 陷阱：</strong> 若某个租户过滤条件仅匹配 $0.5\%$ 的节点（<code>tenant_id = &quot;acme&quot;</code>），朴素<strong>后过滤</strong>会取回全局 top-$k$ 并丢弃 $99.5\%$（导致返回零结果！），而朴素<strong>预过滤</strong>会破坏 <em>HNSW</em> 图连通性，因为被跳过的节点会变成死胡同。现代引擎（Qdrant、Redis、Milvus）通过<strong>可过滤 <em>HNSW</em></strong>（在匹配子图上动态遍历 / <em>ACORN</em> / 在选择度 $&lt; 1\%$ 时回退至暴力 <em>SIMD</em> 扫描）来解决该问题。</li></ul>
+<h3>3.2 <em>IVF-PQ</em>（倒排文件 + 乘积量化）</h3>
+<p>当缓存规模扩展到 $10^7\text{–}10^9$ 条目、未压缩 <em>HNSW</em> 的 RAM 成本高得令人望而却步时：</p>
+<ol><li><strong><em>IVF</em>（粗量化器）：</strong> 通过 $k$-means 将 $\mathbb{R}^d$ 划分为 $K$ 个 Voronoi 单元（<code>nlist</code>，例如 $4,096\text{–}65,536$ 个质心）。查询时仅探测最近的 <code>nprobe</code> 个单元（$8\text{–}64$）。</li><li><strong><em>PQ</em>（细压缩）：</strong> 将每个 $d$ 维向量切分为 $m$ 个维度为 $d/m$ 的连续子向量（例如 $d=384, m=48 \implies 8$ 维分块）。将每个子向量量化到 $256$ 个子质心中最近的一个，仅存储单个 <strong>1 字节编码</strong>（$48\text{ bytes/vector}$ 代替 $1,536\text{ bytes}$ —— <strong>$32\times$ 压缩</strong>！）。</li><li><strong>非对称距离计算（<em>ADC</em>）：</strong> 每次查询预计算一张查询子向量与全部质心之间的微小 $[m \times 256]$ 距离表，将候选打分简化为 $m$ 次查表与加法。</li></ol>
+<ul><li><strong>语义缓存的权衡：</strong> <em>PQ</em> 会引入量化噪声（$\pm 0.02\text{–}0.04$ 余弦误差）。由于语义缓存要求 <strong>$\ge 0.98$ 余弦精度</strong>，<em>IVF-PQ</em> 必须始终包含一步<strong>重排（<em>re-ranking</em>）</strong>（使用来自 RAM/SSD 的精确 <em>INT8</em>/<em>FP16</em> 向量对 top-50 <em>PQ</em> 候选执行 <code>refine</code>）以防误命中。</li></ul>
+<h3>3.3 生产级向量存储对比</h3>
+<table><thead><tr><th>引擎</th><th>核心索引 / 架构</th><th>延迟（$1\text{M}$ 向量）</th><th>过滤与多租户能力</th><th>最适用的 <em>AI Gateway</em> 场景</th></tr></thead><tbody><tr><td><strong>Redis Stack (RediSearch)</strong></td><td>内存 <em>HNSW</em> + <em>FLAT</em>；单分片事件循环或集群模式</td><td>$0.5\text{–}2.5\text{ ms}$</td><td>混合预过滤 / <em>HNSW</em>；每键原生 Redis <em>TTL</em>（<code>EXPIRE</code>）</td><td>与限流器状态混布的超低延迟 L2 缓存</td></tr><tr><td><strong>Qdrant</strong></td><td>Rust 原生 <em>HNSW</em> + <code>mmap</code> + <em>SQ8</em>/二值量化</td><td>$1.0\text{–}4.0\text{ ms}$</td><td>自定义<strong>租户感知 <em>HNSW</em></strong> 子图（零跨租户泄露）</td><td>带丰富元数据过滤的大规模多租户 SaaS <em>gateways</em></td></tr><tr><td><strong>Milvus / Zilliz</strong></td><td>分布式 Knowhere C++ 引擎（<em>HNSW</em>、<em>IVF-PQ</em>、<em>DiskANN</em>）</td><td>$2.0\text{–}8.0\text{ ms}$</td><td>分区键 + 位图预过滤；存算分离对象存储</td><td>跨区域共享的超大规模企业级缓存（$10^8+$ 条目）</td></tr></tbody></table>
+<hr />
+<h2>4. 余弦相似度阈值校准与护栏</h2>
+<h3>4.1 为何 <code>0.85</code> 会失败而必须使用 <code>0.98+</code></h3>
+<p>一个常见错误是将缓存阈值设为 <code>0.80</code> 或 <code>0.85</code>（标准 <em>RAG</em> 检索阈值）。在 <em><strong>RAG</strong></em> 中，检索到相似度为 <code>0.82</code> 的相邻片段是有益上下文；而在 <em><strong>Semantic Caching</strong></em> 中，返回缓存的最终答案会直接替代 LLM 推理——哪怕一次误命中都会向用户交付完全错误的答案。</p>
+<p>此外，<em>Transformer</em> 嵌入空间呈现出<strong>各向异性（<em>anisotropy</em>）</strong>（即<em>窄锥现象</em>）：同一领域内任意英文句子的嵌入并不会均匀分布在整个单位超球面上，而是聚集在一个狭窄的圆锥内，天生就共享 <strong>$0.55\text{–}0.75$</strong> 的基线余弦相似度。因此，细微的对抗性或事实性微调扰动在余弦尺度上会处于危险的高位：</p>
+<table><thead><tr><th>查询 A</th><th>查询 B（扰动后）</th><th>典型余弦值（<code>bge-small</code> / <code>MiniLM</code>）</th><th>是否可安全返回缓存？</th></tr></thead><tbody><tr><td><code>&quot;How do I enable TLS 1.3 in Nginx?&quot;</code></td><td><code>&quot;Configure TLS 1.3 on Nginx&quot;</code></td><td><strong><code>0.978</code></strong></td><td>是（真阳性）</td></tr><tr><td><code>&quot;How do I delete my billing account?&quot;</code></td><td><code>&quot;How do I NOT delete my billing account?&quot;</code></td><td><strong><code>0.956</code></strong></td><td><strong>否（否定词翻转）</strong></td></tr><tr><td><code>&quot;What is the API rate limit on Pro tier?&quot;</code></td><td><code>&quot;What is the API rate limit on Enterprise tier?&quot;</code></td><td><strong><code>0.964</code></strong></td><td><strong>否（实体替换）</strong></td></tr><tr><td><code>&quot;Convert 100 USD to EUR&quot;</code></td><td><code>&quot;Convert 1000 USD to EUR&quot;</code></td><td><strong><code>0.987</code></strong></td><td><strong>否（数字字面量替换）</strong></td></tr><tr><td><code>&quot;Explain Python GIL in 2 sentences&quot;</code></td><td><code>&quot;Explain Python GIL in 2000 words&quot;</code></td><td><strong><code>0.961</code></strong></td><td><strong>否（约束条件变化）</strong></td></tr></tbody></table>
+<p>注意最后两行：即便是 <strong><code>0.987</code></strong> 的余弦相似度，在数字字面量（<code>100</code> vs <code>1000</code>）、单位、日期、代码标识符或否定词不同时，<strong>单独使用依然不够安全</strong>！</p>
+<h3>4.2 多阶段验证与混合护栏流水线</h3>
+<p>为了实现接近零的误报率（$&lt;0.01\%$），同时最大化真实同义改写的召回率，生产级语义缓存会强制执行一条<strong>分层流水线</strong>：</p>
+<div class="mermaid">
+flowchart TD
+    Req["入站请求 (租户 + 参数 + Messages)"] --&gt; MultiTurn{"1. 可缓存意图与 Turn-0 检查?"}
+    MultiTurn --&gt;|"时效敏感 / 工具输出 / 未消解回指"| Miss["绕过缓存 -&gt; 路由至 LLM"]
+    MultiTurn --&gt;|"可缓存"| L1["2. 精确 L1 哈希查找 (SHA-256 规范化 Prompt + Model + Temp)"]
+    L1 --&gt;|"L1 命中 (&lt;0.2 ms)"| Hit["返回缓存响应"]
+    L1 --&gt;|"L1 未命中"| Embed["3. ONNX INT8 双编码器 (&lt;4 ms) -&gt; 单位向量 q"]
+    Embed --&gt; HNSW["4. 租户隔离 HNSW 查找 (top_k=5, 过滤: tenant_id + doc_ver)"]
+    HNSW --&gt; Sim{"5. 余弦相似度 &gt;= 0.98?"}
+    Sim --&gt;|"&lt; 0.98"| Miss
+    Sim --&gt;|"&gt;= 0.98"| Guard1["6a. 数字 / 日期 / 代码 ID 精确匹配护栏"]
+    Guard1 --&gt;|"不匹配 (例如 100 vs 1000)"| Miss
+    Guard1 --&gt;|"全部字面量一致"| Guard2["6b. 否定词与极性 Token 差异 (not, no, never, disable vs enable)"]
+    Guard2 --&gt;|"检测到极性翻转"| Miss
+    Guard2 --&gt;|"通过"| Guard3["6c. 实体 / 关键词重叠或微型 NLI 校验"]
+    Guard3 --&gt;|"矛盾 / 实体替换"| Miss
+    Guard3 --&gt;|"验证安全命中"| Hit
+</div>
+<h4>具体护栏实现规则</h4>
+<ol><li><strong>L1 规范化精确哈希（<code>&lt;0.2 ms</code>）：</strong> 规范化空白符、对引号/代码块外内容转小写，并计算 <code>SHA-256(tenant_id | model_id | temperature_bucket | system_prompt_hash | doc_version | canonical_user_prompt)</code>。以零嵌入算力处理完全一致的自动重试与轮询循环。</li><li><strong>数字、时间与标识符不变性：</strong> 通过正则从查询 $Q$ 与候选 $C$ 中提取所有数字、货币、版本号（<code>v1.2</code>、<code>TLS 1.3</code>）、UUID、URL 与反引号标识符。要求 <code>extract_literals(Q) == extract_literals(C)</code>。若 <code>100</code> $\ne$ <code>1000</code>，即便余弦达到 <code>0.992</code> 也立即拒绝命中。</li><li><strong>否定词与情态极性闸门：</strong> 提取否定词与反义词对（<code>not</code>、<code>n&#x27;t</code>、<code>never</code>、<code>without</code>、<code>except</code>、<code>disable</code>、<code>enable</code>、<code>allow</code>、<code>deny</code>、<code>increase</code>、<code>decrease</code>）。$Q$ 与 $C$ 之间的任何非对称出现都会强制判为未命中。</li><li><strong>边界 <em>NLI</em> 交叉编码器（<code>0.94–0.98</code> 可选层级）：</strong> 对于落入灰色区间（<code>0.94 &lt;= cos &lt; 0.98</code>）的 <em>prompts</em>，由超微型 DeBERTa <em>NLI</em> 分类器（在 top-1 对上约需 $3\text{ ms}$）验证双向蕴含（$Q \iff C$），而非仅仅话题相关。</li></ol>
+<hr />
+<h2>5. 缓存命中 vs. 未命中执行时序</h2>
+<p>缓存<strong>未命中</strong>时的一项关键系统细节，是将缓存回写<strong>严格移出关键响应路径</strong>（异步后台写入），使缓存建索引绝不给 <em>TTFT</em> 或 <em>E2E</em> 生成增加延迟。相反，在流式客户端（<code>stream=true</code>）发生缓存<strong>命中</strong>时，<em>gateway</em> 必须将缓存响应重放为合法的 **<em>Server-Sent Events</em>（<em>SSE</em>）**帧（<code>data: {&quot;choices&quot;: [{&quot;delta&quot;: ...}]}\n\n</code> + <code>data: [DONE]\n\n</code>），以保持传输协议兼容性。</p>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as "客户端应用"
+    participant GW as "AI Gateway"
+    participant Emb as "ONNX Embedder"
+    participant Vec as "Qdrant / Redis HNSW"
+    participant LLM as "推理副本"
+
+    Note over Client,Vec: "场景 A: 验证通过的 Semantic Cache 命中 (&lt;10 ms)"
+    Client-&gt;&gt;GW: "POST /v1/chat/completions (stream=true)"
+    GW-&gt;&gt;Emb: "编码规范化查询 (INT8 ONNX)"
+    Emb--&gt;&gt;GW: "384 维单位向量 (3.1 ms)"
+    GW-&gt;&gt;Vec: "HNSW 搜索 (tenant=acme, doc_ver=v42, top_k=3)"
+    Vec--&gt;&gt;GW: "候选 C (cosine=0.986, 1.4 ms)"
+    GW-&gt;&gt;GW: "运行字面量 + 否定词护栏 (0.2 ms) -&gt; PASS"
+    GW--&gt;&gt;Client: "将缓存答案重放为 SSE 分块 (TTFT ~5 ms, $0 GPU)"
+
+    Note over Client,LLM: "场景 B: Semantic Cache 未命中 + 异步回写"
+    Client-&gt;&gt;GW: "POST /v1/chat/completions (stream=true)"
+    GW-&gt;&gt;Emb: "编码查询 (3.1 ms)"
+    GW-&gt;&gt;Vec: "HNSW 搜索 -&gt; 最高 cosine=0.961 (护栏失败: 2024 vs 2025)"
+    GW-&gt;&gt;LLM: "将 prompt 转发至推理引擎"
+    LLM--&gt;&gt;GW: "流式返回 SSE tokens (TTFT 240 ms, E2E 1.8 s)"
+    GW--&gt;&gt;Client: "转发实时 SSE tokens"
+    GW-)Vec: "异步后台 upsert (向量 + 规范化文本 + TTL + doc_ver)"
+</div>
+<hr />
+<h2>6. <em>TTL</em>、上下文失效策略与命名空间隔离</h2>
+<h3>6.1 <em>TTL</em> 与时效可缓存性过滤</h3>
+<p>并非所有 <em>prompts</em> 都应被缓存，且缓存条目也不应永生：</p>
+<ul><li><strong>易变意图拒绝：</strong> 引用可变世界状态的查询（<code>&quot;today&quot;</code>、<code>&quot;latest&quot;</code>、<code>&quot;current price&quot;</code>、<code>&quot;status of pod X&quot;</code>）或设置 <code>temperature &gt; 0.3</code> / 显式携带 <code>cache_control: no-store</code> 的请求必须完全绕过缓存。</li><li><strong>分级 <em>TTLs</em>：</strong> 静态知识/文档查询赋予长 <em>TTLs</em>（$24\text{ h–}7\text{ d}$），而运维摘要则赋予短 <em>TTLs</em>（$5\text{–}60\text{ min}$）。注意 Redis 通过 <code>EXPIRE</code> 原生使 <em>HNSW</em> 键过期，而独立向量数据库要么需要周期性清扫任务，要么需在 <em>HNSW</em> 遍历期间配合 <code>expires_at</code> 整数载荷过滤条件（<code>expires_at &gt; now_ts</code>）。</li></ul>
+<h3>6.2 <em>RAG</em> 文档版本失效</h3>
+<p>在检索增强生成（<em>RAG</em>）中，缓存答案不仅取决于用户问题 $Q$，还取决于精确的检索知识状态 $\mathcal{D}_t$：</p>
+<ul><li><strong>语料库快照版本控制：</strong> 在向量元数据过滤中包含 <code>corpus_version</code> 或 <code>index_generation_id</code>（<code>filter: corpus_version == current_v</code>）。更新单份 HR 制度或 API 规范只需递增 <code>corpus_version</code>（或按文档的 <code>doc_id:etag</code> 标签），<strong>在 $O(1)$ 内瞬时使过期答案失效</strong>，无需同步扫描或删除数百万向量！</li><li><strong>细粒度文档标签：</strong> 在缓存的 <em>RAG</em> 答案上存储 <code>source_doc_hashes: [&quot;doc_12:a9f1&quot;, &quot;doc_88:3c02&quot;]</code>。当 <code>doc_12</code> 被重新建索引时，通过反向二级索引（<code>doc_id -&gt; set[cache_key]</code>）仅使引用了 <code>doc_12</code> 的缓存条目失效。</li></ul>
+<h3>6.3 租户与用户 ID 命名空间隔离（安全边界）</h3>
+<p><strong>跨租户语义缓存投毒是一种严重的数据泄露攻击面。</strong> 如果租户 A 询问 <code>&quot;Summarize our Q3 revenue risks&quot;</code>（该请求注入了租户 A 专有的 <em>RAG</em> 上下文或系统 <em>prompt</em>），而缓存命中了租户 B 询问的 <code>&quot;Summarize our Q3 revenue risks&quot;</code>，租户 B 就会收到租户 A 的机密财务数据！</p>
+<ul><li><strong>强制分区键：</strong> 每次向量查找与 L1 精确哈希<strong>必须</strong>严格按 <code>(tenant_id, user_role_acl, system_prompt_hash, model_id)</code> 划分作用域。</li><li><strong>物理 vs. 逻辑隔离：</strong> 在 Qdrant/Milvus 中使用原生 <code>tenant_id</code> 分片/载荷分区；在 Redis 中为键加前缀并按租户命名空间建索引（或强制 <code>TAG</code> 预过滤 <code>@tenant_id:{acme}</code>）。除非 <em>prompt</em> 被显式标记为 <code>public_knowledge=true</code> 且零租户专属上下文，否则绝不允许回落到未分区的全局索引。</li></ul>
+<hr />
+<h2>7. 多轮对话陷阱</h2>
+<p>缓存单轮 FAQ <em>prompts</em> 非常直接；但如果用朴素方式缓存多轮对话，则会遭遇灾难性失败：</p>
+<ol><li><strong>回指 / 共指陷阱：</strong> 对话第 2 轮往往依赖上下文：<code>&quot;Why did it crash?&quot;</code>、<code>&quot;Rewrite that in Rust&quot;</code> 或 <code>&quot;Summarize the third point&quot;</code>。仅嵌入最后一条用户消息会把 <code>&quot;Why did it crash?&quot;</code> 映射到一段毫不相干对话的解释上！<ul><li><strong>规则 1（Turn-0 快速路径）：</strong> 仅当 <code>len(messages) == 1</code>（不含静态系统 <em>prompt</em>）时才直接嵌入独立的用户消息。</li></ul></li><li><strong>历史稀释与命中率指数级崩塌：</strong> 如果将所有历史轮次 <code>[u1, a1, u2, a2, u3]</code> 拼接成一个长字符串用于嵌入，会出现两个问题：<ul><li>嵌入模型会在 512 <em>tokens</em> 处截断，静默丢弃位于长历史末尾的 <code>u3</code>（真正的问题！）。</li><li><code>a1</code> 或 <code>a2</code> 中的细微差异会引起组合爆炸式的发散，导致命中率跌向 $0\%$。</li></ul></li><li><strong>多轮缓存的生产级缓解模式：</strong><ul><li><strong>上下文查询改写（去上下文化）：</strong> 对于高价值客服机器人，先用轻量快速小模型或启发式规则消解代词（<code>&quot;Why did it crash?&quot;</code> $\to$ <code>&quot;Why did the PostgreSQL WAL writer crash?&quot;</code>）再查缓存——不过这会增加 $30\text{–}80\text{ ms}$，主要适用于下游目标是昂贵的 405B/推理模型时。</li><li><strong>精确前缀 + 轮次窗口哈希：</strong> 对于确定性的自动化多步智能体循环（如遵循相同工具输出状态转移的 CI 排障工作流），将规范化状态前缀 + 当前轮次（<code>SHA-256(system + tool_history)</code>）哈希作为元数据分区过滤条件，仅嵌入最后一轮 <code>user</code> 消息。</li></ul></li></ol>
+<hr />
+<p><a href="01-dynamic-routing-and-model-cascading.html">← 上一篇：01 — 动态路由与 <em>Model Cascading</em></a> | <a href="README.html">关卡 11 概览</a> | <a href="03-session-aware-and-prefix-routing.html">下一篇：03 — <em>Session-Aware</em> 与前缀路由 →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

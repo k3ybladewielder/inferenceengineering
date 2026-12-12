@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>大语言模型推理工程（LLM Inference Engineering） — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../docs/zh-cn/README.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../pages/docs/pt/README.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../pages/docs/en/README.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../pages/docs/zh-cn/README.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>大语言模型推理工程（LLM Inference Engineering）</h1>
+<p>本项目是一个结构化的 <strong>24 周</strong>工程课程体系与作品集 <em>monorepo</em>，专注于 <strong>LLM Inference Engineering</strong>——涵盖从 <em>bare-metal</em> 硬件物理特性与自定义 GPU <em>kernel</em> 到分布式 <em>serving</em>、FinOps 以及 <em>edge fallback</em> 架构的全部内容。</p>
+<p>项目目标是将底层系统理论与 <strong>12 个带 <em>benchmark</em> 的具体工程项目</strong>紧密结合，通过实证指标（延迟、<em>throughput</em>、显存带宽、<em>MFU</em> 与 <em>unit economics</em>）验证每一项优化。</p>
+<h2>交互式路线图与学习网站</h2>
+<p>您可以通过位于 <a href="../../../index.html"><code>../../index.html</code></a> 的静态交互式网站浏览课程体系并追踪学习进度（可直接在浏览器中打开，或在 <code>inferenceengineering/</code> 目录启动本地 HTTP 服务，例如 <code>python3 -m http.server</code>）：</p>
+<ul><li><strong>同步进度追踪：</strong> 在主路线图（<code>../../index.html</code>）、任意阶段概览页（<code>../../pages/zh-cn/phase-*/index.html</code>）或每个关卡页面顶部（<code>../../pages/zh-cn/phase-*/stage-*.html</code>）勾选已完成关卡。进度保存在浏览器的 <code>localStorage</code> 中，并在页面、标签页及三种语言版本（<code>PT | EN | 简体中文</code>）之间实时同步。</li><li><strong>筛选与搜索：</strong> 按完成状态（<code>全部</code>、<code>待完成</code>、<code>已完成</code>）筛选关卡，跨专题与交付物进行关键词检索，并展开或收起关卡详情。</li><li><strong>滚动阅读进度条：</strong> 每个 HTML 页面（路线图、阶段页、关卡页与学习指南）顶部均配有阅读进度条，随页面滚动实时追踪阅读进度。</li><li><strong>渲染版学习指南：</strong> <code>docs/</code> 下的所有 Markdown 指南在 <code>../../pages/docs/</code> 中均配有对应的 HTML 页面，完整渲染 LaTeX 数学公式（KaTeX）与 Mermaid 架构图。</li></ul>
+<p style="text-align:center;"><img src="../../../docs/infe-eng-page2.gif" alt="交互式路线图演示" width="680" style="max-width:100%;height:auto;border-radius:8px;border:1px solid var(--border);" /></p>
+<h2>文档结构</h2>
+<ul><li><a href="syllabus.html"><strong>完整教学大纲 (<code>syllabus.md</code>)</strong></a> — 涵盖全部 4 个阶段、12 个关卡、核心技术专题、学习交付物以及 12 个实战作品集项目。</li><li><a href="schedule.html"><strong>24 周执行计划 (<code>schedule.md</code>)</strong></a> — 按周推进的执行计划（周一至周六节奏）、交付物、验证标准及 GPU 成本管理建议。</li></ul>
+<h3>分阶段与分关卡学习模块</h3>
+<p>详尽的技术学习指南（按关卡及教学大纲中的每个专题拆解，配备 Mermaid 架构流程图与执行时序图）分别组织在各阶段目录中：</p>
+<ul><li><strong><code>phase-1/</code> — 硬件基础、芯片物理与模型解剖</strong> <em>（第 1–4 周）</em><ul><li><a href="phase-1/stage-01/README.html">关卡 1：系统基础</a></li><li><a href="phase-1/stage-02/README.html">关卡 2：GPU 架构与现代芯片</a></li><li><a href="phase-1/stage-03/README.html">关卡 3：<em>Transformer</em> 与 <em>MoE</em> 推理剖析</a></li></ul></li><li><strong><code>phase-2/</code> — <em>Serving Engines</em>、内存与模型压缩</strong> <em>（第 5–10 周）</em><ul><li><a href="phase-2/stage-04/README.html">关卡 4：<em>Serving Engines</em> 与 <em>Constrained Decoding</em></a></li><li><a href="phase-2/stage-05/README.html">关卡 5：<em>KV Cache</em> 与内存层级</a></li><li><a href="phase-2/stage-06/README.html">关卡 6：大规模量化与压缩</a></li></ul></li><li><strong><code>phase-3/</code> — <em>Kernels</em>、高级并行与分布式系统</strong> <em>（第 11–18 周）</em><ul><li><a href="phase-3/stage-07/README.html">关卡 7：<em>Speculative Decoding</em> 与高级并行</a></li><li><a href="phase-3/stage-08/README.html">关卡 8：<em>Kernel</em> 级优化</a></li><li><a href="phase-3/stage-09/README.html">关卡 9：分布式与分离式推理（<em>Disaggregated Inference</em>）</a></li></ul></li><li><strong><code>phase-4/</code> — FinOps、智能路由、<em>Edge</em> 与作品集</strong> <em>（第 19–24 周）</em><ul><li><a href="phase-4/stage-10/README.html">关卡 10：<em>Autoscaling</em>、FinOps 与推理经济学</a></li><li><a href="phase-4/stage-11/README.html">关卡 11：<em>AI Gateway</em>、路由与可靠性</a></li><li><a href="phase-4/stage-12/README.html">关卡 12：<em>Edge Inference</em> 与作品集</a></li></ul></li></ul>
+<h2>核心支柱</h2>
+<ol><li><strong>芯片与模型物理：</strong> 内存层级、<em>CUDA</em> / <em>Tensor Cores</em>、<em>Roofline</em> 建模、<em>Prefill</em> 与 <em>Decode</em> 瓶颈以及 <em>KV Cache</em> 数学计算。</li><li><strong>生产级 <em>Serving</em> 与压缩：</strong> <em>Continuous Batching</em>、<em>PagedAttention</em>、<em>Grammar-Constrained Decoding</em>、分层 <em>KV Offloading</em> 与 <em>FP4</em>/<em>FP8</em> 量化。</li><li><strong><em>Kernels</em> 与分布式扩展：</strong> <em>Speculative Decoding</em>、<em>Triton kernels</em>、<em>FlashAttention</em>、<em>Nsight Compute</em> 性能剖析、分离式 <em>Prefill</em>/<em>Decode</em> 集群以及 <em>MoE Expert Parallelism</em>。</li><li><strong>弹性与经济学：</strong> 基于队列的 GPU <em>autoscaling</em>（<em>KEDA</em>）、<em>Semantic AI Gateways</em>、<em>Complexity Routing</em>、<em>WebGPU</em>/<em>MLX</em> <em>Edge Fallback</em> 以及 <em>Pareto</em> 前沿 <em>benchmarking</em>。</li></ol>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

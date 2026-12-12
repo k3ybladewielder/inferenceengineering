@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — 状态压缩：KV Cache 量化与 Outlier 物理机制 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-2/stage-05/03-state-compression-kv-quantization.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-05/03-state-compression-kv-quantization.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-05/03-state-compression-kv-quantization.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-05/03-state-compression-kv-quantization.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03 — 状态压缩：<em>KV Cache</em> 量化与 <em>Outlier</em> 物理机制</h1>
+<p><a href="02-hybrid-scheduling-chunked-prefill.html">← 上一篇：<em>Chunked Prefill</em></a> · <a href="README.html">关卡 5 概览</a> · <a href="04-offloading-hierarchy.html">下一篇：<em>Offloading</em> 层级 →</a></p>
+<hr />
+<p>随着对话增长到数万个 <em>token</em>，Key-Value（<em>KV</em>）缓存所占用的 GPU 显存甚至会超过模型权重本身，并拖慢每一个生成 <em>token</em> 的速度。本节将阐明如何将 <em>KV</em> 张量压缩为每个数值更少的比特数——以及为何 Key 与 Value 必须沿着不同的坐标轴进行压缩才能保住精度。</p>
+<h2>核心概念与基础术语</h2>
+<ul><li><strong>KV Cache、$L$、$H_{\text{kv}}$、$d_{\text{head}}$、$S$ 与 $B$：</strong> 在推理期间，模型保存全部 $L$ 个 <em>Transformer</em> 层中每个 <em>token</em> 的 <strong>Key ($K$)</strong> 与 <strong>Value ($V$)</strong> 向量以避免重复计算。单层的 <em>KV Cache</em> 跨越序列长度 $S$ 与批大小 $B$，存储 $H_{\text{kv}}$ 个注意力头、每个头包含 $d_{\text{head}}$ 个特征维度。</li><li><strong>GQA（Grouped-Query Attention，分组查询注意力）：</strong> 一种节省显存的 <em>Transformer</em> 设计，让多个 Query 头共享数量更少的 Key/Value 头（$H_{\text{kv}}$），例如 <em>KV</em> 头数比 Query 头数少 $8\times$。</li><li><strong>HBM、Decode 与 ITL：</strong> **HBM（High Bandwidth Memory）**是 GPU 的主 VRAM。在 <em><strong>decode</strong></em>（每次生成一个 <em>token</em>）期间，GPU 的瓶颈在于从 HBM 读取权重与 <em>KV Cache</em> 的速度，这直接决定了 <strong>ITL（Inter-Token Latency）</strong>——即流式输出 <em>token</em> 之间的延迟。</li><li><strong>量化与精度格式（FP16、BF16、FP8 E4M3/E5M2、INT8、INT4、INT2）：</strong> **量化（<em>Quantization</em>）**减少存储每个数值所需的比特数（$b_{\text{elem}}$）。标准 <strong>FP16/BF16</strong> 使用 16 比特（$2\text{ B}$）。<strong>FP8</strong> 使用 8 比特（$1\text{ B}$）：<strong>E4M3</strong> 拥有 1 个符号位、4 个指数位与 3 个尾数（精度）位（范围 $\pm 448$，将 <code>0x7F</code>/<code>0xFF</code> 保留为 <code>NaN</code> 非数值，无无穷大 <code>Inf</code>），而 <strong>E5M2</strong> 则以 1 个尾数位换取更宽的指数范围（$\pm 57344$）。<strong>INT8</strong>、<strong>INT4</strong> 与 <strong>INT2</strong> 分别存储 8、4 或 2 比特整数。</li><li><strong>对称量化 vs. 非对称量化、缩放因子（$s$）与零点（$z$）：</strong> <strong>对称量化（<em>Symmetric quantization</em>）<strong>使用单个</strong>缩放因子</strong> $s$ 围绕零点映射浮点值（<code>round(x / s)</code>，截断至 $[-Q_{\max}, Q_{\max}]$）。**非对称（仿射）量化（<em>Asymmetric quantization</em>）<strong>额外引入</strong>零点（<em>zero-point</em>）**偏移 $z$（<code>round((x - z) / s)</code>），使偏斜分布（全正或全负）能够充分利用 $[0, 2^b - 1]$ 的完整整数区间。</li><li><strong>静态量化 vs. 动态量化与校准（Calibration）：</strong> <strong>静态量化</strong>使用小型<strong>校准数据集</strong>离线预计算固定缩放因子（记录最大绝对值 <code>absmax</code>，或使均方误差最小化的 <strong>MSE 最优</strong>分位数）。<strong>动态量化</strong>则在运行时利用高速 GPU <strong><em>warp</em> 归约</strong>（跨 32 线程的并行 <code>max</code>/<code>min</code>）即时计算 $s$ 与 $z$。</li><li><strong>缩放粒度（Per-Tensor、Per-Head、Per-Token、Per-Channel、组大小 $G_s$）：</strong> 定义哪些元素共享同一个缩放因子 $s$：<em><strong>per-tensor</strong></em>（整层共用 1 个 $s$）、<em><strong>per-head</strong></em>（每个 <em>KV</em> 头一个）、<em><strong>per-token</strong></em>（沿单个 <em>token</em> 的 $d_{\text{head}}$ 或子组 $g$ 按行计算），或 <em><strong>per-channel</strong></em>（针对单个特征通道，沿一组 $G_s$ 个 <em>token</em> 按列计算）。</li><li><strong>Outliers、Attention Sinks、L2 范数、KIVI 与 KVQuant：</strong> <em><strong>Outliers</strong></em>（离群值）指比邻近元素大 $10\times$–$100\times$ 的少数数值。<strong>注意力汇 <em>token</em>（<em>Attention sink tokens</em>）</strong>（例如 <em>token</em> 0）会吸引极高的注意力权重，且通常拥有很大的 <strong>L2 范数</strong>（整体向量幅值）。<strong>KIVI</strong> 与 <strong>KVQuant</strong> 是围绕“Key 具有持久的<em>通道维</em>离群值，而 Value 具有<em><em>token</em> 维</em>尖峰”这一发现而设计的 <em>KV</em> 压缩方法。</li><li><strong>RoPE（Pre-RoPE vs. Post-RoPE）：</strong> <strong>RoPE（Rotary Position Embeddings）<strong>将成对的 Key 通道 $(2i, 2i+1)$ 旋转一个位置相关角 $\theta_i(t)$——在</strong>高频通道对</strong>中快速震荡，在<strong>低频通道对</strong>中缓慢变化。<em><strong>Pre-RoPE</strong></em> 在旋转前量化 $K$；<em><strong>Post-RoPE</strong></em> 在旋转后量化 $K$。</li><li><strong>流式残差缓冲区（Streaming Residual Buffer）：</strong> 一个未量化的小型 FP16/BF16 缓冲区，暂存最新的 $r &lt; G$ 个 <em>decode token</em>，直到凑齐 $G$ 个 Key <em>token</em> 后再一起按通道量化。</li><li><strong>位打包（Bit-Packing）与合并内存事务（Coalesced Memory Transactions）：</strong> 将多个小整数打包进单个 <code>uint8</code>（2 个 INT4）或 <code>uint32</code>（8 个 INT4）字中，并排布得使相邻 GPU 线程能够读取连续的 128 位内存块（<strong>合并事务</strong>）。</li><li><strong>即时反量化（On-the-Fly Dequantization）、SM、Shared Memory (SRAM)、寄存器、PTX、ALU、<code>lop3</code>、<code>fma</code> 与 Online Softmax：</strong> 在 GPU **SM（流式多处理器）**内部，注意力 <em>kernel</em> 将打包字节从 HBM 加载至片上 <strong>Shared Memory（SRAM）<strong>与线程</strong>寄存器</strong>，利用 <strong>ALU</strong>（算术逻辑单元）指令——如 Hopper（<strong>SM90</strong>）/ Ada（<strong>SM89</strong>）的 <strong>PTX</strong> 汇编 <code>cvt.rn.f16x2.e4m3x2</code>、Hopper 的 <code>wgmma.mma_async</code>，或通过 <strong><code>lop3</code></strong>（三输入按位逻辑）+ <strong><code>fma</code></strong>（融合乘加）直接操纵 <strong>IEEE FP16 尾数位</strong>——在寄存器中解包，并将其直接送入 <em><strong>online softmax</strong></em>（分块计算注意力概率而无需物化完整分数矩阵）。</li><li><strong>寄存器压力（Register Pressure）、Warp Occupancy、Needle-in-a-Haystack 与 Perplexity Delta：</strong> 每个线程使用过多寄存器（<strong>寄存器压力</strong>）会降低 <em><strong>warp occupancy</strong></em>（SM 为隐藏 HBM 延迟所能保持活跃的 <em>warp</em> 数量）。<em><strong>Perplexity delta</strong></em> 衡量下一 <em>token</em> 预测质量的退化程度，而 <strong>Needle-in-a-Haystack</strong>（大海捞针）测试在长上下文中对隐藏事实的精确检索能力。</li></ul>
+<hr />
+<h2>1. 为何要压缩 <em>KV Cache</em>？</h2>
+<p>即便采用了分组查询注意力（GQA），<em>KV Cache</em> 仍随批大小 $B$ 与序列长度 $S$ 线性膨胀：</p>
+<div class="math-block">$$\text{KV Bytes} = 2 \cdot L \cdot H_{\text{kv}} \cdot d_{\text{head}} \cdot S \cdot B \cdot b_{\text{elem}}$$</div>
+<p>其中 $2$ 代表 Key + Value，$L$ 为层数，$H_{\text{kv}}$ 为 <em>KV</em> 头数，$d_{\text{head}}$ 为单头维度，$b_{\text{elem}}$ 为每个存储元素占用的字节数（FP16/BF16 为 $2$，FP8/INT8 为 $1$，INT4 为 $0.5$）。</p>
+<h3>精确显存占用与带宽影响（计算示例：Llama-3.1-70B）</h3>
+<p>参数：$L = 80$，$H_{\text{kv}} = 8$（GQA $8\times$），$d_{\text{head}} = 128$，上下文 $S = 32{,}768$ <em>tokens</em>，批大小 $B = 32$：</p>
+<table><thead><tr><th><em>KV</em> 精度</th><th>比特/元素 ($b_{\text{elem}}$)</th><th>字节 / <em>Token</em></th><th>总 <em>KV</em> ($B=32, S=32\text{K}$)</th><th>每步 <em>Decode KV</em> 读取量 ($B=32, S=32\text{K}$)</th><th>相比 BF16 节省</th></tr></thead><tbody><tr><td><strong>BF16 / FP16</strong></td><td>16 bits ($2.0\text{ B}$)</td><td>$327{,}680\text{ B}$ ($320\text{ KiB}$)</td><td><strong>$320.0\text{ GiB}$</strong></td><td>$320.0\text{ GiB}$</td><td>$1.0\times$（基线）</td></tr><tr><td><strong>FP8 E4M3 / INT8</strong></td><td>8 bits ($1.0\text{ B}$)</td><td>$163{,}840\text{ B}$ ($160\text{ KiB}$)</td><td><strong>$160.0\text{ GiB}$</strong>（+约 1–3% 缩放元数据）</td><td>$160.0\text{ GiB}$</td><td><strong>$\sim 2.0\times$</strong></td></tr><tr><td><strong>INT4（Group 128，FP16 scale+zp）</strong></td><td>4 bits ($0.5\text{ B}$ + 元数据)</td><td>$81{,}920\text{ B} + 5{,}120\text{ B}$ ($85\text{ KiB}$)</td><td><strong>$85.0\text{ GiB}$</strong>（有效 $4.25\text{ bits}$）</td><td>$85.0\text{ GiB}$</td><td><strong>$\sim 3.76\times$</strong></td></tr><tr><td><strong>INT2（Group 64，FP16 scale+zp）</strong></td><td>2 bits ($0.25\text{ B}$ + 元数据)</td><td>$40{,}960\text{ B} + 10{,}240\text{ B}$ ($50\text{ KiB}$)</td><td><strong>$50.0\text{ GiB}$</strong>（有效 $2.5\text{ bits}$）</td><td>$50.0\text{ GiB}$</td><td><strong>$\sim 6.40\times$</strong></td></tr></tbody></table>
+<p>由于 <em>decode</em> 严格受限于 HBM 带宽，将 <em>KV</em> 从 BF16 压缩至 FP8 或 INT4 不仅能使批大小（$B$）或上下文长度（$S$）扩大 $2\times$–$3.8\times$；在长上下文下 <em>KV Cache</em> 读取主导权重读取时，它还能通过将 HBM 流量减半（或缩减 $3.8\times$）来<strong>直接加速 <em>decode</em> <em>Inter-Token Latency</em>（<em>ITL</em>）</strong>。</p>
+<hr />
+<h2>2. 数值格式与缩放粒度</h2>
+<h3>2.1 候选数据类型</h3>
+<ol><li><strong>FP8 E4M3（<code>1 符号位, 4 指数位, 3 尾数位</code>）：</strong> 动态范围 $\pm 448$（无 <code>Inf</code>；<code>0x7F</code>/<code>0xFF</code> 保留为 <code>NaN</code>），精度随幅值平滑变化（对数间隔）。非常适合幅值跨 <em>token</em> 或跨通道波动 $10\times$–$50\times$ 的 Key/Value 张量，因为小数值保留了 3 位尾数精度，而大 <em>outliers</em> 也能容纳而不会剧烈截断。（FP8 <strong>E5M2</strong> 虽有更宽的 $\pm 57344$ 范围，但仅有 2 个尾数位——对敏感的 <em>KV</em> 注意力分数过于粗糙；<em>KV Cache</em> 的标准选择是 E4M3。）</li><li><strong>对称 / 非对称均匀整数（INT8 / INT4）：</strong><ul><li><strong>对称量化（用于 INT8 / FP8）：</strong></li></ul></li></ol>
+<div class="math-block">$$q = \text{clamp}\left(\text{round}\left(\frac{x}{s}\right), -Q_{\max}, Q_{\max}\right), \quad s = \frac{\max(|X|)}{Q_{\max}}, \quad \hat{x} = q \cdot s$$</div>
+<p>对于 INT8，$Q_{\max} = 127$。反量化极快（<code>x_fp = q * s</code>），每组仅需 1 个 FP16/FP32 缩放因子 $s$。</p>
+<ul><li><strong>非对称（仿射）量化（INT4 必备）：</strong></li></ul>
+<div class="math-block">$$q = \text{clamp}\left(\text{round}\left(\frac{x - z}{s}\right), 0, 2^b - 1\right), \quad s = \frac{\max(X) - \min(X)}{2^b - 1}, \quad z = \min(X), \quad \hat{x} = q \cdot s + z$$</div>
+<p>（等价地，整数零点 $z_{\text{int}} = \text{round}(-\min(X)/s)$。）当某个通道的分布严重偏向正侧或负侧时（这在 Key 通道中非常普遍！），非对称量化能避免浪费 16 个离散 INT4 桶中的一半。</p>
+<h3>2.2 静态 vs. 动态缩放</h3>
+<ul><li><strong>静态量化（离线校准 <code>k_scale</code>、<code>v_scale</code>）：</strong> 使用校准数据集（例如来自 Pile/WikiText 的 512 条样本），记录每层或每头的运行时 <code>absmax</code>（或 MSE 最优分位数，如 $99.9\%$），预计算固定的 FP32 缩放因子 <code>k_scale[L, H_kv]</code>、<code>v_scale[L, H_kv]</code>。<ul><li><em>优点：</em> 写入期间零在线归约（<code>max/min</code>）开销；与 vLLM 中按层/头缩放的 <code>FP8 E4M3</code>（<code>--kv-cache-dtype fp8</code>）无缝配合。</li><li><em>缺点：</em> 无法适应分布外提示词或剧烈的逐 <em>token</em>/逐通道尖峰，容易产生严重截断。在 INT4 下表现很差！</li></ul></li><li><strong>动态量化（在线缩放计算）：</strong> 在写入 <em>KV Cache</em> 时，随着 <em>token</em> 生成即时在每个向量/<em>tile</em> 上计算 <code>s</code>（与 <code>z</code>）。<ul><li><em>优点：</em> 运行时精准追踪每个 <em>token</em>/通道的动态范围；INT4 与高精度 INT8 的必备方案。</li><li><em>缺点：</em> 需要在线归约（<code>warp reduce max/min</code>）以及额外的 VRAM 元数据存储缩放因子/零点。</li></ul></li></ul>
+<h3>2.3 缩放粒度层级</h3>
+<p>设单层 <em>KV Cache</em> 张量形状为 <code>[H_kv, S, d_head]</code>。在 PyTorch 视角下，缩放粒度决定了你在计算 <code>amax</code> 或 <code>min</code>/<code>max</code> 时沿哪个轴（<code>dim</code>）做归约：</p>
+<ol><li><strong>Per-Tensor：</strong> 整层所有头、<em>token</em> 与通道共用 1 个标量缩放因子 <code>s</code>（<code>X.abs().max()</code>）。（元数据最省，但只要任意头/通道存在 <em>outliers</em> 精度就会最差。）</li><li><strong>Per-Head：</strong> <code>[H_kv]</code> 个缩放因子（每个 <em>KV</em> 头 1 个，沿 <code>(S, d_head)</code> 归约）。vLLM 的 FP8 静态 <em>KV</em> 量化（每层/头一组 <code>k_scale</code>、<code>v_scale</code>）即采用此粒度。</li><li><strong>Per-Token（沿 <code>d_head</code> 按行，或沿 <code>d_head</code> 分组）：</strong> 跨<em>单个</em> <em>token</em> $t$ 的 $d_{\text{head}}$ 个通道（或子组 $g=64/128$）计算缩放因子（<code>X.abs().amax(dim=-1)</code>），得到形状 <code>[H_kv, S, d_head / g]</code>。能在每个新 <em>token</em> 到达时立即捕获 <em>token</em> 间幅值变化！</li><li><strong>Per-Channel（沿序列 <code>S</code> 按列，或沿 <code>S</code> 分组）：</strong> 针对<em>单个</em>特征通道 $d \in [0, d_{\text{head}}-1]$，跨一个包含 $G_s$ 个 <em>token</em> 的窗口（例如 $G_s = 32$ 或 $64$）计算缩放因子（<code>X.view(..., S // G_s, G_s, d_head).abs().amax(dim=-2)</code>），得到形状 <code>[H_kv, S / G_s, d_head]</code>。</li></ol>
+<hr />
+<h2>3. 为何 Key 与 Value 具有正交的 <em>Outlier</em> 几何结构</h2>
+<p>对 Llama、Mistral、Qwen 与 Gemma 等模型家族的实证剖析揭示了 $K$ 与 $V$ 矩阵之间惊人的结构非对称性——这一规律由 <strong>KIVI</strong>（Liu 等人，2024）与 <strong>KVQuant</strong>（Hooper 等人，2024）发现并加以利用：</p>
+<h3>3.1 Key 矩阵（$K$）：尖锐且持久的通道维 <em>Outliers</em>（以及 <em>RoPE</em> 旋转的影响！）</h3>
+<p>在 <em>Transformer</em> 注意力中，Key 投影的某些固定特征维度 $d \in [0, d_{\text{head}}-1]$ 在<strong>几乎所有 <em>token</em></strong> 上系统性地携带比相邻通道大 $10\times$–$100\times$ 的幅值（充当点积路由 $QK^\top$ 的强结构偏置或汇 <em>token</em> 锚点）。</p>
+<ul><li><strong>若对 Key 采用 <em>Per-Token</em> 量化：</strong> 如果按 <em>token</em> 量化 Key 向量（对 <em>token</em> $t$ 的全部 $d_{\text{head}} = 128$ 个通道计算同一个缩放因子 $s_t$），单个幅值为 $40.0$ 的 <em>outlier</em> 通道就会把 INT4 缩放因子强行拉高至 $s_t = 40.0 / 7.5 \approx 5.3$。于是所有处于 $[-0.5, 0.5]$ 区间内的正常通道全部坍缩为<strong>零</strong>（<code>round(0.3 / 5.3) = 0</code>），彻底摧毁注意力精度！</li><li><strong>若对 Key 采用 <em>Per-Channel</em> 量化：</strong> 如果按通道量化 Key（为通道 $d$ 沿序列轴 $S$ 计算 $s_d$），<em>outlier</em> 通道会分到自己专属的大缩放因子 $s_{d_{\text{out}}}$，而正常通道则保留紧凑的缩放因子 $s_{d_{\text{norm}}} \approx 0.05$，从而在每个通道上都保全完整的 4 比特分辨率！</li></ul>
+<h4><em>Pre-RoPE</em> vs. <em>Post-RoPE</em> Key 量化</h4>
+<p>这里与 **旋转位置编码（RoPE）**存在微妙交互： RoPE 将通道两两配对 $(2i, 2i+1)$，并按与 <em>token</em> 位置相关的角度 $\theta_i(t) = t \cdot \text{base}^{-2i/d}$ 进行旋转：</p>
+<div class="math-block">$$\begin{pmatrix} k'_{2i}(t) \\ k'_{2i+1}(t) \end{pmatrix} = \begin{pmatrix} \cos\theta_i(t) &amp; -\sin\theta_i(t) \\ \sin\theta_i(t) &amp; \cos\theta_i(t) \end{pmatrix} \begin{pmatrix} k_{2i}(t) \\ k_{2i+1}(t) \end{pmatrix}$$</div>
+<ol><li><strong>RoPE 之前（<em>Pre-RoPE</em>）：</strong> 通道 $2i$ 可能带有巨大的恒定 <em>outlier</em>（$+40$），而通道 $2i+1$ 非常微弱（$\pm 0.2$）。<em>Pre-RoPE</em> 的通道方差沿 $S$ 严格平稳。然而，缓存 <em><strong>Pre-RoPE</strong></em> 的 Key 意味着注意力 <em>kernel</em> 必须在每次 <em>decode</em> 步对每个缓存的 $K$ 块<em>实时重新施加 RoPE</em>——这会增加三角函数计算，并妨碍直接复用标准的融合 <em>PagedAttention</em>！</li><li><strong>RoPE 之后（<em>Post-RoPE</em>）：</strong> 旋转 $(k_{2i}, k_{2i+1})$ 会随着 $\cos(t \cdot \omega_i)$ 与 $\sin(t \cdot \omega_i)$ 跨 $t$ 震荡，将 <em>outlier</em> 混合到这一对通道之间！<ul><li><strong>高频通道对（$i \approx 0$）：</strong> $\theta_0(t) = t\text{ rad}$ 每个 <em>token</em> 都剧烈旋转，因此 <em>outlier</em> 在短窗口内会在 $-40$ 与 $+40$ 之间剧烈摆动——不过<strong>在较小的 <em>token</em> 分组（$G_s = 32$ 或 $64$）上执行 <em>per-channel</em> 对称/非对称分组</strong>依然可控，因为该对中的两个通道仅仅采用包络幅值 $\sqrt{k_{2i}^2 + k_{2i+1}^2}$，尽管非 <em>outlier</em> 伴侣通道的动态范围会翻倍。</li><li><strong>低频通道对（$i \approx d/2 - 1$）：</strong> $\theta_i(t)$ 在数千个 <em>token</em> 尺度上才缓慢变化，因此在 $64$-<em>token</em> 分组内通道 <em>outliers</em> 几乎保持恒定。</li><li><strong>细节差异（KVQuant vs. KIVI）：</strong> <strong>KVQuant</strong> 显式在 <em><strong>pre-RoPE</strong></em> 阶段按通道量化 Key，以彻底隔离未混合的 <em>outlier</em>（并将 RoPE 融合进反量化步骤）；而 <strong>KIVI</strong> 则在 <em><strong>post-RoPE</strong></em> 阶段跨越大小为 $G$（如 $G=32$）的残差组按通道量化 Key，既省去了运行时 RoPE 计算开销，又能将这对通道与其余 126 个通道隔离开来。</li></ul></li></ol>
+<h3>3.2 Value 矩阵（$V$）：<em>Token</em> 维方差主导，几乎无通道维 <em>Outliers</em></h3>
+<p>与通过点积匹配 Query 并形成固定通道锚点的 Key 不同，Value 代表加权求和的内容载荷（$\sum \alpha_{ij} V_j$）。实证表明：</p>
+<ul><li>Value <strong>不存在显著的持久通道维 <em>outliers</em></strong>，<strong>但</strong>表现出尖锐的 <strong><em>token</em> 维幅值尖峰</strong>（例如注意力汇 <em>token</em> $0$、标点符号或关键实体 <em>token</em> 的整体 L2 范数比填充词 <em>token</em> 大 $5\times$–$15\times$）。</li><li><strong>最优策略：</strong> <strong>按 <em>token</em>（<em>per-token</em>）<strong>量化 Value（沿 <code>d_head</code> 或 <code>d_head</code> 的子组）。此外，由于每个 <em>decode</em> 步都会立即产出完整的 $V_t \in \mathbb{R}^{d_{\text{head}}}$ 向量，<em>per-token</em> 量化</strong>无需等待任何未来 <em>token</em></strong>！</li></ul>
+<hr />
+<h2>4. 非对称 K/V 量化架构（KIVI 与流式残差缓冲区）</h2>
+<p>结合上述物理规律，便得到了<strong>非对称 K/V 方案</strong>（代表为 <strong>KIVI</strong>）：</p>
+<ul><li><strong>Keys (<code>K</code>)：</strong> 沿包含 $G$ 个 <em>token</em> 的分组（如 $G = 32$ 或 $64$）**按通道（<em>per-channel</em>）**量化。<ul><li><em>流式难题：</em> 在自回归 <em>decode</em> 期间，<em>token</em> <strong>每次只到达 1 个</strong>（形状 <code>[H_kv, 1, d_head]</code>）。当只有 $1$ 个新 <em>token</em> 存在时，你无法沿序列轴 <code>S</code> 跨越 $32$ 个 <em>token</em> 计算 <em>per-channel</em> 的 <code>min</code>/<code>max</code> 缩放因子！</li><li><em>解决方案——未量化残差缓冲区：</em> 维护一个容量为 $R = G$ 个 <em>token</em> 的小型 FP16/BF16 <strong>流式残差缓冲区</strong>（每条活跃序列最多存放 $31$ 个未量化 <em>token</em>——内存占用微不足道，不到 $32\text{K}$ 上下文的 $0.1\%$！）。一旦残差缓冲区攒够 $G$ 个 <em>token</em>，单步 <em>kernel</em> 就会将这 $G$ 个 Key <em>token</em> 一起按通道打包压缩为 INT4/INT2 并刷新写入压缩 <em>KV</em> 池，同时将残差缓冲区长度 $r$ 重置为 $0$。</li></ul></li><li><strong>Values (<code>V</code>)：</strong> **按 <em>token</em>（<em>per-token</em>）**量化（沿 <code>d_head</code> 或其分组）。由于 $V_t$ 的全部 $d_{\text{head}}$ 个元素在 <em>token</em> $t$ 产生时即已就绪，$V_t$ 可以立刻量化（或随 $K$ 的残差刷新一同批处理以简化 <em>kernel</em> 调度）。</li></ul>
+<h3>架构流程图：<em>Outlier</em> 轴与非对称粒度</h3>
+<div class="mermaid">
+flowchart TD
+    KV["第 l 层 KV 投影 (形状: H_kv x S x d_head)"] --&gt; SplitK["Key 张量 K (点积路由)"]
+    KV --&gt; SplitV["Value 张量 V (加权内容求和)"]
+
+    SplitK --&gt; KPhysics["Outlier 轴: 固定通道索引 d (10x-100x 尖峰, Pre-RoPE 平稳 / Post-RoPE 成对)"]
+    KPhysics --&gt; KStrat{"K 的量化轴"}
+    KStrat --&gt;|"错误: Per-Token"| KFail["单个 outlier 通道拉高缩放因子 s_t -&gt; 正常通道全部归零"]
+    KStrat --&gt;|"最优: Per-Channel (沿 S 按组 G)"| KGood["隔离 outlier 通道; decode 期间需 FP16 残差缓冲区 (大小 &lt; G)"]
+
+    SplitV --&gt; VPhysics["Outlier 轴: 特定 Token t (Attention Sinks / 锚点 Token)"]
+    VPhysics --&gt; VStrat{"V 的量化轴"}
+    VStrat --&gt;|"错误: Per-Channel"| VFail["汇 token t=0 拉高整个序列窗口的缩放因子"]
+    VStrat --&gt;|"最优: Per-Token (沿 d_head)"| VGood["写入时即时量化 (无需残差缓冲)"]
+</div>
+<hr />
+<h2>5. <em>Kernel</em> 机制：写入时量化与注意力时反量化</h2>
+<p>存储打包的 INT4 或 FP8 <em>KV</em> 值节省了 HBM 容量与带宽，<strong>但标准注意力中的 GPU <em>Tensor Cores</em> 无法直接将 BF16 的 Query 与 INT4 的 Key 相乘</strong>（尤其是在带有 <em>per-channel</em>/非对称零点的情况下）。如果天真的 PyTorch 实现先把整个压缩的 <code>[H_kv, S, d_head]</code> 张量在 HBM 中反量化回 BF16，再去调用 <code>F.scaled_dot_product_attention</code>，那它仍然写入并重读了完整的 BF16 张量——彻底葬送带宽收益。相反，融合注意力 <em>kernel</em> 必须在点积之前<strong>在寄存器/SRAM 中执行即时反量化（<em>on-the-fly dequantization</em>）</strong>。</p>
+<h3>5.1 内存布局与位打包（INT4）</h3>
+<p>在 CUDA/Triton 中，两个 INT4 元素被打包进单个 <code>uint8</code> 字节（或八个 INT4 元素打包进一个 <code>uint32</code> 字）：</p>
+<pre><code class="language-c">// 在寄存器中将 8 个 4-bit 无符号整数打包进一个 uint32 字
+uint32_t packed = (q0) | (q1 &lt;&lt; 4) | (q2 &lt;&lt; 8) | (q3 &lt;&lt; 12)
+                | (q4 &lt;&lt; 16) | (q5 &lt;&lt; 20) | (q6 &lt;&lt; 24) | (q7 &lt;&lt; 28);</code></pre>
+<p>对于包含 $B = 32$ 个 <em>token</em>（<code>G = 32</code>）的 <em>PagedAttention</em> 块内部的 <strong><em>per-channel</em> Key 布局</strong>，采用 <code>[H_kv, d_head, B/8]</code>（<code>uint32</code>）而非 <code>[H_kv, B, d_head/8]</code>，能够确保当线程同时加载一个通道组的全部 $32$ 个 <em>token</em> 时触发合并的 128 位内存事务。</p>
+<h3>5.2 高速寄存器反量化开销</h3>
+<p>在 <em>FlashAttention</em> / <em>PagedAttention</em> 的 <em>tile</em> 循环内部：</p>
+<ol><li><strong>加载压缩 <em>Tile</em>：</strong> <em>Warp</em> 将打包的 <code>uint8</code>/<code>uint32</code> 数据以及 FP16 的 <code>scale</code> 和 <code>zero_point</code> 从 HBM/共享内存加载到寄存器（<strong>HBM 传输字节数减少 2x–4x</strong>）。</li><li><strong>寄存器内解包与反量化：</strong><ul><li><strong>FP8 E4M3 -&gt; BF16/FP16：</strong> 在 Hopper（SM90）/ Ada（SM89）上，PTX 指令 <code>cvt.rn.f16x2.e4m3x2</code> 仅需一条高速 ALU 指令即可将 2 个 FP8 值转为 <code>half2</code>，或者如果将 $Q$ 动态转换为 FP8，FP8 <em>Tensor Cores</em>（支持 <code>e4m3</code> 的 <code>wgmma.mma_async</code>）可直接消费 FP8！</li><li><strong>INT4 -&gt; FP16：</strong> 利用位操作技巧（例如来自 FasterTransformer / Marlin / FlashInfer 的 <code>lop3</code> + <code>fma</code> 魔数偏置技巧，将 4 比特整数直接拼入 IEEE FP16 尾数位，避开整数转浮点停顿），每 4 个元素仅需约 2–4 条 ALU 指令：</li></ul></li></ol>
+<pre><code class="language-c">     // 在寄存器中反量化: x_fp16 = fma(q_fp16, scale_fp16, -zp_times_scale_fp16)</code></pre>
+<ol><li><strong>计算 $QK^\top$ 与 $PV$：</strong> 在 SRAM/寄存器中执行标准的 FP16/BF16 MMA/FMA 指令。绝不将反量化后的 FP16 $K/V$ 张量写回 HBM！</li></ol>
+<h3>5.3 端到端推理时序图</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Model as "Transformer 第 l 层"
+    participant Resid as "FP16 残差缓冲区 (容量 G=32)"
+    participant Quant as "KV 量化 Kernel"
+    participant HBM as "Paged KV 池 (INT4/FP8 + Scales)"
+    participant Attn as "融合注意力 Kernel (SRAM)"
+
+    Note over Model,Attn: 步骤 A: 写入新计算的 K_t, V_t
+    Model-&gt;&gt;Quant: 输出当前 decode/分块 token 的 K_t, V_t (BF16)
+    Quant-&gt;&gt;HBM: Per-Token 量化 V_t -&gt; 写入打包 V_t + (s_v, z_v)
+    Quant-&gt;&gt;Resid: 将 K_t 追加至 FP16 残差缓冲区 (长度 r)
+    alt 残差缓冲区满 (r == 32)
+        Resid-&gt;&gt;Quant: 刷新 32 个 K token
+        Quant-&gt;&gt;HBM: Per-Channel 量化 K[0..31] -&gt; 写入打包 K + (s_k, z_k)
+        Resid-&gt;&gt;Resid: 重置 r = 0
+    end
+
+    Note over Model,Attn: 步骤 B: 融合注意力读取与即时反量化
+    Model-&gt;&gt;Attn: 传入 Q_t (BF16) + 块表
+    loop 遍历 HBM 中的压缩 KV 页
+        Attn-&gt;&gt;HBM: 合并加载打包的 K_page, V_page + (scales, zero_points)
+        HBM--&gt;&gt;Attn: 缩减 2x-4x 的 HBM 字节进入共享内存 / 寄存器
+        Attn-&gt;&gt;Attn: 在寄存器中位解包并 FMA 反量化 K, V (绝不写回 FP16 到 HBM)
+        Attn-&gt;&gt;Attn: 计算 Q_t * K_hat^T -&gt; online softmax -&gt; 累加 * V_hat
+    end
+    Attn-&gt;&gt;HBM: 直接加载极小的 FP16 残差缓冲区 K[0..r-1] (无需反量化)
+    Attn-&gt;&gt;Attn: 将残差 token 折入 online softmax 累加器
+    Attn--&gt;&gt;Model: 返回输出 O_t (BF16)
+</div>
+<h3>5.4 失效模式与开销边界</h3>
+<ul><li><strong>寄存器压力与 <em>Occupancy</em> 下降：</strong> 每个 <code>uint32</code> 解包 8 个 INT4 值，同时还要保存 <code>scale</code>、<code>zero_point</code> 与 FP32 注意力累加器，会增加每线程寄存器数。若在 SM 上每线程寄存器数超过 $64$–$128$ 个，<em>warp occupancy</em> 就会下降——这意味着必须将反量化 <em>tile</em> 保持较窄（如 <code>BLOCK_N = 32</code> 或 <code>64</code>），使计算延迟得以隐藏在 HBM 访存延迟之后。</li><li><strong>短上下文开销：</strong> 当 $S$ 较小（$S &lt; 512$）且 $B = 1$ 时，HBM <em>KV</em> 读取时间与模型权重读取相比微不足道；INT4 位解包的 ALU 延迟反而可能让 <em>decode</em> 比 BF16 略<em>慢</em>，而 Hopper/Ada 上的 <strong>FP8 E4M3</strong> 转换开销近乎为零，在所有长度下都持平或更快。</li><li><strong>大海捞针（Needle-in-a-Haystack）/ 数学推理上的精度坍塌：</strong> 激进的 <em>per-tensor</em> INT4 或未分组 INT2 量化会损害长距离精确检索与多位数算术能力。最佳实践是将 <strong>FP8 E4M3</strong> 作为安全默认选项（$2\times$ 显存节省，$&lt;0.1\%$ <em>perplexity</em> 变化），而在紧缩 VRAM 预算下追求 $3.5\times+$ 压缩比时采用 <strong>KIVI 风格分组 INT4 + FP16 残差缓冲区</strong>。</li></ul>
+<hr />
+<h2>导航</h2>
+<ul><li><a href="02-hybrid-scheduling-chunked-prefill.html">← 上一篇：<em>Chunked Prefill</em></a></li><li><a href="README.html">关卡 5 概览</a></li><li><a href="04-offloading-hierarchy.html">下一篇：<em>Offloading</em> 层级 →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

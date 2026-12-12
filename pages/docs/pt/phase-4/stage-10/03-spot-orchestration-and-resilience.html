@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03. Orquestração Spot e Resiliência — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-4/stage-10/03-spot-orchestration-and-resilience.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-10/03-spot-orchestration-and-resilience.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-10/03-spot-orchestration-and-resilience.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-10/03-spot-orchestration-and-resilience.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03. Orquestração <em>Spot</em> e Resiliência</h1>
+<p><strong>Navegação:</strong> <a href="README.html">← Visão Geral do Estágio 10</a> | <a href="02-cold-start-mitigation.html">← Anterior: Mitigação de <em>Cold Start</em></a> | <strong>Tópico 03 de 05</strong> | <a href="04-inference-unit-economics.html">Próximo: <em>Unit Economics</em> de Inferência →</a></p>
+<hr />
+<p>Provedores de nuvem vendem servidores de GPU ociosos e sobressalentes — chamados de instâncias <em><strong>Spot</strong></em> ou <em><strong>Preemptible</strong></em> — com descontos de 60% a 85%, mas podem tomar esses servidores de volta com apenas 30 a 120 segundos de aviso prévio. Este capítulo explica como executar inferência de IA em GPUs <em>Spot</em> de forma confiável para que, quando um servidor for recuperado, <em>streams</em> ativos de usuários terminem de forma limpa ou continuem transparentemente em outra máquina sem conexões derrubadas.</p>
+<h2>Conceitos e Terminologia Fundamentais</h2>
+<p>Cada mecanismo de nuvem, redes, Kubernetes e <em>LLM</em> referenciado neste documento é definido abaixo em ordem de dependência:</p>
+<h3>A. Capacidade de GPU na Nuvem, Precificação e Regiões</h3>
+<ul><li><strong><em>COGS</em> (<em>Cost of Goods Sold</em>) e Margem Bruta:</strong> <em>COGS</em> é o custo direto de infraestrutura necessário para entregar <em>tokens</em> de IA; <strong>margem bruta</strong> é o lucro restante após subtrair o <em>COGS</em> da receita.</li><li><strong><em>Hyperscalers</em> e <em>Neoclouds</em>:</strong> Grandes provedores de nuvem de propósito geral (<strong>AWS</strong>, <strong>GCP</strong>, <strong>Azure</strong>) e provedores de nuvem especializados focados em GPU.</li><li><strong>GPUs <em>On-Demand</em>, <em>Reserved Instances</em> / <em>Savings Plans</em> e <em>Spot</em> / <em>Preemptible</em>:</strong> GPUs <em><strong>On-Demand</strong></em> são alugadas a preço cheio sem interrupção planejada. <strong><em>Reserved Instances</em> / <em>Savings Plans</em></strong> oferecem descontos de 30–45% para compromissos de 1–3 anos. <strong><em>Spot Instances</em> / <em>Spot VMs</em></strong> são capacidade sobressalente vendida com 60–85% de desconto que o provedor pode recuperar mediante aviso curto.</li><li><strong>Região, Zona de Disponibilidade (<em>AZ</em>), <em>SKU</em> de GPU e <code>InsufficientInstanceCapacity</code> (<em>ICE</em>):</strong> Uma <strong>Região</strong> é uma área geográfica (ex.: <code>us-east-1</code>), dividida em datacenters isolados chamados <strong><em>Availability Zones</em> (<em>AZs</em>)</strong> (<code>us-east-1a/b/c</code>). Um <em><strong>SKU</strong></em> é um modelo específico de servidor/GPU (ex.: AWS <code>g6e</code>, <code>p4d</code>, <code>p5</code>; GCP <code>a2</code>, <code>a3</code>, <code>g2</code>; Azure <code>ND</code>, <code>NC</code>). <em><strong>ICE</strong></em> é o erro retornado quando um <em>pool</em> não tem GPUs <em>Spot</em> sobressalentes disponíveis.</li></ul>
+<h3>B. Sinais de Interrupção, Sinais de SO e <em>Draining</em> no Kubernetes</h3>
+<ul><li><strong><em>IMDS</em> / <em>IMDSv2</em> (<code>169.254.169.254</code>), <em>Metadata Server</em> e <em>Scheduled Events</em>:</strong> Toda VM na nuvem expõe um <strong><em>Instance Metadata Service</em> (<em>IMDS</em>)</strong> local no IP <em>link-local</em> <code>169.254.169.254</code> (ou <code>metadata.google.internal</code> no GCP). Fazer <em>polling</em> nele detecta avisos de recuperação com 120 segundos de antecedência na AWS (<em><strong>IMDSv2</strong></em>), 30 segundos de antecedência no GCP (<em><strong>Metadata Server</strong></em> / sinal de energia <em><strong>ACPI G2 Soft Off</strong></em>) ou 30 segundos de antecedência no Azure (<em><strong>Scheduled Events</strong></em>).</li><li><strong><em>AWS Rebalance Recommendation</em>, <em>EventBridge</em> e <em>SQS</em>:</strong> Um aviso antecipado da AWS enviado <em>antes</em> da contagem regressiva de 120 segundos quando um <em>pool Spot</em> está em alto risco de recuperação, roteado via <em><strong>EventBridge</strong></em> (barramento de eventos) para uma fila de mensagens <em><strong>SQS</strong></em>.</li><li><strong><em>Karpenter</em>, <code>NodePool</code> e <em>AWS Node Termination Handler</em> (<em>NTH</em>):</strong> <em><strong>Karpenter</strong></em> é um <em>autoscaler</em> de nós do Kubernetes que provisiona GPUs substitutas e prioriza <em>pools</em> por <strong><code>weight</code></strong> (ex.: <em>Spot</em> <code>weight: 100</code>, <em>fallback On-Demand</em> <code>weight: 10</code>), posteriormente <strong>consolidando</strong> cargas de volta para <em>Spot</em> via um <em><strong>descheduler</strong></em> quando <em>Spot</em> retorna. <em><strong>NTH</strong></em> é um controlador/<em>DaemonSet</em> de <em>cluster</em> que escuta <em>IMDS</em>/<em>SQS</em> e inicia o <em>graceful draining</em>.</li><li><strong><code>kubectl cordon</code> (<code>node.spec.unschedulable</code>), <code>SIGTERM</code>, <code>SIGKILL</code> e <code>terminationGracePeriodSeconds</code>:</strong> <em><strong>Cordoning</strong></em> marca um nó como não escalonável para que nenhum novo <em>pod</em> pouse nele. <strong><code>SIGTERM</code></strong> é o sinal educado de desligamento do Unix; <strong><code>SIGKILL</code></strong> encerra o processo à força caso não tenha saído após <strong><code>terminationGracePeriodSeconds</code></strong> (deve ser <code>110s</code> na AWS ou <code>25s</code> no GCP/Azure em vez do padrão de <code>30s</code> do Kubernetes).</li></ul>
+<h3>C. Redes, <em>Proxies</em> e Corte de <em>Ingress</em></h3>
+<ul><li><strong><em>TCP Socket</em>, <em>TLS</em> e <em>SSE</em> (<code>text/event-stream</code>):</strong> Um <em><strong>TCP socket</strong></em> é uma conexão de rede persistente (criptografada com <em><strong>TLS</strong></em>). <em><strong>SSE</strong></em> é um formato de <em>streaming</em> HTTP que envia <em>tokens</em> gerados um a um sobre uma única conexão de longa duração.</li><li><strong>Códigos de Status HTTP (<code>200</code>, <code>502</code>, <code>503</code>), <code>EOF</code> e <code>Retry-After</code>:</strong> <code>200 OK</code> indica sucesso; <code>502 Bad Gateway</code> / <code>EOF</code> (<em>End-of-File</em>) indicam uma conexão quebrada no meio do <em>stream</em>; <code>503 Service Unavailable</code> com <code>Retry-After: 0</code> instrui o <em>proxy</em> a tentar novamente imediatamente uma requisição não iniciada em outro servidor.</li><li><strong><code>readinessProbe</code>, <code>EndpointSlice</code>, <code>kube-proxy</code> (<code>iptables</code>/<code>IPVS</code>) e <em>Envoy <code>xDS</code></em> / <em>ALB</em>:</strong> O Kubernetes verifica a saúde do <em>pod</em> via <strong><code>readinessProbe</code></strong>. Quando um <em>pod</em> passa a <code>NotReady</code>, o Kubernetes atualiza registros <strong><code>EndpointSlice</code></strong>, que se propagam para <strong><code>kube-proxy</code></strong> (regras de roteamento <code>iptables</code>/<code>IPVS</code> no <em>kernel</em>) e <em>load balancers</em> (<em><strong>Envoy <code>xDS</code></strong></em> ou <strong>AWS <em>ALB</em></strong>) para parar de enviar novo tráfego.</li><li><strong>Tempestade de Retentativas <em>Thundering-Herd</em>:</strong> Uma cascata de falhas em que dezenas de clientes desconectados tentam novamente <em>prompts</em> inteiros simultaneamente nos <em>pods</em> sobreviventes, saturando seus <em>KV Caches</em>.</li></ul>
+<h3>D. Continuação de <em>Tokens</em> e Migração ao Vivo de Estado <em>KV</em></h3>
+<ul><li><strong>Decodificação Autoregressiva, <code>token_ids</code>, <code>max_tokens</code>, <code>temperature</code> e <code>seed</code> do <em>RNG</em>:</strong> <em>LLMs</em> geram um <em>token</em> por vez com base em todos os <em>tokens</em> precedentes (<code>token_ids</code>), parando em <code>max_tokens</code>, com aleatoriedade controlada por <code>temperature</code> e uma <strong><code>seed</code></strong> de Gerador de Números Aleatórios (<em>RNG</em>).</li><li><strong>Continuação de Estado de <em>Tokens</em> (<code>event: drain_handoff</code>):</strong> Um padrão em que o <em><strong>AI Gateway</strong></em> mantém em <em>buffer</em> os <em>tokens</em> já enviados ao usuário; se um <em>pod Spot</em> precisar sair cedo, ele envia <code>drain_handoff</code> e o <em>gateway</em> refaz transparentemente o <em>prefill</em> de <code>prompt + emitted_tokens</code> em um <em>pod</em> saudável mantendo o <em>socket SSE</em> do cliente aberto.</li><li><strong><em>GQA</em> (<em>Grouped-Query Attention</em>), <code>KV heads</code> e <em>FP16</em>:</strong> Um design de atenção onde múltiplas cabeças de <em>query</em> compartilham menos cabeças de <em>Key</em>/<em>Value</em> (<code>n_kv = 8</code>), reduzindo a pegada em <em>FP16</em> (2 bytes/número) do <em>KV Cache</em>.</li><li><strong><em>GPUDirect RDMA</em>, <em>InfiniBand</em> / <em>RoCEv2</em> e Transferência Desagregada de <em>KV</em> (<em>NIXL</em> / <em>Mooncake</em> / <em>LMCache</em>):</strong> <em><strong>RDMA</strong></em> (<em>Remote Direct Memory Access</em>) copia memória diretamente da <em>VRAM</em> da GPU de um servidor para a de outro através de redes ultrarrápidas <em><strong>InfiniBand</strong></em> ou <em><strong>RoCEv2</strong></em> (<em>RDMA over Converged Ethernet</em>) (200 Gbps = 25 GB/s), orquestrado por <em>engines</em> de transferência de <em>KV</em> como <em><strong>NIXL</strong></em>, <em><strong>Mooncake</strong></em> ou <em><strong>LMCache</strong></em>.</li></ul>
+<hr />
+<h2>1. Economia e Volatilidade de GPUs <em>Spot</em> / <em>Preemptible</em></h2>
+<p>A infraestrutura de GPU na nuvem é o item dominante de <em>COGS</em> (<em>Cost of Goods Sold</em>) de qualquer plataforma de inferência de <em>LLMs</em>. <em>Hyperscalers</em> e <em>neoclouds</em> vendem capacidade de GPU sobressalente e não reservada como <strong><em>Spot Instances</em> (AWS)</strong>, <strong><em>Spot VMs</em> (GCP)</strong> ou <strong><em>Spot Virtual Machines</em> (Azure)</strong> com grandes descontos em troca do direito de recuperar a VM mediante aviso curto.</p>
+<h3>1.1 Arbitragem de Desconto vs. Janelas de Interrupção</h3>
+<table><thead><tr><th>Provedor de Nuvem</th><th>Desconto Típico de GPU vs. <em>On-Demand</em></th><th>Janela de Aviso de Interrupção</th><th>Mecanismo de Sinalização</th></tr></thead><tbody><tr><td><strong>AWS EC2 <em>Spot</em></strong></td><td><strong>60% – 75%</strong> (ex.: <code>g6e</code> / <code>p4d</code> / <code>p5</code>)</td><td>Aviso rígido de <strong>120 segundos</strong> (+ <em>Rebalance Recommendation</em> anterior)</td><td><em>IMDSv2</em> (<code>spot/instance-action</code>), <em>EventBridge</em> -&gt; <em>SQS</em></td></tr><tr><td><strong>GCP <em>Spot VMs</em></strong></td><td><strong>60% – 85%</strong> (ex.: <code>a2</code> / <code>a3</code> / <code>g2</code>)</td><td>Aviso rígido de <strong>30 segundos</strong></td><td><em>Metadata</em> (<code>instance/preempted</code>), <em>ACPI G2 Soft Off</em>, <code>SIGTERM</code></td></tr><tr><td><strong>Azure <em>Spot VMs</em></strong></td><td><strong>60% – 80%</strong> (ex.: séries <code>ND</code> / <code>NC</code>)</td><td>Aviso rígido de <strong>30 segundos</strong></td><td><em>Azure Scheduled Events IMDS</em> (<code>scheduledevents</code>)</td></tr></tbody></table>
+<p><em>Exemplo de Impacto Unitário:</em> Se um nó 8× H100 cai de <strong>\$32,00/h <em>On-Demand</em></strong> para <strong>\$11,50/h <em>Spot</em></strong> (64% de desconto), o custo bruto de computação por 1M de <em>tokens</em> cai <strong>2,78×</strong> — frequentemente toda a diferença entre margens brutas negativas e positivas.</p>
+<h3>1.2 Por que a Execução Ingênua em <em>Spot</em> Destrói a Confiabilidade de <em>LLMs</em></h3>
+<p>Executar padrões de <em>Spot</em> para microsserviços <em>stateless</em> convencionais em uma <em>engine</em> de inferência de <em>LLM</em> causa quatro modos graves de falha:</p>
+<ol><li><strong><em>Streams SSE</em> de Longa Duração Quebrados:</strong> Uma geração ativa de <em>chat</em> ou raciocínio agêntico roda sobre uma única conexão <em>TCP</em> HTTP <code>text/event-stream</code> (<em>SSE</em>) com estado por 10–90 segundos. Um <code>SIGTERM</code> padrão do Kubernetes + <code>SIGKILL</code> em 30 s corta de 30 a 100 <em>streams</em> concorrentes de usuários no meio da frase.</li><li><strong><em>KV Cache</em> e Computação de <em>Prefill</em> Desperdiçados:</strong> Matar um <em>pod</em> mantendo 60 GB de estado <em>KV</em> quente desperdiça todos os <em>FLOPs</em> de <em>prefill</em> já executados para aquelas requisições.</li><li><strong>Tempestades de Retentativas <em>Thundering-Herd</em>:</strong> Quando 100 <em>streams</em> de clientes falham simultaneamente com HTTP <code>502</code>/<code>EOF</code>, clientes/<em>SDKs</em> tentam novamente <em>prompts</em> inteiros imediatamente nas réplicas restantes — disparando a saturação de <em>KV</em> em <em>pods</em> saudáveis e desencadeando preempções em cascata!</li><li><strong>Desregistro Lento de <em>Endpoints</em> no Kubernetes:</strong> Mesmo após <code>SIGTERM</code>, regras <code>iptables</code>/<code>IPVS</code> do <code>kube-proxy</code> e <em>load balancers</em> de <em>ingress</em> (<code>Envoy</code>, <code>ALB</code>) continuam roteando <em>novas</em> requisições recebidas para o <em>pod</em> agonizante por 2–15 segundos a menos que sejam cortados explicitamente.</li></ol>
+<hr />
+<h2>2. Detecção de Sinais de Interrupção na Nuvem e <em>Hooks</em> de Plano de Controle</h2>
+<p>Um <em>serving</em> resiliente em <em>Spot</em> depende de detectar o aviso de recuperação do provedor em <strong>&lt; 2 segundos</strong> e separar imediatamente o <strong>corte de admissão</strong> do <strong>encerramento da execução</strong>. Conceitualmente, se uma GPU <em>Spot</em> é recuperada no meio da geração, o trabalho restante pode ser retomado em uma GPU saudável exatamente como chamar <code>model.generate(input_ids=torch.cat([prompt_ids, generated_ids]))</code> — seja refazendo o <em>prefill</em> dos IDs de <em>tokens</em> no <em>gateway</em> ou copiando diretamente os tensores pré-computados do <em>KV Cache</em> via <em>RDMA</em>.</p>
+<h3>2.1 <em>Polling</em> de Metadados da Instância e Filas <em>EventBridge</em></h3>
+<p>Todo provedor de nuvem expõe avisos de preempção dentro do <em>Instance Metadata Service link-local</em> do nó (<code>169.254.169.254</code>):</p>
+<ul><li><strong>AWS <em>IMDSv2</em>:</strong> Faça <em>polling</em> em <code>GET http://169.254.169.254/latest/meta-data/spot/instance-action</code> a cada 2 segundos (com <em>token</em> de sessão <em>IMDSv2</em>). Retorna HTTP <code>404</code> normalmente; retorna HTTP <code>200</code> com JSON <code>{&quot;action&quot;: &quot;terminate&quot;, &quot;time&quot;: &quot;2026-11-24T21:10:00Z&quot;}</code> exatamente 120 segundos antes do encerramento forçado.<ul><li><strong><em>AWS Rebalance Recommendation</em>:</strong> Faça <em>polling</em> em <code>spot/rebalance-recommendation</code> (ou assine via <strong><em>EventBridge</em> -&gt; <em>SQS</em></strong> consumido pelo <em><strong>Karpenter</strong></em> ou <strong><em>AWS Node Termination Handler</em> (<em>NTH</em>)</strong> em modo <em>Queue-Processor</em>). Isso dispara <em>minutos antes</em> de um aviso de interrupção quando a AWS detecta risco elevado de recuperação do <em>pool Spot</em> — dando ao <em>cluster</em> tempo para lançar um nó de GPU substituto <strong>antes</strong> mesmo de a contagem regressiva de 120 segundos do <em>drain</em> começar!</li></ul></li><li><strong>GCP <em>Metadata Server</em>:</strong> Faça <em>polling</em> em <code>GET http://metadata.google.internal/computeMetadata/v1/instance/preempted</code> (<code>Metadata-Flavor: Google</code>) com <code>wait_for_change=true</code> (o <em>hanging GET</em> retorna instantaneamente quando vira de <code>FALSE</code> para <code>TRUE</code>, entregando os 30 segundos completos).</li><li><strong>Azure <em>Scheduled Events</em>:</strong> Faça <em>polling</em> em <code>GET http://169.254.169.254/metadata/scheduledevents?api-version=2020-07-01</code> (<code>Metadata: true</code>) procurando por <code>EventType: &quot;Preempt&quot;</code>.</li></ul>
+<h3>2.2 Ações do Plano de Controle do Kubernetes no Aviso</h3>
+<p>No momento em que o <em><strong>Karpenter</strong></em> (manipulador nativo de interrupções <em>SQS</em>) ou o <strong><em>Node Termination Handler</em> (<em>DaemonSet</em>)</strong> detecta uma interrupção:</p>
+<ol><li><strong><em>Cordon</em> do Nó (<code>kubectl cordon</code>):</strong> Marca <code>node.spec.unschedulable = true</code> para que o <code>kube-scheduler</code> não possa alocar novos <em>pods</em> na VM prestes a morrer.</li><li><strong>Disparar Provisionamento Substituto:</strong> O <em>Karpenter</em> cria imediatamente um nó de GPU substituto (escolhendo uma <em>AZ</em> alternativa ou <em>SKU</em> de GPU que não esteja sofrendo recuperação no momento) para que o <em>cold start</em> se sobreponha à janela de <em>draining</em>!</li><li><strong>Notificar <em>Sidecar</em> de <em>Drain</em> / <em>Endpoint</em> de <em>Readiness</em> do <em>Pod</em>:</strong> Em vez de enviar <code>SIGTERM</code> imediatamente (ou, se <code>SIGTERM</code> for enviado, garantindo que a <em>engine</em> o capture de forma limpa), o agente do nó chama um <em>hook</em> local de <em>drain</em> no <em>pod</em> de inferência (<code>POST http://pod-ip:8080/admin/drain</code>) e define um <strong><code>terminationGracePeriodSeconds</code> longo</strong>:<ul><li>AWS (aviso de 120 s): defina <code>terminationGracePeriodSeconds: 110</code>.</li><li>GCP / Azure (aviso de 30 s): defina <code>terminationGracePeriodSeconds: 25</code>.</li></ul></li></ol>
+<hr />
+<h2>3. <em>Graceful Draining</em> de Conexões <em>SSE</em> Ativas e Migração de Estado</h2>
+<p>Assim que um <em>pod</em> entra no estado <code>DRAINING</code>, dois invariantes estritos governam a janela de contagem regressiva: <strong>zero novas requisições admitidas</strong> e <strong>zero <em>tokens</em> em voo perdidos</strong>.</p>
+<h3>3.1 Corte Instantâneo de <em>Ingress</em> (Queda de <em>Readiness</em> + Rejeição pela <em>Engine</em>)</h3>
+<p>Confiar apenas no <code>SIGTERM</code> do Kubernetes para remover um <em>pod</em> dos objetos <code>EndpointSlice</code> do <em>Service</em> introduz uma perigosa <strong>condição de corrida de 2–10 segundos</strong>:</p>
+<ul><li>O <code>kubelet</code> executa <code>readinessProbe</code> periodicamente (padrão <code>periodSeconds: 10, failureThreshold: 3</code> $\implies$ <strong>30 segundos</strong> antes mesmo de o Kubernetes marcar o <em>pod</em> como <code>NotReady</code>!).</li><li>Mesmo após <code>NotReady</code>, atualizações de <code>EndpointSlice</code> precisam se propagar para o <code>kube-proxy</code> ou <em>endpoints</em> <em>xDS</em> do <em>Envoy</em>.</li></ul>
+<p><strong>Correção em Produção — Defesa em Profundidade:</strong></p>
+<ol><li><strong><em>Readiness Probe</em> Rápida:</strong> Defina <code>readinessProbe</code> com <code>periodSeconds: 1, failureThreshold: 1, timeoutSeconds: 1</code> batendo em <code>/health/ready</code>. Quando <code>/admin/drain</code> é acionado (ou <code>SIGTERM</code> chega), <code>/health/ready</code> vira para <code>503 Service Unavailable</code> em <strong>&lt; 1 ms</strong>, removendo o <em>pod</em> do roteamento do <em>Envoy</em>/<em>Gateway</em> dentro de ~1–2 segundos.</li><li><strong>Portão de Admissão no Nível da <em>Engine</em> (<code>503</code> + <code>Retry-After: 0</code>):</strong> Qualquer requisição que chegue ao <em>pod</em> agonizante durante aquela corrida de propagação de 1–2 segundos é rejeitada <em>antes</em> de entrar na fila de espera ou executar <em>prefill</em> com HTTP <code>503</code> e cabeçalho <code>X-Inference-Draining: true</code>. O <em>AI Gateway</em> imediatamente e transparentemente tenta novamente essa requisição não iniciada em uma réplica saudável com <strong>zero trabalho de GPU desperdiçado</strong> e <strong>latência de retentativa &lt; 5 ms</strong>.</li><li><strong>Nunca Feche <em>Keep-Alive</em> Ocioso Lentamente, Nunca Mate <em>SSE</em> Ativo:</strong> Garanta que o <em>Envoy</em>/<em>Gateway</em> distinga rejeição <code>503</code> pré-<em>stream</em> (segura para retentar) de <em>EOF</em> no meio do <em>stream</em>.</li></ol>
+<h3>3.2 Opção A: <em>Drain-to-Completion</em> (Janela de 120s da AWS)</h3>
+<p>Para cargas padrão de <em>chat</em>/completação interativa (geração restante tipicamente de 100–2.000 <em>tokens</em> a 40–80 <em>tokens</em>/s = <strong>2 a 50 segundos</strong>), <strong>110 segundos são suficientes para finalizar ~98–99,9% dos <em>streams SSE</em> ativos nativamente</strong>:</p>
+<ul><li>A <em>engine</em> congela a fila <code>WAITING</code> (ou rejeita/rerroteia requisições em espera de volta ao <em>gateway</em>) e continua avançando o <em>continuous batch</em> <code>RUNNING</code> até <code>num_requests_running == 0</code>.</li><li>Como nenhum novo <em>prefill</em> entra no <em>pod</em>, o <em>batch size</em> da GPU diminui monotonicamente, <strong>acelerando o <em>ITL</em></strong> para as requisições restantes em <em>drain</em> para que terminem ainda mais rápido!</li><li>Assim que <code>active_streams == 0</code>, a <em>engine</em> encerra de forma limpa com status <code>0</code>, liberando o nó antecipadamente.</li></ul>
+<h3>3.3 Opção B: Continuação Transparente no Cliente e Migração de Estado <em>KV</em> (Janela de 30s / Raciocínio Longo)</h3>
+<p>No <strong>GCP/Azure (aviso de 30 segundos)</strong>, ou na <strong>AWS</strong> quando uma requisição agêntica/de raciocínio ainda tem 4.000+ <em>tokens</em> restantes para gerar em $T - 10\text{ s}$ antes do <code>SIGKILL</code>:</p>
+<h4>Padrão 1: Continuação de Estado de <em>Tokens</em> Bufferizada no <em>Gateway</em> (Zero Conexões de Cliente Derrubadas)</h4>
+<p>Como a decodificação autoregressiva de <em>LLMs</em> é determinística/<em>stateless</em> até o prefixo exato de <code>prompt + generated_tokens_so_far</code>:</p>
+<ol><li>O <strong><em>AI Gateway</em> / <em>Orchestrator Proxy</em></strong> (que termina o <em>socket TCP</em> público <em>TLS</em>/<em>SSE</em> do cliente) armazena em <em>buffer</em> a sequência de <code>token_ids</code> (ou blocos de texto) já transmitidos ao cliente para cada requisição ativa.</li><li>Em $T_{\text{deadline}}$ (ex.: 10 s antes de <code>SIGKILL</code> na AWS, ou 5 s antes de <code>SIGKILL</code> no GCP), o <em>pod</em> em <em>drain</em> emite um quadro de controle interno limpo (<code>event: drain_handoff</code>, incluindo <code>last_token_id</code> e <code>finish_reason: &quot;preempted&quot;</code>) e fecha a conexão <em>upstream</em> de <em>backend</em>.</li><li>O <em>AI Gateway</em> <strong>mantém o <em>socket SSE</em> <em>downstream</em> do cliente aberto</strong>, concatena <code>original_prompt + tokens_emitted_so_far</code> e despacha uma requisição de continuação para uma réplica saudável (definindo <code>max_tokens = original_max_tokens - emitted_count</code> e preservando <code>temperature=0</code> ou a <em>seed</em> do <em>RNG</em>).</li><li><strong>Custo e Latência:</strong> Refazer o <em>prefill</em> de um contexto de 4.000 <em>tokens</em> em uma réplica H100 <em>FP8</em> leva apenas <strong>~100–200 ms</strong>. Para o usuário final, o <em>stream</em> pausa brevemente por 150 ms e continua no meio da frase sem um único <em>token</em> perdido ou erro HTTP!</li></ol>
+<h4>Padrão 2: Migração ao Vivo de Blocos do <em>KV Cache</em> sobre <em>RDMA</em> / <em>NVMe</em> Compartilhado</h4>
+<p>Quando os contextos são massivos (<strong>64K–128K <em>tokens</em></strong>), recomputar o <em>prefill</em> na réplica de destino leva <strong>5–15 segundos</strong>, violando a continuidade em um aviso de 30 segundos do GCP.</p>
+<ul><li>Usando <em>engines</em> desagregadas de transferência de <em>KV</em> (<strong><em>NIXL</em> / <em>Mooncake</em> / <em>LMCache</em> sobre <em>GPUDirect RDMA</em></strong>):<ul><li>Um contexto de 128K <em>tokens</em> no <strong>Llama-3-70B (<em>GQA</em> com 8 cabeças <em>KV</em>, 80 camadas, <em>FP16</em>)</strong> ocupa:</li></ul></li></ul>
+<div class="math-block">$$2 \times 80 \times 8 \times 128 \times 2\text{ bytes} \times 128{,}000 = 41.94\text{ GB}$$</div>
+<ul><li>Sobre <strong><em>InfiniBand</em> / <em>RoCEv2 RDMA</em> de 200 Gbps (25 GB/s)</strong>, migrar todo esse estado <em>KV</em> de 128K diretamente da <em>VRAM</em> da GPU <em>Spot</em> agonizante para a <em>VRAM</em> de uma réplica saudável leva <strong>~1,7 segundos</strong> — confortavelmente dentro mesmo de uma janela de preempção de 30 segundos do GCP!</li><li>Sobre <strong><em>Ethernet</em> padrão de 10–25 Gbps (1,2–3,0 GB/s)</strong>, mover 42 GB leva <strong>14–35 segundos</strong> — lento demais para preempção de 30s, tornando preferível a Continuação de Estado de <em>Tokens</em> (Padrão 1) ou o <em>checkpointing</em> antecipado para <em>NVMe</em>/Redis compartilhado rápido no evento de <code>Rebalance Recommendation</code>.</li></ul>
+<hr />
+<h2>4. Arquitetura Mista de Base <em>On-Demand</em> + Capacidade em Rajada <em>Spot</em></h2>
+<p>Plataformas de inferência em produção nunca operam 100% em <em>Spot</em> para níveis de <em>SLA</em> estritos porque provedores de nuvem sofrem periodicamente <strong>secas regionais de capacidade <em>Spot</em> (<code>InsufficientInstanceCapacity</code>)</strong> em que zero GPUs <em>Spot</em> ficam disponíveis em toda uma região.</p>
+<h3>4.1 Estratégia de <em>Pooling</em> de Capacidade em Três Camadas</h3>
+<ol><li><strong>Camada 1 — <em>Pool</em> Base <em>On-Demand</em> / <em>Reserved</em> (20%–40% do Pico, 100% do Vale Diurno):</strong><ul><li>Dimensionado para o piso previsível de tráfego 24/7 (de modo que a utilização de base permaneça &gt;75%, maximizando descontos de <em>Reserved Instance</em> / <em>Savings Plan</em> de 30–45%).</li><li>Nunca sofre preempção; absorve tráfego instantaneamente se a capacidade <em>Spot</em> desaparecer temporariamente.</li><li>Lar ideal para <strong>sessões de contexto ultra-longo</strong> ou <em><strong>prefix caches sticky</strong></em> onde o custo de migração é mais alto.</li></ul></li><li><strong>Camada 2 — <em>Pool</em> de Rajada <em>Spot</em> Diversificado Multi-<em>AZ</em> / Multi-<em>SKU</em> (60%–80% do Pico):</strong><ul><li><strong>Diversificação entre <em>AZs</em>:</strong> <em>Pools</em> de capacidade <em>Spot</em> são isolados por <code>(Region, AvailabilityZone, InstanceType)</code>. Configurar o <code>NodePool</code> do <em>Karpenter</em> entre todas as <em>AZs</em> (<code>us-east-1a/b/c/d</code>) e múltiplas famílias compatíveis de GPU (ex.: <code>g6e.12xlarge</code> [4× L40S], <code>p4d.24xlarge</code> [8× A100], <code>p5.48xlarge</code> [8× H100], ou <code>g6e.xlarge</code> vs <code>g6e.2xlarge</code> de GPU única) evita o esgotamento de um único <em>pool</em>.</li><li><strong>Nota sobre Equivalência entre <em>SKUs</em>:</strong> Diferentes <em>SKUs</em> de GPU exigem perfis de <em>serving</em> correspondentes (ex.: 70B <em>FP8</em> cabe em 1× H200 ou 2× H100 ou 4× L40S). Mantenha alvos separados de <em>Deployment</em>/<em>KEDA</em> por família de <em>SKU</em> atrás de um roteador unificado <em>AI Gateway</em> ponderado por latência/profundidade de fila, em vez de misturar GPUs heterogêneas em um único <em>Deployment</em>.</li></ul></li><li><strong>Camada 3 — Transbordamento Automático para <em>On-Demand</em>:</strong><ul><li>Configure prioridades duplas de <code>NodePool</code> no <em>Karpenter</em> (ou <code>capacity-type: [&quot;spot&quot;, &quot;on-demand&quot;]</code> com <em>pool Spot</em> <code>weight: 100</code> e <em>fallback On-Demand</em> <code>weight: 10</code>).</li><li>Se o provisionamento <em>Spot</em> retornar <code>InsufficientInstanceCapacity</code>, o <em>Karpenter</em> cai automaticamente para <em>On-Demand</em> em segundos para que o <em>scale-out</em> do <em>KEDA</em> nunca trave em <em>pods</em> <code>Pending</code>. Assim que a capacidade <em>Spot</em> retornar, um <em>loop</em> agendado de <strong><em>descheduler</em> / consolidação do <em>Karpenter</em></strong> drena graciosamente nós de rajada <em>On-Demand</em> de volta para nós <em>Spot</em> mais baratos.</li></ul></li></ol>
+<hr />
+<h2>5. Diagramas de Arquitetura e Linha do Tempo de Preempção</h2>
+<h3>5.1 Arquitetura Mista de Base <em>On-Demand</em> + Capacidade em Rajada <em>Spot</em></h3>
+<div class="mermaid">
+flowchart TD
+    REQ["Tráfego de Inferência Recebido"] --&gt; GW["AI Gateway (Proxy SSE + Buffer de Tokens de Stream)"]
+
+    GW --&gt;|"Base + Contexto Longo com Estado"| OD_POOL["Camada 1: Pool Base On-Demand / Reserved (Sempre Disponível)"]
+    GW --&gt;|"Tráfego de Rajada Elástica"| SPOT_POOL["Camada 2: Pool Spot Multi-AZ / Multi-SKU (60-80% Mais Barato)"]
+    GW --&gt;|"Fallback em Seca de Spot"| SPILL["Camada 3: Pool de Transbordamento On-Demand (Auto-Consolida de Volta)"]
+
+    KEDA["KEDA + HPA (Fila / Saturação KV)"] --&gt;|"Pods Pending de Scale-Out"| KARP["Karpenter Scheduler"]
+    KARP --&gt;|"Weight 100 (Rajada Primária)"| SPOT_POOL
+    KARP --&gt;|"Weight 10 (Fallback ICE)"| SPILL
+
+    SQS["AWS EventBridge / SQS + Poller IMDS"] --&gt;|"Aviso Rebalance (Proativo)"| KARP
+    SQS --&gt;|"Aviso de Preempção 120s / 30s"| NTH["Node Termination / Drain Controller"]
+    NTH --&gt;|"Cordon + /admin/drain"| SPOT_POOL
+</div>
+<h3>5.2 Aviso de Preempção <em>Spot</em> -&gt; Queda de <em>Readiness</em> -&gt; <em>Graceful Drain</em> de <em>SSE</em> e Continuação</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Cloud as "IMDS da Nuvem / EventBridge"
+    participant Drain as "Karpenter / Drain Controller"
+    participant SpotPod as "Pod vLLM Spot"
+    participant GW as "AI Gateway (Proxy SSE)"
+    participant HealthyPod as "Réplica Saudável (On-Demand/Spot)"
+    participant Client as "Cliente Usuário Final"
+
+    Client-&gt;&gt;GW: "Stream SSE Ativo A (curto) e Stream B (raciocínio longo)"
+    GW-&gt;&gt;SpotPod: "Transmitindo tokens para A e B"
+
+    Cloud--&gt;&gt;Drain: "T=0s: Aviso de Preempção (120s AWS / 30s GCP)"
+    par Corte Instantâneo e Substituição Proativa
+        Drain-&gt;&gt;Drain: "Cordon no nó + lançar nó GPU substituto imediatamente"
+        Drain-&gt;&gt;SpotPod: "POST /admin/drain (virar /health/ready para 503)"
+    end
+
+    Note over SpotPod: "Novas requisições POST recebem 503 Retry-After:0 e saltam para HealthyPod"
+    SpotPod--&gt;&gt;Client: "T=25s: Stream A termina naturalmente via GW (zero impacto)"
+
+    Note over SpotPod,GW: "T=105s (prazo rígido T-15s): Stream B ainda gerando"
+    SpotPod--&gt;&gt;GW: "Emitir evento interno: drain_handoff (último token emitido)"
+    Drain-&gt;&gt;SpotPod: "SIGTERM -&gt; Saída limpa (todos os outros streams drenados)"
+
+    GW-&gt;&gt;HealthyPod: "Reproduzir prompt + tokens bufferizados do Stream B (prefill FP8 150ms)"
+    HealthyPod--&gt;&gt;GW: "Retomar stream de tokens delta transparentemente"
+    GW--&gt;&gt;Client: "Continuar mesmo socket TCP SSE (zero desconexão do cliente)"
+</div>
+<hr />
+<h2>6. Casos de Borda Operacionais e Armadilhas</h2>
+<table><thead><tr><th>Caso de Borda</th><th>Impacto</th><th>Mitigação</th></tr></thead><tbody><tr><td><strong><code>terminationGracePeriodSeconds</code> deixado no padrão de 30 s na AWS</strong></td><td><code>kubelet</code> envia <code>SIGKILL</code> 90 s antes da hora, cortando <em>streams SSE</em> ativos desnecessariamente.</td><td>Defina <code>terminationGracePeriodSeconds: 110</code> em <em>pods Spot</em> na AWS; <code>25</code> no GCP/Azure.</td></tr><tr><td><strong><em>Gateway</em> retenta queda de <em>SSE</em> HTTP 200 no meio do <em>stream</em> às cegas</strong></td><td>Cliente recebe o início da resposta duplicado (<code>&quot;Claro, aqui...&quot;</code> duas vezes).</td><td><em>Gateway</em> armazena em <em>buffer</em> a contagem de <em>tokens</em> emitidos e emenda a continuação <strong>a partir do deslocamento exato de <em>byte</em>/<em>token</em></strong> invisivelmente.</td></tr><tr><td><strong>Amostragem não determinística muda o tom da continuação</strong></td><td>Troca de temperatura no meio da frase produz pequena mudança de fraseado.</td><td>Passe <code>seed</code> da requisição ou continue transparentemente com <code>prompt + generated_tokens</code> (imperceptível na prática).</td></tr><tr><td><strong>Todas as réplicas em uma <em>AZ Spot</em> recuperadas simultaneamente</strong></td><td>Frota perde 50% da capacidade em 30 s (<code>InsufficientInstanceCapacity</code> naquela <em>AZ</em>).</td><td>Espalhe por $\ge 3$ <em>AZs</em> + $\ge 2$ tipos de instância de GPU + mantenha base <em>On-Demand</em> Camada 1.</td></tr></tbody></table>
+<hr />
+<p><strong>Navegação:</strong> <a href="README.html">← Visão Geral do Estágio 10</a> | <a href="02-cold-start-mitigation.html">← Anterior: Mitigação de <em>Cold Start</em></a> | <strong>Tópico 03 de 05</strong> | <a href="04-inference-unit-economics.html">Próximo: <em>Unit Economics</em> de Inferência →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

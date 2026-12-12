@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — 分布式 MoE 系统工程 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-3/stage-09/04-distributed-moe-systems-engineering.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-09/04-distributed-moe-systems-engineering.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-09/04-distributed-moe-systems-engineering.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-09/04-distributed-moe-systems-engineering.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04 — 分布式 <em>MoE</em> 系统工程</h1>
+<blockquote><p><strong>页面导航：</strong> <a href="03-kv-state-transport.html">上一篇：03 — KV 状态传输</a> | <a href="README.html">关卡 9 目录</a> | <strong>下一篇：</strong> <a href="05-cluster-sizing-and-pd-ratio.html">05 — 集群规模测算与 P/D 比例</a></p></blockquote>
+<p>现代前沿 AI 模型通过为处理的每个词仅激活神经网络权重中的一小部分来节省算力，并将这些专精的子网络分布到数十张 GPU 上。本文档解释 GPU 如何在不被慢速 CPU、不均衡流量尖峰或空闲计算核心拖垮的前提下，跨网络将 <em>token</em> 精确路由到这些子网络。</p>
+<hr />
+<h2>核心概念与术语</h2>
+<p>下文按依赖顺序定义了本文使用的全部模型架构细节、GPU <em>kernel</em> 技术与网络原语：</p>
+<h3>1. 混合专家模型（<em>MoE</em>）与并行</h3>
+<ul><li><strong>混合专家模型（<em>MoE</em>）、路由专家（$E$）与 <em>Top-$K$</em> 门控：</strong> 与其每层使用一个庞大的前馈网络（<em>FFN</em>），<em>MoE</em> 层拥有 $E$ 个较小的 <strong>路由专家（<em>routed experts</em>）</strong>（例如 256 个）。一个小型<strong>门控网络（<em>gating network</em>）</strong>（<code>Softmax(W_g x_i)</code>）为每个 <em>token</em> $x_i$ 打分，并仅激活得分最高的 <em>top-$k$</em> 个 <em>experts</em>（例如 $k=8$），从而在总参数量极大的同时保持极低的单 <em>token</em> 数学计算量（<em><strong>FLOPs</strong></em>）。</li><li><strong><em>SwiGLU FFN</em>（<code>Gate + Up</code> $\to$ <code>SiLU</code> $\to$ <code>Down</code>）与残差连接：</strong> 每个 <em>expert</em> 是一个神经网络块，依次执行 <code>Gate</code> 与 <code>Up</code> 线性投影、<code>SiLU</code> 激活以及 <code>Down</code> 投影。<strong>残差连接</strong>将该层原始输入直接加到输出上。</li><li><strong>数据并行（<em>DP</em>）、张量并行（<em>TP</em>）与专家并行（<em>EP</em>, $N_{\text{EP}}$）：</strong> <em><strong>DP</strong></em> 在不同 GPU 上运行独立的注意力 <em>batch</em>；<em><strong>TP</strong></em> 跨 GPU 切分矩阵；<em><strong>EP</strong></em> 将 $E$ 个 <em>experts</em> 分片到 $N_{\text{EP}}$ 张 GPU 上（每张 GPU 持有 $E / N_{\text{EP}}$ 个 <em>experts</em>），因为 256+ 个 <em>experts</em> 超出了单台服务器的 <em><strong>HBM</strong></em>（高带宽内存）容量。</li><li><strong><em>FP8</em>、<em>BF16</em>、<em>FP32</em> 与缩放因子：</strong> <em><strong>FP8</strong></em>（每数 1 字节）借助小型分块**缩放因子（<em>scale factors</em>）**使 <em>token</em> 体积比 <em><strong>BF16</strong></em>（每数 2 字节）减半；最终的加权求和通常采用 <em><strong>FP32</strong></em>（4 字节）或 <em>BF16</em> 以保证数值精度。</li></ul>
+<h3>2. <em>All-to-All</em> 通信与 <em>DeepEP Kernels</em></h3>
+<ul><li><strong><code>All-to-All</code> <em>Dispatch</em> 与 <em>Combine</em>：</strong> 由于一个 <em>token</em> 的 <em>top-$k$</em> <em>experts</em> 可能位于任意 GPU 上，<em><strong>Dispatch</strong></em> 通过网络将每个 <em>token</em> 发送至托管其选中 <em>experts</em> 的 GPU，而 <em><strong>Combine</strong></em> 将 <em>expert</em> 输出送回原 GPU 进行加权求和。</li><li><strong>为何 <code>ncclAlltoAll</code> / <code>ncclAlltoAllv</code> 会停顿：</strong> NVIDIA 标准集合通信库（<em><strong>NCCL</strong></em>）提供用于变长交换的 <code>ncclAlltoAllv</code>，但它要求宿主机 CPU 提前知道确切的对等端 <em>token</em> 计数——迫使通信开始前必须插入一次额外的 <code>AllGather</code> + GPU 到 CPU 的 <code>cudaMemcpy</code> 同步停顿。</li><li><strong><em>DeepEP</em>、节点限制路由（<em>Node-Limited Routing</em>）、<em>NVLink</em> 与 <em>RDMA</em>：</strong> <em><strong>DeepEP</strong></em>（<em>DeepSeek Expert Parallelism</em>）用两个 GPU 原生 <em>kernels</em> 取代了 <em>NCCL</em>。在 <em>Prefill</em> 中，它利用<strong>节点限制路由</strong>（限制每个 <em>token</em> 至多路由到 $M$ 个服务器节点），通过跨节点 <em><strong>RDMA</strong></em>（直接 <em>NIC</em> 到内存的网络传输）向每个目标节点<strong>至多发送 1 份副本</strong>，随后在节点内部通过超高速 <em><strong>NVLink</strong></em> 就地广播。</li><li><strong><em>IBGDA</em>（<em>InfiniBand GPUDirect Async</em>）、<em>NVSHMEM</em>、<code>RDMA Put</code>、<em>WQE</em>、<em>Doorbell</em> 与 <em>PCIe MMIO</em>：</strong> 在低延迟 <em>Decode</em> 中，<em>DeepEP</em> 通过 <em><strong>NVSHMEM</strong></em> 使用 <em><strong>IBGDA</strong></em>：GPU <em><strong>SMs</strong></em>（流式多处理器）直接通过 <em><strong>PCIe MMIO</strong></em>（内存映射 I/O）构造 <em>RDMA</em> 工作描述符（<em><strong>WQEs</strong></em>）并敲响 <em>NIC</em> 的 <em><strong>Doorbell</strong></em>，彻底绕过宿主机 CPU，将 <em>token</em> 直接写入远端 GPU 显存（<code>RDMA Put</code>）。</li></ul>
+<h3>3. 负载偏斜、<em>Capacity Factor</em> 与无丢弃 <em>Kernels</em></h3>
+<ul><li><strong>辅助负载均衡损失、<em>Zipfian</em> 偏斜与掉队者（<em>Straggler</em>）：</strong> 训练阶段使用<em>辅助负载均衡损失</em>来鼓励均匀使用各 <em>expert</em>，但真实推理流量呈现出<strong>齐夫偏斜（<em>Zipfian skew</em>）</strong>（少数“热门” <em>experts</em> 收到大多数 <em>token</em>——例如代码或 JSON 样板语法）。由于 <code>All-to-All Combine</code> 是一个同步屏障，所有 GPU 都必须等待最慢的那张 <em><strong>straggler</strong></em> GPU。</li><li><strong>容量因子（<em>Capacity Factor</em>, $CF$）、<em>Token</em> 丢弃与填充浪费：</strong> 早期的 <em>MoE</em> 系统将每个 <em>expert</em> 的缓冲区上限设为 $CF \times \text{average load}$。较小的 $CF$ 会静默**丢弃（<em>drops</em>）<strong>多余 <em>token</em>（破坏推理输出）；较大的 $CF$ 会用零</strong>填充（<em>pads</em>）**张量（浪费 <em>HBM</em>、网络带宽与 <em>FLOPs</em>）。</li><li><strong>无丢弃 <em>MoE</em>（<em>Dropless MoE</em>）、<em>MegaBlocks</em>、<code>cub::DeviceScan::ExclusiveSum</code> 与 <em>Grouped GEMM</em>：</strong> <em><strong>Dropless MoE</strong></em>（如 <em>MegaBlocks</em>）同时避免了丢弃与填充。快速的 GPU 前缀和（<code>ExclusiveSum</code>）计算出按本地 <em>expert ID</em> 打包 <em>token</em> 的连续偏移（<code>gather</code>/<code>scatter</code>），随后单个持久化 <em><strong>Grouped GEMM</strong></em> <em>kernel</em>（在 <em><strong>CUTLASS</strong></em> 或 <em><strong>Triton</strong></em> 中）跨 <em>SMs</em> 执行变高矩阵乘法 <code>(M_e, N, K)</code>，仅将 <code>M_e</code> 向上对齐到 <em><strong>Tensor Core</strong></em> <em>tile</em> 倍数。</li></ul>
+<h3>4. <em>Expert</em> 复制与计算/通信重叠</h3>
+<ul><li><strong><em>EPLB</em>（<em>Expert Parallelism Load Balancer</em>）、逻辑 <em>Experts</em>（$E$）vs. 物理槽位（$S &gt; E$）、<em>EMA</em> 与 <em>LPT</em> 装箱：</strong> <em><strong>EPLB</strong></em> 在不丢弃 <em>token</em> 的前提下消除了掉队者：它预置额外的<strong>物理 <em>expert</em> 槽位</strong>（$S &gt; E$），通过 <em>token</em> 计数的**指数移动平均（<em>EMA</em>）**追踪热门 <em>experts</em>，将热门 <em>experts</em> 跨 GPU 复制多份，并使用 **<em>LPT</em>（最长处理时间优先）**装箱算法平衡槽位负载。</li><li><strong><em>MFU</em> 与双微批乒乓（<em>Two-Batch Overlap</em> / <em>TBO</em>）：</strong> 当 <em>Tensor Cores</em> 在 <code>All-to-All</code> 期间空等时，**<em>MFU</em>（模型 <em>FLOPs</em> 利用率）**会暴跌。<em><strong>TBO</strong></em> 将一个 <em>batch</em> 拆分为 Micro-Batch A 与 B 分布到 <strong><code>ComputeStream</code></strong> 与 <strong><code>CommStream</code></strong> 上，使一个微批次在计算注意力/<em>GEMM</em> 时，另一个微批次同时通过网络传输。</li><li><strong><em>CUDA Green Contexts</em>、<code>sm_count</code>、<code>CUDA_DEVICE_MAX_CONNECTIONS</code> 与 <code>cudaStreamWaitEvent</code>：</strong> <em><strong>CUDA Green Contexts</strong></em>（或显式 <code>sm_count</code> 网格限制）为 <code>CommStream</code> 保留专用的 <em>SMs</em>，以免 <em>GEMM</em> 饿死通信 <em>kernel</em>。设置 <code>CUDA_DEVICE_MAX_CONNECTIONS &gt;= 8</code> 防止 CUDA 将 <code>ComputeStream</code> 与 <code>CommStream</code> 串行化到同一硬件队列上，而 <code>cudaStreamWaitEvent</code> 则在 GPU 内部同步两者。</li></ul>
+<hr />
+<h2>1. <em>Expert Parallelism</em> 与 <code>All-to-All</code> 机制</h2>
+<p>前沿混合专家（<em>MoE</em>）架构——如 DeepSeek-V3（总参数 671B，激活 37B，256 个路由 <em>experts</em>，<em>top-$k = 8$</em>）、Qwen3-235B-A22B 以及 Mixtral-8x22B——将模型容量（总参数量）与每 <em>token FLOPs</em> 解耦。然而，以 <em>FP8</em> 运行 671B 参数（仅权重就约 671 GB，尚未计入 <em>KV Cache</em> 与激活值）依然超过了单台 8x H100 服务器的总 <em>HBM</em>（640 GB），必须进行多节点部署。</p>
+<p>虽然注意力层可以使用数据并行（<em>DP</em>）或张量并行（<em>TP</em>），但在每个节点上完整复制 256 个 <em>experts</em> 会浪费海量 <em>HBM</em>，并在 <em>Decode</em> 期间退化为瘦长的 <em>memory-bound GEMVs</em>。<strong>专家并行（<em>Expert Parallelism</em>, <em>EP</em>）</strong> 将 $E$ 个路由 <em>experts</em> 跨 $N_{\text{EP}}$ 张 GPU 分片（每 GPU 持有 $E / N_{\text{EP}}$ 个 <em>experts</em>）。不同于稠密 PyTorch <em>MLP</em> 中 <code>x</code>（<code>[T_local, H]</code>）的每个 <em>token</em> 都乘以同一份本地权重，<em>EP</em> 将 <em>FFN</em> 块转化为一个<strong>动态的、数据依赖的 <code>All-to-All</code> 分布式路由问题</strong>：每个 <em>token</em> 必须穿过网络前往持有其选中 <em>experts</em> 的特定 GPU，在那里运行 <em>FFN</em>，然后再返回。</p>
+<p>在将 $E$ 个路由 <em>experts</em> 分布到 $N_{\text{EP}}$ 张 GPU（大规模部署中通常 $N_{\text{EP}} = 16, 32, 64$，乃至高达 $320$）的 <em>MoE</em> 层中，每张 GPU 处理来自其注意力/<em>DP</em> 组的 $T_{\text{local}}$ 个本地 <em>token</em>。</p>
+<h3>分布式 <em>MoE</em> 四阶段执行周期</h3>
+<ol><li><strong>门控 / <em>Top-$K$</em> 路由：</strong> 每张 GPU 计算门控 <em>logits</em> $s_i = \text{Softmax}(W_g x_i)$，并为每个本地 <em>token</em> $x_i \in \mathbb{R}^H$ 选出 <em>top-$k$</em> <em>expert IDs</em> $\{e_{i,1}, \dots, e_{i,k}\}$ 与权重 $\{g_{i,1}, \dots, g_{i,k}\}$。</li><li><strong><code>All-to-All</code> <em>Dispatch</em>：</strong> 每张 GPU 将其 $T_{\text{local}}$ 个 <em>token</em> 散射发送给托管所选 <em>experts</em> 的远端 GPU。<ul><li><strong>流量规模：</strong> 若不去重，每个大小为 $H \cdot b_{\text{dtype}}$ 字节的 <em>token</em> 至多被发送 $k$ 次——导致每张 GPU 每层发送 $T_{\text{local}} \cdot k \cdot H \cdot b_{\text{dtype}}$ 字节。（在 <em>Dispatch</em> <em>之前</em>对隐藏状态进行 <em>FP8</em> 量化可将链路流量相比 <em>BF16</em> 削减 <strong>50%</strong>：例如 $H=7168 \implies$ <em>FP8</em> 下仅 $7\text{ KB/token}$ + 约 128 B 缩放因子）。</li></ul></li><li><strong>本地 <em>Grouped GEMM</em>（<em>Expert FFN</em>）：</strong> 每张 GPU 针对分配到其本地 $E / N_{\text{EP}}$ 个 <em>experts</em> 的全部接收 <em>token</em> 执行 <em>SwiGLU FFN</em>（<code>Gate + Up</code> $\to$ <em>SiLU</em> $\to$ <code>Down</code>）。</li><li><strong><code>All-to-All</code> <em>Combine</em>：</strong> 每张 GPU 将算好的 <em>expert</em> 输出向量送回发起 GPU，由发起 GPU 执行加权归约：</li></ol>
+<div class="math-block">$$y_i = \sum_{j=1}^{k} g_{i,j} \cdot \text{Expert}_{e_{i,j}}(x_i)$$</div>
+<h3>为何标准 <code>ncclAlltoAll</code> 会失效以及 <em>DeepEP</em> 风格 <em>Kernels</em> 如何解决</h3>
+<p>在 <em>MoE</em> 推理中使用通用的 <code>ncclAlltoAll</code> / <code>ncclAlltoAllv</code>（即 <code>torch.distributed.all_to_all</code> 背后的引擎）会带来毁灭性的瓶颈：</p>
+<ul><li><strong>元数据同步停顿：</strong> 在 <em>MoE</em> 中，路由到每个对等 GPU 的 <em>token</em> 数量每一步都在动态变化。<code>ncclAlltoAllv</code> 要求宿主机 CPU 提前获知确切的 <code>sendcounts</code>/<code>recvcounts</code>——迫使每层在启动 <code>AlltoAll</code> <em>之前</em>必须先做一次额外的 <code>AllGather</code> + GPU 到 CPU <code>cudaMemcpy</code> 同步停顿（等同于每层都在 PyTorch 里调用 <code>.cpu()</code>）！</li><li><strong>缺乏节点级去重：</strong> 如果一个 <em>token</em> 的 <em>top-8 experts</em> 中有 3 个落在节点 4 上，朴素的 <em>token</em> 级 <code>AlltoAll</code> 会穿过慢速 <em>InfiniBand</em> 网络向节点 4 发送 3 份完全相同的拷贝。</li><li><strong>宿主机启动与环路延迟：</strong> <em>NCCL kernel</em> 启动 + 宿主机代理线程会给每次集合通信增加约 15–30 µs 延迟，这在 <em>Decode</em> 期间是不可接受的（$60\text{ 层} \times 2\text{ 次集合通信} = 120$ 次屏障光启动抖动就会烧掉 3.6+ ms）。</li></ul>
+<p><strong><em>DeepEP</em>（<em>DeepSeek Expert Parallelism</em>）</strong> 用两个专精的 GPU 原生通信 <em>kernels</em> 取代了 <em>NCCL</em>：</p>
+<ol><li><strong>高吞吐 <em>Kernel</em>（<em>Prefill</em> 与大 <em>Batch</em>）：</strong><ul><li><strong>分层两级路由（<em>NVLink</em> + <em>RDMA</em>）：</strong> 与其通过 <em>InfiniBand</em> 发送 $k$ 份拷贝，GPU 通过 <em>RDMA</em> 向每个不同的目标<strong>节点</strong> <strong>至多发送 1 份</strong> <em>token</em> $x_i$ 的拷贝（DeepSeek-V3 强制实施<em>节点限制路由</em>，将每个 <em>token</em> 限制在 8+ 个节点中的至多 $M = 4$ 个节点内！）。一旦这唯一一份拷贝抵达目标节点的接收 GPU，**<em>NVLink</em>（450–900 GB/s）**便在节点内部就地将其广播给该节点上托管其他选中 <em>experts</em> 的所有对等 GPU。这将跨节点 <em>RDMA</em> 带宽需求降低了 <strong>$2\times\text{–}4\times$</strong>。</li><li><strong>零宿主机同步：</strong> <em>Token</em> 计数通过非对称 <em>RDMA</em> 原子操作直接在 GPU 显存中交换，全程无需 CPU 介入。</li></ul></li><li><strong>低延迟 <em>Kernel</em>（<em>Decode</em>、小 <em>Batch</em>）：</strong><ul><li>通过 <em>NVSHMEM</em> 使用 <strong><em>IBGDA</em>（<em>InfiniBand GPUDirect Async</em>）</strong>：GPU <em>SMs</em> <strong>直接从 CUDA 线程内部</strong>通过 <em>PCIe MMIO</em> 构造 <em>RDMA WQEs</em> 并敲响 ConnectX <em>NIC</em> 门铃，彻底绕过宿主机 CPU！</li><li>将 <em>FP8</em> 量化后的 <em>token</em> 直接写入远端 GPU 上预分配的非对称逐 <em>expert</em> 接收槽位（<code>RDMA Put</code> + 原子计数器自增），消除了中间暂存拷贝，跨 32–64 张 GPU 实现了 <strong>~150–200 µs</strong> 的端到端 <code>All-to-All</code> 延迟。</li><li><strong><em>Combine</em> 量化/精度：</strong> <em>Combine</em> 阶段返回 <em>BF16</em>（或 <em>FP32</em> 累加）向量，以在最终加权求和中保持数值精度。</li></ul></li></ol>
+<hr />
+<h2>2. <em>Expert</em> 负载不均衡与掉队者（<em>Straggler</em>）物理特性</h2>
+<p>由于 <code>All-to-All Combine</code> 是一个<strong>同步屏障</strong>，<em>EP</em> 组中的每一张 GPU 都必须等到最慢的那张 GPU 完成其本地 <em>Expert GEMMs</em> 后才能继续：</p>
+<div class="math-block">$$T_{\text{MoE\_step}} = T_{\text{dispatch}} + \max_{r \in \{0 \dots N_{\text{EP}}-1\}} T_{\text{GEMM}}(r) + T_{\text{combine}}$$</div>
+<p>理论上，训练阶段的辅助负载均衡损失会鼓励均匀路由（每个 <em>expert</em> $\bar{n} = \frac{k \cdot T}{E}$ 个 <em>token</em>）。但在<strong>真实推理流量</strong>中，路由呈现出剧烈的<strong>重尾 <em>Zipfian</em> 偏斜</strong>：</p>
+<ul><li><strong>领域与 <em>Token</em> 聚类：</strong> 代码库、JSON 模式、多语言提示词或重复样板文本会反复触发特定的专精 <em>experts</em>。单个包含 256 个请求的 <em>batch</em> 可能会把 40% 的 <em>token</em> 发往仅仅 10% 的 <em>experts</em>。</li><li><strong>掉队者放大效应：</strong><ul><li>在 <em><strong>Prefill</strong></em> 中（$T_{\text{global}} = 32,768$，$E = 256$，$k=8 \implies$ 平均 $1,024$ <em>tokens/expert</em>）：如果某张“热门” GPU 收到了 4 倍于平均值的负载（其本地 <em>experts</em> 收到 $4,096$ 个 <em>token</em>，而同伴仅收到 $600$ 个），那 $N_{\text{EP}}-1$ 张同伴 GPU 就会在 <em>Combine</em> 屏障处<strong>空闲 75% 的时间</strong>。</li><li>在 <em><strong>Decode</strong></em> 中（每 GPU $B = 64$）：持有冷门 <em>experts</em> 的 GPU 可能只收到 $0\text{–}2$ 个 <em>token</em>（纯粹在权重读取上 <em>memory-bandwidth-bound</em>，只需从 <em>HBM</em> 加载 1–2 个 <em>experts</em>），而持有多个热门 <em>experts</em> 的 GPU 收到的 <em>token</em> 会命中其<strong>全部</strong>本地 <em>experts</em>，迫使从 <em>HBM</em> 完整读取每一个本地 <em>expert</em> 矩阵，将 <em>ITL</em> 拉高 $2\times\text{–}3\times$。</li></ul></li></ul>
+<hr />
+<h2>3. <em>Capacity Factor</em>：<em>Token</em> 丢弃 vs. 无丢弃 <em>Kernels</em>（<em>MegaBlocks</em>）</h2>
+<p>历史上，分布式 <em>MoE</em> 训练（GShard、Switch Transformer）使用静态**容量因子（<em>Capacity Factor</em>, $CF$）**来限制掉队者方差：</p>
+<div class="math-block">$$\text{Capacity}_{\text{expert}} = \left\lceil CF \cdot \frac{k \cdot T_{\text{global}}}{E} \right\rceil$$</div>
+<h3>为何固定 <em>Capacity Factor</em> 在生产推理中失效</h3>
+<ul><li><strong><em>Token</em> 丢弃（$CF = 1.0\text{–}1.25$）：</strong> 任何超出 $\text{Capacity}_{\text{expert}}$ 路由到 <em>expert</em> $e$ 的 <em>token</em> 都会被静默<strong>丢弃</strong>（其 <em>expert</em> 输出置零，仅通过残差连接）。虽然这封顶了最大 <em>GEMM</em> 时间并允许使用固定形状张量，但在推理期间丢弃 <em>token</em> 会导致<strong>非确定性的精度退化</strong>（一个请求的输出结果竟然取决于同一 <em>batch</em> 里恰好搭进了哪些其他租户的提示词！）。在推理和代码生成中，哪怕丢弃 2% 的 <em>token</em> 也会直接破坏语法或数学推导。</li><li><strong>填充浪费（$CF \ge 2.0$）：</strong> 将 $CF$ 设得足够高以避免丢弃，会迫使每个 <em>expert</em> 张量都用零填充至 $\text{Capacity}_{\text{expert}}$，浪费 2 倍 <em>HBM</em> 容量、2 倍 <em>PCIe</em>/<em>IB</em> 传输量以及 2 倍乘零的 <em>Tensor Core FLOPs</em>。</li></ul>
+<h3>无丢弃 <em>MoE Kernels</em>（<em>MegaBlocks</em> 与 <em>Grouped GEMM</em>）</h3>
+<p>在朴素 PyTorch 中，执行变长 <em>expert batches</em> 要么需要把每个 <em>expert</em> 填充到固定的 3D 张量 <code>[E_local, Capacity, H]</code>（浪费 <em>FLOPs</em> 与 <em>HBM</em>），要么需要在 Python 中运行 <code>for e in range(E_local)</code> 循环调用小型 <code>torch.matmul</code>（招致沉重的 <em>kernel</em> 启动开销）。生产级推理引擎通过 <strong>无丢弃 <em>MoE</em> 执行（<em>Dropless MoE</em>）</strong> 同时消除了这两个问题：</p>
+<ol><li><strong>前缀和重排（<code>gather</code> / <code>scatter</code>）：</strong> 给定动态的每 <em>expert token</em> 计数 $[c_0, c_1, \dots, c_{E_{\text{local}}-1}]$，快速的 GPU <code>cub::DeviceScan::ExclusiveSum</code> 计算出精确的连续起始偏移 <code>offsets[e]</code>。<em>Tokens</em> 在 <em>HBM</em> 中被重排为一个按本地 <em>expert ID</em> 排序的稠密、<strong>零填充</strong>打包缓冲区。</li><li><strong>变长 <em>Grouped GEMM</em>（<em>MegaBlocks</em> / <em>CUTLASS</em> <code>GroupedGemm</code> / <em>Triton</em>）：</strong> 不再启动 $E_{\text{local}}$ 个独立的小型 <em>GEMM kernels</em>，也不再填充到统一形状，而是由<strong>单个持久化 <em>Grouped GEMM kernel</em></strong> 跨 GPU 的 <em>SMs</em> 调度可变数量的线程块 <em>tiles</em> <code>(M_e, N, K)</code>——其中 <code>M_e = c_e</code> 正是 <em>expert</em> $e$ 的精确 <em>token</em> 数，仅向上对齐到 <em>Tensor Core tile</em> 的整数倍（例如 16 或 64）！<ul><li><strong>零 <em>token</em> 丢弃</strong>（与未批处理推理在数学上严格等价）。</li><li><strong>零浪费跨节点通信</strong>（只有实际路由的 <em>token</em> 才穿越网络）。</li><li><strong>权衡：</strong> 输出缓冲区必须按最坏情况本地累加来预留大小（或由总本地 <em>batch</em> $\sum c_e \le k \cdot T_{\text{global}}$ 动态界定），且极端的负载偏斜仍会产生掉队者——这必须通过 <strong><em>Expert</em> 复制</strong>来解决。</li></ul></li></ol>
+<hr />
+<h2>4. 热门 <em>Experts</em> 的冗余复制（<em>EPLB</em>）</h2>
+<p>为了在<em>不</em>丢弃 <em>token</em> 的前提下消除掉队者，像 DeepSeek-V3 这样的系统部署了 <strong><em>EPLB</em>（<em>Expert Parallelism Load Balancer</em>）</strong>——将<strong>逻辑 <em>experts</em></strong>（$E$）与<strong>物理 <em>expert</em> 槽位</strong>（$S &gt; E$）解耦，非常类似于在分布式数据库中将热点分片复制到多台服务器上：</p>
+<h3><em>EPLB</em> 工作机制</h3>
+<ol><li><strong>超额配置的物理槽位：</strong> 假设模型有 $E = 256$ 个逻辑 <em>experts</em> 分布在 $N_{\text{EP}} = 64$ 张 GPU 上。我们不再死板地每 GPU 放 $256 / 64 = 4$ 个 <em>experts</em>，而是分配 <strong>$S = 320$ 个物理槽位</strong>（每 GPU 5 个槽位 = 25% 冗余容量）。</li><li><strong>工作负载遥测（<em>EMA</em> 负载追踪）：</strong> <em>Serving engine</em> 在一个滑动窗口（例如每 100–1,000 步或每几分钟）内追踪路由到每个逻辑 <em>expert</em> $e \in [0, 255]$ 的 <em>token</em> 计数的指数移动平均（<em>EMA</em>）$w_e$。</li><li><strong>冗余副本分配：</strong> 热门 <em>experts</em> 按其负载比例获得多个物理副本。例如，若 <em>Expert</em> <code>e=17</code> 收到 4 倍平均流量，<em>EPLB</em> 就在 4 张不同的 GPU/节点上为 <code>e=17</code> 分配 <strong>4 个物理副本</strong>，将单副本负载降回 1 倍。</li><li><strong>分层装箱（节点级 $\to$ GPU 级）：</strong> <em>EPLB</em> 求解一个两阶段均衡划分问题：<ul><li><em>阶段 1（跨节点）：</em> 将逻辑 <em>expert</em> 组打包到各个节点上，使节点总流量均衡，并将经常协同激活的 <em>experts</em> 放置在一起以充分利用节点限制路由。</li><li><em>阶段 2（节点内）：</em> 在节点内/跨节点复制最热门的 <em>experts</em>，并使用贪心最长处理时间优先（<em>LPT</em>）装箱算法将物理槽位分配给单张 GPU，使每张 GPU 的期望 <em>token</em> 总数 $\sum_{s \in \text{GPU}_r} \mathbb{E}[c_s]$ 几乎完全一致。</li></ul></li><li><strong><em>Dispatch</em> 期间的副本选择：</strong> 当一个 <em>token</em> 路由至逻辑 <em>expert</em> <code>e=17</code> 时，<em>Dispatch kernel</em> 确定性地（根据源 GPU <em>rank</em> 亲和度——若存在节点内副本则优先选择！——或者轮询 / 哈希取模 <code>num_replicas</code>）挑选其中一个物理副本，同时平衡<strong>计算负载</strong>与<strong>跨节点 <em>RDMA</em> 流量</strong>。</li></ol>
+<div class="mermaid">
+flowchart TD
+    Tokens["传入 Token Batch (本地 GPU)"] --&gt; Gate["Router / Top-K 门控 (选择逻辑 Experts)"]
+    Gate --&gt; EPLBMap["EPLB 副本选择器 (跨物理槽位的亲和度 / 轮询)"]
+    
+    subgraph Telemetry["EPLB 控制环 (异步 EMA)"]
+        Stats["逐 Expert Token 计数器"] --&gt; Planner["分层贪心装箱器 + 副本放置器"]
+        Planner -.-&gt;|"周期性权重同步 / 槽位重映射"| EPLBMap
+    end
+
+    EPLBMap --&gt;|"逻辑 e=17 (热门) 拆分至 4 个副本"| Dispatch["DeepEP All-to-All Dispatch (NVLink + IBGDA RDMA)"]
+
+    subgraph EPCluster["EP 集群 (物理 Expert 槽位 S &gt; E)"]
+        subgraph GPU0["GPU 0"]
+            S0["槽位 0: Expert 17 (副本 A)"]
+            S1["槽位 1: Expert 42"]
+        end
+        subgraph GPU1["GPU 1"]
+            S2["槽位 2: Expert 17 (副本 B)"]
+            S3["槽位 3: Expert 99"]
+        end
+        subgraph GPUN["GPU N"]
+            S4["槽位 4: Expert 17 (副本 C)"]
+            S5["槽位 5: Expert 201"]
+        end
+    end
+
+    Dispatch --&gt; GPU0
+    Dispatch --&gt; GPU1
+    Dispatch --&gt; GPUN
+
+    GPU0 --&gt; GEMM0["Dropless Grouped GEMM"]
+    GPU1 --&gt; GEMM1["Dropless Grouped GEMM"]
+    GPUN --&gt; GEMMN["Dropless Grouped GEMM"]
+
+    GEMM0 --&gt; Combine["DeepEP All-to-All Combine (加权求和)"]
+    GEMM1 --&gt; Combine
+    GEMMN --&gt; Combine
+    Combine --&gt; Out["层输出隐藏状态"]
+</div>
+<hr />
+<h2>5. 计算 / 通信重叠：双微批乒乓（<em>Dual-Microbatch Ping-Pong</em>）</h2>
+<p>即便采用了 <em>DeepEP</em> 与 <em>EPLB</em>，跨节点网络上的 <code>All-to-All Dispatch</code> 与 <code>All-to-All Combine</code> 依然会消耗可观的挂钟时间（约占未流水线化单层步长的 30–50%）。在朴素顺序执行中：</p>
+<pre><code class="language-text">[ Attention ] -&gt; [ AllToAll Dispatch (Tensor Cores 空闲!) ] -&gt; [ Expert GEMM ] -&gt; [ AllToAll Combine (Tensor Cores 空闲!) ]</code></pre>
+<p>在 <code>Dispatch</code> 与 <code>Combine</code> 两段期间，<strong>100% 的 <em>Tensor Cores</em> 都在空转</strong>，令模型 <em>FLOPs</em> 利用率（<em>MFU</em>）暴跌。</p>
+<h3>双微批乒乓流水线（<em>Two-Batch Overlap</em> / <em>TBO</em>）</h3>
+<p>由 <strong>DeepSeek-V3</strong> 首创（并被 SGLang/vLLM <em>TBO</em> 采纳），系统将传入的 <code>[B, H]</code> <em>token batch</em> 沿 <em>batch</em>/序列维度拆分为<strong>两个独立的微批次：Micro-Batch A 与 Micro-Batch B（各自为 <code>[B/2, H]</code>）</strong>，并在两条 <em>CUDA streams</em>（<code>ComputeStream</code> 与 <code>CommStream</code>）上并发执行，使 <em>NIC</em> 传输一个微批次的同时 <em>Tensor Cores</em> 正在计算另一个微批次：</p>
+<ol><li><strong>阶段 1（<em>Prefill</em>/<em>Decode</em> 起始）：</strong> <code>ComputeStream</code> 执行 Micro-Batch A 的 <strong>Attention</strong>。</li><li><strong>阶段 2（<em>Ping</em>）：</strong> <code>CommStream</code> 通过 <em>NVLink</em>/<em>RDMA</em> 发起 <strong>Micro-Batch A 的 <code>All-to-All Dispatch</code></strong>，<strong>与此同时</strong> <code>ComputeStream</code> 执行 <strong>Micro-Batch B 的 Attention</strong>。</li><li><strong>阶段 3（<em>Pong</em>）：</strong> 一旦 A 的 <em>Dispatch</em> 抵达，<code>ComputeStream</code> 执行 <strong>Micro-Batch A 的 <em>Expert Grouped GEMM</em></strong>，<strong>与此同时</strong> <code>CommStream</code> 发起 <strong>Micro-Batch B 的 <code>All-to-All Dispatch</code></strong>。</li><li><strong>阶段 4（流水线稳态）：</strong> <code>CommStream</code> 发起 <strong>Micro-Batch A 的 <code>All-to-All Combine</code></strong>（一旦合并完成即接续 A 的第 $l+1$ 层注意力），<strong>与此同时</strong> <code>ComputeStream</code> 执行 <strong>Micro-Batch B 的 <em>Expert Grouped GEMM</em></strong>！</li></ol>
+<h3>实现真正重叠的硬件约束</h3>
+<ul><li><strong><em>SM</em> 划分（避免 <em>Kernel</em> 饿死）：</strong> <em>DeepEP</em> 通信 <em>kernels</em> 仍需要占用少量 GPU <em>SMs</em>（H100 的 132 个 <em>SMs</em> 中通常约 16–24 个 <em>SMs</em>）来执行 <em>FP8</em> 打包、<em>NVLink</em> 拷贝与 <em>RDMA</em> 门铃敲响。如果并发的 <em>Grouped GEMM</em> 抢占了全部 132 个 <em>SMs</em>，通信 <em>kernel</em> 就会卡住等待 <em>SM</em> 槽位——彻底毁掉重叠！生产级引擎会限制 <em>GEMM</em> 的 <em>SM</em> 占用（通过 <em><strong>CUDA Green Contexts</strong></em> 或在 <em>CUTLASS</em>/<em>Triton</em> 中显式设置 <code>sm_count</code> 网格上限，例如为 <code>CommStream</code> 保留 20 个 <em>SMs</em>，为 <code>ComputeStream</code> 分配 112 个 <em>SMs</em>）。</li><li><strong>防止流串行化（<code>CUDA_DEVICE_MAX_CONNECTIONS</code>）：</strong> 设置 <code>CUDA_DEVICE_MAX_CONNECTIONS=1</code>（常用于训练以严格保持 <code>AllReduce</code> 顺序）会把不同的 <em>CUDA streams</em> 串行化到同一个硬件工作队列中，<strong>直接破坏重叠</strong>。分离式/<em>MoE</em> 推理需要多连接队列（<code>&gt;= 8</code>）以及在 <code>ComputeStream</code> 与 <code>CommStream</code> 之间显式使用 CUDA 事件（<code>cudaStreamWaitEvent</code>）。</li><li><strong>注意力前置 <em>MoE</em> 的权重与激活权衡：</strong> 拆分为两个微批次会使每个微批次的 <em>GEMM</em> $M$ 维度减半；因此 <em>TBO</em> 在 <em><strong>Prefill</strong></em> 与 <strong>大 <em>batch Decode</em></strong>（$B \ge 64$）时能提升吞吐（此时减半 $M$ 仍能让 <em>Tensor Cores</em> 饱和），而在极小 <em>batch size</em>（$B \le 8$）时应优先使用单 <em>batch</em> 低延迟 <code>IBGDA</code>，以避免从 <em>HBM</em> 重复读取两遍 <em>GEMM</em> 权重！</li></ul>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Comp as "ComputeStream (112 SMs: Tensor Cores)"
+    participant Comm as "CommStream (20 SMs: DeepEP NVLink + IBGDA)"
+    participant Net as "互联结构 (NVSwitch + IB RDMA)"
+
+    Note over Comp,Net: 采用双微批乒乓的第 l 层执行
+    Comp-&gt;&gt;Comp: MicroBatch A: Attention + Gate (第 l 层)
+    
+    par 重叠槽 1: Dispatch A 同时计算 Attn B
+        Comp-&gt;&gt;Comp: MicroBatch B: Attention + Gate (第 l 层)
+    and
+        Comp--&gt;&gt;Comm: 通知 A 已就绪可 Dispatch
+        Comm-&gt;&gt;Net: MicroBatch A: AllToAll Dispatch
+    end
+
+    par 重叠槽 2: Expert GEMM A 同时 Dispatch B
+        Net--&gt;&gt;Comp: MicroBatch A tokens 已抵达
+        Comp-&gt;&gt;Comp: MicroBatch A: Dropless Grouped GEMM (Experts)
+    and
+        Comp--&gt;&gt;Comm: 通知 B 已就绪可 Dispatch
+        Comm-&gt;&gt;Net: MicroBatch B: AllToAll Dispatch
+    end
+
+    par 重叠槽 3: Combine A 同时计算 Expert GEMM B
+        Comp--&gt;&gt;Comm: 通知 A expert 输出已就绪
+        Comm-&gt;&gt;Net: MicroBatch A: AllToAll Combine
+    and
+        Net--&gt;&gt;Comp: MicroBatch B tokens 已抵达
+        Comp-&gt;&gt;Comp: MicroBatch B: Dropless Grouped GEMM (Experts)
+    end
+
+    par 重叠槽 4: 第 l+1 层 Attn A 同时 Combine B
+        Net--&gt;&gt;Comp: MicroBatch A 已合并 -&gt; 第 l+1 层 Attention
+        Comp-&gt;&gt;Comp: MicroBatch A: Attention + Gate (第 l+1 层)
+    and
+        Comp--&gt;&gt;Comm: 通知 B expert 输出已就绪
+        Comm-&gt;&gt;Net: MicroBatch B: AllToAll Combine
+    end
+</div>
+<hr />
+<blockquote><p><strong>页面导航：</strong> <a href="03-kv-state-transport.html">上一篇：03 — KV 状态传输</a> | <a href="README.html">关卡 9 目录</a> | <strong>下一篇：</strong> <a href="05-cluster-sizing-and-pd-ratio.html">05 — 集群规模测算与 P/D 比例</a></p></blockquote>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Estágio 2: Arquitetura de GPU e Silício Moderno — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-1/stage-02/README.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-02/README.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-02/README.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-02/README.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>Estágio 2: Arquitetura de GPU e Silício Moderno</h1>
+<p><a href="../../README.html">Voltar para Visão Geral do Currículo</a> | <a href="../../syllabus.html">Syllabus Completo</a></p>
+<h2>Visão Geral</h2>
+<p>O desempenho da inferência moderna de <em>Large Language Models</em> (<em>LLM</em>) é governado inteiramente pelas restrições físicas do silício da GPU: como milhares de <em>threads</em> concorrentes são escalonadas pelos <em>Streaming Multiprocessors</em> (<em>SMs</em>), como os bytes viajam da HBM3/HBM3e através de caches e SRAM até os <em>register files</em>, como <em>Tensor Cores</em> amortizam a largura de banda de memória via aritmética matricial sistólica e como inovações arquiteturais nas arquiteturas NVIDIA Hopper (H100/H200) e Blackwell (B200/GB200) eliminam gargalos de movimentação de dados e quantização.</p>
+<p>Este estágio constrói um modelo mental a partir de primeiros princípios sobre a arquitetura de hardware de GPUs NVIDIA, semântica de execução, física de memória e telemetria de hardware em produção — estabelecendo a base necessária para modelagem <em>Roofline</em> (Estágio 3), otimização de motores de serviço (Fase 2) e engenharia de <em>kernels</em> customizados em Triton/CUDA (Fase 3).</p>
+<hr />
+<h2>Índice de Tópicos</h2>
+<table><thead><tr><th>#</th><th>Documento</th><th>Foco Técnico Central</th><th>Impacto Direto na Arquitetura e Inferência</th></tr></thead><tbody><tr><td><strong>01</strong></td><td><a href="01-cuda-execution-hierarchy.html">Hierarquia de Execução CUDA</a></td><td><em>Grids</em>, <em>Thread Blocks</em> (CTAs), <em>Warps</em> (32 <em>threads</em>) e mapeamento de hardware nos <em>Streaming Multiprocessors</em> (SMs); execução SIMT, <em>Independent Thread Scheduling</em> (Volta+), máscaras ativas, penalidades de serialização de <em>predication</em> vs. divergência</td><td>Troca de contexto de <em>warp</em> com <em>overhead</em> zero, <em>warp schedulers</em> e razões de <em>stall</em> em hardware (dependência de memória, dependência de execução, barreiras)</td></tr><tr><td><strong>02</strong></td><td><a href="02-gpu-memory-hierarchy.html">Hierarquia de Memória da GPU</a></td><td><em>Register files</em> por <em>thread</em> (256 KB/SM), pressão de registradores e <em>local memory spilling</em>; L1/<em>Shared Memory</em> unificada (SRAM), arquitetura de 32 <em>banks</em>, <em>bank conflicts</em>, <em>broadcasts</em> e <em>swizzling</em>; capacidade da cache L2 compartilhada, políticas de persistência e física de <em>stacks</em>/canais HBM3/HBM3e</td><td>Transações de setor de 32 bytes e <em>cache line</em> de 128 bytes, matemática de acesso <em>coalesced</em> vs. <em>strided</em> e cargas vetorizadas</td></tr><tr><td><strong>03</strong></td><td><a href="03-compute-units-cuda-vs-tensor-cores.html">Unidades de Computação: CUDA Cores vs. Tensor Cores</a></td><td><em>Pipelines</em> escalares FMA (<code>FFMA</code>) em <em>CUDA Cores</em> vs. <em>matrix-multiply-accumulate</em> (<code>mma.sync</code>, <code>wgmma</code>, <code>tcgen05.mma</code>) em <em>Tensor Cores</em>; <em>layout</em> de operandos, reuso sistólico e por que <em>Tensor Cores</em> atingem FLOP/s $15\times$–$30\times+$ maiores que <em>CUDA Cores</em> FP32</td><td>Precisão de acumulação (acumuladores FP32 vs. peculiaridades FP16/BF16/FP8) e formatos exatos em nível de bit: FP16, BF16, FP8 (E4M3 vs. E5M2) e FP4 / MXFP4 / NVFP4</td></tr><tr><td><strong>04</strong></td><td><a href="04-occupancy-and-modern-architectures.html">Ocupação e Arquiteturas Modernas (Hopper e Blackwell)</a></td><td><em>Occupancy</em> teórica vs. alcançada no SM, limitadores de recursos de hardware (registradores, <em>shared memory</em>, <em>slots</em> de <em>warp</em>/<em>bloco</em>) e Lei de Little para ocultação de latência; NVIDIA Hopper (<em>Tensor Memory Accelerator</em> TMA, barreiras assíncronas <code>mbarrier</code>, <em>Thread Block Clusters</em>, <em>Distributed Shared Memory</em> DSMEM, <em>Transformer Engine</em> e NVLink 4.0)</td><td>NVIDIA Blackwell: arquitetura <em>chiplet</em> <em>dual-die</em> sobre NV-HBI de 10 TB/s, NVLink 5.0 / NVLink-C2C, <em>Tensor Cores</em> de 5ª geração com TMEM e <em>microscaling</em> nativo MXFP4/NVFP4, e o <em>Decompression Engine</em> em hardware</td></tr><tr><td><strong>05</strong></td><td><a href="05-hardware-telemetry.html">Telemetria de Hardware (<code>nvidia-smi</code> e DCGM)</a></td><td>Contadores de <em>profiling</em> do <code>nvidia-smi dmon</code> vs. <em>Data Center GPU Manager</em> (<code>dcgmi dmon</code>); definições exatas em hardware de <code>sm_active</code>, <code>sm_occupancy</code>, <code>tensor_active</code> e <code>dram_active</code>, além de <em>throughput</em> NVLink/PCIe, <em>bitmasks</em> de <em>clock throttle</em> e contadores ECC</td><td>Assinaturas de telemetria para diagnosticar cargas de trabalho de inferência <em>compute-bound</em>, <em>memory-bandwidth-bound</em>, <em>launch/latency-bound</em>, <em>interconnect-bound</em> e em <em>throttling</em> — e por que <code>GPU-Util</code> engana engenheiros de <em>LLM</em></td></tr></tbody></table>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Subir:</strong> <a href="../../README.html">Fase 1 / Visão Geral dos Docs</a> | <a href="../../syllabus.html">Syllabus Completo</a></li><li><strong>Estágio Anterior:</strong> <a href="../stage-01/README.html">← Estágio 1: Fundamentos de Sistemas</a></li><li><strong>Começar Leitura:</strong> <a href="01-cuda-execution-hierarchy.html">01 — Hierarquia de Execução CUDA</a></li><li><strong>Próximo Estágio:</strong> <a href="../stage-03/README.html">Estágio 3: Anatomia da Inferência de Transformers e MoE →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

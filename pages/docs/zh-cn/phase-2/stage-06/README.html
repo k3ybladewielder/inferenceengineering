@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>关卡 6：大规模量化与压缩 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-2/stage-06/README.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-06/README.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-06/README.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-06/README.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>关卡 6：大规模量化与压缩</h1>
+<p><strong>第二阶段 — <em>Serving Engines</em>、内存与模型压缩</strong></p>
+<p><a href="../../README.html">← 返回文档索引</a> · <a href="../../syllabus.html">完整教学大纲</a></p>
+<hr />
+<h2>关卡概览</h2>
+<p>大语言模型推理运行在两个物理机制截然不同的区间之中：<strong>受限于显存带宽的 <em>memory-bandwidth-bound</em> 自回归 <em>decode</em></strong>（每生成一个 <em>token</em> 都迫使 GPU 从 HBM 向 SRAM/寄存器流式读取数 GB 的权重，而仅执行极少的算术运算）以及<strong>受限于算力的 <em>compute-bound</em> <em>prefill</em></strong>（长输入提示词打满 <em>Tensor Core</em> 的矩阵乘加吞吐）。</p>
+<p><strong>量化与压缩</strong>通过降低权重与激活值的位宽及结构密度，直接击中这两大瓶颈——同时缩减总 VRAM 占用，使更大模型能够装入更少、更廉价的 GPU。然而，由于大语言模型存在突现的通道维激活 <em>outliers</em>、不均衡的权重显著性以及硬件格式失配，朴素的四舍五入取整会彻底摧毁模型精度。</p>
+<p>关卡 6 系统覆盖大规模模型压缩的端到端物理机制、核心算法、芯片执行路径与科学验证方法：</p>
+<ol><li><strong>比特级格式与缩放数学：</strong> 低精度浮点格式（<code>FP8</code>、<code>FP4</code>、<code>NF4</code>、<code>MXFP4</code>/<code>MXFP8</code>）与整数格式（<code>INT8</code>、<code>INT4</code>）如何在动态范围与尾数精度之间权衡，以及缩放粒度如何决定元数据开销与 GEMM 内层循环融合。</li><li><strong><em>Outliers</em> 与训练后校准：</strong> 为何参数量超过 ~6.7B 的模型会涌现极端的通道维激活 <em>outliers</em>，以及 <em>SmoothQuant</em>、<em>AWQ</em> 和 <em>GPTQ</em> 如何通过尺度迁移、显著性保护与二阶 Hessian 误差补偿从数学上化解这一难题。</li><li><strong>芯片执行物理（<em>W4A16</em> vs. <em>W8A8</em>）：</strong> 为何仅权重的寄存器即时反量化（<code>Marlin</code>）主导小批 <em>decode</em>，而原生 8 位 <em>Tensor Core</em> 执行（<code>FP8</code>/<code>INT8</code>）主导 <em>prefill</em> 与大 <em>batch</em>——并给出精确的 <em>Roofline</em> 交叉批大小推导。</li><li><strong>结构化稀疏与剪枝：</strong> NVIDIA <code>2:4</code> 结构化稀疏 <em>Tensor Cores</em> 如何借助 2 比特元数据索引存储压缩非零块，<em>Wanda</em> 与 <em>SparseGPT</em> 如何在不重新训练的前提下完成剪枝，以及稀疏性如何与低比特量化在 <em>Roofline</em> 上产生非平凡交互。</li><li><strong>科学质量评估：</strong> 为何滑动窗口 <em>perplexity</em> 只是必要而非充分条件，<em>logit</em> <em>KL divergence</em> 如何揭示 <code>argmax</code> 看不到的分布偏移，以及 <code>lm-evaluation-harness</code>、工具调用与 <em>Needle-in-a-Haystack</em> 测试如何防范静默的灾难性退化。</li></ol>
+<hr />
+<h2>专题索引</h2>
+<table><thead><tr><th>#</th><th>专题</th><th>核心概念</th></tr></thead><tbody><tr><td><strong>01</strong></td><td><a href="01-numerical-representation.html">数值表示</a></td><td><code>FP8</code>（<code>E4M3</code>/<code>E5M2</code>）、<code>FP4</code>（<code>E2M1</code>）、<code>NF4</code>、OCP <code>MXFP4</code>/<code>MXFP8</code>（<code>E8M0</code>）、对称/非对称 <code>INT8</code>/<code>INT4</code>、缩放粒度</td></tr><tr><td><strong>02</strong></td><td><a href="02-outliers-and-calibration.html"><em>Outliers</em> 与校准</a></td><td>突现激活 <em>Outliers</em>（&gt;6.7B）、<em>SmoothQuant</em> 尺度迁移、<em>AWQ</em> 显著性缩放、<em>GPTQ</em> 逆 Hessian 误差补偿</td></tr><tr><td><strong>03</strong></td><td><a href="03-hardware-execution-w4a16-vs-w8a8.html">硬件执行：<em>W4A16</em> vs. <em>W8A8</em></a></td><td><em>W4A16</em> 寄存器即时反量化（<code>Marlin</code>）vs. <em>W8A8</em> 原生 <em>Tensor Core MMA</em>、<em>Roofline</em> 交叉批大小 $B^*$</td></tr><tr><td><strong>04</strong></td><td><a href="04-sparsity-and-pruning.html">稀疏性与 <em>Pruning</em></a></td><td>NVIDIA <code>2:4</code> 结构化稀疏、2 比特元数据开销、<em>Wanda</em> 与 <em>SparseGPT</em>、<code>2:4</code> 与 <code>INT4</code>/<code>FP8</code> 的叠加组合</td></tr><tr><td><strong>05</strong></td><td><a href="05-scientific-quality-evaluation.html">科学质量评估</a></td><td>滑动窗口 <em>Perplexity</em>（WikiText-2/C4）、<em>Logit KL Divergence</em>、<code>lm-evaluation-harness</code>（MMLU/GSM8K/HumanEval/IFEval）、隐蔽失效模式</td></tr></tbody></table>
+<hr />
+<h2>关卡架构导图</h2>
+<div class="mermaid">
+flowchart LR
+    A["01 数值格式 (FP8, FP4, NF4, MXFP4, INT4/8)"] --&gt; B["02 校准与 Outliers (SmoothQuant, AWQ, GPTQ)"]
+    B --&gt; C["03 硬件执行 (W4A16 Marlin vs W8A8 MMA)"]
+    B --&gt; D["04 稀疏性与 Pruning (2:4 稀疏 TC, Wanda, SparseGPT)"]
+    C --&gt; E["05 科学评估 (PPL, KL-Div, Harness, NIAH)"]
+    D --&gt; E
+</div>
+<hr />
+<h2>导航</h2>
+<ul><li><strong>上级：</strong> <a href="../../README.html">文档索引</a> | <a href="../../syllabus.html">完整教学大纲</a></li><li><strong>上一关卡：</strong> <a href="../stage-05/README.html">← 关卡 5：<em>KV Cache</em> 与内存层级</a></li><li><strong>开始阅读：</strong> <a href="01-numerical-representation.html">01 — 数值表示</a></li><li><strong>下一关卡：</strong> <a href="../../phase-3/stage-07/README.html">关卡 7：<em>Speculative Decoding</em> 与高级并行 →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

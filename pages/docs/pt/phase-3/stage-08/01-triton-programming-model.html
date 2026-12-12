@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — Modelo de Programação Triton — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-3/stage-08/01-triton-programming-model.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-08/01-triton-programming-model.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-08/01-triton-programming-model.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-08/01-triton-programming-model.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01 — Modelo de Programação <em>Triton</em></h1>
+<p><a href="README.html">Índice do Estágio 8</a> | <a href="02-kernel-memory-optimization.html">Próximo: Otimização de Memória em <em>Kernel</em></a></p>
+<hr />
+<p>Este documento explica como o <em><strong>Triton</strong></em> permite que engenheiros escrevam programas rápidos de GPU para inferência de <em>Large Language Models</em> (<em>LLMs</em>) em Python operando sobre blocos retangulares de dados em vez de <em>threads</em> individuais. Antes de mergulhar no código e nos detalhes internos do compilador, a seção abaixo define cada termo de hardware, compilador e inferência usado ao longo deste guia em ordem de dependência.</p>
+<h2>Conceitos e Terminologia Principais</h2>
+<h3>1. Hardware de GPU e Hierarquia de Memória</h3>
+<ul><li><strong>GPU (<em>Graphics Processing Unit</em>) e <em>SM</em> (<em>Streaming Multiprocessor</em>):</strong> Uma GPU contém de dezenas a mais de uma centena de unidades independentes de computação chamadas <strong><em>Streaming Multiprocessors</em> (<em>SMs</em>)</strong> (ex.: 132 <em>SMs</em> em uma NVIDIA H100). Cada <em>SM</em> contém unidades aritméticas, <em>warp schedulers</em>, registradores e memória rápida <em>on-chip</em>.</li><li><strong><em>Kernel</em>:</strong> Uma função compilada para executar em paralelo em uma GPU através de muitos trabalhadores.</li><li><strong><em>HBM</em> (<em>High Bandwidth Memory</em>, ex.: <em>HBM3</em> / <em>HBM3e</em>):</strong> A grande memória principal <em>off-chip</em> da GPU (ex.: 80 GB em uma H100). Ela oferece alta capacidade e largura de banda (~3.35 TB/s na H100), mas leva ~400–800 ciclos de <em>clock</em> para retornar dados.</li><li><strong><em>L2 Cache</em> e <em>L1 Cache</em>:</strong> <em>Caches</em> de memória gerenciados por hardware que armazenam dados da <em>HBM</em> usados recentemente. O <em><strong>L2 cache</strong></em> (~50 MB na H100) é compartilhado entre todos os <em>SMs</em>; o <em><strong>L1 cache</strong></em> é pequeno e privado de um único <em>SM</em>.</li><li><strong><em>SRAM</em> (<em>Static Random-Access Memory</em>) / <em>Shared Memory</em> (<code>__shared__</code>):</strong> Memória <em>on-chip</em> rápida e gerenciada pelo programador (~20–30 ciclos de latência) localizada dentro de cada <em>SM</em> (fisicamente unificada com o <em>L1 cache</em>).</li><li><strong>Registradores e <em>Register File</em> (<em>RF</em>):</strong> O armazenamento mais rápido e menor de uma GPU (acesso em 0 ciclo), privado para cada <em>thread</em> dentro de um <em>SM</em>. Se um <em>kernel</em> usar registradores demais (excedendo o limite de 255 registradores por <em>thread</em>), variáveis excedentes sofrem <em><strong>spill</strong></em> para a lenta <em>HBM</em> <em>off-chip</em> (<em>"local memory"</em>).</li><li><strong><em>Cache Line</em> (128B) e <em>Memory Coalescing</em>:</strong> Controladores de memória de GPU buscam dados da <em>HBM</em> em <em><strong>cache lines</strong></em> alinhadas de 128 bytes (e setores de 32 bytes). O <em><strong>coalescing</strong></em> ocorre quando <em>threads</em> adjacentes requisitam endereços de memória adjacentes para que suas requisições se fundam no menor número possível de transferências de <em>cache-line</em>.</li><li><strong>Ponteiro de Memória Virtual, <em>Stride</em> e <em>Page Fault</em>:</strong> Um <strong>ponteiro</strong> armazena um endereço de memória virtual. <em><strong>Stride</strong></em> é o número de elementos a pular na memória para avançar 1 passo ao longo de uma dimensão do tensor. Ler ou escrever fora de páginas de memória virtual mapeadas causa um <em><strong>page fault</strong></em> (um erro CUDA <code>illegal memory access</code>).</li></ul>
+<h3>2. Modelos de Execução em GPU (<em>CUDA SIMT</em> vs. <em>Triton SPMD</em>)</h3>
+<ul><li><strong><em>Thread</em> e <em>Warp</em>:</strong> Uma <em><strong>thread</strong></em> é a menor unidade sequencial de execução em uma GPU. Um <em><strong>warp</strong></em> é um grupo de 32 <em>threads</em> que executam exatamente a mesma instrução simultaneamente em passo travado (<em>lockstep</em>).</li><li><strong><em>Thread Block</em> / <em>CTA</em> (<em>Cooperative Thread Array</em>):</strong> Um grupo de <em>warps</em> (até 1.024 <em>threads</em>) atribuído em conjunto a um <em>SM</em> para que possam compartilhar <em>SRAM</em> e sincronizar.</li><li><strong><em>CUDA C++</em> e <em>SIMT</em> (<em>Single Instruction, Multiple Threads</em>):</strong> O modelo de programação de GPU da NVIDIA baseado em C++. Em <em><strong>SIMT</strong></em>, o programador escreve código para uma única <em>thread</em> escalar (<code>threadIdx</code> dentro de um bloco <code>blockIdx</code>), e o hardware agrupa 32 <em>threads</em> em um <em>warp</em>.</li><li><strong>Divergência de Fluxo de Controle (<em>Control Flow Divergence</em>):</strong> Em <em>SIMT</em>, se <em>threads</em> dentro do mesmo <em>warp</em> tomarem ramos <code>if/else</code> diferentes, o hardware executa ambos os caminhos sequencialmente com as <em>threads</em> não correspondentes mascaradas, reduzindo a eficiência.</li><li><strong>Barreiras de Sincronização (<code>__syncthreads()</code>, <code>bar.sync</code>, <code>mbarrier</code>):</strong> Instruções que pausam todos os <em>warps</em> em um <em>CTA</em> até que cada <em>warp</em> alcance a barreira, garantindo que escritas em <em>SRAM</em> estejam visíveis antes de leituras.</li><li><strong><em>Warp Shuffle</em> (<code>__shfl_xor_sync</code>, <code>shfl.sync.bfly</code>):</strong> Uma instrução rápida de hardware que troca valores de registradores diretamente entre <em>threads</em> no <em>mesmo</em> <em>warp</em> sem usar <em>SRAM</em>.</li><li><strong><em>Bank Conflicts</em> e <em>XOR Swizzling</em>:</strong> A <em>SRAM</em> é dividida em 32 <em><strong>banks</strong></em> independentes de 4 bytes. Se múltiplas <em>threads</em> em um <em>warp</em> acessarem endereços diferentes no mesmo banco simultaneamente, o hardware as serializa (<em><strong>bank conflict</strong></em>). <em><strong>XOR swizzling</strong></em> permuta índices de coluna usando XOR bit a bit para que acessos concorrentes atinjam bancos distintos.</li><li><strong><em>SPMD</em> (<em>Single Program, Multiple Data</em>) e <em>Program Instance</em> (<code>tl.program_id</code>):</strong> Um modelo de execução onde trabalhadores independentes executam o mesmo programa em fatias de dados diferentes. No <em><strong>Triton</strong></em>, cada trabalhador é uma <em><strong>Program Instance</strong></em> (compilada para um <em>CTA</em>) identificada por <code>tl.program_id(axis)</code> (análoga ao <code>blockIdx</code> do <em>CUDA</em>).</li><li><strong><em>Triton</em>, <code>@triton.jit</code>, <em>Tile</em> (<code>tl.tensor</code>) e <code>tl.constexpr</code>:</strong> <em><strong>Triton</strong></em> é uma linguagem e compilador Python para GPU (<code>@triton.jit</code> marca um <em>kernel</em> para compilação). Em vez de <em>threads</em> escalares, variáveis no <em>Triton</em> são blocos retangulares multidimensionais de dados chamados <em><strong>tiles</strong></em> (<code>tl.tensor</code>) cujas dimensões devem ser constantes potência de dois em tempo de compilação (<code>tl.constexpr</code>).</li></ul>
+<h3>3. Formatos Numéricos, Unidades de Hardware e Instruções de Memória</h3>
+<ul><li><strong>Formatos de Precisão (<code>FP32</code>, <code>FP16</code>, <code>BF16</code>, <code>FP8</code>, <code>int32</code>, <code>int64</code>):</strong><ul><li><code>FP32</code> (ponto flutuante de 32 bits, 4 bytes): precisão simples padrão usada para acumulação exata.</li><li><code>FP16</code> / <code>BF16</code> (ponto flutuante de 16 bits, 2 bytes): formatos de meia precisão usados para pesos e ativações de <em>LLMs</em> (<code>BF16</code> mantém a ampla faixa numérica do <em>FP32</em>).</li><li><code>FP8</code> (ponto flutuante de 8 bits, 1 byte): formato ultracompacto para inferência de alto <em>throughput</em>.</li><li><code>int32</code> / <code>int64</code>: inteiros com sinal de 32 bits e 64 bits usados para índices e aritmética de ponteiros.</li></ul></li><li><strong><em>Tensor Cores</em> e <em>MMA</em> (<code>wmma</code>, <code>mma.sync</code>, <code>wgmma</code>, <code>nvidia_mma</code>, <code>tl.dot</code>):</strong> Hardware dedicado de matemática matricial dentro de cada <em>SM</em> que executa instruções rápidas de <em>Matrix Multiply-Accumulate</em> (<em><strong>MMA</strong></em>) sobre <em>tiles</em> (<code>tl.dot</code> no <em>Triton</em>).</li><li><strong>Cargas/Armazenamentos Vetorizados (<code>LDG.E.128</code>, <code>STG</code>) e Cargas Predicadas (<code>@P0 LDG.E</code>, <code>SEL</code>):</strong> Instruções <strong>vetorizadas</strong> carregam ou armazenam 128 bits (16 bytes) por <em>thread</em> em uma instrução em vez de múltiplas cargas estreitas. Cargas <strong>predicadas</strong> (<code>mask=</code> no <em>Triton</em>) suprimem transações <em>HBM</em> para faixas fora dos limites, e <code>SEL</code> (<em>select</em>) preenche registradores mascarados com um valor de <em>fallback</em> seguro (<code>other=</code>).</li><li><strong><em>Prefetching</em> Assíncrono (<code>cp.async</code>, <em>TMA</em>, <code>num_stages</code>):</strong> Motores de cópia em hardware (<code>cp.async</code> no <em>Ampere</em>, <strong><em>TMA</em> — <em>Tensor Memory Accelerator</em></strong> no <em>Hopper</em>) que transmitem <em>tiles</em> da <em>HBM</em> para <em>buffers</em> circulares em anel na <em>SRAM</em> (com profundidade <code>num_stages</code>) em segundo plano enquanto os <em>SMs</em> computam em <em>tiles</em> anteriores.</li><li><strong>Modificadores de <em>Cache</em> <em>PTX</em> (<code>.ca</code>, <code>.cg</code>) e Políticas de Despejo (<code>evict_first</code>, <code>evict_last</code>):</strong> Dicas de baixo nível controlando se cargas fazem <em>cache</em> em L1+L2 (<code>.ca</code>) ou apenas L2 (<code>.cg</code>), e se dados em <em>streaming</em> são marcados para despejo precoce do L2 (<code>evict_first</code>) para proteger dados reutilizáveis (<code>evict_last</code>).</li></ul>
+<h3>4. Pilha do Compilador, <em>Autotuning</em> e Conceitos de Inferência de <em>LLM</em></h3>
+<ul><li><strong>Pipeline de Compilação do <em>Triton</em> (<code>AST</code>, <code>SSA</code>, <code>TTIR</code>, <code>TTGIR</code>, <code>LLVM IR</code>, <code>PTX</code>, <code>SASS</code>, <code>CUTLASS</code>):</strong><ul><li><strong><em>AST</em> (<em>Abstract Syntax Tree</em>):</strong> Estrutura em árvore do código Python do <em>kernel</em>.</li><li><strong><em>SSA</em> (<em>Static Single Assignment</em>):</strong> Forma de compilador onde cada variável é atribuída uma única vez.</li><li><strong><em>TTIR</em> (<em>Triton IR</em>):</strong> Representação intermediária em nível de <em>tile</em> agnóstica ao hardware.</li><li><strong><em>TTGIR</em> (<em>Triton GPU IR</em>):</strong> <em>IR</em> específica de GPU que atribui <em>layouts</em> de registradores/<em>SRAM</em> (<code>#triton_gpu.blocked</code>, <code>#triton_gpu.shared</code>, <code>#triton_gpu.nvidia_mma</code>, <code>#triton_gpu.dot_op</code>), insere <code>bar.sync</code> e agenda <code>cp.async</code>.</li><li><strong><em>LLVM IR</em> e <em>NVVM</em> / <em>NVPTX</em>:</strong> <em>IR</em> de compilador de baixo nível reduzida para <em><strong>PTX</strong></em> (<em>assembly</em> virtual independente de hardware da NVIDIA).</li><li><strong><em>SASS</em> (<code>ptxas</code> / <em>Cubin</em>):</strong> Código de máquina nativo de <em>SM</em> montado pelo <code>ptxas</code>. <em><strong>CUTLASS</strong></em> é a biblioteca de <em>templates</em> C++ ajustada manualmente pela NVIDIA para matemática matricial.</li></ul></li><li><strong><em>Launch Grid</em>, <code>cuLaunchKernel</code> e <em>GigaThread Engine</em>:</strong> Lançar um <em>kernel</em> via <code>cuLaunchKernel</code> especifica um <em><strong>grid</strong></em> 1D/2D/3D de <em>program instances</em>, o qual a <em><strong>GigaThread Engine</strong></em> da GPU despacha em ondas pelos <em>SMs</em>.</li><li><strong><em>L2 Cache Swizzling</em> (<code>tl.swizzle2d</code>, <code>GROUP_SIZE_M</code>):</strong> Reordenar índices de <em>grid</em> 2D para que <em>SMs</em> executem um quadrado compacto de <em>tiles</em> de saída concorrentemente, maximizando acertos no <em>L2 cache</em> compartilhado.</li><li><strong><em>Autotuning</em> (<code>@triton.autotune</code>, <code>BLOCK_SIZE</code>, <code>num_warps</code>, <code>num_stages</code>):</strong> Fazer <em>benchmark</em> de tamanhos de <em>tile</em> candidatos (<code>BLOCK_SIZE</code>), <em>warps</em> por <em>CTA</em> (<code>num_warps</code>) e estágios de <em>pipeline</em> (<code>num_stages</code>) na primeira execução para um determinado formato de entrada e armazenar em <em>cache</em> a configuração mais rápida.</li><li><strong><em>GEMM</em> e Intensidade Aritmética:</strong> <em><strong>GEMM</strong></em> é Multiplicação Geral de Matrizes ($C = A \times B$). <strong>Intensidade aritmética</strong> são <em>FLOPs</em> realizados por byte movido da memória; <em>kernels</em> <em><strong>memory-bandwidth-bound</strong></em> esperam por transferências <em>HBM</em>, enquanto <em>kernels</em> <em><strong>launch-latency-bound</strong></em> esperam pelo despacho de <em>kernel</em> pela CPU.</li><li><strong><em>Kernels</em> de Inferência de <em>LLM</em> (<code>RMSNorm</code>, <code>Residual Add</code>, <code>RoPE</code>, <code>KV Cache</code>, <code>PagedAttention</code>, <code>SwiGLU</code>, <code>Softmax</code>):</strong><ul><li><strong><em>RMSNorm</em> e <em>Residual Add</em>:</strong> Normalização de ativações ocultas pela sua magnitude média quadrática (<em>root-mean-square</em>) e soma da conexão de salto ($h = x + r$).</li><li><strong><em>RoPE</em> (<em>Rotary Position Embedding</em>):</strong> Codificação de posições de <em>tokens</em> rotacionando vetores <em>query</em>/<em>key</em>.</li><li><strong><em>KV Cache</em> e <em>PagedAttention</em>:</strong> Armazenamento em <em>cache</em> de vetores <em>Key</em>/<em>Value</em> passados entre <em>tokens</em>; <em><strong>PagedAttention</strong></em> os armazena em blocos de memória de tamanho fixo não contíguos.</li><li><strong><em>SwiGLU</em> e <em>Softmax</em>:</strong> <em><strong>SwiGLU</strong></em> é uma ativação <em>feed-forward</em> com <em>gate</em>; <em><strong>Softmax</strong></em> converte pontuações brutas (<em>logits</em>) em probabilidades.</li></ul></li></ul>
+<hr />
+<h2>1. Programação em Nível de Bloco: <em>SPMD</em> sobre <em>Program Instances</em> vs. <em>CUDA SIMT</em></h2>
+<p>Em <em>CUDA C++</em> nativo, engenheiros escrevem <em>kernels</em> usando o modelo <strong><em>SIMT</em> (<em>Single Instruction, Multiple Threads</em>)</strong> na <strong>granularidade de <em>thread</em> escalar</strong>. Toda instrução é escrita da perspectiva de uma única <em>thread</em> (<code>threadIdx.x</code>, <code>threadIdx.y</code>, <code>threadIdx.z</code>) dentro de um <em>thread block</em> (<code>blockIdx.x</code>, <code>blockDim.x</code>). Para realizar uma operação de <em>tile</em> de alto <em>throughput</em> — como carregar um bloco 2D de ativações, reduzir ao longo de uma linha ou alimentar <em>Tensor Cores</em> — o programador <em>CUDA</em> precisa manualmente:</p>
+<ol><li>Computar coordenadas globais por <em>thread</em> e alinhamentos de vetor.</li><li>Alocar <em>arrays</em> <code>__shared__</code> na memória e computar índices intra-bloco com <em>padding</em>/<em>swizzling</em> para evitar <em>bank conflicts</em> de <em>SRAM</em>.</li><li>Inserir barreiras explícitas <code>__syncthreads()</code> entre armazenamentos de produtores e cargas de consumidores.</li><li>Implementar reduções por <em>shuffle</em> em nível de <em>warp</em> (<code>__shfl_xor_sync</code>) seguidas de reduções entre <em>warps</em> em memória compartilhada.</li></ol>
+<p>O <em><strong>Triton</strong></em> eleva a abstração de programação em um nível mantendo o controle <em>bare-metal</em> sobre o tráfego de <em>HBM</em> e a fusão de <em>kernels</em>. O <em>Triton</em> usa execução <strong><em>SPMD</em> (<em>Single Program, Multiple Data</em>) em nível de bloco</strong> sobre <em><strong>program instances</strong></em> (<em>tiles</em>), e não <em>threads</em> individuais. Para um usuário de PyTorch, o modelo mental é direto: em vez de escrever um laço Python <code>for row_idx in range(M):</code> que processa uma linha de um <code>torch.Tensor</code> por vez, você escreve o corpo desse laço como uma função <code>@triton.jit</code>, e a GPU executa todas as <code>M</code> iterações simultaneamente — cada iteração rodando como uma <em><strong>Program Instance</strong></em> independente em um <em>Streaming Multiprocessor</em> (<em>SM</em>).</p>
+<ul><li><strong>Em <em>CUDA</em> (<em>SIMT</em>):</strong> Cada instância de execução é uma <em>thread escalar</em>; variáveis no <em>kernel</em> armazenam registradores escalares (<code>float</code>, <code>half</code>, <code>float4</code>), e o paralelismo através de um <em>tile</em> é explicitamente indexado por <code>threadIdx</code>.</li><li><strong>Em <em>Triton</em> (<em>SPMD</em> em Nível de Bloco):</strong> Cada instância de execução é uma <em><strong>Program Instance</strong></em> inteira (que compila para um <em>CUDA Thread Block</em> / <em>Cooperative Thread Array</em>, ou <em>CTA</em>). Variáveis dentro de um <em>kernel</em> <em>Triton</em> são <strong><em>tiles</em> multidimensionais em registradores/<em>SRAM</em></strong> (<code>tl.tensor</code>) cujos formatos devem ser potências de dois em tempo de compilação (<code>tl.constexpr</code>). Exigir formatos <code>tl.constexpr</code> permite que o compilador <em>Triton</em> determine estaticamente o número exato de registradores de hardware, <em>buffers</em> de <em>SRAM</em> e instruções de carga vetorizadas necessários antes de gerar código de máquina da GPU — algo impossível se os formatos dos <em>tiles</em> variassem dinamicamente em tempo de execução.</li></ul>
+<table><thead><tr><th>Dimensão Arquitetural</th><th><em>CUDA C++</em> (<em>SIMT</em> em Nível de <em>Thread</em>)</th><th><em>Triton</em> (<em>SPMD</em> em Nível de Bloco)</th></tr></thead><tbody><tr><td><strong>Unidade de Lógica do <em>Kernel</em></strong></td><td>Única <em>thread</em> escalar (<code>threadIdx</code>)</td><td><em>Tile</em> / <em>CTA</em> inteiro (<code>tl.program_id</code>)</td></tr><tr><td><strong>Tipo de Dado Primário</strong></td><td>Escalares / vetores curtos (<code>float</code>, <code>float4</code>)</td><td><em>Tiles</em> de tensor N-D potência de dois (<code>[BLOCK_M, BLOCK_N]</code>)</td></tr><tr><td><em><strong>Memory Coalescing</strong></em></td><td>Mapeamento manual <em>thread</em>-para-endereço</td><td><em>Layouts</em> em bloco sintetizados pelo compilador (<code>#triton_gpu.blocked</code>)</td></tr><tr><td><strong><em>SRAM</em> e <em>Bank Conflicts</em></strong></td><td>Alocação manual <code>__shared__</code> + <em>XOR swizzling</em></td><td><em>Buffers</em> de <em>SRAM</em> e conversões de <em>layout</em> gerenciados pelo compilador</td></tr><tr><td><strong>Sincronização</strong></td><td><code>__syncthreads()</code>, <code>bar.sync</code>, <code>mbarrier</code> explícitos</td><td>Inseridos implicitamente por passes de <em>lowering</em> do <em>TTGIR</em></td></tr><tr><td><em><strong>Tensor Core MMA</strong></em></td><td>Fragmentos explícitos <code>wmma</code> / <code>mma.sync</code> / <code>wgmma</code></td><td>Único <code>tl.dot(a, b)</code> reduzido para <code>nvidia_mma</code></td></tr><tr><td><strong>Divergência de Fluxo de Controle</strong></td><td>Máscaras de divergência de <em>warp</em> por <em>thread</em></td><td>Uniforme através do <em>tile</em>; mascaramento elemento a elemento via <code>tl.where</code> / <code>mask=</code></td></tr></tbody></table>
+<p>Como <strong>não existe o conceito de <code>threadIdx</code> no código de usuário do <em>Triton</em></strong>, um programador <em>Triton</em> não consegue introduzir acidentalmente divergência de fluxo de controle intra-<em>warp</em> dentro de um <em>tile</em> nem indexar incorretamente um banco de <em>shared memory</em>. Em vez disso, o programador expressa <strong>qual <em>tile</em> de dados</strong> cada <em>program instance</em> detém e <strong>quais operações matemáticas</strong> transformam aquele <em>tile</em>; o compilador <em>Triton</em> decide <em>quais</em> das <code>num_warps * 32</code> <em>threads</em> de hardware dentro do <em>CTA</em> mantêm quais elementos em registradores, como encená-los através da <em>SRAM</em> e quando emitir <code>bar.sync</code>.</p>
+<p>Em termos de PyTorch, operações <em>eager</em> padrão como <code>y = x + r</code> despacham <em>kernels</em> <em>CUDA</em> pré-compilados onde cada <em>thread</em> escalar computa um único elemento <code>y[i] = x[i] + r[i]</code>. No <em>Triton</em>, seu <em>kernel</em> se parece com código NumPy/PyTorch vetorizado operando em uma fatia — como uma linha de <em>token</em> <code>[4096]</code> ou um <em>tile</em> de matriz <code>[128, 128]</code> — enquanto roda em centenas de <em>SMs</em> em paralelo. Exigir que as dimensões dos <em>tiles</em> sejam constantes potência de dois em tempo de compilação (<code>tl.constexpr</code>) permite que o compilador mapeie esses <em>tiles</em> em <em>warps</em> de 32 <em>threads</em>, linhas de <em>cache</em> de 128 bytes e instruções de tamanho fixo dos <em>Tensor Cores</em> usando <em>bit-shifts</em> rápidos em vez de divisões lentas em tempo de execução.</p>
+<h3>Impacto na Engenharia de Inferência de <em>LLMs</em></h3>
+<p><em>Kernels</em> de inferência de <em>LLMs</em> fora das <em>GEMMs</em> densas padrão — como <strong><em>RMSNorm</em> + <em>Residual Add</em> + Quantização <em>FP8</em> fusionados</strong>, <strong><em>RoPE</em> + <em>scatter</em> de <em>KV-Cache</em> fusionados</strong>, <strong><em>decode</em> <em>PagedAttention</em></strong> e <strong><em>SwiGLU</em> fusionado</strong> — são esmagadoramente <em><strong>memory-bandwidth-bound</strong></em> ou <em><strong>launch-latency-bound</strong></em>. Alcançar 80–90% da largura de banda teórica de <em>HBM3</em>/<em>HBM3e</em> em <em>CUDA</em> puro exige centenas de linhas de <em>boilerplate</em> para cargas vetorizadas, reduções por <em>warp</em> e <em>pipelines</em> <code>cp.async</code> específicos da arquitetura. O <em>Triton</em> permite que um engenheiro de inferência expresse o padrão exato de acesso à <em>HBM</em> fusionado em ~30 linhas de Python enquanto gera <em>SASS</em> competitivo com <em>CUTLASS</em>/<em>CUDA C++</em> ajustado manualmente.</p>
+<hr />
+<h2>2. <code>tl.program_id</code> e Mapeamento de <em>Launch Grid</em></h2>
+<p>Ao lançar um <em>kernel</em> <em>Triton</em> a partir do Python, você especifica um <em><strong>launch grid</strong></em> — uma tupla 1D, 2D ou 3D <code>(grid_x, grid_y, grid_z)</code> (ou um <em>callable</em> <code>lambda meta: (...)</code> avaliado contra os metadados de <code>BLOCK_SIZE</code> ajustados pelo <em>autotuner</em>). Conceitualmente, um <em>launch grid</em> equivale a um laço <code>for</code> aninhado em Python sobre <code>(pid_x, pid_y, pid_z)</code> onde cada iteração é independente e despachada concorrentemente entre os <em>SMs</em> da GPU. Dentro do <em>kernel</em>, <code>tl.program_id(axis)</code> retorna o índice inteiro baseado em zero da <em>program instance</em> atual ao longo de <code>axis</code> (<code>0</code>, <code>1</code> ou <code>2</code>), diretamente análogo a <code>blockIdx.x</code>, <code>blockIdx.y</code> e <code>blockIdx.z</code> do <em>CUDA</em>.</p>
+<pre><code class="language-python">pid_m = tl.program_id(axis=0)  # análogo a blockIdx.x
+pid_n = tl.program_id(axis=1)  # análogo a blockIdx.y
+pid_b = tl.program_id(axis=2)  # análogo a blockIdx.z</code></pre>
+<h3>Estratégias de Mapeamento de <em>Grid</em> em <em>Kernels</em> de Inferência</h3>
+<ol><li><strong>Mapeamento 1D de Linha-por-Programa (<em>Norms</em>, <em>Softmax</em>, <em>RoPE</em>, <em>Elementwise</em>):</strong> Para um tensor de ativação oculta de formato $[M, N]$ onde $M = B \cdot T$ (<em>batch</em> $\times$ <em>tokens</em> da sequência) e $N = d_{\text{model}}$, um <em>kernel</em> de redução mapeia uma <em>program instance</em> por linha de <em>token</em>:</li></ol>
+<div class="math-block">$$\text{grid} = (M,)$$</div>
+<p><code>row_idx = tl.program_id(0)</code>. Conceitualmente, isso é como lançar $M$ trabalhadores Python paralelos onde o trabalhador <code>row_idx</code> processa <code>X[row_idx, :]</code>. Se $N$ couber em <em>SRAM</em>/registradores ($d_{\text{model}} \in [2048, 8192]$ típico de <em>LLMs</em>), a linha inteira é carregada em um <em>tile</em> vetorizado de tamanho <code>BLOCK_N = triton.next_power_of_2(N)</code>. Se $N$ for enorme (ex.: <em>logits</em> de vocabulário $V = 128,256$ ou $151,936$ em <em>Cross-Entropy</em> / amostragem <em>Top-K</em> fusionada), o <em>kernel</em> faz um laço em <em>chunks</em> de <code>BLOCK_N</code> dentro da única <em>program instance</em>.</p>
+<ol><li><strong>Mapeamento 2D Agrupado Amigável ao <em>L2-Cache</em> (<em>GEMM</em> / Projeções Lineares):</strong> Em um <em>grid</em> 2D ingênuo <code>(cdiv(M, BLOCK_M), cdiv(N, BLOCK_N))</code>, o <em>CUDA</em> despacha <em>CTAs</em> sequencialmente ao longo de <code>blockIdx.x</code> (linhas) ou <code>blockIdx.y</code>. Se a linha 0 abranger 64 <em>tiles</em> horizontais de saída antes de avançar para a linha 1, os <em>SMs</em> executando a linha 0 transmitem todos os 64 <em>tiles</em> de coluna da matriz $B$ (<code>[K, N]</code>) através do <em>L2 cache</em> de 50 MB, despejando <em>tiles</em> anteriores de $B$ antes mesmo que a linha 1 comece. Toda linha subsequente então sofre faltas no <em>L2 cache</em> (<em>cache misses</em>) e busca novamente $B$ da lenta <em>HBM</em>. Em vez disso, <em>kernels</em> <em>Triton</em> agrupam <code>GROUP_SIZE_M</code> linhas juntas (<code>tl.swizzle2d</code> ou indexação manual de grupo):</li></ol>
+<pre><code class="language-python">   pid = tl.program_id(axis=0)
+   num_pid_m = tl.cdiv(M, BLOCK_M)
+   num_pid_n = tl.cdiv(N, BLOCK_N)
+   num_pid_in_group = GROUP_SIZE_M * num_pid_n
+   group_id = pid // num_pid_in_group
+   first_pid_m = group_id * GROUP_SIZE_M
+   group_size_m = min(num_pid_m - first_pid_m, GROUP_SIZE_M)
+   pid_m = first_pid_m + ((pid % num_pid_in_group) % group_size_m)
+   pid_n = (pid % num_pid_in_group) // group_size_m</code></pre>
+<p>Executar um quadrado <code>GROUP_SIZE_M x GROUP_SIZE_M</code> de <em>tiles</em> de saída concorrentemente nos <em>SMs</em> maximiza as taxas de acerto do <em>L2 cache</em> compartilhado tanto para <em>tiles</em> de $A$ quanto de $B$, elevando a eficiência efetiva da <em>HBM</em> em 15–30%.</p>
+<hr />
+<h2>3. Aritmética de Ponteiros Multidimensional (<code>offs</code>, <em>Strides</em>)</h2>
+<p>Diferentemente de <em>arrays</em> em C ou tensores PyTorch onde a indexação é abstraída atrás de <code>tensor[i, j]</code>, o <strong><em>Triton</em> opera diretamente sobre tensores de ponteiros brutos de memória virtual</strong>. Toda expressão aritmética de ponteiros produz um <em>tile</em> de endereços (<code>tl.tensor</code> de <code>tl.pointer_type</code>).</p>
+<h3>Construindo <em>Tiles</em> de Endereços com <code>tl.arange</code> e <em>Strides</em></h3>
+<p>Considere um tensor de ativação 2D <code>X</code> de formato <code>(M, N)</code> com <em>strides</em> de memória <code>(stride_xm, stride_xn)</code> (obtidos em Python via <code>X.stride(0), X.stride(1)</code> — medidos em <em>elementos</em>, não em bytes). No PyTorch, todo tensor é apoiado por um <em>buffer</em> 1D plano na memória da GPU, e uma visualização fatiada ou transposta (<code>X.transpose(0, 1)</code>) mantém o mesmo <em>buffer</em> enquanto altera seus <em>strides</em> (<code>stride_xm != N</code>, ou <code>stride_xn != 1</code>). O <em>Triton</em> usa exatamente esses <em>strides</em> via <em>broadcasting</em> no estilo NumPy/PyTorch (<code>[:, None]</code> e <code>[None, :]</code>) para computar um <em>tile</em> 2D de endereços de memória em registradores.</p>
+<p>Dentro de um <em>kernel</em> <em>Triton</em>:</p>
+<pre><code class="language-python">row_id = tl.program_id(0)
+# Vetor de índices 1D: [0, 1, 2, ..., BLOCK_N - 1]
+col_offs = tl.arange(0, BLOCK_N)
+# Ponteiro base escalar deslocado para o início de row_id, com broadcast sobre col_offs
+x_ptrs = X_ptr + row_id * stride_xm + col_offs * stride_xn</code></pre>
+<p>Para um <strong><em>tile</em> 2D</strong> de formato <code>[BLOCK_M, BLOCK_N]</code> (ex.: carregando um bloco $K$ de um <em>Paged KV Cache</em> ou matriz <em>GEMM</em>):</p>
+<pre><code class="language-python">offs_m = pid_m * BLOCK_M + tl.arange(0, BLOCK_M)  # formato: [BLOCK_M]
+offs_n = pid_n * BLOCK_N + tl.arange(0, BLOCK_N)  # formato: [BLOCK_N]
+
+# Broadcast externo usando [:, None] e [None, :] -&gt; formato: [BLOCK_M, BLOCK_N]
+ptrs = Base_ptr + (offs_m[:, None] * stride_m + offs_n[None, :] * stride_n)</code></pre>
+<h3>Caso de Borda Crítico: <em>Overflow</em> de Deslocamento de Ponteiro <code>int32</code></h3>
+<p>Por padrão, <code>tl.arange(0, BLOCK)</code> produz valores <code>tl.int32</code> (intervalo $[-2^{31}, 2^{31}-1]$, máx. $\approx 2.14 \times 10^9$). Na inferência de <em>LLMs</em> com contexto grande:</p>
+<ul><li>Suponha que um tensor de <em>KV Cache</em> tenha formato <code>[num_blocks=16384, num_kv_heads=8, block_size=16, head_dim=128]</code> e <code>stride_block = 8 * 16 * 128 = 16,384</code>. Total de elementos = $268,435,456$ (cabe em <code>int32</code>).</li><li>Agora suponha que uma ativação de <em>prefill</em> em <em>batch</em> ou um <em>pool</em> enorme de <em>KV</em> exceda $2^{31}$ elementos (ex.: 16 GB em <em>BF16</em> = $8 \times 10^9$ elementos!). Computar <code>row_id * stride_xm</code> em <code>int32</code> silenciosamente <strong>dá a volta (<em>wrap around</em>) para um deslocamento negativo</strong>, causando um acesso ilegal à memória ou corrupção silenciosa de dados!</li></ul>
+<p><strong>Regra:</strong> Sempre converta índices grandes de linha/<em>batch</em> ou <em>strides</em> para <code>tl.int64</code> antes da multiplicação (<code>row_id.to(tl.int64) * stride_xm</code>) quando tensores puderem exceder $2^{31}$ elementos, mantendo o <code>tl.arange(0, BLOCK_N)</code> interno contíguo em <code>int32</code> quando seguro ou convertendo se necessário (nota: multiplicação inteira de 64 bits em GPU usa instruções <code>IMAD</code> emuladas/multi-ciclo vs. <code>IMAD</code> de 32 bits de ciclo único, portanto converta para cima apenas os <em>strides</em> externos).</p>
+<h3><code>tl.make_block_ptr</code> (Ponteiros de Bloco Estruturados)</h3>
+<p>O <em>Triton</em> também fornece <code>tl.make_block_ptr</code> para tensores 2D+ com <em>strides</em> regulares, o qual encapsula <code>base</code>, <code>shape</code>, <code>strides</code>, <code>offsets</code>, <code>block_shape</code> e <code>order</code>:</p>
+<pre><code class="language-python">a_block_ptr = tl.make_block_ptr(
+    base=A_ptr,
+    shape=(M, K),
+    strides=(stride_am, stride_ak),
+    offsets=(pid_m * BLOCK_M, 0),
+    block_shape=(BLOCK_M, BLOCK_K),
+    order=(1, 0),  # dimensão interna 1 (K) é contígua na memória
+)</code></pre>
+<p><code>tl.make_block_ptr</code> habilita duas otimizações principais do compilador:</p>
+<ol><li>Checagem automática de fronteira via <code>boundary_check=(0, 1)</code> e <code>padding_option=&quot;zero&quot;</code> sem <em>broadcasts</em> manuais de máscara.</li><li><em>Lowering</em> direto no <em>Hopper</em> (<em>SM90</em>) para descritores de hardware <strong><em>TMA</em> (<em>Tensor Memory Accelerator</em>)</strong> (<code>cp.async.bulk.tensor.2d</code>), descarregando geração de endereços e limitação de fronteiras dos registradores do <em>SM</em> para silício dedicado.</li></ol>
+<hr />
+<h2>4. Máscaras de Fronteira (<code>mask=...</code>, <code>other=0.0</code>) e Dicas de <em>Cache</em></h2>
+<p>Como as dimensões de <em>tile</em> do <em>Triton</em> (<code>BLOCK_M</code>, <code>BLOCK_N</code>) <strong>devem ser potências de dois</strong>, dimensões reais de <em>LLMs</em> rotineiramente ficam desalinhadas com os tamanhos de <em>tile</em>:</p>
+<ul><li>Tamanho oculto do Qwen2.5-7B: $d_{\text{model}} = 3584$ (exige <code>BLOCK_N = 4096</code>, deixando $512$ faixas preenchidas!).</li><li>Vocabulário do Llama-3-8B / 70B: $V = 128,256$ (exige <code>BLOCK_V = 131072</code> ou laço em <em>chunks</em> onde o último <em>chunk</em> tem elementos válidos parciais).</li><li>Comprimentos variáveis de <em>batch</em>/sequência $M = \sum_{r} L_r$ no <em>continuous batching</em> (inteiro arbitrário).</li></ul>
+<p>Carregar ou armazenar faixas fora dos limites sem uma máscara causa falhas <em>CUDA</em> <code>illegal memory access</code> (se cruzar uma fronteira de página de memória virtual) ou sobrescreve silenciosamente tensores adjacentes no alocador de <em>cache</em> do PyTorch, porque o PyTorch empacota múltiplas alocações <code>torch.Tensor</code> lado a lado dentro de um único <em>pool</em> pré-alocado de memória da GPU!</p>
+<h3>Mecânica de Mascaramento e Valores Neutros <code>other</code></h3>
+<p>Todo <code>tl.load</code> e <code>tl.store</code> aceita um tensor booleano de máscara exatamente com o mesmo formato do <em>tile</em> de ponteiros:</p>
+<pre><code class="language-python">mask = col_offs &lt; N
+x = tl.load(x_ptrs, mask=mask, other=0.0)</code></pre>
+<ul><li><strong>Comportamento de hardware para <code>mask=False</code>:</strong> Em GPUs NVIDIA, <code>tl.load</code> é reduzido a uma carga predicada (<code>@P0 LDG.E ...</code>) ou <code>cp.async</code> mascarado com tamanho 0. Faixas mascaradas <strong>não emitem transações <em>HBM</em></strong> e <strong>nunca causam falha</strong>.</li><li><strong>Papel crítico de <code>other=...</code>:</strong> Quando <code>mask=False</code>, o registrador de destino para aquela faixa permaneceria, de outro modo, com lixo não inicializado (ou qualquer valor obsoleto que estivesse naquele registrador de uma iteração anterior do laço!). Fornecer <code>other=...</code> emite um <code>SEL</code> (<em>select</em>) de registrador ou inicializa o registrador com o elemento neutro exato de identidade para a redução subsequente:<ul><li><strong>Soma / Média / <em>RMSNorm</em> ($\sum x_i^2$):</strong> <code>other=0.0</code> garante que faixas preenchidas contribuam $0^2 = 0$ para a soma, enquanto a divisão final usa o verdadeiro <code>N</code> em tempo de execução (não <code>BLOCK_N</code>).</li><li><strong><em>Softmax</em> ($\max_i x_i$ e $\sum e^{x_i - m}$):</strong> <code>other=-float(&quot;inf&quot;)</code>! Se você definir por engano <code>other=0.0</code> no <em>Softmax</em> quando todos os <em>logits</em> válidos forem negativos (ex.: $[-5.0, -3.0, -8.0]$), as faixas preenchidas com <code>0.0</code> vencem o <code>tl.max</code>, corrompendo <code>m</code>, e $e^{0.0 - m} = 1.0$ corrompe o normalizador $\ell$!</li><li><strong>Reduções por produto:</strong> <code>other=1.0</code>.</li></ul></li><li><strong>Armazenamentos:</strong> <code>tl.store(y_ptrs, y, mask=mask)</code> suprime completamente a transação de escrita para faixas fora dos limites.</li></ul>
+<h3>Modificadores de <em>Cache</em> de Memória e Políticas de Despejo</h3>
+<p><code>tl.load</code> e <code>tl.store</code> expõem dicas de <em>cache</em> em nível <em>PTX</em> cruciais para a largura de banda de <em>decode</em> de <em>LLMs</em>:</p>
+<ul><li><code>cache_modifier=&quot;.ca&quot;</code> (<em>Cache at all levels</em>: L1 + L2) — padrão para tensores reutilizáveis como pesos ou <em>queries</em> compartilhadas.</li><li><code>cache_modifier=&quot;.cg&quot;</code> (<em>Cache at global level</em>: apenas L2, ignora L1) — evita poluir (<em>thrashing</em>) o minúsculo <em>L1 cache</em> por <em>SM</em> (ex.: ao transmitir grandes <em>KV caches</em>).</li><li><code>eviction_policy=&quot;evict_first&quot;</code> — marca leituras de ativação em <em>streaming</em> com a menor prioridade no L2 para que não despejem pesos quentes do modelo ou blocos de <em>KV</em> de prefixos compartilhados do <em>L2 cache</em> de 50 MB (<code>evict_last</code>).</li></ul>
+<hr />
+<h2>5. <em>Layout</em> de <em>SRAM</em> e <em>Coalescing</em> Gerenciados pelo Compilador</h2>
+<p>Como o <em>Triton</em> traduz uma expressão de <em>tile</em> de alto nível como <code>tl.sum(x * x, axis=1)</code> ou <code>tl.dot(a, b)</code> em <em>SASS</em> síncrono de <em>warp</em> sem o programador jamais especificar <code>threadIdx</code> ou <code>__shared__</code>? O segredo está nos atributos de <em>layout</em> do <strong><em>TTGIR</em> (<em>Triton GPU Intermediate Representation</em>)</strong> anexados a todo valor <em>SSA</em> de tensor.</p>
+<h3>As Codificações Fundamentais de <em>Layout</em> no <em>TTGIR</em></h3>
+<ol><li><strong><code>#triton_gpu.blocked&lt;{sizePerThread, threadsPerWarp, warpsPerCTA, order}&gt;</code></strong>: Descreve como um tensor lógico N-D é particionado entre as <em>threads</em> de um <em>CTA</em> em <strong>registradores</strong>.<ul><li><code>order = [1, 0]</code>: a dimensão 1 (colunas) varia mais rápido entre <em>threads</em> adjacentes em um <em>warp</em> (<code>lane_id = 0..31</code>).</li><li><code>sizePerThread = [1, 4]</code> (para <em>BF16</em>/<em>FP32</em>) ou <code>[1, 8]</code> (para <em>FP16</em>/<em>BF16</em> = 16 bytes): cada <em>thread</em> mantém 4 ou 8 elementos de coluna contíguos em registradores, fazendo com que o compilador emita uma única <strong>carga coalescida vetorizada de 128 bits (<code>LDG.E.128</code>)</strong> por <em>warp</em>!</li><li><code>threadsPerWarp = [1, 32]</code>: todas as 32 faixas de um <em>warp</em> abrangem colunas consecutivas ao longo de <code>order[0]</code>, garantindo que um <em>warp</em> requisite uma única <strong><em>cache line</em> alinhada de 128 bytes</strong> da <em>HBM</em>.</li><li><code>warpsPerCTA = [4, 1]</code>: 4 <em>warps</em> no <em>CTA</em> processam 4 linhas distintas concorrentemente com zero comunicação entre <em>warps</em> necessária para reduções por linha!</li></ul></li><li><strong><code>#triton_gpu.shared&lt;{vec, perPhase, maxPhase, order}&gt;</code></strong>: Descreve como um <em>tile</em> reside na <strong><em>Shared Memory</em> (<em>SRAM</em>)</strong>. Quando <code>num_stages &gt;= 2</code> ou quando uma conversão de <em>layout</em> não pode ser feita puramente em registradores, o <em>Triton</em> aloca <em>SRAM</em> e calcula automaticamente <strong>parâmetros de <em>XOR swizzling</em> (<code>perPhase</code>, <code>maxPhase</code>, <code>vec</code>)</strong> para que <em>bank conflicts</em> sejam eliminados tanto nas transferências <em>HBM</em>-&gt;<em>SRAM</em> (<code>cp.async</code>) quanto <em>SRAM</em>-&gt;Registrador (<code>ldmatrix</code>).</li><li><strong><code>#triton_gpu.nvidia_mma</code> e <code>#triton_gpu.dot_op</code></strong>: <em>Layouts</em> de fragmentos de registradores exigidos pelo hardware para instruções dos <em>Tensor Cores</em> (<code>mma.sync.aligned.m16n8k16</code> no <em>Ampere</em>/<em>Ada</em>, ou <code>wgmma.mma_async.m64nNk16</code> no <em>Hopper</em>).</li></ol>
+<h3>Conversão Automática de <em>Layout</em> e Inserção de Barreiras</h3>
+<p>Sempre que uma operação produz um tensor no <em>Layout</em> A (ex.: <code>#blocked</code> após uma carga coalescida) e o consumidor exige o <em>Layout</em> B (ex.: <code>#dot_op</code> para <code>tl.dot</code>, ou <code>#blocked</code> transposto para uma redução por coluna):</p>
+<ul><li><strong>Permutação no mesmo <em>warp</em> / barata:</strong> Reduzida diretamente para <em>shuffles</em> de registradores intra-<em>warp</em> (<code>shfl.sync.bfly</code> para reduções como <code>tl.sum</code> ou <code>tl.max</code>).</li><li><strong>Permutação entre <em>warps</em> (ex.: <code>warpsPerCTA = [1, 4]</code> fazendo uma redução por linha entre 4 <em>warps</em>):</strong> O compilador aloca um pequeno <em>scratchpad</em> em <em>Shared Memory</em>, emite <code>STS</code> (<em>store to shared</em>), insere <code>bar.sync</code> (<code>__syncthreads()</code>), e carrega de volta / reduz entre os 4 representantes de <em>warp</em>.</li><li><strong>Eliminação de código morto e barreiras redundantes:</strong> Passes subsequentes do <em>TTGIR</em> coalescem conversões adjacentes de <em>layout</em> e minimizam barreiras <code>bar.sync</code>.</li></ul>
+<h3><em>Pipeline</em> de Compilação do <em>Triton</em></h3>
+<div class="mermaid">
+flowchart LR
+    A["AST do Kernel Python (@triton.jit)"] --&gt;|"Visitante AST + Especialização constexpr"| B["Triton IR / TTIR (Tile SSA Agnóstico ao Dispositivo)"]
+    B --&gt;|"Otimizações Independentes de Alvo (CSE, Inlining, Licm)"| C["Triton GPU IR / TTGIR (Layouts Blocked, Shared, MMA)"]
+    C --&gt;|"Coalescing, Swizzling, Pipelining cp.async, Inserção de Barreiras"| D["LLVM IR (Intrinsics NVVM, Mapeamento Explícito Thread/Warp)"]
+    D --&gt;|"Backend LLVM NVPTX"| E["PTX Virtual ISA (Assembly Independente de Hardware)"]
+    E --&gt;|"Montador ptxas (Alocação de Regs, Agendamento de Instr.)"| F["Cubin Binário SASS (Código de Máquina Nativo de SM)"]
+</div>
+<hr />
+<h2>6. <code>@triton.autotune</code> Sobre <code>BLOCK_SIZE</code>, <code>num_warps</code> e <code>num_stages</code></h2>
+<p>Hiperparâmetros ótimos de <em>kernel</em> variam dramaticamente entre gerações de GPU (A100 vs. L40S vs. H100 vs. B200) e formatos de entrada (<code>N = 2048</code> vs. <code>N = 8192</code>). Fixar tamanhos de <em>tile</em> no código deixa de 20% a 50% de desempenho na mesa. O decorador <code>@triton.autotune</code> do <em>Triton</em> faz <em>benchmark</em> de uma lista de candidatos <code>triton.Config</code> no silício alvo na primeira invocação para cada chave de formato distinta, armazena a configuração mais rápida em memória/disco e a despacha com zero <em>overhead</em> em tempo de execução daí em diante.</p>
+<pre><code class="language-python">@triton.autotune(
+    configs=[
+        triton.Config({"BLOCK_N": 1024}, num_warps=4, num_stages=2),
+        triton.Config({"BLOCK_N": 2048}, num_warps=8, num_stages=3),
+        triton.Config({"BLOCK_N": 4096}, num_warps=8, num_stages=4),
+    ],
+    key=["N"],  # Reexecuta autotune apenas quando a dimensão oculta N mudar
+)</code></pre>
+<h3>Significado Físico e Compromissos de Cada Ajuste (<em>Knob</em>)</h3>
+<ol><li><strong><code>BLOCK_SIZE</code> (<code>BLOCK_M</code>, <code>BLOCK_N</code>, <code>BLOCK_K</code>):</strong><ul><li><strong>Governa:</strong> Intensidade aritmética (reuso de dados em registradores/<em>SRAM</em>), largura de vetorização e desperdício de preenchimento de cauda.</li><li><strong>Pequeno demais:</strong> Baixa ocultação de latência, baixa intensidade aritmética (em <em>GEMM</em>/Atenção), iterações excessivas de laço ou <em>CTAs</em> demais causando <em>overhead</em> do escalonador.</li><li><strong>Grande demais:</strong> Estouro do <em>register file</em> (fazendo <em>spill</em> para a <em>local memory</em> na <em>HBM</em>!), esgotamento da capacidade de <em>SRAM</em> (derrubando <em>CTAs</em> ativos por <em>SM</em> para 1), ou desperdício de cauda quando $N \ll \text{BLOCK\_N}$.</li></ul></li><li><strong><code>num_warps</code> (<em>Warps</em> por <em>CTA</em>; <code>threads_per_block = num_warps * 32</code>):</strong><ul><li><strong>Governa:</strong> Concorrência intra-<em>CTA</em> e latência de redução.</li><li><strong>Compromisso:</strong> Mais <em>warps</em> por <em>CTA</em> (ex.: 8 ou 16 <em>warps</em> = 256 ou 512 <em>threads</em>) ocultam latência de instrução/memória dentro de um único bloco e aceleram operações <em>elementwise</em> paralelas. Entretanto, cada <em>CTA</em> consome uma alocação fixa de <em>SMEM</em> e compartilha o <em>pool</em> de 65.536 registradores do <em>SM</em> (<code>65536 / (num_warps * 32)</code> registradores máximos por <em>thread</em> se houver 1 <em>CTA</em>/<em>SM</em>, ou menos para 2+ <em>CTAs</em>/<em>SM</em>). Para linhas pequenas (<code>N &lt;= 1024</code>), <code>num_warps=4</code> evita desperdiçar <em>threads</em> em reduções com barreiras entre <em>warps</em>; para <code>N &gt;= 4096</code>, <code>num_warps=8</code> ou <code>16</code> satura as filas de emissão da <em>HBM</em>.</li></ul></li><li><strong><code>num_stages</code> (Profundidade do <em>Ring-Buffer</em> de <em>Software Pipelining</em>):</strong><ul><li><strong>Governa:</strong> Quantos <em>tiles</em> de laço à frente o compilador faz <em>prefetch</em> assincronamente da <em>HBM</em> para <em>buffers</em> circulares na <em>Shared Memory</em> usando <code>cp.async</code> (Ampere+) ou <em>TMA</em> (Hopper+). Conceitualmente, <code>num_stages</code> funciona como <code>DataLoader(prefetch_factor=num_stages)</code> no PyTorch, sobrepondo busca lenta de dados com computação ativa para que as unidades de computação nunca fiquem ociosas esperando pelo próximo <em>batch</em>.</li><li><strong><code>num_stages=1</code>:</strong> Carga síncrona -&gt; trava ~500 ciclos esperando a <em>HBM</em> -&gt; computa -&gt; repete.</li><li><strong><code>num_stages=3</code> ou <code>4</code>:</strong> Enquanto os <em>Tensor Cores</em> / <em>ALUs</em> computam no <em>tile</em> $k$, os motores <code>cp.async</code> transmitem simultaneamente os <em>tiles</em> $k+1$ e $k+2$ da <em>HBM</em> para <em>ring buffers</em> separados na <em>SRAM</em>, ocultando completamente a latência da <em>HBM</em>.</li><li><strong>Custo:</strong> Multiplica o consumo de <em>Shared Memory</em> por <code>num_stages</code>:</li></ul></li></ol>
+<div class="math-block">$$\text{SMEM}_{\text{bytes}} \approx \text{num\_stages} \times \text{TileBytes}$$</div>
+<p>Na H100 (228 KB máx. de <em>SMEM</em>/<em>SM</em>), se um <em>tile</em> de <em>GEMM</em> tiver 64 KB (<code>BLOCK_M=128, BLOCK_N=128, BLOCK_K=64</code> em <em>FP16</em>), <code>num_stages=3</code> exige $192\text{ KB}$ (cabe 1 <em>CTA</em>/<em>SM</em>), enquanto <code>num_stages=4</code> exige $256\text{ KB}$ (&gt; 228 KB, causando falha de compilação ou <em>fallback</em> silencioso de estágio!).</p>
+<h3>Despacho do <em>Program Grid</em> nos <em>SMs</em> da GPU</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Host as "Host Python e Triton Runtime"
+    participant Driver as "CUDA Driver e GigaThread Engine"
+    participant SM0 as "SM 0 (Warp Schedulers + RF + SRAM)"
+    participant SM1 as "SM 1 (Warp Schedulers + RF + SRAM)"
+    participant HBM as "HBM3 / L2 Cache"
+
+    Host-&gt;&gt;Host: "Buscar cache de autotune pela chave (M, N) -&gt; selecionar Config"
+    Host-&gt;&gt;Driver: "cuLaunchKernel(cubin, grid=(M, 1, 1), block=(num_warps*32, 1, 1), smem_bytes)"
+    Driver-&gt;&gt;SM0: "Atribuir Program Instance pid=0 (CTA 0)"
+    Driver-&gt;&gt;SM1: "Atribuir Program Instance pid=1 (CTA 1)"
+    Note over SM0,SM1: "Hardware GigaThread agenda onda de CTAs entre todos os SMs"
+    SM0-&gt;&gt;HBM: "Emitir LDG / cp.async 128B coalescido para tile pid=0"
+    SM1-&gt;&gt;HBM: "Emitir LDG / cp.async 128B coalescido para tile pid=1"
+    HBM--&gt;&gt;SM0: "Retornar cache lines para Registradores / estágios SRAM"
+    HBM--&gt;&gt;SM1: "Retornar cache lines para Registradores / estágios SRAM"
+    SM0-&gt;&gt;SM0: "Executar warp shuffles / MMA / bar.sync dentro do CTA 0"
+    SM1-&gt;&gt;SM1: "Executar warp shuffles / MMA / bar.sync dentro do CTA 1"
+    SM0-&gt;&gt;HBM: "Armazenamento STG coalescido mascarado do tile de saída pid=0"
+    SM1-&gt;&gt;HBM: "Armazenamento STG coalescido mascarado do tile de saída pid=1"
+    Driver-&gt;&gt;SM0: "SM0 termina -&gt; GigaThread despacha próximo pid=K na fila"
+</div>
+<hr />
+<h2>7. <em>Kernel</em> Concreto Anotado: <em>Residual Add</em> + <em>RMSNorm</em> Fusionados em <em>Triton</em></h2>
+<p>Abaixo está um <em>kernel</em> <em>Triton</em> completo, de nível de produção, implementando <em><strong>Fused Residual Add + RMSNorm</strong></em>:</p>
+<div class="math-block">$$h_i = x_i + r_i, \qquad y_i = \frac{h_i}{\sqrt{\frac{1}{N}\sum_{j=0}^{N-1} h_{j}^2 + \epsilon}} \cdot \gamma_i$$</div>
+<p>Note como este único <em>kernel</em> substitui dois <em>kernels</em> separados do PyTorch (<code>add</code> + <code>rms_norm</code>), escreve o residual atualizado <code>h</code> de volta de forma limpa (se necessário para a próxima camada <em>Transformer</em>), acumula a variância em <code>tl.float32</code> para evitar colapso de precisão <em>BF16</em>/<em>FP16</em>, e lida com qualquer <code>N</code> arbitrário que não seja potência de dois.</p>
+<pre><code class="language-python">import torch
+import triton
+import triton.language as tl
+
+
+@triton.autotune(
+    configs=[
+        triton.Config({}, num_warps=4, num_stages=1),
+        triton.Config({}, num_warps=8, num_stages=1),
+        triton.Config({}, num_warps=16, num_stages=1),
+    ],
+    key=["N", "BLOCK_N"],
+)
+@triton.jit
+def fused_add_rmsnorm_kernel(
+    X_ptr,          # [M, N] ativação de entrada (BF16/FP16)
+    R_ptr,          # [M, N] entrada/saída do fluxo residual (BF16/FP16)
+    W_ptr,          # [N]    peso gamma do RMSNorm (BF16/FP16)
+    Y_ptr,          # [M, N] saída normalizada (BF16/FP16)
+    stride_xm,      # stride de linha de X em elementos
+    stride_rm,      # stride de linha de R em elementos
+    stride_ym,      # stride de linha de Y em elementos
+    N,              # dimensão oculta verdadeira (não precisa ser potência de 2)
+    eps,            # epsilon de estabilidade numérica (ex.: 1e-5 ou 1e-6)
+    BLOCK_N: tl.constexpr,  # largura do tile potência de 2 em tempo de compilação &gt;= N
+):
+    # 1. Program ID SPMD: 1 program instance (CTA) detém exatamente 1 linha de token.
+    #    Converter para int64 para evitar overflow de ponteiro int32 quando M * stride &gt; 2^31.
+    row_id = tl.program_id(axis=0).to(tl.int64)
+
+    # 2. Vetor de deslocamentos de coluna [0, 1, ..., BLOCK_N - 1] em registradores.
+    col_offs = tl.arange(0, BLOCK_N)
+    #    Máscara de fronteira evita page faults OOB quando N não é potência de 2 (ex.: 3584).
+    mask = col_offs &lt; N
+
+    # 3. Tiles de ponteiros multidimensionais para esta linha.
+    x_ptrs = X_ptr + row_id * stride_xm + col_offs
+    r_ptrs = R_ptr + row_id * stride_rm + col_offs
+    y_ptrs = Y_ptr + row_id * stride_ym + col_offs
+    w_ptrs = W_ptr + col_offs
+
+    # 4. Cargas coalescidas vetorizadas de 128 bits da HBM para registradores.
+    #    other=0.0 garante que faixas mascaradas nunca injetem NaN/lixo na soma de variância.
+    #    Promove para FP32 imediatamente em registradores para precisão de acumulação.
+    x = tl.load(x_ptrs, mask=mask, other=0.0).to(tl.float32)
+    r = tl.load(r_ptrs, mask=mask, other=0.0).to(tl.float32)
+
+    # 5. Adição residual fusionada completamente em registradores (zero escrita intermediária em HBM).
+    h = x + r
+
+    #    Armazena fluxo residual atualizado de volta na HBM para o próximo bloco Transformer.
+    tl.store(r_ptrs, h.to(R_ptr.dtype.element_ty), mask=mask)
+
+    # 6. Computa média quadrática ao longo de axis=0 (o vetor linha neste CTA).
+    #    Compilador reduz tl.sum para warp shuffles (shfl.sync.bfly) + sincronização mínima em SMEM.
+    #    Faixas mascaradas têm h=0.0 -&gt; h*h=0.0, logo a soma é exata; divide pelo N real, não BLOCK_N!
+    sum_sq = tl.sum(h * h, axis=0)
+    inv_rms = tl.rsqrt(sum_sq / N + eps)
+
+    # 7. Carrega pesos da norma (broadcast entre linhas de tokens -&gt; acerta o L2 cache).
+    w = tl.load(w_ptrs, mask=mask, other=0.0).to(tl.float32)
+
+    # 8. Normaliza, escala, converte de volta para dtype de saída (ex.: BF16) e armazena com máscara.
+    y = (h * inv_rms) * w
+    tl.store(y_ptrs, y.to(Y_ptr.dtype.element_ty), mask=mask)
+
+
+def fused_add_rmsnorm(
+    x: torch.Tensor,
+    residual: torch.Tensor,
+    weight: torch.Tensor,
+    eps: float = 1e-6,
+) -&gt; torch.Tensor:
+    assert x.is_cuda and residual.is_cuda and weight.is_cuda
+    assert x.shape == residual.shape
+    M, N = x.shape
+    assert weight.shape == (N,)
+    # Assume que a dimensão mais interna é contígua (stride(-1) == 1) para coalescing
+    assert x.stride(-1) == 1 and residual.stride(-1) == 1
+
+    y = torch.empty_like(x)
+    # Próxima potência de 2 &gt;= N (ex.: N=3584 -&gt; BLOCK_N=4096)
+    BLOCK_N = triton.next_power_of_2(N)
+
+    # Launch grid: M program instances independentes
+    grid = (M,)
+    fused_add_rmsnorm_kernel[grid](
+        x, residual, weight, y,
+        x.stride(0), residual.stride(0), y.stride(0),
+        N=N, eps=eps, BLOCK_N=BLOCK_N,
+    )
+    return y</code></pre>
+<h3>Por que Este <em>Kernel</em> Opera no Pico do Hardware</h3>
+<ul><li><strong>Residência em Registradores:</strong> <code>x</code>, <code>r</code> e <code>h</code> permanecem vivos no <em>register file</em> do <em>SM</em> desde a carga até o armazenamento final. Para <code>BLOCK_N = 4096</code> e <code>num_warps = 8</code> (256 <em>threads</em>), cada <em>thread</em> detém $4096 / 256 = 16$ elementos ($16 \times 4\text{ B} = 64$ bytes = 16 registradores <em>FP32</em> por <em>array</em>), bem dentro do limite de 255 registradores por <em>thread</em>, garantindo zero <em>spilling</em> para <em>local memory</em> na <em>HBM</em>.</li><li><strong>Matemática de Largura de Banda da <em>HBM</em>:</strong> PyTorch não fusionado (<code>residual += x</code>, depois <code>rmsnorm(residual)</code>) lê/escreve $6\text{ bytes/elem}$ para <code>add</code> + $4\text{ bytes/elem}$ para <code>rmsnorm</code> = $10\text{ B/elem}$ (ou $12\text{ B/elem}$ se variância em duas passagens). Este <em>kernel</em> <em>Triton</em> fusionado lê <code>x</code> (2B), lê <code>r</code> (2B), escreve <code>r</code> (2B), escreve <code>y</code> (2B) = <strong>$8\text{ B/elem}$</strong> em um único lançamento de <em>kernel</em> (se <code>r</code> não precisar ser mutado <em>in-place</em>, ex.: norma final, cai para <strong>$6\text{ B/elem}$</strong>, um <em>speedup</em> de 1.67x–2x!).</li><li><strong>Segurança de Cauda e Precisão:</strong> <code>mask = col_offs &lt; N</code> + <code>other=0.0</code> + <code>/ N</code> garante equivalência matemática ao PyTorch de referência em <em>FP32</em>, independentemente de <code>N</code> ser potência de dois.</li></ul>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Índice:</strong> <a href="README.html">Visão Geral do Estágio 8</a></li><li><strong>Próximo:</strong> <a href="02-kernel-memory-optimization.html">02 — Otimização de Memória em <em>Kernel</em></a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

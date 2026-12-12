@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Engine 架构解析：vLLM、SGLang、TensorRT-LLM 与 TGI — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-2/stage-04/03-engine-architectures.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-04/03-engine-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-04/03-engine-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-04/03-engine-architectures.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03 — Engine 架构解析：vLLM、SGLang、TensorRT-LLM 与 TGI</h1>
+<p><a href="02-paged-memory-management-pagedattention.html">上一篇：02 — 分页内存管理与 <em>PagedAttention</em></a> | <a href="README.html">关卡 4 概览</a> | <a href="04-constrained-decoding-structured-outputs.html">下一篇：04 — <em>Constrained Decoding</em> 与结构化输出</a></p>
+<hr />
+<p>仅凭高速 GPU 数学 <em>kernel</em> 并不能保证大语言模型服务器跑得快。由于 CPU 必须在每个 <em>token</em> 步之前解析网络请求、管理内存表并下发 GPU 任务，<strong>一个 <em>serving engine</em> 如何组织其 CPU 控制面（<em>control plane</em>）</strong>，往往决定了真实场景下的 <em>throughput</em> 与延迟上限。</p>
+<h2>核心概念与基础术语</h2>
+<p>本模块中使用的所有运行时、系统与 <em>serving engine</em> 术语均按依赖顺序定义如下：</p>
+<ul><li><strong>CPU 控制面（Control Plane）vs. GPU 热路径（Hot Path）：</strong> <strong>CPU 控制面</strong>负责 HTTP 网络通信、<em>tokenization</em>、调度决策与 <em>kernel</em> 启动；<strong>GPU 热路径</strong>指在 GPU 上执行的矩阵与注意力 <em>kernel</em> 流水线。</li><li><strong>CUDA Kernels 与基础库（<code>FlashAttention</code>、<code>FlashInfer</code>、<code>Triton</code>、<code>CUTLASS</code>、<code>cuBLASLt</code>、<code>Marlin</code>、<code>EETQ</code>、<code>ContextFMHA</code>、<code>XQA</code>、<code>SASS</code>）：</strong> <strong>CUDA <em>kernels</em></strong> 是并行 GPU 函数。<code>FlashAttention</code>、<code>FlashInfer</code> 和 <code>ContextFMHA</code> 是融合注意力 <em>kernel</em>；<code>Triton</code> 将类 Python 的 <em>kernel</em> 代码编译为 GPU 指令；<code>CUTLASS</code> 与 <code>cuBLASLt</code> 是 NVIDIA 矩阵计算库；<code>Marlin</code> 与 <code>EETQ</code> 是量化权重 <em>kernel</em>；<strong><code>XQA</code></strong> 是 NVIDIA 用 <strong><code>SASS</code></strong>（原始 GPU 机器汇编）编写的 <em>warp</em> 特化 <em>decode</em> 注意力 <em>kernel</em>。</li><li><strong>量化与权重格式（<code>Safetensors</code>、<code>mmap</code>、<code>FP8</code>、<code>INT4-AWQ</code>、<code>W4A8</code>）：</strong> <strong><code>Safetensors</code></strong> 是一种安全的二进制权重格式，常通过 <strong><code>mmap</code></strong>（内存映射文件，将磁盘文件直接映射到虚拟内存）加载。<strong><code>FP8</code></strong>、<strong><code>INT4-AWQ</code></strong> 与 <strong><code>W4A8</code></strong> 将权重/激活值压缩至 8 位或 4 位数值以减少 HBM 传输量。</li><li><strong>多 GPU 并行（<code>TP</code>、<code>PP</code>、<code>NCCL</code>、<code>MPI</code>、<code>torch.distributed</code>）：</strong> <strong>TP</strong>（<em>Tensor Parallelism</em>，张量并行）将每层的矩阵切分到多张 GPU 上；<strong>PP</strong>（<em>Pipeline Parallelism</em>，流水线并行）将不同层放置在不同的 GPU 上。<strong><code>NCCL</code></strong>（<em>NVIDIA Collective Communications Library</em>，例如 <code>AllReduce</code>）、<strong><code>MPI</code></strong> 与 <strong><code>torch.distributed</code></strong> 负责在多卡间同步张量。</li><li><strong>Python GIL、<code>asyncio</code>、HTTP/JSON 与 SSE：</strong> <strong>GIL</strong>（<em>Global Interpreter Lock</em>，全局解释器锁）是 Python 的互斥锁，同一时刻只允许一个线程执行 Python 字节码。<strong><code>asyncio</code></strong> 是 Python 的协作式事件循环。<strong>SSE</strong>（<em>Server-Sent Events</em>）通过长连接 HTTP 增量流式返回生成的 <em>token</em>。</li><li><strong>Tokenization、Detokenization 与 UTF-8 增量（Delta）：</strong> <em><strong>Tokenization</strong></em> 将提示词文本转换为整数 <em>token</em> ID；<em><strong>detokenization</strong></em> 将输出 <em>token</em> ID 还原为增量的 <strong>UTF-8</strong> 文本块。</li><li><strong>编译模型（Eager、JIT、<code>torch.compile</code>、CUDA Graphs、AoT）：</strong> <strong>Eager</strong> 模式逐个执行 PyTorch 算子；<strong>JIT</strong>（<em>Just-in-Time</em>，即时编译，如 <code>torch.compile</code>）在运行时动态融合算子；<strong>CUDA Graphs</strong> 记录一组固定的 GPU <em>kernel</em> 启动序列，使 CPU 只需一次调用即可重放。<strong>AoT</strong>（<em>Ahead-of-Time</em>，提前编译）在服务启动前将整个模型编译并自动调优为一个静态二进制执行计划（<code>.engine</code>）。</li><li><strong>IPC、ZeroMQ（<code>ZMQ</code>）、gRPC（<code>tonic</code>/<code>grpcio</code>）与 UDS：</strong> <strong>IPC</strong>（<em>Inter-Process Communication</em>，进程间通信）借助 <strong>ZeroMQ（<code>ZMQ</code>）</strong> 消息套接字、共享内存或基于 <strong>UDS</strong>（<em>Unix Domain Sockets</em>，高速本地操作系统管道）的 <strong>gRPC</strong>（二进制远程过程调用协议）在操作系统进程之间交换数据。</li><li><strong>Rust、<code>tokio</code> 与 <code>axum</code>：</strong> <strong>Rust</strong> 是一门无 GIL 的编译型系统语言；<strong><code>tokio</code></strong> 是其异步运行时，<strong><code>axum</code></strong> 是其 HTTP Web 框架。</li><li><strong>Automatic Prefix Caching（APC）vs. RadixAttention（Radix Tree、LPM、LRU）：</strong> <strong>APC</strong> 通过对固定大小块的内容做哈希来缓存 <em>KV</em> 块。<em><strong>RadixAttention</strong></em> 将所有活跃与历史 <em>KV</em> 槽位存放在 <strong>Radix Tree</strong>（压缩前缀树）中以实现 <em>token</em> 级复用，配合 <strong>LPM</strong>（<em>Longest-Prefix-Match</em>，最长前缀匹配）调度以及对未引用叶节点（<code>lock_ref == 0</code>）的 <strong>LRU</strong>（<em>Least-Recently-Used</em>，最近最少使用）淘汰。</li><li><strong>Overlap Scheduling 与 <code>FutureIndices</code>：</strong> <em><strong>Overlap scheduling</strong></em>（重叠调度）在 GPU 执行第 $t$ 步的同时在 CPU 上准备第 $t+1$ 步的 <em>batch</em>，借助 <strong><code>FutureIndices</code></strong>（设备侧 GPU 内存占位符），使第 $t+1$ 步无需等待 CPU-GPU 同步（<code>cudaStreamSynchronize</code>）即可入队启动。</li><li><strong>Inflight Batching、DSL 与 Constrained Decoding（<code>XGrammar</code>、<code>Outlines</code>、<code>llguidance</code>、Jump-Forward）：</strong> <em><strong>Inflight Batching</strong></em> 是 TensorRT-LLM 对 <em>continuous batching</em> 的称呼。<strong>DSL</strong>（<em>Domain-Specific Language</em>，领域特定语言）是用于编排多步 LLM 工作流的嵌入式编程接口。<em><strong>Constrained decoding</strong></em> 引擎（<code>XGrammar</code>、<code>Outlines</code>、<code>llguidance</code>）对采样 <em>token</em> 施加文法约束，而 <em><strong>Jump-Forward Decoding</strong></em> 则直接快进确定性的 <em>schema</em> 模板字符。</li></ul>
+<hr />
+<h2>1. 为何控制面架构决定了 GPU 效率</h2>
+<p>一个常见误区是认为 LLM <em>serving</em> 速度完全由 GPU <em>CUDA kernel</em>（<em>FlashAttention</em>、<em>FP8 GEMM</em>）决定。实际上，当运行中小规模模型（例如在 H100 上跑 8B）或高张量并行配置（例如在 TP=8 上跑 70B）时，<strong>CPU 控制面往往会成为主要瓶颈</strong>。</p>
+<p>以 FP8 精度下的 Llama-3-8B 运行在 H100 SXM（$3.35\text{ TB/s}$ HBM3）上为例：</p>
+<ul><li>权重体积 $\approx 8\text{ GB}$。</li><li>低批大小下理想的 <em>memory-bandwidth-bound decode</em> 单步耗时：</li></ul>
+<div class="math-block">$$T_{\text{GPU\_step}} \approx \frac{8\text{ GB}}{3.35\text{ TB/s}} \approx 2.4\text{ ms}$$</div>
+<ul><li>如果 CPU 每步在 Python 全局解释器锁（GIL）、JSON/HTTP 序列化、<em>tokenizer</em>/<em>detokenizer</em> 调用、调度器队列扫描以及 PyTorch <em>kernel</em> 派发开销（每次 <code>forward pass</code> 数百个 <code>nn.Module</code> 算子都会分别触发一次 CPU 到 GPU 的 <code>cudaLaunchKernel</code> 驱动调用）上耗费 $1.2\text{ ms}$，<strong>GPU 在步与步之间就会有 33% 的时间处于闲置状态</strong>！</li></ul>
+<p>生产级 <em>serving engine</em> 在三个根本维度上拉开了差距：<strong>如何将 CPU 控制面与 GPU 热路径隔离</strong>、<strong>如何管理 <em>KV</em> 显存</strong>，以及<strong>采用提前编译（<em>AoT</em>）还是即时编译（<em>JIT</em>）执行图</strong>。</p>
+<hr />
+<h2>2. vLLM 架构（V0 vs. V1 多进程引擎）</h2>
+<h3>2.1 经典 vLLM V0 执行循环</h3>
+<p>vLLM V0 通过五个模块化抽象确立了基于 <em>PagedAttention</em> 的 <em>serving</em> 蓝图：</p>
+<ol><li><strong><code>AsyncLLMEngine</code>（入口与事件循环）：</strong> 将 <code>LLMEngine</code> 封装在 FastAPI / OpenAI 兼容服务器背后的异步 <code>asyncio</code> 循环中。接收 HTTP 请求、对提示词进行 <em>tokenize</em>、将 <code>SequenceGroup</code> 对象推入引擎，并通过 <code>asyncio.Queue</code> 将 <em>detokenize</em> 后的文本增量流式返回。</li><li><strong><code>Scheduler</code>：</strong> 在 <code>waiting</code>、<code>running</code> 和 <code>swapped</code> 双向队列上执行逐迭代的 <em>continuous batching</em> 循环（详见<a href="01-dynamic-scheduling-continuous-batching.html">模块 01</a>），输出 <code>SchedulerOutputs</code>（包含需要 <em>prefill</em>/<em>decode</em> 的序列、需要 <em>CoW</em> 拷贝的块以及需要 <em>swap</em> 的块）。</li><li><strong><code>BlockSpaceManager</code>（v1/v2）：</strong> 持有逻辑到物理的 <code>BlockTable</code> 映射、<code>FreeBlockQueue</code>、<code>ref_count</code> 追踪以及可选的基于块哈希的 <em>Automatic Prefix Caching</em>（<em>APC</em>）。向调度器返回物理块 ID 与 <em>CoW</em> 拷贝对。</li><li><strong><code>Executor</code>（<code>GPUExecutor</code> / <code>MultiprocessingGPUExecutor</code> / <code>RayGPUExecutor</code>）：</strong> 将 <code>ExecuteModelRequest</code> 元数据从驱动进程广播至所有张量并行 / 流水线并行工作进程。</li><li><strong><code>Worker</code> 与 <code>ModelRunner</code>：</strong> 每个 GPU <em>rank</em> 运行一个包含 <code>ModelRunner</code> 的 <code>Worker</code>。在每一步中，<code>ModelRunner</code> 负责：<ul><li>将调度器元数据转换为 GPU 张量（<code>input_ids</code>、<code>positions</code>、<code>slot_mapping</code>、<code>block_tables</code>、<code>seq_lens</code>、<code>AttentionMetadata</code>）。</li><li>执行 <em>forward pass</em>（对于纯 <em>decode batch</em>，重放已捕获的 <strong>CUDA Graphs</strong>——针对每种批大小预先录下约 300+ 次 GPU <em>kernel</em> 启动的完整序列，使 CPU 只需一次调用即可重放，实现零 Python/CUDA 派发开销；对于 <em>prefill</em>，则使用 eager PyTorch + FlashAttention/FlashInfer）。</li><li>运行 <code>Sampler</code>（<em>logits</em> $\to$ 惩罚项 $\to$ <em>temperature</em>/top-$k$/top-$p$ $\to$ <em>token</em> ID）并将采样得到的 <em>token</em> 返回给驱动进程。</li></ul></li></ol>
+<p><strong>V0 在大规模负载下暴露的瓶颈：</strong></p>
+<ul><li><strong>共享事件循环与 GIL 争用：</strong> HTTP 解析、<em>detokenization</em> 与 <code>LLMEngine.step()</code> 在同一个 Python 进程内竞争资源，高并发流打到 API 时会引发明显抖动。</li><li><strong>冗余的每步元数据重建：</strong> 每一次迭代，CPU 都要从头重新构造完整的 <code>AttentionMetadata</code> 与 <code>block_tables</code> 数组并跨工作进程序列化，在 CPU 上消耗 $1\text{–}3\text{ ms}$/步。</li><li><strong>分离的 <em>Prefill</em>/<em>Decode</em> 代码路径：</strong> 早期 V0 将 <em>prefill</em> 与 <em>decode</em> 分开调度，混合负载下会产生计算空隙。</li></ul>
+<h3>2.2 vLLM V1 多进程引擎重构</h3>
+<p>vLLM V1 对架构进行了彻底重构，以最小化 CPU 开销并将 I/O 与 GPU 调度隔离开来：</p>
+<ul><li><strong>基于 ZeroMQ（<code>ZMQ</code>）的严格进程隔离：</strong><ul><li><strong><code>APIServer</code> 进程：</strong> 无状态前端，负责 HTTP/OpenAI 协议解析、<strong>高性能 Rust 后端 <em>tokenization</em>/<em>detokenization</em></strong> 以及 SSE 流式输出。通过 ZMQ IPC 套接字异步通信。</li><li><strong><code>EngineCore</code> 进程：</strong> 专用的紧凑循环 CPU 进程，持有<strong>统一调度器（Unified Scheduler）</strong>（通过分块 <em>token</em> 预算统一处理 <em>prefill</em> 与 <em>decode</em>）和 <strong><em>KV Cache</em> 管理器</strong>（支持前缀缓存的块表）。</li><li><strong><code>Worker</code> 进程（每张 GPU 一个）：</strong> 通过 ZMQ/共享内存监听 <code>EngineCore</code> 并驱动 <code>ModelRunner</code>。</li></ul></li><li><strong>持久化输入 <em>Batch</em> 状态（仅增量更新 / Delta-Only）：</strong> <code>Worker</code> 不再每步重建完整的 <em>batch</em> 张量（<code>input_ids</code>、<code>block_tables</code>），而是在 CPU/<em>pinned memory</em> 中维护持久化的 <code>InputBatch</code> 缓冲区，每步<strong>仅应用增量差异</strong>（新增/移除的请求以及新追加的块 ID）。</li><li><strong>分段 <code>torch.compile</code> + CUDA Graphs：</strong> 利用 <code>torch.compile</code> 融合逐元素算子（RMSNorm、RoPE、SiLU*Mul），同时将注意力层剥离为自定义 CUDA <em>kernel</em>（<code>FlashAttention-3</code> / <code>FlashInfer</code>），针对不同批大小与 <em>token</em> 数量捕获分段 CUDA Graphs。</li><li><strong>异步调度重叠：</strong> 将第 $t+1$ 步的 CPU 调度与第 $t$ 步的 GPU 前向执行重叠，消除步间 GPU 气泡。</li></ul>
+<hr />
+<h2>3. SGLang 架构</h2>
+<p><strong>SGLang</strong>（Structured Generation Language）从底层即围绕 <strong><em>KV</em> 前缀复用</strong>、<strong>零开销 CPU 调度</strong>以及<strong>深度集成的结构化输出执行</strong>进行设计。</p>
+<h3>3.1 组件流水线</h3>
+<ol><li><strong>前端 <em>DSL</em> 与 HTTP 服务器（<code>TokenizerManager</code>）：</strong> 处理 HTTP/OpenAI 请求或编译后的 SGLang <em>DSL</em> 程序，执行异步 <em>tokenization</em>/<em>detokenization</em>，并通过 ZMQ 与后端通信。</li><li><strong>后端 <code>Scheduler</code>（单进程事件循环）：</strong> 持有三个紧密耦合的组件：<ul><li><strong><code>RadixCache</code>：</strong> 将 <em>token</em> 序列映射到 <em>KV</em> 槽位的前缀树。</li><li><strong><em>Continuous Batching</em> 与 <em>Chunked Prefill</em> 调度器：</strong> 采用最长前缀匹配（<em>LPM</em>）调度顺序（优先接纳在 Radix 树中命中缓存前缀最长的等待请求，在淘汰发生前最大化缓存命中率）。</li><li><strong><em>Constrained Decoding</em> 引擎：</strong> 集成支持 <em><strong>Jump-Forward Decoding</strong></em> 的 XGrammar / Outlines / <code>llguidance</code> 有限状态机。</li></ul></li><li><strong><code>TpModelWorker</code> / <code>ModelRunner</code>：</strong> 通过 <strong>FlashInfer</strong> / Triton / 自定义 CUDA <em>kernel</em> + CUDA Graphs 执行模型各层，使用 <code>ReqToTokenPool</code>（映射请求索引 $\to$ <em>token</em> <em>KV</em> 索引）和 <code>TokenToKVPool</code>（页大小 $B=1$ 或 $B=16/64$ 的分页 <em>KV</em> 存储）。</li></ol>
+<h3>3.2 <em>RadixAttention</em>（动态 Radix 树 <em>KV Cache</em>）</h3>
+<p>不同于 vLLM V0 固定块哈希表（仅能匹配 <code>block_size</code> = 16 个 <em>token</em> 的整数倍），<em><strong>RadixAttention</strong></em> 将所有缓存的 <em>KV</em> 状态（包括活跃请求与已完成的历史请求！）统一管理在一棵 **Radix Tree（压缩前缀树）**中：</p>
+<ul><li><strong>边（Edges）：</strong> 变长的 <em>token</em> ID 序列，直接映射到物理 <em>KV Cache</em> 槽位切片。</li><li><strong>自动多模式复用：</strong> 无需用户显式标注，即可自动覆盖多轮对话历史、少样本示例共享、思维树（<em>Tree-of-Thoughts</em>）分支以及多智能体子调用分叉。</li><li><strong>LRU 叶节点淘汰：</strong> 已完成请求的路径在 <code>lock_ref = 0</code> 的状态下保留在 Radix 树中直至需要显存；当空闲 <em>KV</em> 空间不足时，叶节点按最近最少使用（LRU）顺序被淘汰（仅限于 <code>lock_ref == 0</code>）。</li></ul>
+<h3>3.3 零开销 CPU 调度器（重叠调度 / <em>Overlap Scheduling</em>）</h3>
+<p>在传统引擎中，CPU 的执行链路为：<code>Schedule(t) -&gt; Launch GPU(t) -&gt; Wait/Sync -&gt; Sample(t) -&gt; Schedule(t+1)</code>。通常 Python 必须把采样出的 <em>token</em> 读回主机端（例如 <code>next_token.item()</code>，这会触发隐式的 <code>cudaStreamSynchronize</code> 屏障），才能获知 <em>token</em> ID 与 <code>&lt;EOS&gt;</code> 状态并构建第 $t+1$ 步——导致 GPU 工作时 CPU 在干等，随后 CPU 调度时 GPU 又在干等。</p>
+<p>SGLang 的 <strong>Zero-Overhead Scheduler</strong> 在独立 CPU 线程/流上运行<strong>单步前瞻流水线（<em>one-step lookahead pipeline</em>）</strong>：</p>
+<ol><li>当 GPU 在 <code>compute</code> CUDA 流上执行第 $t$ 步 <em>forward pass</em> 时，CPU 立即为第 $t+1$ 步构建 <em>batch</em> 元数据——<strong>乐观假设第 $t$ 步没有任何运行中的请求命中 EOS</strong>！</li><li>由于 <em>token</em> $y_t$ 尚未采样完成，第 $t+1$ 步的 <code>input_ids</code> 引用的是<strong>设备端占位符索引（<code>FutureIndices</code>）</strong>，指向第 $t$ 步采样器正在写入输出 <em>token</em> 的 GPU 显存地址。</li><li>一个极轻量的 GPU <em>kernel</em> 在设备端完成 <code>FutureIndices -&gt; input_ids</code> 的解析，全程无需任何 CPU 同步屏障（<code>cudaStreamSynchronize</code>），第 $t+1$ 步的 <em>kernel</em> 甚至<strong>在第 $t$ 步 GPU 尚未算完时就已入队到 CUDA 流中</strong>！</li><li>一个步长之后，当第 $t$ 步的采样 <em>token</em> 异步传回 CPU 时，若某条请求确实命中了 <code>&lt;EOS&gt;</code>，调度器只需丢弃它多算的那 1 个 <em>token</em> 的第 $t+1$ 步结果，并在第 $t+2$ 步释放其 <em>KV</em> 槽位即可。</li></ol>
+<p><strong>效果：</strong> 暴露在关键路径上的 CPU 调度开销从每步 $\sim 1\text{–}3\text{ ms}$ 降至<strong>实质上的 $0\text{ ms}$</strong>，在高速模型（8B–32B）以及 <em>speculative</em>/<em>constrained</em> 循环上带来显著加速。</p>
+<h3>3.4 前端 <em>DSL</em></h3>
+<p>SGLang 提供了嵌入式 Python <em>DSL</em>（<code>@sgl.function</code>、<code>sgl.gen()</code>、<code>sgl.select()</code>、<code>sgl.fork()</code>、<code>sgl.join()</code>）：</p>
+<ul><li>将复杂的多轮 LLM 工作流（例如 <em>Chain-of-Thought</em> + JSON 提取 + 并行验证分支）编译为一个<strong>异步数据流图</strong>。</li><li>无需手动编排 HTTP 请求，即可自动利用 <code>RadixCache</code> 中的 <strong><code>fork</code>/<code>join</code> <em>KV</em> 前缀共享</strong>以及独立 <code>fork()</code> 分支间的 <strong>批处理并行性（<em>batch parallelism</em>）</strong>。</li></ul>
+<hr />
+<h2>4. TensorRT-LLM 架构</h2>
+<p><strong>TensorRT-LLM</strong>（NVIDIA）代表了<strong>提前编译（<em>AoT</em>）C++ 运行时</strong>范式，以牺牲部分 Python 灵活性为代价换取极致的裸金属芯片效率。它不在服务期动态解释 PyTorch <code>nn.Module</code> 层，而是在服务器启动前将整张模型图编译为针对特定硬件调优的静态 C++ 执行计划。</p>
+<h3>4.1 提前编译（<em>AoT</em>）图编译（<code>trtllm-build</code>）</h3>
+<p>不同于启动时直接加载 HuggingFace Safetensors 并动态运行 PyTorch/CUDA Graph 模块的 vLLM/SGLang，经典的 TensorRT-LLM 采用“先构建、再服务”的两阶段工作流：</p>
+<ol><li><strong>模型定义与权重转换：</strong> 使用 TensorRT-LLM 的声明式 Python 图 API（<code>tensorrt_llm.models</code>，构建 <code>INetworkDefinition</code> 符号计算图）定义模型，并将权重转换/量化（FP8、INT4-AWQ、W4A8）为 TensorRT-LLM <em>checkpoint</em>。</li><li><strong>编译器优化与 <code>.engine</code> 序列化（<code>trtllm-build</code>）：</strong> TensorRT 构建器会执行以下操作：<ul><li><strong>激进的图级模式融合：</strong> 将 <code>QKV</code> 投影融合为单个宽 GEMM，将 <code>RoPE + Quantize + KV Cache Write</code> 融合为单个 <em>kernel</em>，将 <code>NCCL AllReduce + Residual Add + RMSNorm</code> 融合在一起（降低 NCCL 延迟与 HBM 往返次数），并将注意力层替换为定制的 <strong>XQA / FMHA 插件</strong>。</li><li><strong>硬件特定 <em>Kernel</em> 自动调优：</strong> 在目标 GPU SKU（如 H100 <code>sm_90</code>）上针对预期的 <code>(M, N, K)</code> 形状基准测试数百种 CUTLASS/cuBLASLt GEMM <em>tile</em> 配置，并静态分配共享暂存工作区缓冲区。</li><li><strong>输出：</strong> 生成序列化的二进制 <strong>TensorRT Engine Plan（<code>.engine</code>）</strong>，绑定到特定的 GPU 架构、TP/PP <em>rank</em> 数量、<code>max_batch_size</code> 与 <code>max_num_tokens</code>。</li></ul></li></ol>
+<p><em>（注：较新的 TensorRT-LLM 版本也在 <em>AoT</em> <code>.engine</code> 流水线之外引入了 PyTorch 后端运行时路径，以降低快速模型迭代时的构建摩擦，同时保留定制的 TRT-LLM C++ <em>kernel</em> 与 <em>Inflight Batching</em>。）</em></p>
+<h3>4.2 C++ <em>Inflight Batching</em> 运行时（<code>Executor</code>）</h3>
+<p>在服务阶段，<code>.engine</code> 计划由一个<strong>纯 C++ 多线程运行时</strong>（<code>tensorrt_llm::executor::Executor</code> / <code>TrtGptModelInflightBatching</code>）加载，整个调度与 <em>forward pass</em> 循环中<strong>不存在任何 Python 解释器或 GIL</strong>：</p>
+<ul><li><strong><code>BatchManager</code>（C++）：</strong> 实现 <em>continuous batching</em>（即“Inflight Batching”）、分块上下文（<em>chunked prefill</em>）、面向流水线并行的 <em>micro-batching</em> 以及 <em>KV Cache</em> 块复用（带分页块与 Radix/哈希前缀复用的 <code>KvCacheManager</code>）。</li><li><strong>零拷贝 C++ <em>Kernel</em> 执行：</strong> 直接将 TensorRT 执行上下文（<code>IExecutionContext::enqueueV3</code>）入队到 CUDA 流中，通过 C++ MPI/NCCL 线程编排多 GPU TP/PP。</li><li><strong>定制注意力 <em>Kernels</em>：</strong> 使用 <strong>ContextFMHA</strong>（针对 <em>prefill</em> 的融合多头注意力）和 <strong>XQA</strong>（使用 SASS/CUDA 编写的极度优化的分页 GQA/MQA <em>warp</em> 特化 <em>decode kernel</em>）。</li></ul>
+<hr />
+<h2>5. TGI（Text Generation Inference）架构</h2>
+<p><strong>TGI</strong>（Hugging Face）开创了 <strong>Rust 控制面 + Python GPU 分片（<em>Shard</em>）混合架构</strong>——在 HTTP/网络边界结合 Rust 的无锁高并发能力，同时在模型侧保留 PyTorch 迅速跟进新模型生态的优势。</p>
+<h3>5.1 三层进程架构</h3>
+<ol><li><strong><code>router</code>（Rust / <code>axum</code> / <code>tokio</code>）：</strong><ul><li>暴露兼容 OpenAI 的 HTTP/SSE 入口。</li><li>通过 HuggingFace <code>tokenizers</code> 执行<strong>原生 Rust <em>tokenization</em> 与流式 <em>detokenization</em></strong>（在字符串解码以及通过 Rust 版 <code>outlines-core</code> 进行正则/JSON 校验期间完全绕开 Python GIL）。</li><li>在 Rust 中运行 <strong><em>Continuous Batching</em> 队列与调度器</strong>（<code>Queue</code> 追踪等待请求、<em>token</em> 预算与活跃 <em>batch</em> 状态）。</li></ul></li><li><strong>基于 Unix Domain Sockets 的 gRPC（<code>tonic</code> $\leftrightarrow$ <code>grpcio</code>）：</strong><ul><li>Rust 路由器不每步发送完整请求历史，而是通过本地 UDS gRPC 向 Python 后端发送轻量的 <strong><em>batch</em> 状态增量（<em>deltas</em>）</strong>：<ul><li><code>Prefill(new_batch)</code> — 为新请求初始化 <em>KV</em> 槽位并执行 <em>prefill</em> + 首个 <em>token</em>。</li><li><code>Decode(cached_batch_ids)</code> — 将所有活跃缓存 <em>batch</em> 推进 1 个 <em>token</em>。</li><li><code>FilterBatch(keep_request_ids)</code> — 丢弃已完成请求并释放其 <em>KV</em> 块。</li><li><code>ClearCache</code> — 重置时清空状态。</li></ul></li></ul></li><li><strong><code>text-generation-server</code>（Python 模型分片，每张 GPU 1 个进程）：</strong><ul><li>通过 <code>safetensors</code>（<code>mmap</code>）加载 HuggingFace 权重，并利用 <code>torch.distributed</code> / NCCL 切分至多卡。</li><li>执行 FlashAttention-2 / PagedAttention / Marlin / EETQ <em>kernel</em>，在 Python 分片进程内部本地维护 GPU <em>KV Cache</em> 块表，采样下一个 <em>token</em> ID，并将 <code>(token_id, logprob, stop_reason)</code> 通过 gRPC 流式回传给 Rust 路由器。</li></ul></li></ol>
+<p><strong>架构权衡：</strong> 将 HTTP、<em>tokenization</em> 与 <em>batch</em> 排队卸载到 Rust 使 TGI 在高连接并发（10,000+ SSE 客户端）下极具韧性。然而，除非实现了重叠调度，否则在 Rust（<code>router</code>）与 Python（<code>model_shard</code>）之间每步维护一次同步的 <strong>gRPC 往返边界</strong>，会为每个 <em>decode</em> 迭代增加约 $\sim 0.3\text{–}1.0\text{ ms}$ 的 IPC 与 Python 分片派发开销。</p>
+<hr />
+<h2>6. 四大引擎架构横向对比</h2>
+<h3>6.1 结构化流水线对比图</h3>
+<div class="mermaid">
+flowchart TD
+    subgraph VLLM["vLLM V1 (Python + ZMQ 多进程)"]
+        V_API["APIServer 进程\n(HTTP + 高速 Tokenizer)"] --&gt;|"ZMQ IPC"| V_Core["EngineCore 进程\n(统一调度器 + KV 管理器)"]
+        V_Core --&gt;|"ZMQ 增量更新"| V_Work["Worker 进程\n(torch.compile + CUDA Graphs)"]
+    end
+
+    subgraph SGL["SGLang (Python + 重叠调度 + Radix)"]
+        S_API["TokenizerManager / DSL\n(HTTP + 异步 Detok)"] --&gt;|"ZMQ IPC"| S_Sched["Scheduler 进程\n(RadixCache + 零开销重叠调度)"]
+        S_Sched --&gt;|"FutureIndices 流"| S_Work["TpModelWorker\n(FlashInfer + CUDA Graphs)"]
+    end
+
+    subgraph TRT["TensorRT-LLM (AoT C++ 运行时)"]
+        T_Build["AoT 构建: trtllm-build\n(图融合 + .engine 计划)"] -.-&gt;|"启动时加载"| T_Exec
+        T_API["C++ / Triton 前端\n(HTTP/gRPC + Tokenizer)"] --&gt; T_Exec["C++ Executor 运行时\n(BatchManager + KvCacheManager)"]
+        T_Exec --&gt;|"零 GIL C++ enqueueV3"| T_GPU["TensorRT Engine + XQA\n(融合 NCCL + FP8/FP4 Kernels)"]
+    end
+
+    subgraph TGI["Hugging Face TGI (Rust + Python 混合)"]
+        H_Router["Rust Router (tokio/axum)\n(HTTP + Rust Tokenizers + 队列)"] --&gt;|"UDS gRPC (Prefill/Decode 增量)"| H_Shard["Python Model Shards\n(PyTorch + FlashAttn/PagedAttn)"]
+    end
+</div>
+<h3>6.2 HTTP 请求端到端执行时序图</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Client as HTTP 客户端
+    participant Front as 前端 / API Server
+    participant Tok as Tokenizer
+    participant Sched as 调度器 + KV 管理器
+    participant GPU as GPU 模型 Worker
+
+    Client-&gt;&gt;Front: POST /v1/chat/completions (prompt, schema)
+    Front-&gt;&gt;Tok: 将提示词字符串编码为 token_ids
+    Tok--&gt;&gt;Front: prompt_ids [L_in]
+    Front-&gt;&gt;Sched: 提交请求 (IPC / 队列)
+    Sched-&gt;&gt;Sched: 匹配 Prefix Cache 并分配物理 KV 块
+    Sched-&gt;&gt;GPU: Step t 派发 (Ragged Prefill Batch + Block Tables)
+    GPU--&gt;&gt;Sched: 采样出的 token y_1 (异步 Future / IPC 返回)
+    Note right of Sched: 支持重叠调度的引擎在读取 y_1 前已启动 Step t+1
+    Sched--&gt;&gt;Front: 流式返回 token_id y_1
+    Front-&gt;&gt;Tok: 增量 Detokenize y_1 -&gt; UTF-8 delta
+    Tok--&gt;&gt;Client: SSE delta 内容分片
+
+    loop Decode 步 t+1 .. EOS
+        Sched-&gt;&gt;GPU: Step t+k 派发 (1 个 decode token + Block Tables)
+        GPU--&gt;&gt;Sched: 采样出的 token y_k
+        Sched--&gt;&gt;Front: 流式返回 y_k (或发出 EOS 信号并释放 KV 块)
+        Front--&gt;&gt;Client: SSE delta / [DONE]
+    end
+</div>
+<h3>6.3 综合工程权衡矩阵</h3>
+<table><thead><tr><th>维度</th><th><strong>vLLM (V1)</strong></th><th><strong>SGLang</strong></th><th><strong>TensorRT-LLM</strong></th><th><strong>TGI</strong></th></tr></thead><tbody><tr><td><strong>编译模型</strong></td><td>JIT：<code>torch.compile</code>（分段）+ CUDA Graphs</td><td>JIT：Torch + FlashInfer/Triton + CUDA Graphs</td><td><strong>AoT：</strong> <code>trtllm-build</code> 编译静态 <code>.engine</code> 计划 <em>（PyTorch 后端也在演进中）</em></td><td>JIT / Eager PyTorch + CUDA Graphs + FlashAttn/Marlin</td></tr><tr><td><strong>热路径语言</strong></td><td>Python（<code>EngineCore</code> + <code>Worker</code>）+ C++/CUDA <em>kernels</em></td><td>Python（重叠调度器）+ C++/CUDA/Triton</td><td><strong>纯 C++ 运行时</strong>（<code>Executor</code>）+ CUDA/SASS</td><td><strong>Rust</strong>（<code>router</code>）+ gRPC + <strong>Python</strong>（<code>model_shard</code>）</td></tr><tr><td><strong>CPU 调度器开销</strong></td><td>V1 中极低（隔离的 <code>EngineCore</code> + 持久化增量 <em>batch</em>）</td><td><strong>近乎零暴露开销</strong>（单步异步重叠调度器）</td><td><strong>极小</strong>（原生多线程 C++，零 GIL）</td><td>低—中（高速 Rust 路由器，但存在每步 UDS gRPC 跳转）</td></tr><tr><td><strong><em>KV</em> 前缀复用</strong></td><td>基于块哈希的 <em>APC</em>（<code>block_size</code> 粒度，如 16）</td><td><em><strong>RadixAttention</strong></em>（<em>token</em> 级压缩 Radix 树 + LPM）</td><td>分页 <em>KV</em> 块复用（C++ <code>KvCacheManager</code> 中的哈希复用）</td><td>块级前缀缓存（较新版本中支持）</td></tr><tr><td><strong>启动 / 部署耗时</strong></td><td>快（数秒—数分钟；直接加载 Safetensors）</td><td>快（数秒—数分钟；直接加载 Safetensors）</td><td><strong>慢</strong>（需数分钟—数小时按 GPU/TP 编译并自动调优 <code>.engine</code>）</td><td>快（数秒—数分钟，通过 <code>mmap</code> 加载 Safetensors）</td></tr><tr><td><em><strong>Constrained Decoding</strong></em></td><td>可插拔（XGrammar、Outlines、Guidance）</td><td><strong>一等公民集成</strong>（XGrammar/Outlines + <em>Jump-Forward</em> + <em>DSL</em>）</td><td>原生 XGrammar / <code>llguidance</code> C++ 集成</td><td>Rust 路由器内置原生 <code>outlines-core</code></td></tr><tr><td><strong>最适生产场景</strong></td><td>最广泛的模型/硬件支持（AMD/TPU/CUDA）、LoRA、通用 <em>serving</em></td><td>智能体工作流、多轮前缀复用、结构化 JSON、高 RPS 中小模型</td><td>在固定 NVIDIA SKU（H100/B200）与稳定模型配置下追求极限原始 <em>throughput</em>/延迟</td><td>与 Hugging Face Hub 深度集成的高并发 HTTP/SSE 接入</td></tr></tbody></table>
+<hr />
+<h2>导航</h2>
+<ul><li><strong>上一篇：</strong> <a href="02-paged-memory-management-pagedattention.html">02 — 分页内存管理与 <em>PagedAttention</em></a></li><li><a href="README.html">关卡 4 概览</a></li><li><strong>下一篇：</strong> <a href="04-constrained-decoding-structured-outputs.html">04 — <em>Constrained Decoding</em> 与结构化输出</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

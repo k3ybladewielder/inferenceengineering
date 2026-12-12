@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Transporte de Estado KV — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-3/stage-09/03-kv-state-transport.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-09/03-kv-state-transport.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-09/03-kv-state-transport.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-09/03-kv-state-transport.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03 — Transporte de Estado <em>KV</em></h1>
+<blockquote><p><strong>Navegação:</strong> <a href="02-disaggregated-prefill-decode-architecture.html">Ant.: 02 — Arquitetura Desagregada <em>Prefill</em>/<em>Decode</em></a> | <a href="README.html">Índice do Estágio 9</a> | <strong>Próximo:</strong> <a href="04-distributed-moe-systems-engineering.html">04 — Engenharia de Sistemas <em>MoE</em> Distribuídos</a></p></blockquote>
+<p>Quando o processamento do <em>prompt</em> (<em>Prefill</em>) e a geração de <em>tokens</em> (<em>Decode</em>) rodam em servidores separados, o estado intermediário de atenção computado durante o <em>Prefill</em> precisa ser movido pela rede antes que o <em>Decode</em> possa gerar o segundo <em>token</em>. Este documento explica a matemática, o software de transporte, as técnicas de <em>pipelining</em> e os <em>layouts</em> de memória da GPU necessários para mover gigabytes de estado em milissegundos.</p>
+<hr />
+<h2>Conceitos e Terminologia Principais</h2>
+<p>Cada parâmetro de modelo, primitiva de rede e mecanismo de memória de GPU usado neste documento é definido abaixo em ordem de dependência:</p>
+<h3>1. Fundamentos de Estado do Modelo e da Atenção</h3>
+<ul><li><strong><em>Prefill</em>, <em>Decode</em>, <em>TTFT</em> e <em>KV Cache</em>:</strong> O <em>Prefill</em> processa todos os <em>tokens</em> do <em>prompt</em> em paralelo e emite o primeiro <em>token</em> (concluindo o <em><strong>TTFT</strong></em>, <em>Time to First Token</em>). O <em>Decode</em> gera <em>tokens</em> subsequentes um a um. O <em><strong>KV (Key-Value) Cache</strong></em> armazena os vetores de atenção <em>Key</em> e <em>Value</em> de todos os <em>tokens</em> processados para que o <em>Decode</em> não os recompute.</li><li><strong>Componentes da Camada <em>Transformer</em> ($L_{\text{layers}}$, <em>QKV Proj</em>, <em>RoPE</em>, <em>FlashAttention</em>, <em>FFN</em>/<em>MLP</em>):</strong> Um <em>LLM</em> empilha $L_{\text{layers}}$ camadas <em>Transformer</em>. Cada camada computa vetores <em>Query</em>, <em>Key</em> e <em>Value</em> (<em><strong>QKV Projection</strong></em>), aplica rotação posicional (<em><strong>RoPE</strong></em>, <em>Rotary Position Embedding</em>) a $Q$ e $K$, computa atenção (<em><strong>FlashAttention</strong></em>) e termina com uma rede <em>feed-forward</em> (<strong><em>FFN</em>/<em>MLP</em></strong>: projeções <code>Gate + Up + Down</code>, que consome ~65–75% das operações matemáticas ou <em><strong>FLOPs</strong></em> da camada).</li><li><strong><em>GQA</em> (<em>Grouped-Query Attention</em>) e <em>MLA</em> (<em>Multi-Head Latent Attention</em>):</strong> <em><strong>GQA</strong></em> reduz o tamanho do <em>KV cache</em> compartilhando $n_{\text{kv\_heads}}$ cabeças <em>Key</em>/<em>Value</em> (cada uma de dimensão $d_{\text{head}}$) entre múltiplas cabeças <em>Query</em>. <em><strong>MLA</strong></em> (usado no DeepSeek-V3) comprime <em>Keys</em> e <em>Values</em> em um único vetor latente compacto de tamanho $d_c + d_R$ por <em>token</em>.</li><li><strong><em>BF16</em> / <em>FP16</em> vs. <em>FP8</em>:</strong> <strong><em>BF16</em>/<em>FP16</em></strong> armazenam cada número em 2 bytes; <em><strong>FP8</strong></em> usa 1 byte, cortando pela metade a memória de <em>KV cache</em> e os bytes de rede.</li></ul>
+<h3>2. Barramentos de Hardware, Malhas e Primitivas <em>RDMA</em></h3>
+<ul><li><strong><em>NIC</em>, <em>400G NDR</em>, <em>100GbE</em> e <em>Multi-Rail Striping</em>:</strong> Uma <em><strong>NIC</strong></em> é o adaptador de rede de um servidor (ex.: <em>InfiniBand</em> <em><strong>NDR</strong></em> de 400 Gbps a ~48 GB/s de velocidade efetiva, ou Ethernet de 100 Gbps <em><strong>100GbE</strong></em>). <em><strong>Multi-rail striping</strong></em> divide uma grande transferência através de todas as 8 <em>NICs</em> em um servidor de 8 GPUs em paralelo (~384 GB/s agregados).</li><li><strong><em>PCIe</em>, <em>BAR1</em>, <code>MaxReadReqSize</code>, <em>QPI</em>/<em>UPI</em>, <em>NVMe-oF</em>, <em>CXL</em> e <em>SRAM</em>:</strong> <em><strong>PCIe</strong></em> é o barramento da placa-mãe ligando CPUs, GPUs e <em>NICs</em>; <em><strong>BAR1</strong></em> é a janela de endereço <em>PCIe</em> expondo a <em>HBM</em> da GPU para a <em>NIC</em>; <strong><code>MaxReadReqSize</code></strong> é um limite de hardware <em>PCIe</em> sobre tamanhos de transação única de leitura. <strong><em>QPI</em>/<em>UPI</em></strong> são <em>links</em> inter-soquete de CPU (cruzá-los desacelera transferências <em>PCIe</em>). <em><strong>NVMe-oF</strong></em> (<em>NVMe over Fabrics</em>) e <em><strong>CXL</strong></em> conectam <em>SSDs</em>/<em>DRAM</em> remotos; <em><strong>SRAM</strong></em> é memória rápida <em>on-chip</em> (usada dentro da <em>NIC</em> para armazenar traduções de endereço em <em>cache</em>).</li><li><strong><em>RDMA</em>, <code>libibverbs</code>, <code>ibv_reg_mr</code>, <code>ibv_reg_dmabuf_mr</code>, <code>nvidia-peermem</code>, <code>dma-buf</code> e <em>MTT</em>:</strong> <em><strong>RDMA</strong></em> permite que uma <em>NIC</em> leia/escreva memória remota diretamente, contornando o <em>kernel</em> do SO. <strong><code>libibverbs</code></strong> é a biblioteca <em>RDMA</em> do Linux. O <strong>registro de memória</strong> (<code>ibv_reg_mr</code> ou o moderno <code>ibv_reg_dmabuf_mr</code> via <code>nvidia-peermem</code>/<code>dma-buf</code>) fixa páginas de GPU e escreve seus endereços físicos <em>BAR1</em> na <strong><em>MTT</em> (<em>Memory Translation Table</em>)</strong> da <em>NIC</em>, retornando <strong><code>lkey</code></strong> (chave de acesso local) e <strong><code>rkey</code></strong> (chave de acesso remota).</li><li><strong><em>WQE</em>, <em>SQ</em>, <code>ibv_post_send</code>, <em>Doorbell Batching</em>, <code>ibv_sge</code> e <code>max_sge</code>:</strong> O software submete <strong><em>WQEs</em> (<em>Work Queue Elements</em>)</strong> para uma <strong><em>Send Queue</em> (<em>SQ</em>)</strong> via <code>ibv_post_send</code> e toca o <em><strong>Doorbell</strong></em> da <em>NIC</em>. <em><strong>Doorbell batching</strong></em> encadeia muitos <em>WQEs</em> e toca o <em>doorbell</em> uma única vez. Um <strong><code>ibv_sge</code> (<em>Scatter-Gather Element</em>)</strong> permite que um <em>WQE</em> descreva até <code>max_sge</code> <em>chunks</em> de memória não contíguos.</li><li><strong>Verbos <em>One-Sided</em> (<code>RDMA_WRITE</code>, <code>RDMA_WRITE_WITH_IMM</code>, <code>RDMA_READ</code>):</strong> <code>RDMA_WRITE</code> empurra dados para um endereço virtual remoto (<code>remote_va</code>) usando <code>rkey</code> com zero envolvimento da CPU remota (<code>WITH_IMM</code> adiciona uma <em>flag</em> de notificação de 32 bits). <code>RDMA_READ</code> puxa dados de um par remoto.</li></ul>
+<h3>3. <em>Middleware</em> de Transporte e <em>Pipelining</em> em GPU</h3>
+<ul><li><strong><em>NCCL</em> / <code>PyNccl</code>:</strong> A biblioteca de comunicação coletiva da NVIDIA; ela assume um grupo fixo de GPUs onde a falha de um nó derruba o comunicador.</li><li><strong><em>NIXL</em>, <em>UCX</em> (<code>UCT</code>, <code>UCP</code>, <code>rc_mlx5</code>, <code>dc_mlx5</code>, <code>cuda_ipc</code>, <code>gdr_copy</code>, <code>RNDV</code>) e <em>Mooncake TE</em>:</strong> <em><strong>NIXL</strong></em> (<em>NVIDIA Inference Transfer Library</em>) fornece agentes ponto a ponto dinâmicos (<code>nixlAgent</code>) e listas de transferência assíncronas (<code>nixlXferDescList</code>) sobre <em>backends</em> plugáveis como <em><strong>UCX</strong></em>, <em><strong>GPUDirect RDMA</strong></em>, <strong><em>GPUDirect Storage</em> (<em>GDS</em>)</strong> e <em><strong>NVSHMEM</strong></em> (<em>RDMA</em> iniciado pela GPU). O <em><strong>UCX</strong></em> divide-se em <strong><code>UCT</code></strong> (transportes de hardware: <code>rc_mlx5</code> <em>Reliable Connected</em>, <code>dc_mlx5</code> <em>Dynamically Connected</em> para evitar $O(N^2)$ <em>Queue Pairs</em>, <code>cuda_ipc</code> <em>NVLink</em>, <code>gdr_copy</code> mapeamento <em>BAR</em>) e <strong><code>UCP</code></strong> (escolhe cópia <em>inline</em> <em><strong>Eager</strong></em> para $&lt;8\text{ KB}$ ou <em><strong>Rendezvous <code>RNDV</code></strong></em> <em>zero-copy</em> para tensores em massa). <em><strong>Mooncake TE</strong></em> é um motor de transferência C++ <em>RDMA</em>/<em>NVMe-oF</em> com roteamento <em>multi-rail</em> consciente de topologia.</li><li><strong><em>CUDA Streams</em> e Eventos (<code>ComputeStream</code>, <code>TransferStream</code>, <code>cudaEventRecord</code>, <code>cudaStreamWaitEvent</code>):</strong> <em><strong>CUDA Streams</strong></em> são filas independentes de operações da GPU. Gravar um <code>cudaEventRecord</code> na <code>ComputeStream</code> e esperar por ele via <code>cudaStreamWaitEvent</code> na <code>TransferStream</code> sincroniza transferências de dados com a computação inteiramente na GPU sem bloquear a CPU <em>host</em>.</li></ul>
+<h3>4. <em>Layouts</em> <em>PagedAttention</em>, <em>TP Resharding</em> e <em>CUDA VMM</em></h3>
+<ul><li><strong><em>PagedAttention</em>, <em>Layouts</em> <em>NHD</em> vs. <em>HND</em> e <em>Kernel</em> de <em>Staging</em> <em>Triton</em>/<em>CUDA</em>:</strong> <em><strong>PagedAttention</strong></em> armazena o <em>KV cache</em> em blocos virtuais de tamanho fixo (<code>block_size</code> <em>tokens</em>). O <em>layout</em> <em><strong>NHD</strong></em> (<code>[num_blocks, 2, num_layers, ...]</code>) espalha os dados de cada camada através de milhares de blocos; o <em>layout</em> <em><strong>HND</strong></em> (<code>[num_layers, 2, num_blocks, ...]</code>) agrupa blocos por camada primeiro. Um <strong><em>kernel</em> leve <em>Triton</em>/<em>CUDA</em></strong> pode empacotar blocos espalhados em um <strong><em>staging buffer</em> contíguo</strong> na GPU em ~15–20 µs para que o <em>RDMA</em> envie uma única escrita em massa.</li><li><strong><em>Tensor Parallelism</em> Assimétrico ($TP_P \neq TP_D$) e Deduplicação de Cabeças <em>GQA</em>:</strong> O <em>Prefill</em> frequentemente usa mais GPUs por instância ($TP_P = 8$) que o <em>Decode</em> ($TP_D = 4$). O transporte deve mapear as cabeças <em>KV</em> de cada GPU de <em>Prefill</em> nas fatias certas de cabeça no <em>Decode</em> — e quando $TP_P &gt; n_{\text{kv\_heads}}$, pular o envio de cópias duplicadas de cabeças <em>KV</em> mantidas em <em>ranks</em> ímpares.</li><li><strong><em>CUDA VMM</em> (<code>cudaMalloc</code>, <code>cuMemCreate</code>, <code>cuMemMap</code>, Granularidade de 2 MB) e <em>Static KV Arena</em>:</strong> Em vez de registrar memória por requisição, os <em>engines</em> alocam uma única <em><strong>Static KV Arena</strong></em> na inicialização usando <em>CUDA Virtual Memory Management</em> (<code>cuMemCreate</code> com páginas físicas de 2 MB + <code>cuMemMap</code>) e a registram uma única vez, rendendo <strong>0 µs</strong> de <em>overhead</em> de registro por requisição e prevenindo <em>cache misses</em> na <em>MTT</em> da <em>NIC</em>.</li></ul>
+<hr />
+<h2>1. Matemática de Volume do <em>KV Cache</em> e Orçamento de Largura de Banda da Malha</h2>
+<p>A separação física de <em>Prefill</em> e <em>Decode</em> introduz uma etapa obrigatória de movimentação de dados entre computar as representações do <em>prompt</em> e gerar o segundo <em>token</em>: o <strong>Transporte de Estado <em>KV</em></strong>. Se implementado ingenuamente (<em>TCP</em> <em>host-staged</em>, transferência não em <em>pipeline</em> do contexto completo, <code>ibv_reg_mr</code> dinâmico por requisição ou 100.000 pequenas escritas <em>RDMA</em> não contíguas), o transporte de <em>KV</em> adiciona centenas de milissegundos ao <em>TTFT</em> e destrói os benefícios da desagregação.</p>
+<p>Para um <em>Transformer</em> padrão <em>Grouped-Query Attention</em> (<em>GQA</em>), o <em>KV cache</em> para um <em>prompt</em> de comprimento $S$ <em>tokens</em> corresponde a um tensor PyTorch de formato <code>[L_layers, 2, S, n_kv_heads, d_head]</code>. Seu volume total em bytes é:</p>
+<div class="math-block">$$\text{Bytes}_{\text{KV}}(S) = 2 \times L_{\text{layers}} \times n_{\text{kv\_heads}} \times d_{\text{head}} \times S \times b_{\text{dtype}}$$</div>
+<p>Onde o fator $2$ contabiliza $K$ e $V$, e $b_{\text{dtype}}$ é $2\text{ bytes}$ para <em>FP16</em>/<em>BF16</em> ou $1\text{ byte}$ para <em>FP8</em>. Por exemplo, no Llama-3.1-70B ($L_{\text{layers}} = 80$, $n_{\text{kv\_heads}} = 8$, $d_{\text{head}} = 128$) em <em>BF16</em>, cada <em>token</em> consome $2 \times 80 \times 8 \times 128 \times 2 = 327,680\text{ bytes} = 320\text{ KB}$, de modo que um <em>prompt</em> de 32k <em>tokens</em> gera <strong>10.0 GB</strong> de estado <em>KV</em> que precisa cruzar a rede.</p>
+<h3>Exemplos Concretos de Dimensionamento (<em>BF16</em> vs. <em>FP8</em>)</h3>
+<table><thead><tr><th>Modelo</th><th>$L_{\text{layers}}$</th><th>$n_{\text{kv\_heads}}$</th><th>$d_{\text{head}}$</th><th>Bytes <em>KV</em> / <em>Token</em> (<em>BF16</em>)</th><th><em>KV</em> em $S=8\text{k}$</th><th><em>KV</em> em $S=32\text{k}$</th><th>Transferência Sem <em>Pipeline</em> @ 400G (1 <em>NIC</em>, 48 GB/s)</th><th><em>Multi-Rail</em> em <em>Pipeline</em> @ 8x 400G (384 GB/s)</th></tr></thead><tbody><tr><td><strong>Llama-3.1-8B</strong></td><td>32</td><td>8</td><td>128</td><td>128 KB</td><td>1.0 GB</td><td>4.0 GB</td><td>83 ms ($32\text{k}$)</td><td>~10.4 ms ($32\text{k}$)</td></tr><tr><td><strong>Llama-3.1-70B</strong></td><td>80</td><td>8</td><td>128</td><td><strong>320 KB</strong></td><td><strong>2.5 GB</strong></td><td><strong>10.0 GB</strong></td><td><strong>208 ms</strong> ($32\text{k}$)</td><td><strong>~26.0 ms</strong> ($32\text{k}$)</td></tr><tr><td><strong>Llama-3.1-405B</strong></td><td>126</td><td>8</td><td>128</td><td>504 KB</td><td>3.94 GB</td><td>15.75 GB</td><td>328 ms ($32\text{k}$)</td><td>~41.0 ms ($32\text{k}$)</td></tr><tr><td><strong>DeepSeek-V3 (<em>MLA</em>)</strong></td><td>61</td><td>$d_c + d_R = 576$ <em>(latente)</em></td><td>—</td><td><strong>~70 KB</strong> <em>(BF16)</em></td><td><strong>547 MB</strong></td><td><strong>2.19 GB</strong></td><td><strong>45.6 ms</strong> ($32\text{k}$)</td><td><strong>~5.7 ms</strong> ($32\text{k}$)</td></tr></tbody></table>
+<p><em>Insight de Engenharia:</em> Mesmo com 8x trilhos <em>InfiniBand NDR</em> de 400G (384 GB/s agregados), uma transferência não em <em>pipeline</em> de 10 GB de <em>KV</em> para o Llama-3.1-70B em contexto de 32k leva <strong>26 ms</strong> (e <strong>208 ms</strong> sobre uma única <em>NIC</em> de 400G — ou <strong>833 ms</strong> sobre <em>100GbE</em>!). Isso torna <em><strong>multi-rail striping</strong></em>, <strong>quantização <em>FP8</em> de <em>KV</em></strong> e <strong>sobreposição computação/comunicação por camada</strong> obrigatórios.</p>
+<hr />
+<h2>2. Pilhas de <em>Middleware</em> de Transporte: <em>NIXL</em>, <em>UCX</em> e <em>Mooncake TE</em></h2>
+<p>O treinamento distribuído padrão em PyTorch depende de <code>torch.distributed</code> com o <em>backend</em> <em><strong>NCCL</strong></em>, que é projetado para operações coletivas simétricas (<code>AllReduce</code>, <code>AllGather</code>) sobre um grupo de mundo (<em>world group</em>) fixo de GPUs. Em um <em>cluster</em> de <em>serving</em> desagregado, entretanto, <em>pools</em> de <em>Prefill</em> e <em>Decode</em> escalam independentemente e nós podem falhar ou fazer <em>autoscale</em> dinamicamente — se um nó cair de um comunicador <em>NCCL</em>, o comunicador inteiro aborta e precisa ser reconstruído. Os <em>inference engines</em> de produção, portanto, evitam tanto o <em>boilerplate</em> bruto de <code>libibverbs</code> quanto os grupos de mundo rígidos da <em>NCCL</em>, preferindo abstrações especializadas de transporte ponto a ponto:</p>
+<h3>1. <em>NVIDIA NIXL</em> (<em>NVIDIA Inference Transfer Library</em>)</h3>
+<p>Projetada especificamente como o plano de dados unificado para inferência desagregada (<em>NVIDIA Dynamo</em>, <em>vLLM</em>, <em>TensorRT-LLM</em>):</p>
+<ul><li><strong>Abstração Ponto a Ponto Unificada:</strong> Diferentemente da <em>NCCL</em> (que exige inicialização coletiva de grupo de mundo onde a falha de um único nó derruba o comunicador), a <em>NIXL</em> usa <strong>agentes ponto a ponto assimétricos e dinâmicos</strong> (<code>nixlAgent</code>). Nós entram/saem dinamicamente sem barreiras globais.</li><li><strong><em>Plugins</em> de <em>Backend</em> Heterogêneos:</strong> Expõe uma única API de descritores não bloqueante (<code>nixlXferDescList</code>) sobre <em>backends</em> plugáveis:<ul><li><strong><em>UCX</em> / <em>Libfabric</em></strong> para <em>GPUDirect RDMA</em> sobre <em>InfiniBand</em> e <em>RoCEv2</em>.</li><li><strong><em>NVLink</em> / <em>NVSHMEM</em></strong> para cópias com semântica de memória intra-nó ou no GB200 NVL72.</li><li><strong><em>GPUDirect Storage</em> (<em>GDS</em>) / <em>POSIX</em> / <em>S3</em></strong> para <em>offloading</em> hierárquico de <em>KV</em> para <em>NVMe SSDs</em> ou armazenamento de objetos.</li></ul></li><li><strong>Modelo de <em>Handle</em> Assíncrono:</strong> <code>createXferReq</code> -&gt; <code>postXferReq</code> -&gt; <em>polling</em> não bloqueante <code>getXferStatus</code>, permitindo sobreposição perfeita com <em>CUDA streams</em>.</li></ul>
+<h3>2. <em>UCX</em> (<em>Unified Communication X</em>)</h3>
+<p>Um <em>framework</em> de transporte <em>HPC</em> maduro usado por baixo dos panos pela <em>NIXL</em>, <em>vLLM</em> (conectores <code>PyNccl</code>/UCX) e <em>SGLang</em>:</p>
+<ul><li><strong>Arquitetura em Camadas:</strong><ul><li><code>UCT</code> (<em>Transport Layer</em>): <em>Drivers</em> diretos de hardware (<code>rc_mlx5</code> <em>IB</em> <em>Reliable Connected</em>, <code>dc_mlx5</code> <em>IB</em> <em>Dynamically Connected</em> para escala massiva de <em>cluster</em> sem $O(N^2)$ <em>QPs</em>, <code>cuda_ipc</code> <em>NVLink</em>, <code>gdr_copy</code> mapeamento <em>PCIe BAR</em> de baixa latência).</li><li><code>UCP</code> (<em>Protocol Layer</em>): Seleciona automaticamente <em><strong>Eager Protocol</strong></em> (cópia <em>inline</em> para metadados minúsculos $&lt; 8\text{ KB}$) vs. <strong><em>Rendezvous</em> (<code>RNDV</code>) <em>Protocol</em></strong> (<code>RDMA_WRITE</code>/<code>RDMA_READ</code> <em>zero-copy</em> para tensores <em>KV</em> em massa) e gerencia <em>multi-rail striping</em> entre múltiplas <em>NICs</em>.</li></ul></li></ul>
+<h3>3. <em>Mooncake Transfer Engine</em> (<em>TE</em>)</h3>
+<p>Motor C++ <em>open-source</em> construído diretamente sobre <code>libibverbs</code>, <em>NVMe-oF</em> e <em>CXL</em>/<em>DRAM</em> para a arquitetura <em>Mooncake</em> da Kimi:</p>
+<ul><li><strong><em>Scatter-Gather</em> Não Contíguo em <em>Batch</em>:</strong> Otimizado para transferir centenas de blocos <em>PagedAttention</em> descontínuos em uma única chamada via <em><strong>doorbell batching</strong></em> em hardware (encadeando <em>WQEs</em> na <em>SQ</em> e tocando o <em>doorbell</em> da <em>NIC</em> uma única vez).</li><li><strong>Roteamento <em>Multi-Rail</em> Consciente da Topologia:</strong> Vincula automaticamente <em>buffers</em> de memória da GPU à sua <em>NIC</em> local no <em>PCIe</em> (evitando penalidades inter-soquete <em>QPI</em>/<em>UPI</em>) e balanceia o tráfego <em>KV</em> entre <em>NICs</em> saudáveis com <em>failover</em> automático se um trilho degradar.</li></ul>
+<hr />
+<h2>3. Modelos de Transferência <em>Push</em> vs. <em>Pull</em></h2>
+<p><em>Engines</em> desagregados escolhem entre duas direções fundamentais de transferência <em>RDMA</em>: <em><strong>Push</strong></em> (onde o <em>Prefill</em> escreve diretamente na <em>HBM</em> pré-alocada do <em>Decode</em> assim que cada camada termina) e <em><strong>Pull</strong></em> (onde o <em>Prefill</em> estagia blocos <em>KV</em> em um <em>buffer</em> local ou compartilhado e o <em>Decode</em> os busca apenas quando está pronto para admitir a requisição):</p>
+<h3>Modelo <em>Push</em> (<code>IBV_WR_RDMA_WRITE</code> Iniciado pelo <em>Prefill</em>)</h3>
+<ol><li>O <em>Decode</em> pré-aloca blocos <em>KV</em> de destino e envia <code>(rkey, dest_VAs[])</code> para o <em>Prefill</em>.</li><li>Conforme o <em>Prefill</em> computa tensores <em>KV</em>, o <em>Prefill</em> os empurra diretamente para a <em>HBM</em> do <em>Decode</em> via <code>RDMA_WRITE</code> (com notificação <code>IMM</code> após conclusão).</li></ol>
+<ul><li><strong>Vantagens:</strong><ul><li><strong>Habilita <em>Streaming</em> por Camada:</strong> O <em>Prefill</em> pode transmitir os blocos <em>KV</em> da camada $l$ imediatamente após o término da atenção da camada $l$ — sobrepondo a transferência de rede com a computação de <em>prefill</em> das camadas $l+1 \dots L-1$.</li><li><strong>Zero Travamento de Computação no <em>Decode</em>:</strong> GPUs de <em>Decode</em> não desperdiçam ciclos de <em>SM</em>/CPU emitindo leituras; <em>tokens</em> simplesmente se materializam na <em>HBM</em> do <em>Decode</em> via <em>DMA</em> da <em>NIC</em>.</li></ul></li><li><strong>Desvantagens:</strong><ul><li><strong>Admissão Acoplada:</strong> O <em>Prefill</em> precisa saber <em>qual</em> instância de <em>Decode</em> e <em>quais</em> <em>VAs</em> físicos de blocos escrever <em>antes</em> de o <em>prefill</em> começar (ou fazer <em>buffer</em> localmente até ser atribuído).</li><li><strong>Risco de <em>Head-of-Line</em> no <em>Prefill</em>:</strong> Se o nó <em>Decode</em> alvo travar ou perder um <em>link</em> no meio do <em>prefill</em>, as filas <em>TX</em> do <em>Prefill</em> congestionam.</li></ul></li></ul>
+<h3>Modelo <em>Pull</em> (<code>IBV_WR_RDMA_READ</code> Iniciado pelo <em>Decode</em>)</h3>
+<ol><li>O <em>Prefill</em> escreve blocos <em>KV</em> computados em um <em>buffer</em> local registrado (ou faz <em>offload</em> para um <em>Mooncake Store</em> distribuído em <em>CPU</em>/<em>NVMe</em>) e publica metadados <code>(rkey, src_VAs[])</code> para o <em>Router</em>/<em>Index</em>.</li><li>Quando um nó de <em>Decode</em> está pronto para admitir a requisição em seu <em>batch</em>, o <em>Decode</em> emite <code>RDMA_READ</code> para puxar os blocos <em>KV</em> para sua <em>HBM</em> local.</li></ol>
+<ul><li><strong>Vantagens:</strong><ul><li><strong>Desacoplamento Temporal Estrito:</strong> O <em>Prefill</em> termina, opcionalmente estagia o <em>KV</em> em <em>host DRAM</em> barata/<em>Mooncake Store</em> e libera imediatamente a <em>HBM</em> da GPU para o próximo <em>prompt</em> — mesmo que todas as GPUs de <em>Decode</em> estejam temporariamente saturadas.</li><li><strong>Reuso Nativo de Prefixo por Múltiplos Consumidores:</strong> Múltiplas réplicas de <em>Decode</em> podem fazer <code>RDMA_READ</code> de blocos <em>KV</em> compartilhados de <em>system-prompt</em> a partir de um <em>cache</em> central em <em>DRAM</em> sem coordenar destinos de <em>push</em>.</li></ul></li><li><strong>Desvantagens:</strong><ul><li><strong>Sobreposição por Camada Mais Difícil:</strong> O <em>Decode</em> não consegue facilmente começar a puxar a camada $l$ a menos que o <em>Prefill</em> sinalize explicitamente a prontidão por camada via memória compartilhada/<em>flags</em> atômicas.</li><li><strong>Latência de Protocolo Maior:</strong> <code>RDMA_READ</code> exige uma ida e volta completa na rede (<code>Read Request</code> $\to$ <code>Read Response</code>) e consome créditos remotos de conclusão de leitura <em>PCIe</em> (tipicamente mais lento/mais sensível ao <code>MaxReadReqSize</code> do <em>PCIe</em> do que <code>RDMA_WRITE</code>s postados).</li></ul></li></ul>
+<hr />
+<h2>4. <em>Streaming</em> de <em>KV</em> em <em>Pipeline</em> por Camada</h2>
+<p>Em uma camada <em>Transformer</em> padrão $l$, as projeções de atenção computam $K_l$ e $V_l$ <strong>antes</strong> que o <em>FlashAttention</em> termine, e <strong>muito antes</strong> que a pesada <em>FFN</em>/<em>MLP</em> da camada (projeções <code>Gate + Up + Down</code>, que consomem ~65–75% dos <em>FLOPs</em> da camada!) comece.</p>
+<p>O <strong><em>pipelining</em> por camada</strong> explora essa estrutura intra-camada para ocultar ~95–99% da latência de transferência <em>KV</em> atrás da computação de <em>Prefill</em>. Por padrão, o PyTorch executa todas as operações sequencialmente em uma única <em>CUDA stream</em>; ao dividir computação e transferências de rede em duas <em>CUDA streams</em> independentes sincronizadas com eventos no lado da GPU, a <em>NIC</em> começa a transmitir os tensores <em>KV</em> da camada $l$ enquanto os <em>Tensor Cores</em> da GPU seguem imediatamente para a pesada <em>MLP</em> da camada $l$:</p>
+<ol><li><strong>Arquitetura <em>Dual-Stream</em>:</strong> O <em>Prefill</em> executa computações de camada na <code>ComputeStream</code> e transferências na <code>TransferStream</code> (ou um <em>poller</em> <em>RDMA</em> dedicado na CPU / <em>kernel</em> <em>NVSHMEM</em> iniciado pela GPU).</li><li><strong>Sinalização por Camada:</strong> Imediatamente após o <em>kernel</em> de escrita de $K_l, V_l$ (e <em>RoPE</em> em $K_l$) concluir na <code>ComputeStream</code>, o <em>engine</em> grava um leve <code>cudaEventRecord(kv_ready[l], ComputeStream)</code>.</li><li><strong>Execução Concorrente:</strong> A <code>TransferStream</code> espera por <code>kv_ready[l]</code> (via <code>cudaStreamWaitEvent</code>, zero bloqueio da CPU!) e dispara a <code>RDMA_WRITE</code> / <em>NIXL</em> não bloqueante para os blocos <em>KV</em> da camada $l$ enquanto a <code>ComputeStream</code> prossegue ininterruptamente com a projeção de saída da Atenção, <em>MLP</em> da camada $l$ e camadas $l+1 \dots L-1$.</li><li><strong>Latência Exposta no Caminho Crítico:</strong> Seja $T_{\text{comp}}(l)$ o tempo de computação de uma camada (<em>MLP</em> + próxima Atenção) e $T_{\text{comm}}(l) = \frac{\text{Bytes}_{\text{KV}}(l)}{\text{BW}_{\text{eff}}}$ o tempo de transferência <em>RDMA</em> da fatia <em>KV</em> de uma camada. A latência de rede exposta adicionada ao <em>TTFT</em> é:</li></ol>
+<div class="math-block">$$T_{\text{exposed\_kv}} = \sum_{l=0}^{L-2} \max\!\Big(0,\; T_{\text{comm}}(l) - T_{\text{comp}}(l)\Big) + T_{\text{comm}}(L-1)$$</div>
+<p><em>Checagem Numérica (Llama-3.1-70B, $S=16,384$, TP=8 em H100 + 8x 400G IB):</em></p>
+<ul><li>Tempo total de computação do <em>prefill</em> $\approx 450\text{ ms} \implies T_{\text{comp}}(l) \approx 5.6\text{ ms/camada}$.</li><li>Tamanho total do <em>KV</em> $= 5.0\text{ GB} \implies 64\text{ MB/camada}$. Sobre 8x <em>NICs</em> de 400G (384 GB/s), $T_{\text{comm}}(l) \approx 0.17\text{ ms/camada} \ll 5.6\text{ ms/camada}$!</li><li>Mesmo sobre uma <em>única</em> <em>NIC</em> de 400G (48 GB/s), $T_{\text{comm}}(l) \approx 1.33\text{ ms/camada} &lt; 5.6\text{ ms/camada}$!</li><li><strong>Resultado:</strong> As camadas $0 \dots 78$ ficam <strong>100% ocultas</strong> ($T_{\text{exposed}} = 0$), e apenas a camada final $L-1$ ($0.17\text{ ms}$ a $1.33\text{ ms}$) fica no caminho crítico do <em>TTFT</em> — cortando o <em>overhead</em> de transporte exposto de <strong>104 ms para apenas 1.3 ms</strong>!</li></ul>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Comp as "Prefill ComputeStream (GPU)"
+    participant Evt as "CUDA Event / Poller"
+    participant Trans as "TransferStream / NIC ConnectX"
+    participant Dec as "Decode GPU HBM"
+
+    Note over Comp,Dec: Execução da Camada 0
+    Comp-&gt;&gt;Comp: Camada 0 QKV Proj + RoPE -&gt; Escrever K_0, V_0 na HBM
+    Comp-&gt;&gt;Evt: cudaEventRecord(kv_ready[0])
+    par Cauda de Computação da Camada 0 + Camada 1
+        Comp-&gt;&gt;Comp: Camada 0 Attention + O_Proj + MLP (5.6 ms)
+        Comp-&gt;&gt;Comp: Camada 1 QKV Proj + RoPE -&gt; Escrever K_1, V_1
+    and Transferência de Rede da Camada 0 (0.2 - 1.3 ms)
+        Evt--&gt;&gt;Trans: Disparar RDMA_WRITE(K_0, V_0)
+        Trans-&gt;&gt;Dec: DMA P2P PCIe Zero-Copy -&gt; Fio IB -&gt; Decode HBM[Camada 0]
+    end
+
+    Note over Comp,Dec: Estado Estacionário do Pipeline (Camadas 1 a L-2 Totalmente Ocultas)
+    Comp-&gt;&gt;Evt: cudaEventRecord(kv_ready[1])
+    Evt--&gt;&gt;Trans: RDMA_WRITE Assíncrono(K_1, V_1) enquanto executa MLP Camada 1 + Camada 2
+
+    Note over Comp,Dec: Camada Final L-1
+    Comp-&gt;&gt;Comp: Camada L-1 QKV + Attn + MLP + LM Head -&gt; Emitir t1 (TTFT!)
+    Comp-&gt;&gt;Evt: cudaEventRecord(kv_ready[L-1])
+    Evt--&gt;&gt;Trans: RDMA_WRITE_WITH_IMM(K_(L-1), V_(L-1), imm=req_done)
+    Trans-&gt;&gt;Dec: Entregar camada final + flag de conclusão (apenas ~1.3 ms exposto)
+</div>
+<hr />
+<h2>5. <em>Scatter-Gather</em> de Blocos Paginados vs. <em>Layout</em> Contíguo e <em>TP Resharding</em></h2>
+<p>Transferir <em>KV caches</em> em produção raramente é um único <code>memcpy</code> contíguo. Duas complexidades estruturais surgem: <strong>fragmentação do <em>PagedAttention</em></strong> e <strong><em>Tensor Parallelism</em> assimétrico ($TP_P \neq TP_D$)</strong>.</p>
+<h3>Problema A: <em>Layout</em> de Memória do <em>PagedAttention</em> e Explosão de <em>Scatter-Gather</em></h3>
+<p><em>Inference engines</em> alocam <em>KV cache</em> em páginas virtuais de tamanho fixo (ex.: <code>block_size = 16</code> <em>tokens</em>). Existem dois <em>layouts</em> físicos comuns de tensor:</p>
+<ol><li><strong><em>NHD</em> (<em>Block-First</em> / Intercalado):</strong> <code>[num_blocks, 2, num_layers, num_kv_heads_local, block_size, head_dim]</code><ul><li>Em <em>NHD</em>, a fatia <em>KV</em> de uma única camada para um <em>prompt</em> de 32k <em>tokens</em> (<code>2,048</code> blocos) está <strong>espalhada por 2.048 ilhas de memória não contíguas</strong>, e mesmo dentro de um bloco, a camada $l$ é separada da camada $l+1$ por <em>strides</em> minúsculos.</li><li>Emitir <code>80 camadas * 2 (K,V) * 2,048 blocos = 327,680</code> <em>Work Requests RDMA</em> separados (<code>ibv_post_send</code>) por requisição estoura as profundidades das <em>Send Queues</em> em hardware (tipicamente 1K–16K <em>WQEs</em>) e trava nos limites de processamento de <em>WQE</em> da <em>NIC</em> (~10–50M <em>WQEs</em>/s -&gt; ~6–30 ms de puro gargalo de <em>WQE</em>!).</li></ul></li><li><strong><em>HND</em> / <em>Layout</em> <em>Layer-First</em>:</strong> <code>[num_layers, 2, num_blocks, num_kv_heads_local, block_size, head_dim]</code><ul><li>Agrupar por <code>[layer, K/V]</code> mantém todos os blocos da camada $l$ dentro de uma fatia contígua do <em>pool</em> de blocos, permitindo que blocos contíguos (que ocorrem frequentemente durante o <em>prefill</em> de um único <em>prompt</em>!) sejam coalescidos em <strong>1–16 grandes segmentos <em>SGE</em> (<code>ibv_sge</code>)</strong> por camada.</li></ul></li></ol>
+<h4><em>Scatter-Gather</em> (<code>ibv_sge</code>) vs. <em>Staging Buffer</em> Contíguo em GPU</h4>
+<p>Quando blocos são não contíguos (ex.: alocação fragmentada de prefixos ou <em>layout</em> <em>NHD</em>):</p>
+<ul><li><strong><em>Scatter-Gather</em> em Hardware (<code>ibv_sge</code>):</strong> Um único <em>WQE</em> aceita um <em>array</em> de ponteiros <code>sge_list[]</code> (até <code>max_sge</code> $\approx 16\text{–}30$ entradas por <em>WQE</em> na ConnectX-7). Funciona bem quando a fragmentação é baixa (sequências de IDs de blocos consecutivos), eliminando cópias extras na GPU.</li><li><strong><em>Kernel</em> de <em>Staging Gather/Pack</em> em GPU (Preferido para Alta Fragmentação ou Transposição de <em>Layout</em>):</strong> Um <em>kernel</em> leve em <em>Triton</em>/<em>CUDA</em> reúne blocos <em>PagedAttention</em> espalhados da camada $l$ em um <strong><em>staging buffer</em> contíguo na GPU</strong> pré-alocado (anel <em>ping-pong</em> de <code>64 MB</code>). Como a largura de banda da <em>HBM3</em>/<em>HBM3e</em> é de <strong>3.35–4.8 TB/s</strong>, empacotar 64 MB dentro da <em>HBM</em> da GPU leva apenas <strong>~15–20 µs</strong> — enquanto colapsa 2.048 escritas <em>RDMA</em> espalhadas em <strong>1 única <code>RDMA_WRITE</code> em massa</strong> na velocidade total do fio de 48 GB/s! O <em>Decode</em> executa o <em>kernel</em> <em>scatter</em> inverso na chegada (ou escreve diretamente se pré-transposto).</li></ul>
+<h3>Problema B: <em>Tensor Parallelism</em> Assimétrico ($TP_P \neq TP_D$) e <em>Resharding</em> de <em>GQA</em></h3>
+<p>Em <em>clusters</em> desagregados, o <em>Prefill</em> frequentemente roda em $TP_P = 8$ enquanto o <em>Decode</em> roda em $TP_D = 4$ ou $TP_D = 2$ (ou até $TP_D = 8$ com um <em>layout</em> de cabeça/página diferente). Considere um modelo com <strong>$n_{\text{kv\_heads}} = 8$</strong> (como o Llama-3.1-70B):</p>
+<ul><li><strong>Caso 1: Agregação de Cabeças ($TP_P = 8 \to TP_D = 4$)</strong><ul><li>No <em>Prefill</em> ($TP_P=8$), cada GPU detém $8 / 8 = 1$ cabeça <em>KV</em> (<code>head_0</code> em P_GPU0, <code>head_1</code> em P_GPU1, etc.).</li><li>No <em>Decode</em> ($TP_D=4$), cada GPU detém $8 / 4 = 2$ cabeças <em>KV</em> (<code>head_0, head_1</code> em D_GPU0; <code>head_2, head_3</code> em D_GPU1, etc.).</li><li><strong>Mapeamento de Transporte:</strong> Tanto <code>P_GPU0</code> quanto <code>P_GPU1</code> transferem sua única cabeça para <strong>deslocamentos distintos de fatia de cabeça</strong> dentro do <em>buffer</em> alvo de <code>D_GPU0</code>!</li><li><strong>Requisito Crucial de <em>Layout</em>:</strong> Para que <code>P_GPU0</code> e <code>P_GPU1</code> escrevam diretamente nos blocos de <code>D_GPU0</code> sem uma cópia intermediária, <code>num_kv_heads_local</code> deve ser uma dimensão externa relativa a <code>(block_size, head_dim)</code> — isto é, <code>[layer, 2, head_local, block_id, block_size, head_dim]</code> ou <code>[layer, 2, block_id, head_local, block_size, head_dim]</code> onde <code>P_GPU0</code> escreve no deslocamento de <em>stride</em> <code>head=0</code> e <code>P_GPU1</code> escreve no deslocamento de <em>stride</em> <code>head=1</code>. Se <code>block_id</code> for externa e <code>head_local</code> for interna, <code>P_GPU0</code> e <code>P_GPU1</code> intercalam dentro de cada bloco, fazendo com que <em>RDMA</em> direto sem <em>scatter</em>/transposição do lado do <em>Decode</em> exija 1 <em>WQE</em> por bloco — portanto uma transposição de <em>staging</em> na GPU é imensamente mais rápida.</li></ul></li><li><strong>Caso 2: Deduplicação de Cabeças <em>GQA</em> ($TP_P &gt; n_{\text{kv\_heads}}$, ex.: $TP_P = 8, n_{\text{kv\_heads}} = 4 \to TP_D = 4$)</strong><ul><li>Quando $TP_P = 8$ e $n_{\text{kv\_heads}} = 4$, as GPUs de <em>Prefill</em> <code>(0,1)</code>, <code>(2,3)</code>, <code>(4,5)</code>, <code>(6,7)</code> detêm <strong>cópias replicadas idênticas</strong> das cabeças <em>KV</em> <code>0, 1, 2, 3</code>.</li><li>Uma camada de transporte ingênua transfere todos os 8 <em>shards</em> — desperdiçando <strong>50% da largura de banda <em>RDMA</em></strong>!</li><li>Um transporte consciente de topologia (<em>NIXL</em> / <em>Mooncake</em>) designa <strong>apenas os <em>ranks</em> pares</strong> (<code>P_GPU0, P_GPU2, P_GPU4, P_GPU6</code>) como emissores — cortando os bytes de transporte <em>KV</em> pela metade com zero computação extra!</li></ul></li></ul>
+<div class="mermaid">
+flowchart TD
+    subgraph PrefillPool["Nó Prefill (TP_P = 8, 1 Cabeça KV por GPU, Layout Paginado NHD)"]
+        P0["P_GPU 0: Cabeça KV 0 (Páginas Espalhadas)"] --&gt; Pack0["Kernel GPU Pack/Transpose -&gt; Buffer Contíguo por Camada"]
+        P1["P_GPU 1: Cabeça KV 1 (Páginas Espalhadas)"] --&gt; Pack1["Kernel GPU Pack/Transpose -&gt; Buffer Contíguo por Camada"]
+        P2["P_GPU 2..7: Cabeças KV 2..7"] --&gt; PackN["Kernels GPU Pack/Transpose"]
+    end
+
+    subgraph Transport["NIXL / Mooncake GPUDirect RDMA Multi-Rail"]
+        Pack0 --&gt;|"RDMA Write (Trilho 0 -&gt; Fatia Cabeça 0 de D_GPU0)"| Rail0["Switch IB Trilho 0"]
+        Pack1 --&gt;|"RDMA Write (Trilho 1 -&gt; Fatia Cabeça 1 de D_GPU0)"| Rail1["Switch IB Trilho 1"]
+        PackN --&gt;|"RDMA Writes -&gt; D_GPU1..3"| RailN["Switches IB Trilhos 2..7"]
+    end
+
+    subgraph DecodePool["Nó Decode (TP_D = 4, 2 Cabeças KV por GPU)"]
+        Rail0 --&gt;|"Escrita BAR1 Direta para Staging / Cabeça 0"| D0["D_GPU 0: Monta Cabeças 0 e 1 em Blocos PagedAttention"]
+        Rail1 --&gt;|"Escrita BAR1 Direta para Staging / Cabeça 1"| D0
+        RailN --&gt;|"Escritas BAR1 Diretas"| D1["D_GPU 1..3: Montam Cabeças 2..7 em Blocos PagedAttention"]
+    end
+</div>
+<hr />
+<h2>6. <em>Overhead</em> de Registro de Memória (<code>ibv_reg_mr</code>) e Mitigação</h2>
+<p>No PyTorch, chamar <code>torch.empty(...)</code> normalmente pega memória rapidamente do alocador interno de <em>cache</em> do PyTorch. Com <em>RDMA</em>, entretanto, uma <em>NIC</em> não pode fazer <em>DMA</em> com segurança de um tensor recém-alocado até que suas páginas virtuais sejam fixadas na memória física e mapeadas na tabela de tradução em hardware da <em>NIC</em> via <code>ibv_reg_mr()</code>. Chamar <code>ibv_reg_mr()</code> na memória da GPU é <strong>proibitivamente caro no caminho quente da inferência</strong>:</p>
+<ol><li><strong>Armadilha de <em>Kernel</em> e Fixação de Páginas:</strong> Entra no <em>kernel</em> do Linux, trava faixas de endereços virtuais, consulta <code>nvidia-peermem</code> / <code>dma-buf</code> por mapeamentos físicos <em>BAR1</em> através de todas as páginas de GPU de 2 MB / 64 KB.</li><li><strong>Programação da <em>MTT</em> da <em>NIC</em>:</strong> Envia comandos <em>PCIe</em> para escrever milhares de entradas da <em>Memory Translation Table</em> na <em>SRAM</em>/<em>cache</em> embarcada da <em>NIC</em> ConnectX.</li><li><strong>Custo de Latência:</strong> Registrar um único <em>buffer</em> de 100 MB leva <strong>~500 µs a 5 ms</strong> (e registrar 100 tensores separados de 1 MB pode exceder <strong>50 ms</strong>), serializando completamente a execução de requisições.</li></ol>
+<h3>Mitigações em Produção</h3>
+<ol><li><strong>Pré-Registro da <em>Static KV Arena</em> (Obrigatório):</strong><ul><li>Na inicialização do <em>engine</em>, aloque todo o <em>pool</em> de <em>KV Cache</em> como uma <strong>única arena virtual contígua</strong> (ex.: 60 GB via <code>cudaMalloc</code> ou <code>cuMemCreate</code> + <code>cuMemMap</code>) mais um pequeno <em>pool</em> fixo de <strong><em>Staging Buffers</em> alinhados contiguamente</strong> (ex.: $4 \times 128\text{ MB}$).</li><li>Chame <code>ibv_reg_dmabuf_mr()</code> (ou <code>ibv_reg_mr()</code> via <code>registerMem</code> da <em>NIXL</em>) <strong>uma vez na inicialização</strong>, mantendo em <em>cache</em> o par resultante <code>(lkey, rkey)</code> por todo o tempo de vida do processo.</li><li><strong><em>Overhead</em> de Registro por Requisição:</strong> <strong>0 µs</strong>. Todo ID de bloco <em>PagedAttention</em> <code>b</code> simplesmente mapeia para <code>base_va + b * block_bytes</code> usando o mesmo par pré-registrado <code>rkey</code>/<code>lkey</code>.</li></ul></li><li><strong>Páginas Grandes / Alocações Físicas Contíguas de 2 MB:</strong><ul><li>Usar <em>CUDA VMM</em> (<code>cuMemCreate</code> com granularidade física de 2 MB) minimiza o número de entradas <em>MTT</em> em <em>cache</em> na <em>NIC</em> ConnectX — prevenindo <em><strong>MTT cache misses</strong></em> dentro do hardware da <em>NIC</em> ao fazer <em>scatter</em> aleatório através de uma arena <em>KV</em> de 100 GB.</li></ul></li><li><strong><em>Caching</em> de <em>Handles</em> de Memória de Pares (Troca Única de <code>rkey</code>):</strong><ul><li>Em vez de trocar metadados <code>rkey</code> por requisição, agentes de <em>Prefill</em> e <em>Decode</em> trocam seus descritores estáticos de arena <code>(base_va, rkey, block_stride)</code> uma vez durante o <em>handshake</em> do <em>cluster</em>. Mensagens de controle por requisição carregam apenas <em>arrays</em> compactos de <strong>Block IDs</strong> inteiros (ex.: <code>[104, 105, 819, ...]</code>), mantendo <em>RPCs</em> de controle abaixo de 1–2 KB.</li></ul></li></ol>
+<hr />
+<blockquote><p><strong>Navegação:</strong> <a href="02-disaggregated-prefill-decode-architecture.html">Ant.: 02 — Arquitetura Desagregada <em>Prefill</em>/<em>Decode</em></a> | <a href="README.html">Índice do Estágio 9</a> | <strong>Próximo:</strong> <a href="04-distributed-moe-systems-engineering.html">04 — Engenharia de Sistemas <em>MoE</em> Distribuídos</a></p></blockquote>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

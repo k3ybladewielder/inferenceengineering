@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Esparsidade e Pruning — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-2/stage-06/04-sparsity-and-pruning.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-06/04-sparsity-and-pruning.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-06/04-sparsity-and-pruning.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-06/04-sparsity-and-pruning.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04 — Esparsidade e <em>Pruning</em></h1>
+<p><a href="03-hardware-execution-w4a16-vs-w8a8.html">← 03 — Execução em Hardware (<code>W4A16</code> vs. <code>W8A8</code>)</a> · <a href="README.html">Índice do Estágio 6</a> · <strong>Próximo:</strong> <a href="05-scientific-quality-evaluation.html">05 — Avaliação Científica de Qualidade →</a></p>
+<hr />
+<p><em>Pruning</em> encolhe uma rede neural definindo pesos redundantes como zero exato, mas as GPUs só conseguem transformar esses zeros em acelerações reais quando eles seguem um padrão rígido e amigável ao hardware. Este documento explica como a esparsidade estruturada <code>2:4</code> da NVIDIA funciona no silício, por que ela precisa ser pareada com quantização para acelerar a geração de <em>tokens</em> e como algoritmos modernos fazem <em>pruning</em> em modelos de 70B parâmetros em minutos.</p>
+<h2>Conceitos e Terminologia</h2>
+<p>Todos os termos técnicos, mecanismos de hardware, formatos numéricos e algoritmos de <em>pruning</em> usados neste documento são definidos abaixo em ordem de dependência:</p>
+<ol><li><strong>Execução em GPU e Taxonomia de Esparsidade:</strong><ul><li><strong><em>Pruning</em> e Esparsidade:</strong> <em>Pruning</em> define pesos selecionados do modelo $W \in \mathbb{R}^{K \times N}$ como exatamente <code>0.0</code>; esparsidade é a fração de entradas zeradas.</li><li><strong><em>Warp</em>, <code>SIMT</code> e <em>Warp Divergence</em>:</strong> Um <em>warp</em> são 32 <em>threads</em> da GPU executando a mesma instrução em passo síncrono (<code>SIMT</code>: <em>Single Instruction, Multiple Threads</em>). <em>Warp divergence</em> ocorre quando <em>threads</em> tomam ramos <code>if/else</code> diferentes, forçando execução serializada.</li><li><strong>Leituras Não Coalescidas e <code>CSR</code> / <code>CSC</code> / <code>COO</code>:</strong> Leituras não coalescidas ocorrem quando <em>threads</em> buscam endereços espalhados de memória. <code>CSR</code> (<em>Compressed Sparse Row</em>), <code>CSC</code> (<em>Compressed Sparse Column</em>) e <code>COO</code> (<em>Coordinate list</em>) são formatos esparsos gerais que armazenam índices de coordenadas de 16 a 32 bits por valor não nulo.</li><li><strong><em>Coarse Structured Pruning</em>:</strong> Remover cabeças de atenção inteiras, canais de <em>MLP</em> ou camadas <em>Transformer</em> para produzir uma matriz densa menor.</li><li><strong>Esparsidade Semi-Estruturada (<code>2:4</code>):</strong> Um padrão imposto pelo hardware em que todo bloco contíguo de 4 elementos ao longo da dimensão de redução $K$ contém no máximo 2 valores não nulos (pelo menos 2 zeros).</li><li><strong>Índices de Metadados de 2 Bits (<code>E</code>) e <em>Nibble</em>:</strong> Na compressão <code>2:4</code>, cada um dos 2 não nulos sobreviventes em um bloco de 4 elementos é marcado por um índice de posição de 2 bits (<code>00</code>, <code>01</code>, <code>10</code>, <code>11</code>), formando um <em>nibble</em> de 4 bits por bloco de 4 elementos.</li></ul></li><li><strong>Hardware de GPU, Memória e Formatos de Precisão:</strong><ul><li><strong><em>HBM</em> / <em>HBM3</em>, <code>SMEM</code>, Registradores e <em>SM Occupancy</em>:</strong> Memória principal da GPU fora do <em>chip</em> (<em>HBM</em>/<em>HBM3</em>), <em>Shared Memory</em> (<code>SMEM</code>) <em>on-chip</em>, registradores por <em>thread</em> e <em>SM occupancy</em> (quão completamente <em>warps</em> ativos mantêm ocupados os <em>Streaming Multiprocessors</em>).</li><li><strong><em>MAC</em>, <em>FLOPs</em>, <em>TFLOPS</em> e <em>ISA</em>:</strong> <em>Multiply-Accumulate</em> (<code>a * b + c</code>), operações em ponto flutuante (<em>FLOPs</em>), trilhões de <em>FLOPs</em>/seg (<em>TFLOPS</em>) e <em>Instruction Set Architecture</em> (<em>ISA</em>, o conjunto de instruções nativo da GPU).</li><li><strong><em>Tensor Cores</em>, <em>Sparse Tensor Cores</em> (<code>mma.sp.sync</code>, <code>wgmma.mma_async.sp</code>), <code>MUX</code> e <code>cusparseLt</code>:</strong> Unidades de hardware de multiplicação matricial operando sobre <em>tiles</em> fixos. <em>Sparse Tensor Cores</em> (expostos via biblioteca <code>cusparseLt</code> da NVIDIA) usam multiplexadores 2:1 em hardware (<code>MUX</code>) guiados pelos índices de metadados de 2 bits para pular ativações zeradas e dobrar o <em>throughput</em> lógico em $K$.</li><li><strong><code>FP16</code>, <code>BF16</code>, <code>FP8</code>, <code>INT8</code>, <code>INT4</code>, <code>FP4</code>, <code>FP32</code>, <code>W4A16</code> e <code>W8A8</code>:</strong> Formatos numéricos de 16, 8, 4 e 32 bits e esquemas de precisão peso/ativação (<code>W4A16</code> = pesos de 4 bits, ativações de 16 bits; <code>W8A8</code> = pesos de 8 bits, ativações de 8 bits).</li><li><strong><em>Prefill</em>, <em>Decode</em>, <em>TTFT</em> e <code>Marlin</code> / <code>Sparse-Marlin</code>:</strong> <em>Prefill</em> processa <em>tokens</em> do <em>prompt</em> em paralelo (<em>compute-bound</em>, governando <em>Time to First Token</em> ou <code>TTFT</code>); <em>decode</em> gera <em>tokens</em> de saída um passo por vez (<em>memory-bound</em>). <code>Marlin</code> é um <em>kernel</em> rápido fusionado <code>W4A16</code>; <code>Sparse-Marlin</code> estende-o para pesos <code>INT4</code> comprimidos em <code>2:4</code>.</li></ul></li><li><strong>Algoritmos de <em>Pruning</em> e Recuperação:</strong><ul><li><strong><em>Post-Training Pruning</em> (<em>PTP</em>) vs. <code>LoRA</code> / <code>Sparse-QAT</code>:</strong> <em>PTP</em> faz <em>pruning</em> em um modelo treinado em minutos/horas usando ~128 sequências de calibração sem retreino completo; <code>LoRA</code> (<em>Low-Rank Adaptation</em>) e <code>Sparse-QAT</code> (<em>Sparse Quantization-Aware Training</em>) executam <em>fine-tuning</em> leve de recuperação nos pesos sobreviventes.</li><li><strong><em>Naive Magnitude Pruning</em>, <code>RTN</code> e <em>Activation Outliers</em>:</strong> Zerar os menores $|W_{ij}|$ (como a quantização ingênua <em>Round-to-Nearest</em> <code>RTN</code>) falha porque pesos minúsculos multiplicados por enormes <em>activation outliers</em> ($X_j$) ainda afetam fortemente as saídas.</li><li><strong><code>Wanda</code> e Norma $\ell_2$ ($\|X_j\|_2$):</strong> Um método de <em>pruning</em> sem atualizações que pontua cada peso por $S_{j,n} = |W_{j,n}| \cdot \|X_j\|_2$, onde $\|X_j\|_2$ é a norma euclidiana ($\ell_2$) do canal de entrada $j$ ao longo dos <em>tokens</em> de calibração.</li><li><strong><code>SparseGPT</code>, <code>OBS</code> (<em>Optimal Brain Surgeon</em>), <code>GPTQ</code>, Hessiana ($H$), $H^{-1}$ e Decomposição de Cholesky:</strong> <code>SparseGPT</code> adapta a compensação de curvatura de segunda ordem de <em>OBS</em>/<em>GPTQ</em> (usando uma Hessiana de entrada amortecida $H = 2XX^\top + \lambda I$, $H^{-1}$ invertida por Cholesky e atualizações preguiçosas em blocos $B=128$) para ajustar analiticamente pesos sobreviventes de modo que absorvam o sinal perdido dos pesos zerados — e consegue fazer <em>pruning</em> e quantização em conjunto.</li></ul></li></ol>
+<hr />
+<h2>1. Taxonomia da Esparsidade no Silício da GPU</h2>
+<p>O <em>pruning</em> remove parâmetros redundantes de matrizes de pesos $W \in \mathbb{R}^{K \times N}$ definindo entradas selecionadas como zero exato (<code>0.0</code>). No PyTorch, zerar 50% de um tensor (<code>W[mask] = 0</code>) deixa <code>X @ W</code> rodando exatamente na mesma velocidade porque <em>kernels</em> densos de <code>matmul</code> ainda carregam e multiplicam cada zero. Trocar para formatos esparsos gerais como <code>CSR</code> ou <code>COO</code> ajuda em CPUs com <em>loops</em> cheios de desvios, mas em GPUs massivamente paralelas — onde 32 <em>threads</em> em um <em>warp</em> executam em passo síncrono (<code>SIMT</code>) e <em>Tensor Cores</em> operam estritamente sobre <em>tiles</em> matriciais rígidos (<code>16×8×16</code>, <code>64×N×32</code>) — índices irregulares espalham leituras de memória e travam <em>warps</em>. Consequentemente, a <strong>estrutura geométrica</strong> dos zeros determina se o <em>pruning</em> acelera a inferência ou na verdade a <em>desacelera</em>:</p>
+<table><thead><tr><th>Tipo de Esparsidade</th><th>Restrição de Padrão</th><th><em>Overhead</em> de Armazenamento</th><th>Suporte em <em>Tensor Cores</em> da GPU?</th><th>Impacto Típico na Inferência</th></tr></thead><tbody><tr><td><strong>Esparsidade Não Estruturada</strong></td><td>Pesos individuais arbitrários zerados</td><td>Alto (índices <code>CSR</code>/<code>CSC</code>/<code>COO</code>: 16–32 bits por não nulo)</td><td><strong>Não</strong></td><td>Mais lenta que denso até &gt;90%–95% de esparsidade (leituras não coalescidas + <em>warp divergence</em>)</td></tr><tr><td><em><strong>Coarse Structured Pruning</strong></em></td><td>Cabeças de atenção inteiras, canais de <em>MLP</em> ou camadas <em>Transformer</em> removidos</td><td><strong>Zero</strong> (produz uma matriz densa menor)</td><td><strong>Sim</strong> (<em>Tensor Cores</em> densos padrão)</td><td>Aceleração imediata, mas queda severa de acurácia acima de ~15%–25% de <em>pruning</em> sem retreino</td></tr><tr><td><strong>Esparsidade Semi-Estruturada (<code>2:4</code>)</strong></td><td>Pelo menos <strong>2 zeros em cada bloco contíguo de 4 elementos</strong> ao longo de $K$</td><td><strong>Baixo</strong> (2 bits por não nulo armazenado = 4 bits por bloco de 4 elementos)</td><td><strong>Sim</strong> (<em>Sparse Tensor Cores</em> NVIDIA <em>Ampere</em> / <em>Hopper</em> / <em>Blackwell</em>)</td><td><strong>Redução de 50% nos valores de peso + 2× no pico de <em>FLOP/s</em> matemáticos de <em>Tensor Cores</em></strong></td></tr></tbody></table>
+<hr />
+<h2>2. Esparsidade Estruturada <code>2:4</code> da NVIDIA: Mecânica de Silício e Memória</h2>
+<p>Introduzida na NVIDIA <em>Ampere</em> (A100) e mantida através da <em>Hopper</em> (H100) e <em>Blackwell</em> (B200), a <strong>esparsidade estruturada <code>2:4</code></strong> impõe uma invariante estrita em hardware ao longo da dimensão de redução ($K$) de uma matriz de pesos (ou operando $A$ nas convenções de <code>cusparseLt</code> / <code>mma.sp</code>):</p>
+<blockquote><p><strong>Invariante <code>2:4</code>:</strong> Todo vetor contíguo de 4 elementos ao longo da dimensão de redução $K$ contém <strong>no máximo 2 valores não nulos</strong> (isto é, pelo menos 2 zeros).</p></blockquote>
+<h3>2.1 <em>Layout</em> de Armazenamento Comprimido e Matemática Exata de Orçamento de Bits</h3>
+<p>Suponha que um grupo de 4 elementos em $K$ seja <code>[0.0, 1.42, 0.0, -0.87]</code>:</p>
+<ol><li><strong><em>Array</em> de Valores (<code>W_compressed</code>):</strong> Armazena apenas os 2 elementos não nulos contiguamente: <code>[1.42, -0.87]</code>, reduzindo o armazenamento de valores em exatamente <strong>50%</strong> (de $K \times N$ para $(K/2) \times N$).</li><li><strong><em>Array</em> de Índices de Metadados (<code>E</code>):</strong> Precisa codificar de quais 2 posições dentre <code>{0, 1, 2, 3}</code> os dois não nulos vieram. Há $\binom{4}{2} = 6$ combinações válidas, cada uma unicamente identificada por <strong>dois índices de 2 bits</strong>:<ul><li>No nosso exemplo <code>[0.0, 1.42, 0.0, -0.87]</code>:<ul><li>Não nulo #0 (<code>1.42</code>) está na posição <strong><code>1</code> (<code>01_2</code>)</strong>.</li><li>Não nulo #1 (<code>-0.87</code>) está na posição <strong><code>3</code> (<code>11_2</code>)</strong>.</li></ul></li><li><em>Nibble</em> de metadados de 4 bits empacotado para o grupo: <strong><code>[11 | 01]_2</code></strong>.</li><li>Observe que <strong>2 bits por valor não nulo armazenado</strong> equivale a <strong>4 bits por bloco original de 4 elementos</strong> = <strong>1 bit por parâmetro original</strong>.</li></ul></li></ol>
+<h4>Nuance Crucial: A Economia Real de Memória Depende da Largura de Bits do Elemento!</h4>
+<p>Um equívoco generalizado é achar que a esparsidade <code>2:4</code> corta a pegada de memória em 50%. Na realidade, os <strong>4 bits fixos de metadados por bloco de 4 elementos (1 bit/param original)</strong> consomem uma fração cada vez maior do total de <em>bytes</em> à medida que a precisão do elemento cai:</p>
+<table><thead><tr><th>Formato Base</th><th>Bloco de 4 Elementos Não Comprimido</th><th>Valores Comprimidos (2 Não Nulos)</th><th>Metadados (2 × 2-bit)</th><th>Bloco Comprimido Total</th><th>Bits Efetivos / Param Original</th><th><strong>Tamanho Real vs. Denso</strong></th></tr></thead><tbody><tr><td><strong><code>FP16 / BF16</code></strong> (16 bits)</td><td>$64\text{ bits}$</td><td>$32\text{ bits}$</td><td>$4\text{ bits}$</td><td><strong>$36\text{ bits}$</strong></td><td><strong>$9.0\text{ bits}$</strong></td><td><strong>$56.25\%$</strong> (43,75% economizados)</td></tr><tr><td><strong><code>FP8 / INT8</code></strong> (8 bits)</td><td>$32\text{ bits}$</td><td>$16\text{ bits}$</td><td>$4\text{ bits}$</td><td><strong>$20\text{ bits}$</strong></td><td><strong>$5.0\text{ bits}$</strong></td><td><strong>$62.50\%$</strong> (37,50% economizados)</td></tr><tr><td><strong><code>INT4 / FP4</code></strong> (4 bits)</td><td>$16\text{ bits}$</td><td>$8\text{ bits}$</td><td>$4\text{ bits}$</td><td><strong>$12\text{ bits}$</strong></td><td><strong>$3.0\text{ bits}$</strong></td><td><strong>$75.00\%$</strong> (25,00% economizados)</td></tr></tbody></table>
+<p><em>(Observação: Para <code>INT4</code>, o hardware <code>mma.sp</code> Ampere/Hopper da NVIDIA lida com metadados de 4 bits por par de 2 elementos ou regras de grupo de 4 bits de forma diferente dependendo da geração da ISA — ex.: <code>wgmma.sp</code> da Hopper suporta nativamente <code>FP16</code>/<code>BF16</code>/<code>FP8</code>/<code>INT8</code>, enquanto kernels <code>INT4</code> <code>2:4</code> frequentemente desempacotam para <code>FP16</code>/<code>INT8</code> ou usam instruções esparsas <code>FP4</code> da Blackwell. Mesmo em <code>INT4</code> <code>2:4</code> empacotado em software, valores de 4 bits + metadados de 4 bits a cada 4 pesos resultam em $12 / 4 = 3.0$ bits/param no mínimo antes dos fatores de escala!)</em></p>
+<h3>2.2 Como <em>Sparse Tensor Cores</em> Alcançam 2× de <em>Throughput</em> de Computação</h3>
+<p>Dentro de uma instrução de <em>Sparse Tensor Core</em> (<code>mma.sp.sync</code> na <em>Ampere</em>/<em>Ada</em>, <code>wgmma.mma_async.sp</code> na <em>Hopper</em>), o hardware pareia uma matriz de pesos comprimida com uma matriz de ativações densa sem desperdiçar multiplicadores em zeros:</p>
+<ol><li>O hardware carrega o operando de peso <strong>comprimido</strong> ($K/2$ elementos não nulos) junto com seus <strong>índices de metadados de 2 bits</strong>, e carrega o <em>tile</em> de ativação <strong>denso completo</strong> ($K$ elementos) na memória <em>on-chip</em>.</li><li><strong>Multiplexadores 2:1</strong> em hardware (<code>MUX</code> — chaves seletoras digitais rápidas) embutidos diretamente no <em>datapath</em> do <em>Tensor Core</em> leem cada índice de 2 bits e roteiam <em>apenas</em> os 2 elementos de ativação correspondentes de cada fatia de 4 elementos de $X$ para os multiplicadores, descartando as 2 posições onde o peso é zero.</li><li>Como cada multiplicador executa apenas <strong>metade das operações <em>MAC</em></strong> por unidade de área de silício, o dobro de elementos lógicos em $K$ conclui por ciclo de <em>clock</em> — dobrando o pico de <em>throughput</em> matemático dos <em>Tensor Cores</em>:<ul><li><strong>Pico Esparso <code>FP16</code> da H100 SXM5:</strong> $1{,}979\text{ TFLOPS}$ (vs. $989\text{ TFLOPS}$ denso).</li><li><strong>Pico Esparso <code>FP8</code> da H100 SXM5:</strong> $3{,}958\text{ TFLOPS}$ (vs. $1{,}979\text{ TFLOPS}$ denso).</li></ul></li></ol>
+<hr />
+<h2>3. Algoritmos de <em>Pruning</em> Pós-Treinamento para LLMs</h2>
+<p>O <em>pruning</em> <code>2:4</code> tradicional exigia um caro <strong>Retreino Consciente de Quantização/<em>Pruning</em></strong> (ex.: mais de 50B de <em>tokens</em> de <em>fine-tuning</em>). O <em>post-training pruning</em> (<em>PTP</em>) moderno alcança esparsidade <code>2:4</code> em <strong>minutos a horas</strong> em uma única GPU usando apenas 128 sequências de calibração.</p>
+<h3>3.1 Por que o <em>Pruning</em> Ingênuo por Magnitude Falha</h3>
+<p>Fazer <em>pruning</em> dos menores pesos $|W_{ij}|$ dentro de cada grupo de 4 elementos falha em LLMs pela exata mesma razão pela qual a quantização ingênua <code>RTN</code> falha: <em><strong>activation outliers</strong></em>. Um peso pequeno $W_{ij} = 0.01$ multiplicado por uma ativação <em>outlier</em> $X_j = 50.0$ contribui com $|0.50|$ para a saída, enquanto um peso maior $W_{ik} = 0.10$ multiplicado por $X_k = 0.1$ contribui com apenas $|0.01|$.</p>
+<h3>3.2 <code>Wanda</code>: <em>Pruning</em> por Pesos E Ativações</h3>
+<p>Introduzido por Sun et al. (2023), o <em><strong>Wanda</strong></em> exige <strong>zero atualizações de pesos, zero inversões de Hessiana e zero retropropagação</strong>.</p>
+<h4>Métrica de Importância e Comparação por Linha</h4>
+<p>Dada a matriz de pesos $W \in \mathbb{R}^{K \times N}$ (ou $W_{\text{out} \times \text{in}}$) e ativações de calibração $X \in \mathbb{R}^{M \times K}$, compute a norma $\ell_2$ de cada canal de <em>feature</em> de entrada $j$ ao longo de todos os $M$ <em>tokens</em> de calibração:</p>
+<div class="math-block">$$\| X_j \|_2 = \sqrt{\sum_{m=1}^{M} X_{m, j}^2}$$</div>
+<p>A pontuação de importância do <em>Wanda</em> para o peso $W_{j, n}$ (conectando a <em>feature</em> de entrada $j$ ao neurônio de saída $n$) é:</p>
+<div class="math-block">$$S_{j, n} = |W_{j, n}| \cdot \| X_j \|_2$$</div>
+<p>Para <strong><em>pruning</em> estruturado <code>2:4</code></strong>, particione cada linha do neurônio de saída $n$ em blocos contíguos de 4 elementos ao longo da dimensão de entrada $j$, e <strong>zere os 2 pesos com os menores $S_{j, n}$ em cada bloco de 4</strong>!</p>
+<ul><li><strong>Por que funciona:</strong> $S_{j, n}$ mede diretamente a perturbação $\ell_2$ na saída causada ao zerar o peso $W_{j, n}$ isoladamente: $\| W_{j, n} X_j \|_2 = |W_{j, n}| \cdot \| X_j \|_2$.</li><li><strong>Velocidade de execução:</strong> Computar $\|X_j\|_2$ leva um único <em>forward pass</em> de calibração (~1–5 minutos para um modelo de 70B).</li></ul>
+<h3>3.3 <code>SparseGPT</code>: <em>Pruning</em> de Segunda Ordem + Compensação de Erro</h3>
+<p>Introduzido por Frantar &amp; Alistarh (2023), o <em><strong>SparseGPT</strong></em> adapta o arcabouço da Hessiana de <em>Optimal Brain Surgeon</em> (<em>OBS</em>) / <em>GPTQ</em> ao <em>pruning</em>: <strong>quando 2 pesos em um grupo de 4 elementos são forçados a zero, os 2 pesos sobreviventes restantes (e colunas posteriores) são ajustados analiticamente para absorver o sinal perdido!</strong></p>
+<h4>Mecânica do Algoritmo</h4>
+<ol><li>Acumule a Hessiana de entrada compartilhada da camada $H = 2 X X^\top + \lambda I$ a partir de sequências de calibração e compute $H^{-1}$ via decomposição de Cholesky.</li><li>Processe colunas em blocos preguiçosos de $B = 128$ (assim como no <em>GPTQ</em>):<ul><li>Compute a <strong>pontuação de saliência <em>OBS</em></strong> para cada peso no bloco:</li></ul></li></ol>
+<div class="math-block">$$\epsilon_{j, n} = \frac{W_{j, n}^2}{[H^{-1}]_{jj}}$$</div>
+<p><em>(Observação: $[H^{-1}]_{jj}$ captura tanto a energia de ativação de entrada QUANTO as correlações entre canais!)</em></p>
+<ul><li>Dentro de cada grupo-$K$ de 4 elementos, selecione os 2 pesos com o menor $\epsilon_{j, n}$ para formar a máscara binária de <em>pruning</em> $M_{j, n} = 0$.</li><li>Para cada peso podado ($M_{j, n} = 0$), compute o erro de <em>pruning</em> $E_{j, n} = W_{j, n} - 0$ e atualize todos os <strong>pesos restantes não podados</strong> no bloco e em blocos subsequentes via:</li></ul>
+<div class="math-block">$$\delta_F = -\frac{W_{j, n}}{[H^{-1}]_{jj}} \cdot H^{-1}_{:, j}$$</div>
+<ol><li><strong>Esparsidade + Quantização Conjuntas (<code>SparseGPT + INT4/FP8</code>):</strong> Durante o mesmo <em>loop</em> de bloco, pesos não nulos sobreviventes (<code>M == 1</code>) são quantizados imediatamente (<code>quant(W_{j, n})</code>), e o erro <em>combinado</em> de <em>pruning</em> + quantização é compensado em todas as colunas restantes simultaneamente!</li></ol>
+<h4>Comparação <em>Wanda</em> vs. <em>SparseGPT</em></h4>
+<table><thead><tr><th>Propriedade</th><th><strong><em>Wanda</em> (<code>2:4</code>)</strong></th><th><strong><em>SparseGPT</em> (<code>2:4</code>)</strong></th></tr></thead><tbody><tr><td><strong>Base Matemática</strong></td><td>Norma de saída de primeira ordem $|W_{j,n}| \cdot |X_j|_2$</td><td>Hessiana de segunda ordem $W_{j,n}^2 / [H^{-1}]_{jj}$ + reconstrução <em>OBS</em></td></tr><tr><td><strong>Atualiza Pesos Sobreviventes?</strong></td><td><strong>Não</strong> (mascaramento puro)</td><td><strong>Sim</strong> (compensa o erro do <em>pruning</em> nos pesos não mascarados)</td></tr><tr><td><strong>Custo Computacional (Modelo 70B)</strong></td><td>~2 minutos (sem inversão de matriz)</td><td>~30–60 minutos (Cholesky + <em>GEMMs</em> de bloco)</td></tr><tr><td><strong>Acurácia em <code>2:4</code> (7B–70B)</strong></td><td>Forte em modelos grandes (70B), lacuna perceptível em modelos menores 7B/8B</td><td><strong>Acurácia estritamente maior</strong> em <code>2:4</code>, especialmente para 7B–13B e <code>2:4</code> + <code>INT4</code> conjunto</td></tr></tbody></table>
+<hr />
+<h2>4. Combinando Esparsidade <code>2:4</code> com <code>INT4</code>/<code>FP8</code> e o Choque de Realidade <em>Roofline</em> no <em>Decode</em></h2>
+<p>Uma questão crítica de engenharia de sistemas: <strong>A esparsidade <code>2:4</code> acelera o <em>decode</em> de LLMs?</strong></p>
+<h3>4.1 Por que a Esparsidade <code>2:4</code> <code>FP16</code> Não Consegue Vencer o <code>W4A16</code> Denso no <em>Decode</em></h3>
+<p>Considere o <em>decode</em> <em>batch-1</em> <em>memory-bandwidth-bound</em> em uma H100 (<code>3.35 TB/s</code>):</p>
+<ul><li><strong><code>FP16</code> Denso:</strong> Transmite $16\text{ bits/param}$. Velocidade base de <em>decode</em> <code>1.0×</code>.</li><li><strong><code>2:4</code> Esparso <code>FP16</code>:</strong> Transmite $9\text{ bits/param}$ (<code>56.25%</code> do <code>FP16</code>) + usa matemática 2× de <em>Sparse Tensor Cores</em>. Como o <em>decode</em> <em>batch-1</em> é 100% <em>HBM-bandwidth-bound</em>, o <em>speedup</em> máximo teórico é apenas $16 / 9 = \mathbf{1.78\times}$ (empiricamente <strong>~1.3×–1.5×</strong> devido ao carregamento de metadados e menor <em>SM occupancy</em>).</li><li><strong><code>W4A16</code> Denso (<code>Marlin</code>):</strong> Transmite $4.125\text{ bits/param}$ (<code>25.8%</code> do <code>FP16</code>)! O <em>speedup</em> teórico é $16 / 4.125 = \mathbf{3.88\times}$!</li></ul>
+<p><strong>Conclusão principal:</strong> Para <em>decode</em> <em>memory-bound</em>, <strong>a esparsidade <code>2:4 FP16</code> é &gt;2× mais lenta que o <code>W4A16</code> denso</strong>, além de perder mais acurácia! A esparsidade <code>2:4</code> <strong>só</strong> faz sentido para inferência de LLMs quando <strong>empilhada com quantização</strong> ou durante <strong><em>prefill</em> <em>compute-bound</em> / <em>decode</em> em <em>batch</em> massivo</strong>:</p>
+<h3>4.2 Empilhando <code>2:4</code> + <code>FP8</code>/<code>INT8</code> (<code>W8A8-2:4</code>) vs. <code>2:4</code> + <code>INT4</code> (<code>W4A16-2:4</code>)</h3>
+<ol><li><strong><code>W8A8-2:4</code> (<code>FP8</code> ou <code>INT8</code> + <em>Sparse Tensor Cores</em> <code>2:4</code>):</strong><ul><li><strong>Pegada na <em>HBM</em>:</strong> $5.0\text{ bits/param}$ (62,5% do <code>FP8</code> denso, apenas ligeiramente maior que <code>INT4</code> denso).</li><li><strong>Teto de computação (H100):</strong> <strong>$3{,}958\text{ TFLOPS}$</strong> (4× <code>FP16</code> denso, 2× <code>FP8</code> denso!).</li><li><strong>Ponto ideal:</strong> <strong><em>Prefill</em> <em>compute-bound</em></strong> e <strong><em>continuous serving</em> em <em>batch</em> muito alto</strong> ($B &gt; 300$), onde <code>FP8 2:4</code> alcança <em>TTFT</em> até ~1,6×–1,8× mais rápido que <code>FP8</code> denso com perda mínima de <em>perplexity</em> quando calibrado via <code>SparseGPT</code> ou <code>FP8</code> + leve recuperação <em>QAT</em>.</li></ul></li><li><strong><code>W4A16-2:4</code> (ex.: <code>Sparse-Marlin</code>: <code>INT4</code> + <code>2:4</code>):</strong><ul><li><strong>Pegada na <em>HBM</em>:</strong> $3.0\text{ bits/param}$ de carga útil + $\sim 0.25$ bits/param de escalas de grupo ($g=128$ ao longo de $K/2$ comprimido) $\approx \mathbf{3.25\text{ bits/param}}$ — cortando o tráfego na <em>HBM</em> em outros <strong>~21%–25%</strong> abaixo do <code>W4A16</code> denso!</li><li><strong>Realidade no <em>decode</em>:</strong> <code>Sparse-Marlin</code> desempacota pesos <code>INT4</code> comprimidos em <code>2:4</code> e metadados de 2 bits em registradores, usando <code>mma.sp</code> de <em>Sparse Tensor Core</em> <code>FP16</code> (ou expandindo em <code>SMEM</code>/registradores) para atingir <strong><em>decode</em> <em>batch-1</em> ~1,2×–1,35× mais rápido</strong> que <code>Marlin W4A16</code> denso E fazendo modelos maiores caberem em <em>VRAM</em> apertada.</li><li><strong>Ressalva de acurácia:</strong> Descartar 50% dos pesos (<code>2:4</code>) <em>e</em> quantizar sobreviventes para 4 bits compõe duas fontes de erro não lineares. Em modelos &lt;13B, <code>W4A16-2:4</code> pós-treinamento frequentemente causa degradação acentuada em raciocínio/código a menos que seja pareado com compensação conjunta do <code>SparseGPT</code> ou recuperação leve pós-<em>pruning</em> com <code>LoRA</code> (<code>Sparse-QAT</code>), ou restringido a camadas <em>MLP</em> menos sensíveis mantendo a Atenção densa.</li></ul></li></ol>
+<hr />
+<h2>5. <em>Layout</em> de Compressão <code>2:4</code> e Execução em <em>Sparse Tensor Cores</em></h2>
+<h3>5.1 <em>Layout</em> de Compressão <code>2:4</code> e Comparação de Orçamento de Bits</h3>
+<div class="mermaid">
+flowchart TD
+    DENSE["Bloco K Denso de 4 Elementos: [ 0.00, 1.42, 0.00, -0.87 ]"] --&gt; PRUNE["Aplica Máscara 2:4 do Wanda ou SparseGPT"]
+    PRUNE --&gt; VALS["Valores Não Nulos Comprimidos (2 Elementos): [ 1.42, -0.87 ]"]
+    PRUNE --&gt; META["Metadados de Índice 2-Bit (4 Bits Total): [ pos1=01, pos3=11 ]"]
+
+    VALS --&gt; FP16_B["FP16 2:4 = 32b vals + 4b meta = 36b (9.0 b/param, 56.25% do tamanho)"]
+    META --&gt; FP16_B
+
+    VALS --&gt; FP8_B["FP8 2:4 = 16b vals + 4b meta = 20b (5.0 b/param, 62.50% do tamanho)"]
+    META --&gt; FP8_B
+
+    VALS --&gt; INT4_B["INT4 2:4 = 8b vals + 4b meta = 12b (3.0 b/param, 75.00% do tamanho)"]
+    META --&gt; INT4_B
+</div>
+<h3>5.2 Busca de Metadados Esparsos e Execução Comprimida <code>mma.sp</code> no <em>Tensor Core</em></h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant HBM as "GPU HBM3"
+    participant SMEM as "Shared Memory (SMEM)"
+    participant MUX as "MUX de Ativação 2:1 do Tensor Core"
+    participant STC as "Sparse Tensor Core (mma.sp / wgmma.sp)"
+
+    HBM-&gt;&gt;SMEM: Carrega pesos não nulos comprimidos W_comp (K/2 x N) + metadados 2-bit E
+    HBM-&gt;&gt;SMEM: Carrega tile completo de ativação densa X (M x K)
+    SMEM-&gt;&gt;MUX: Alimenta fatia densa de 4 elementos de X e metadados de 4 bits [idx0, idx1]
+    MUX-&gt;&gt;MUX: Seleciona 2 elementos de ativação correspondentes X[idx0] e X[idx1], descarta posições zero
+    MUX-&gt;&gt;STC: Transmite 2x ativações selecionadas + 2x pesos comprimidos W_comp
+    STC-&gt;&gt;STC: Executa produto escalar de meia largura a 2x throughput lógico em K (3958 TFLOPS FP8 na H100)
+    STC--&gt;&gt;SMEM: Grava tile de saída acumulado em FP32 nos registradores / epílogo
+</div>
+<hr />
+<p><a href="03-hardware-execution-w4a16-vs-w8a8.html">← 03 — Execução em Hardware (<code>W4A16</code> vs. <code>W8A8</code>)</a> · <a href="README.html">Índice do Estágio 6</a> · <strong>Próximo:</strong> <a href="05-scientific-quality-evaluation.html">05 — Avaliação Científica de Qualidade →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — Python 性能剖析 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-1/stage-01/05-python-profiling.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-01/05-python-profiling.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-01/05-python-profiling.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-01/05-python-profiling.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05 — Python 性能剖析</h1>
+<p><a href="04-c-cpp-and-rust-on-the-hot-path.html">上一篇：04 — 热路径上的 C/C++ 与 Rust</a> | <a href="README.html">关卡 1 目录</a></p>
+<hr />
+<p>本文档教授如何测量并诊断一个 AI 推理服务器究竟是被 Python CPU 开销、内存泄漏，还是被 GPU 本身拖慢。下文先以平实的语言界定涉及的每一项 Python 运行时、性能剖析、GPU 执行以及 AI 推理术语。</p>
+<h2>核心概念与术语</h2>
+<h3>1. Python 运行时、并发与操作系统进程</h3>
+<ul><li><strong><em>CPython</em>、字节码与引用计数（<em>Reference Counting</em>）：</strong> 标准 Python（<em><strong>CPython</strong></em>）将代码编译为<strong>字节码</strong>指令，并用每个对象上的<strong>引用计数</strong>（<code>PyObject-&gt;ob_refcnt</code>）追踪对象生命周期。</li><li><strong>操作系统进程（<em>OS Process</em>）、<em>PID</em>、线程（<em>Thread</em>）、<em>RSS</em> 与 <em>OOM-Killer</em>：</strong> <strong>操作系统进程</strong>（由 <strong>PID</strong>，即进程 ID 标识）是一个拥有独立私有内存的隔离运行程序。<strong>线程</strong>是进程内部共享同一块内存的执行流。**<em>RSS</em>（常驻内存集，<em>Resident Set Size</em>）**是进程当前占用的物理 RAM 大小；若 <em>RSS</em> 无休止增长（<strong>内存泄漏</strong>），<strong>Linux OOM-killer</strong> 会终止该进程。</li><li><strong>互斥锁（<em>Mutex</em>）、条件变量（<em>Condition Variable</em>）与 <em>GIL</em>（全局解释器锁）：</strong> <strong>互斥锁</strong>与<strong>条件变量</strong>用于协调线程，防止两个线程同时破坏共享数据。CPython 用一把全局锁——<em><strong>GIL</strong></em>——保护其非原子的引用计数，同一时刻<strong>仅允许一个线程执行 Python 字节码</strong>（大约每隔 <code>sys.getswitchinterval()</code> = 5 ms 切换一次，除非某个 C 扩展通过 <code>Py_BEGIN_ALLOW_THREADS</code> 显式释放该锁）。<em><strong>GIL Convoying</strong></em>（GIL 护航/阻塞效应）发生在一个线程因繁重的 CPU 工作（如 <strong><code>asyncio</code>/FastAPI</strong> HTTP JSON 解析或 <strong>Pydantic</strong> 校验）持续持有 GIL 时，导致另一个仅需 GIL 来发射下一步 GPU 计算的线程陷入饥饿。</li><li><strong>进程隔离与 <em>FFI</em>（<code>multiprocessing</code>、ZeroMQ IPC、<code>PyO3</code>/<code>nanobind</code>）：</strong> 为了绕开 <em>GIL</em>，服务器要么运行独立进程（<code>multiprocessing</code>）并通过 **ZeroMQ IPC（进程间通信）**通讯，要么通过 <em><strong>FFI</strong></em>（<code>PyO3</code>/<code>nanobind</code>）将 CPU 工作移入释放 <em>GIL</em> 的 C++/Rust 扩展中。</li></ul>
+<h3>2. CPU 与内存剖析概念</h3>
+<ul><li><strong>确定性剖析（<em>Deterministic Profiling</em>）vs. 采样剖析（<em>Sampling Profiling</em>）与海森堡失真（<em>Heisenberg Distortion</em>）：</strong> <strong>确定性剖析</strong>会在每一次函数调用和返回时挂钩，以拖慢程序为代价换取精确调用次数（<strong>海森堡失真</strong>：剖析器本身改变并扭曲了你试图测量的耗时）。<strong>采样剖析</strong>则周期性地暂停或窥视程序（例如每秒 250 次 = 250 Hz），开销 &lt;1–2%。</li><li><strong><code>cProfile</code>（<code>sys.setprofile</code>、<code>ncalls</code>、<code>tottime</code>、<code>cumtime</code>）：</strong> Python 内置的确定性剖析器（<code>sys.setprofile</code>）。它报告 <strong><code>ncalls</code></strong>（调用次数）、<strong><code>tottime</code></strong>（严格消耗在该函数自身内部的时间）以及 <strong><code>cumtime</code></strong>（该函数及其所调用的全部子函数的累计时间）。</li><li><strong><code>tracemalloc</code>（<code>PyMem_*</code> / <code>PyObject_*</code>、<code>nframe</code>）：</strong> Python 内置的 CPU 堆分配器追踪工具。它记录 Python 堆分配的精确源代码行号及调用栈深度（<strong><code>nframe</code></strong>）（不追踪 GPU VRAM 或原生 C <code>malloc</code>）。</li><li><strong><code>py-spy</code> 与火焰图（<em>Flamegraphs</em>）：</strong> <strong><code>py-spy</code></strong> 是一个外部采样剖析器，通过读取运行中进程的内存（<code>process_vm_readv</code>，需要 <code>CAP_SYS_PTRACE</code> 或同用户权限）工作，完全不触碰 <em>GIL</em>，可捕获 Python + C/C++/Rust 调用栈（<code>--native</code>）、持有 GIL 的线程（<code>--gil</code>）或睡眠线程（<code>--idle</code>）。其输出为<strong>火焰图（<em>Flamegraph</em>）</strong>：<strong>Y 轴</strong>代表调用栈深度（底部是调用者，顶部是当前活跃的叶子函数），而 <strong>X 轴</strong>代表按字母顺序排列的<strong>采样占比</strong>（<strong>不是</strong>按时间先后排列！）。</li></ul>
+<h3>3. CUDA、GPU 执行与 <code>torch.profiler</code></h3>
+<ul><li><strong>GPU <em>SMs</em>、<em>Tensor Cores</em> 与 <em>HBM</em>：</strong> GPU 包含数十个<strong>流式多处理器（<em>SMs</em>）</strong>，内部装有 <em><strong>Tensor Cores</strong></em>（快速矩阵运算单元）并由高速 **<em>HBM</em>（高带宽内存）**供数。<code>nvidia-smi dmon</code> 可实时监控 <em>SM</em> 与显存利用率。</li><li><strong><em>CUDA Runtime</em>、<em>CUDA Driver</em>、<em>CUDA Stream</em> 与异步发射：</strong> 程序通过 <em><strong>CUDA Runtime / Driver</strong></em> 与 NVIDIA GPU 交互。<em><strong>CUDA Stream</strong></em> 是一个按序执行的 GPU 命令队列。正常情况下，<strong><code>cudaLaunchKernel</code></strong> 或 <strong><code>cudaMemcpyAsync</code></strong> 等 CPU 调用是<strong>异步的</strong>：CPU 在数微秒内把命令丢进 <em>stream</em> 队列就立即继续往下走，而 GPU 稍后再执行。</li><li><strong>隐式 <em>CUDA</em> 同步（<em>Implicit CUDA Synchronization</em>）与 <em>GPU Bubbles</em>：</strong> 如果 Python 请求一个存储在 GPU 上的值（通过 <code>tensor.item()</code>、<code>tensor.cpu()</code>、<code>tensor.numpy()</code>、<code>print(tensor)</code>，或 <code>torch.nonzero()</code> / <code>torch.unique()</code> 等动态形状操作），CUDA 会悄无声息地注入 <strong><code>cudaMemcpyDtoH</code></strong>（设备到主机拷贝）+ <strong><code>cudaStreamSynchronize</code></strong>（或 <code>cudaDeviceSynchronize</code>），冻结 CPU 直到整个 GPU 队列排空。这会在 GPU 时间线上留下空荡荡的空闲间隙——称为 <em><strong>GPU Bubbles</strong></em>。</li><li><strong>CPU 发射受限（<em>CPU-Launch-Bound</em>）vs. <em>GPU-Bound</em>、算子融合（<em>Operator Fusion</em>）与 <em>CUDA Graphs</em>：</strong> 如果 GPU 执行完微小 <em>kernels</em> 的速度比 CPU 调用 <code>cudaLaunchKernel</code> 还要快，该负载就是 <em><strong>CPU-launch-bound</strong></em>（可通过 <strong><code>torch.compile</code> JIT</strong> 或 <em><strong>Triton</strong></em> 进行<strong>算子融合</strong>，或通过 <em><strong>CUDA Graphs</strong></em> 在单次发射中重放整串 <em>kernels</em> 来解决）。如果 GPU <em>SMs</em> 或 <em>HBM</em> 持续 &gt;85% 繁忙且没有间隙，则属于 <em><strong>GPU-bound</strong></em>。（<code>cudaMalloc</code> 分配 GPU VRAM；<strong>cuBLAS 启发式调优</strong>在第 0 步选择最快的矩阵 <em>kernels</em>。）</li><li><strong><code>torch.profiler</code>、<em>CUPTI</em>、<em>ATen/Autograd</em> 与 <em>Perfetto</em>：</strong> <strong><code>torch.profiler</code></strong> 将 PyTorch 的 C++ <em><strong>ATen/Autograd</strong></em> CPU 追踪与 **NVIDIA <em>CUPTI</em>（CUDA Profiling Tools Interface）**硬件 GPU 时间戳（通过 <strong><code>correlation_id</code></strong> 关联）融合为统一时间线，可在 **<em>Perfetto</em>（<code>ui.perfetto.dev</code>）**或 Chrome Tracing 中查看。使用 <code>schedule(wait, warmup, active, repeat)</code> 可跳过冷启动噪声，<code>record_function</code> 用于添加自定义标签。</li><li><strong><em>Pinned Memory</em>、<em>SIMD</em>、<em>SoA</em> 与 <em>False Sharing</em>：</strong> <em><strong>Pinned H2D/D2H memory</strong></em> 支持主机 RAM 与 GPU 之间的全速 DMA 传输。<em><strong>SIMD</strong></em>（CPU 向量指令）、<em><strong>SoA</strong></em>（数组结构体）和 <em><strong>False Sharing</strong></em>（跨线程缓存行争用）是 <a href="04-c-cpp-and-rust-on-the-hot-path.html">04 — 热路径上的 C/C++ 与 Rust</a> 中介绍的 CPU 热路径优化概念。</li></ul>
+<h3>4. LLM 推理指标与操作</h3>
+<ul><li><strong><em>Tokens/s</em>、<em>TTFT</em>、<em>ITL</em> 与 <em>Roofline Model</em>：</strong> 推理速度以每秒输出 <em><strong>tokens/s</strong></em>、**<em>TTFT</em>（首字延迟）**和 **<em>ITL</em>（词元间延迟）**衡量。<em><strong>Roofline model</strong></em> 将实测速度与硬件的理论算力和显存带宽上限进行对比。</li><li><strong><em>Decode Loop</em>、<code>EOS_ID</code> 与 <em>KV Metadata</em>：</strong> <em><strong>decode loop</strong></em> 每步生成一个 <em>token</em> 直至 <strong><code>EOS_ID</code></strong>（序列结束 <em>token</em>）。<em><strong>KV metadata</strong></em> 追踪 Key-Value 注意力缓存块。</li><li><strong><em>BPE Pre-Tokenizer</em>、<em>SSE Streaming</em> 与 <em>Transformer Ops</em>：</strong> <em><strong>BPE pre-tokenizers</strong></em> 在编码前用正则表达式切分文本；**<em>SSE</em>（<em>Server-Sent Events</em>）<strong>通过 HTTP 以 JSON 格式流式推送 <em>tokens</em>。<em><strong>RMSNorm</strong></em>、<em><strong>RoPE</strong></em>（旋转位置编码）、<em><strong>QKV bias</strong></em> 和 <em><strong>SiLU</strong></em> 是每层中的小型神经网络算子；<strong>量化</strong>、<em><strong>FlashAttention</strong></em> 与</strong>批处理（<em>Batching</em>）**则是 GPU 级优化。</li></ul>
+<hr />
+<h2>1. 推理流水线中的 Python <em>GIL</em> 瓶颈</h2>
+<p>在标准 CPython（3.8–3.12，以及 3.13+ 的默认构建）中，每个 Python 对象都使用非原子的引用计数（<code>PyObject-&gt;ob_refcnt</code>）来记录有多少变量指向它。每当 Python 执行 <code>x = y</code> 时，该计数器递增；当 <code>x</code> 离开作用域时，计数器递减。如果两个操作系统线程在没有锁的情况下同时更新这些计数器，计数就会损坏并引发内存泄漏或崩溃。为此，CPython 强制实施<strong>全局解释器锁（<em>GIL</em>）</strong>：一把单一的互斥锁 + 条件变量，<strong>同一时刻只允许一个线程执行 Python 字节码</strong>。</p>
+<p><em>（注：Python 3.13 通过 PEP 703 <code>python3.13t</code> 引入了实验性的自由线程构建，但如今生产级的 CUDA/PyTorch 推理生态仍主要受限于 <em>GIL</em>。）</em></p>
+<h3>1.1 <em>GIL</em> 如何让 GPU 陷入饥饿</h3>
+<ol><li><strong>切换间隔（<code>sys.getswitchinterval()</code> = 5 ms）：</strong> 一个 Python 线程会一直持有 <em>GIL</em>，直到执行满 5 ms 字节码、遇到 I/O，或者进入一个显式调用 <code>Py_BEGIN_ALLOW_THREADS</code>（释放 <em>GIL</em>）的 C 扩展。</li><li><strong><em>GIL Convoying</em>：</strong> 假设 Thread A 运行一个 <code>asyncio</code>/FastAPI HTTP 服务器来解析传入的 JSON <em>prompts</em>，而 Thread B 运行 PyTorch <em>decode</em> 调度循环来分派 CUDA <em>kernels</em>。尽管 <strong>PyTorch 在其 C++/CUDA <em>kernels</em> 内部会释放 <em>GIL</em></strong>，但在相邻两次 <em>kernel</em> <em>之间</em>的每一行 Python 代码（遍历 <em>batch</em> 条目、检查 <code>if request.finished:</code>、切片列表、Pydantic 校验）都必须重新获取 <em>GIL</em>。如果 Thread A 持有 <em>GIL</em> 长达 4 ms 去解析 JSON，Thread B 就会卡死——于是 <strong>GPU 在跑完当前步后陷入 100% 空闲</strong>，干等下一次 <em>kernel</em> 发射！</li><li><strong>架构缓解：</strong> 生产级 <em>serving engines</em> 将 GPU 调度器隔离在专用的操作系统进程中（<code>multiprocessing</code> / ZeroMQ IPC），把 HTTP/<em>tokenization</em> 放在独立的工作进程或能释放 <em>GIL</em> 的异步 Rust/C++ 线程中运行，并持续进行性能剖析以发现隐蔽的 <em>GIL</em> 串行化。</li></ol>
+<hr />
+<h2>2. 采样剖析 vs. 确定性剖析</h2>
+<p>当一台 LLM 服务器比预期慢时，<code>nvidia-smi</code> 显示 30% GPU 利用率<strong>并不</strong>意味着 GPU 算得很快——它意味着 GPU 有 70% 的时间都在空闲等待 CPU、Python <em>GIL</em> 或同步停顿。选择正确的剖析器取决于你是需要检查 Python 字节码开销、原生 C++/Rust 扩展、主机内存泄漏，还是 CPU 到 GPU 的交接过程：</p>
+<table><thead><tr><th>剖析器</th><th>机制</th><th>开销</th><th>可见性</th><th>最佳应用场景</th></tr></thead><tbody><tr><td><strong><code>cProfile</code></strong></td><td>确定性剖析（在每次 Python <code>call</code>/<code>return</code>/<code>c_call</code> 挂载 <code>sys.setprofile</code> 钩子）</td><td>在紧凑 Python 循环上<strong>极高（2x–10x 减速）</strong></td><td>精确调用次数、Python 与 C 调用边界的 <code>tottime</code>、<code>cumtime</code></td><td>纯 Python 逻辑的微基准测试；<strong>在生产环境中不安全</strong>且会扭曲异步 GPU 时序</td></tr><tr><td><strong><code>py-spy</code></strong></td><td>经由 Linux <code>process_vm_readv</code> 的进程外采样（以 100–1000 Hz 读取目标栈）</td><td><strong>可忽略（&lt;1–2%）</strong>；零目标代码改动</td><td>Python 调用栈 + 原生 C/C++/Rust 帧（<code>--native</code>）+ GIL 状态（<code>--gil</code>）</td><td>生产环境火焰图、定位 <em>GIL</em> 瓶颈与隐蔽的原生 CPU 热点</td></tr><tr><td><strong><code>tracemalloc</code></strong></td><td>挂钩 CPython <code>PyMem_*</code> / <code>PyObject_*</code> 分配器</td><td><strong>中等到高</strong>（随 <code>nframe</code> 回溯深度增加）</td><td><strong>CPU Python 堆</strong>分配的精确源代码行 + 大小（<strong>不含 GPU VRAM！</strong>）</td><td>捕捉请求队列、<em>KV metadata</em> 或 <em>tokenizer</em> 缓存中的主机 RAM 泄漏</td></tr><tr><td><strong><code>torch.profiler</code></strong></td><td><em>CUPTI</em>（CUDA Profiling Tools Interface）+ PyTorch ATen/Autograd CPU 追踪钩子</td><td>活跃追踪窗口期间<strong>中等</strong>（配合 <code>schedule=</code> 使用）</td><td>统一的 CPU + CUDA Runtime + GPU Kernel 时间线（Chrome/Perfetto JSON）</td><td>定位 GPU <em>kernel</em> 间隙、CPU 发射开销以及隐式 <code>.item()</code> / <code>.cpu()</code> 同步停顿</td></tr></tbody></table>
+<hr />
+<h2>3. 确定性剖析（<code>cProfile</code>）与分配追踪（<code>tracemalloc</code>）</h2>
+<h3>3.1 <code>cProfile</code>：正确解读 <code>tottime</code> vs. <code>cumtime</code></h3>
+<pre><code class="language-python">import cProfile
+import pstats
+
+with cProfile.Profile() as pr:
+    run_inference_batch(requests)
+
+stats = pstats.Stats(pr).sort_stats("cumtime")
+stats.print_stats(20)</code></pre>
+<ul><li><strong><code>ncalls</code>：</strong> 精确调用次数（例如对某个小辅助函数调用 <code>500000</code> 次，说明循环开销已主导工作）。</li><li><strong><code>tottime</code>（自身耗时）：</strong> <em>严格</em>消耗在该函数内部的时间，不含子调用。纯 Python 函数中的高 <code>tottime</code> 表明存在 CPU 密集型字节码工作，应迁移到向量化 NumPy/Rust/C++。</li><li><strong><code>cumtime</code>（累计耗时）：</strong> 消耗在该函数<em>加上</em>其全部被调用者中的时间。注意：调用了 <code>cudaStreamSynchronize</code> 的 C 函数会在 <code>built-in method item</code> 或 <code>method &#x27;cpu&#x27; of &#x27;torch._C.TensorBase&#x27;</code> 中显示为单个极高的 <code>tottime</code>——这会掩盖时间究竟花在了 CPU 计算还是 GPU 等待上！</li><li><strong>海森堡失真：</strong> 由于 <code>cProfile</code> 每次 Python 函数调用都会增加 ~500 ns–2 $\mu$s 开销，一个调用小型 Python 包装器 100,000 次的紧凑循环会被人为拖慢 5x–10x，彻底掩盖真实的 GPU 执行比例。</li></ul>
+<h3>3.2 <code>tracemalloc</code>：排查主机内存泄漏</h3>
+<p>长期运行的推理服务器经常出现主机 <em>RSS</em> 缓慢攀升，直到被 Linux OOM-killer 杀掉。<code>tracemalloc</code> 可以精确定位是哪一行 Python 代码分配了未释放的 CPU 对象：</p>
+<pre><code class="language-python">import tracemalloc
+
+tracemalloc.start(10)  # 每次分配最多捕获 10 层栈帧
+snap1 = tracemalloc.take_snapshot()
+
+for _ in range(1000):
+    serve_one_request()
+
+snap2 = tracemalloc.take_snapshot()
+for stat in snap2.compare_to(snap1, "lineno")[:10]:
+    print(f"{stat.traceback.format()[0]} | +{stat.size_diff / 1024:.1f} KiB ({stat.count_diff} blocks)")</code></pre>
+<blockquote><p><strong>关键作用范围边界：</strong> <code>tracemalloc</code> 仅追踪经由 CPython <code>PyMem</code> API 路由的分配（Python 字典、字符串、列表，以及当 NumPy 的 <code>PyDataMem</code> 钩子激活时的 NumPy 数组）。它<strong>不追踪</strong> <code>cudaMalloc</code> 分配的 GPU VRAM（VRAM 请使用 <code>torch.cuda.memory_snapshot()</code> / <code>torch.cuda.max_memory_allocated()</code>），也<strong>不追踪</strong>扩展内部绕过 <code>PyMem</code> 的原生 C++/Rust <code>malloc</code> 分配。</p></blockquote>
+<hr />
+<h2>4. 使用 <code>py-spy</code> 生成采样火焰图</h2>
+<p><code>py-spy</code> 从外部附加到正在运行的 <em>PID</em>（需要 <code>CAP_SYS_PTRACE</code> 或同用户权限），在不暂停 <em>GIL</em> 的情况下异步采样调用栈：</p>
+<pre><code class="language-bash"># 1. 以 250 Hz 捕获原生 C/C++/Rust + Python 栈帧持续 30 秒，输出交互式 SVG 火焰图
+py-spy record -p $(pgrep -f serve.py) --native --rate 250 --duration 30 -o flamegraph.svg
+
+# 2. 仅隔离出正在积极持有 GIL 的线程（直接暴露 GIL 竞争！）
+py-spy top -p $(pgrep -f serve.py) --gil
+
+# 3. 包含空闲/睡眠线程（显示阻塞在锁、I/O 或 cudaStreamSynchronize 上的线程）
+py-spy record -p $(pgrep -f serve.py) --native --idle -o flamegraph_with_idle.svg</code></pre>
+<h3>4.1 如何正确阅读火焰图（<em>Flamegraph</em>）</h3>
+<ol><li><strong>Y 轴 = 调用栈深度：</strong> 最底部条形是进程/线程入口点（<code>_start</code> / <code>run_loop</code>）；向上追溯代表调用者 $\rightarrow$ 被调用者；<strong>最顶部边缘</strong>即为采样瞬间正在 CPU 上执行的叶子函数。</li><li><strong>X 轴 = 采样占比（不是时间！）：</strong> 同一深度的栈帧按<strong>字母顺序</strong>排序，<em>而非按时间顺序</em>。一个宽条<strong>并不</strong>意味着“某一次耗时 10 秒的慢调用”；它意味着<strong>该函数在所有捕获样本中出现在调用栈上的比例占 X%</strong>（既可能是调用了一次很慢的函数，也可能是被调用了 1,000,000 次！）。</li><li><strong>诊断形态特征：</strong><ul><li><strong>顶部的宽大平顶高原（<em>Wide Flat Plateaus</em>）：</strong> 真正的 CPU 瓶颈！例如：<em>BPE</em> 预分词器中的 <code>re.findall</code>、流式 <em>SSE</em> 格式化期间的 <code>json.dumps</code>，或非锁页 H2D 暂存拷贝引发的 <code>libc.so</code> <code>memcpy</code>。</li><li><strong>宽阔的 <code>libpthread</code> / <code>take_gil</code> / <code>cudaStreamSynchronize</code> 高塔：</strong> 等待/同步瓶颈（配合 <code>--idle</code> 和 <code>--native</code> 排查）。</li><li><strong>又深又窄的尖塔：</strong> 框架/Pydantic/PyTorch 分派器开销；可通过批处理调用或融合算子优化。</li></ul></li></ol>
+<hr />
+<h2>5. <code>torch.profiler</code> 与解读 Chrome / <em>Perfetto</em> 追踪</h2>
+<p><code>py-spy</code> 只能看到 CPU，而 <strong><code>torch.profiler</code></strong> 则将 CPU 执行与 <strong>NVIDIA <em>CUPTI</em></strong> 硬件时间戳融合进同一条同步时间线，可在 <strong><code>ui.perfetto.dev</code></strong>（或 <code>chrome://tracing</code>）中查看。</p>
+<h3>5.1 正确的插桩模式</h3>
+<p>切勿剖析第 0 步（CUDA 上下文初始化 + cuBLAS 启发式调优 + <code>torch.compile</code> JIT 会严重扭曲追踪结果）。务必使用 <code>schedule(wait, warmup, active, repeat)</code>：</p>
+<pre><code class="language-python">import torch
+from torch.profiler import profile, ProfilerActivity, schedule
+
+prof_sched = schedule(wait=5, warmup=2, active=3, repeat=1)
+
+with profile(
+    activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
+    schedule=prof_sched,
+    record_shapes=True,
+    with_stack=True,
+    profile_memory=False,
+    on_trace_ready=torch.profiler.tensorboard_trace_handler("./traces"),
+) as prof:
+    for step in range(10):
+        with torch.profiler.record_function("scheduler_and_prep"):
+            batch = prepare_batch()
+        with torch.profiler.record_function("model_forward"):
+            logits = model(batch)
+        with torch.profiler.record_function("sample"):
+            next_tok = torch.argmax(logits[:, -1, :], dim=-1)
+        prof.step()  # 标记 schedule 的迭代边界</code></pre>
+<h3>5.2 解读 <em>Perfetto</em> / Chrome Trace 时间线</h3>
+<p>把 CPU 与 GPU 的关系想象成餐厅的点餐台：CPU 在几微秒内把 <em>kernel</em> 工单（<code>cudaLaunchKernel</code>）丢进 <em>CUDA Stream</em> 队列并立刻转身准备下一步，而 GPU 在后台异步消化这些排队的工单。一条健康的 <em>GPU-bound</em> 追踪曲线在 <em>CUDA Stream</em> 轨道上看起来像<strong>一堵紧密排列的 GPU <em>kernels</em> 实心墙</strong>，而 CPU <code>cudaLaunchKernel</code> 切片则在时间上<strong>领先</strong>于 GPU（异步排队）：</p>
+<ol><li><strong>CPU 线程轨道（<code>python</code> / <code>pt_autograd_0</code>）：</strong><ul><li>显示 <code>record_function</code> 标签、ATen C++ 分派器（<code>aten::mm</code>、<code>aten::scaled_dot_product_attention</code>）以及 <strong>CUDA Runtime 调用</strong>（<code>cudaLaunchKernel</code>、<code>cudaMemcpyAsync</code>、<code>cudaStreamSynchronize</code>、<code>cudaDeviceSynchronize</code>）。</li><li><strong>Kernel 发射开销（<em>Kernel Launch Overhead</em>）：</strong> 每次 <code>cudaLaunchKernel</code> 在 CPU 上耗时 <strong>~3–15 $\mu$s</strong>。如果一个 <em>decode batch</em> 发射了 300 个微小 <em>kernels</em>（<em>RMSNorm</em>、<em>RoPE</em>、<em>QKV bias</em>、残差相加、<em>SiLU</em>），而每个在 H100 上只执行 <strong>4 $\mu$s</strong>，那么 CPU 分派将耗时 $300 \times 8\text{ }\mu\text{s} = 2.4\text{ ms}$，而 GPU 总计算时间却只有 $1.2\text{ ms}$！GPU 流轨道上会出现 <strong>50% 的空闲间隙（“<em>bubbles</em>”）</strong>——这就是典型的 <em><strong>CPU-launch-bound</strong></em> 执行（在关卡 8 中通过算子融合与 <em>CUDA Graphs</em> 解决）。</li></ul></li><li><strong>关联流向箭头（<em>Correlation Flow Arrows</em>）：</strong> 点击 CPU 轨道上的一个 <code>cudaLaunchKernel</code> 切片，会画出一条<strong>流向箭头</strong>指向 <code>stream 7</code> 上对应的 GPU <em>kernel</em> 切片（由 <em>CUPTI</em> <code>correlation_id</code> 匹配）。发射与执行之间较长的水平距离说明 CPU 成功跑在前面（队列深度充足）；零距离则说明 CPU 落后了，GPU 正在挨饿！</li><li><strong>GPU 流轨道（<code>stream 7</code> / 计算与 <code>stream 14</code> / 拷贝）：</strong><ul><li>检查连续 GPU <em>kernel</em> 矩形之间的<strong>间隙（空白 / <em>bubbles</em>）</strong>。每一微秒的间隙都意味着 <em>Tensor Cores</em> 和 <em>HBM</em> 带宽处于 <strong>0% 利用率</strong>。</li></ul></li><li><strong>隐式 CUDA 同步点（第一号隐形性能杀手）：</strong> PyTorch 操作正常情况下是<strong>异步的</strong>——CPU 把 <em>kernel</em> 压入 <em>CUDA stream</em> 后便立即返回。然而，任何需要在主机 CPU 上读取 GPU 数值的操作都会悄然注入一次 <strong><code>cudaMemcpyDtoH</code> + <code>cudaStreamSynchronize</code></strong>，阻塞 CPU 直到<em>整个已排队的 GPU 流水线彻底排空</em>：<ul><li><strong><code>tensor.item()</code></strong> / <code>int(tensor)</code> / <code>float(tensor)</code>（例如在发射下一步之前在 <em>decode loop</em> 里检查 <code>if next_token.item() == EOS_ID:</code>！）</li><li><strong><code>tensor.cpu()</code></strong> / <strong><code>tensor.numpy()</code></strong>（默认流上的同步 D2H 拷贝）</li><li><strong><code>print(tensor)</code></strong> 或 Python <code>bool(tensor &gt; 0)</code> / <code>if tensor:</code></li><li><strong>动态形状操作，如 <code>torch.nonzero(mask)</code> 或 <code>torch.unique()</code></strong>（CPU 在不知道 GPU 上有多少元素匹配之前无法分配输出张量 $\implies$ 强制同步！）。</li></ul></li></ol>
+<hr />
+<h2>6. GPU 饥饿时间线：<em>GIL</em> 竞争 + 隐式同步</h2>
+<p>下面的时序图展示了一个看似无害的 <em>decode loop</em> 如何因关卡 1 的两个问题叠加而遭受严重的 GPU 饥饿：先是另一个线程在 <em>tokenization</em>/JSON 解析期间霸占了 Python <em>GIL</em>，紧接着又触发了一次隐式 <code>.item()</code> 同步停顿。</p>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant HTTP as "Thread A - FastAPI / JSON (持有 GIL)"
+    participant Sched as "Thread B - PyTorch Decode 循环"
+    participant CUDA as "CUDA Driver / Stream 队列"
+    participant GPU as "GPU SMs &amp; Tensor Cores"
+
+    Sched-&gt;&gt;CUDA: 入队 Layer 0..32 kernels (异步, ~300 us CPU)
+    CUDA-&gt;&gt;GPU: 执行 Layer 0..32 (~1.5 ms GPU 工作)
+    Note over Sched,GPU: GPU 忙碌的同时，CPU 本应立即准备 Step t+1
+    Sched-&gt;&gt;Sched: 调用 next_tok.item() (隐式同步!)
+    Sched-&gt;&gt;CUDA: 静默发出 cudaMemcpyDtoH + cudaStreamSynchronize
+    Note over Sched: Thread B 阻塞 1.5 ms 等待 GPU 排空!
+    GPU--&gt;&gt;CUDA: Step t 完成，GPU 陷入 100% 空闲 (Bubble!)
+    CUDA--&gt;&gt;Sched: 返回标量 token ID，Thread B 唤醒
+    HTTP-&gt;&gt;HTTP: 获取 GIL 解析 50 KB JSON + 正则 tokenize (4 ms)
+    Sched-&gt;&gt;Sched: 阻塞等待 GIL! 无法发射 Step t+1
+    Note over GPU: GPU 持续完全空闲 4.0 ms!
+    HTTP--&gt;&gt;Sched: 在切换间隔 / C 调用后释放 GIL
+    Sched-&gt;&gt;CUDA: 终于发射 Step t+1 kernels
+</div>
+<hr />
+<h2>7. 诊断决策流程图：<em>CPU-Bound</em> vs. <em>GPU-Bound</em> 流水线</h2>
+<p>每当推理吞吐量（<em>tokens/s</em>）或延迟（<em>TTFT</em> / <em>ITL</em>）未达硬件 <em>Roofline</em> 预期时，请遵循下方的系统化排查流程：</p>
+<div class="mermaid">
+flowchart TD
+    Start["观测到推理缓慢 (低 Tokens/s 或高 ITL)"] --&gt; CheckGPU["检查 GPU SM / HBM 利用率 (nvidia-smi dmon / Perfetto)"]
+    CheckGPU --&gt;|"GPU &gt; 85% 繁忙，无 Stream 间隙"| GPUBound["GPU-Bound (受限于算力或 HBM 带宽)"]
+    GPUBound --&gt; Stage23["进入关卡 2/3/6/8 (量化, FlashAttention, Batching)"]
+
+    CheckGPU --&gt;|"GPU &lt; 75% 繁忙，Kernels 间存在间隙"| Capture["捕获 torch.profiler Chrome Trace (wait=5, active=3)"]
+    Capture --&gt; SyncCheck{"看到长耗时 cudaStreamSynchronize 或 cudaMemcpyDtoH?"}
+
+    SyncCheck --&gt;|"是"| SyncFix["在 Perfetto 中定位调用 Python 栈: 移除 .item() / .cpu() / nonzero() 或改用异步事件 + Pinned D2H"]
+    SyncCheck --&gt;|"否"| LaunchCheck{"CPU 轨道塞满微小 cudaLaunchKernel 调用?"}
+
+    LaunchCheck --&gt;|"是 (CPU 发射开销 &gt; GPU Kernel 耗时)"| LaunchFix["CPU Launch-Bound: 算子融合 (torch.compile / Triton) 或启用 CUDA Graphs"]
+    LaunchCheck --&gt;|"否 (CPU 轨道存在大段空白/Python 间隙)"| PySpy["运行 py-spy record --native --gil -p PID"]
+
+    PySpy --&gt; GILCheck{"在 take_gil 或线程竞争中耗时极高?"}
+    GILCheck --&gt;|"是"| GILFix["GIL-Bound: 将 GPU 循环隔离到独立进程，并在 C++/Rust FFI 中释放 GIL"]
+    GILCheck --&gt;|"否 (Python / 原生代码出现宽阔 CPU 高原)"| CPUHot["CPU Hot-Path 瓶颈: SIMD 向量化、修复 SoA/False Sharing、迁移至 PyO3/nanobind"]
+    PySpy --&gt; LeakCheck["主机 RAM 随时间持续增长? 运行 tracemalloc 快照对比"]
+</div>
+<hr />
+<h2>页面导航</h2>
+<ul><li><strong>上一篇：</strong> <a href="04-c-cpp-and-rust-on-the-hot-path.html">04 — 热路径上的 C/C++ 与 Rust</a></li><li><strong>上级：</strong> <a href="README.html">关卡 1 目录</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

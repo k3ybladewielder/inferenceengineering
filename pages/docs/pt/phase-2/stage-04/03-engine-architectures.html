@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Arquiteturas de Engines: vLLM, SGLang, TensorRT-LLM e TGI — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-2/stage-04/03-engine-architectures.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-04/03-engine-architectures.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-04/03-engine-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-04/03-engine-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03 — Arquiteturas de <em>Engines</em>: vLLM, SGLang, TensorRT-LLM e TGI</h1>
+<p><a href="02-paged-memory-management-pagedattention.html">Anterior: 02 — Gerenciamento Paginado de Memória e <em>PagedAttention</em></a> | <a href="README.html">Visão Geral do Estágio 4</a> | <a href="04-constrained-decoding-structured-outputs.html">Próximo: 04 — <em>Constrained Decoding</em> e Saídas Estruturadas</a></p>
+<hr />
+<p><em>Kernels</em> matemáticos rápidos na GPU por si só não garantem um servidor de modelos de linguagem rápido. Como a CPU precisa interpretar requisições de rede, gerenciar tabelas de memória e lançar trabalho na GPU antes de cada passo individual de <em>token</em>, <strong>a forma como um <em>serving engine</em> estrutura seu <em>control plane</em> de CPU</strong> frequentemente determina o <em>throughput</em> e a latência no mundo real.</p>
+<h2>Conceitos e Terminologia</h2>
+<p>Todos os termos de <em>runtime</em>, sistemas e <em>serving engines</em> usados neste módulo são definidos abaixo em ordem de dependência:</p>
+<ul><li><strong><em>CPU Control Plane</em> vs. <em>GPU Hot Path</em>:</strong> O <em><strong>CPU control plane</strong></em> cuida de rede HTTP, <em>tokenization</em>, decisões de escalonamento e lançamentos de <em>kernels</em>; o <em><strong>GPU hot path</strong></em> é a sequência de <em>kernels</em> de matrizes e atenção executando na GPU.</li><li><strong><em>CUDA Kernels</em> e Bibliotecas (<code>FlashAttention</code>, <code>FlashInfer</code>, <code>Triton</code>, <code>CUTLASS</code>, <code>cuBLASLt</code>, <code>Marlin</code>, <code>EETQ</code>, <code>ContextFMHA</code>, <code>XQA</code>, <code>SASS</code>):</strong> <em><strong>CUDA kernels</strong></em> são funções paralelas de GPU. <code>FlashAttention</code>, <code>FlashInfer</code> e <code>ContextFMHA</code> são <em>kernels</em> fusionados de atenção; <code>Triton</code> compila código de <em>kernel</em> estilo Python para instruções de GPU; <code>CUTLASS</code> e <code>cuBLASLt</code> são bibliotecas de matemática matricial da NVIDIA; <code>Marlin</code> e <code>EETQ</code> são <em>kernels</em> de pesos quantizados; <strong><code>XQA</code></strong> é o <em>kernel</em> de atenção de <em>decode</em> <em>warp-specialized</em> da NVIDIA escrito em <strong><code>SASS</code></strong> (<em>assembly</em> bruto de máquina da GPU).</li><li><strong>Quantização e Formatos de Pesos (<code>Safetensors</code>, <code>mmap</code>, <code>FP8</code>, <code>INT4-AWQ</code>, <code>W4A8</code>):</strong> <strong><code>Safetensors</code></strong> é um formato binário seguro de pesos frequentemente carregado via <strong><code>mmap</code></strong> (mapeamento em memória de arquivos diretamente do disco para a memória virtual). <strong><code>FP8</code></strong>, <strong><code>INT4-AWQ</code></strong> e <strong><code>W4A8</code></strong> comprimem pesos/ativações para números de 8 ou 4 bits para reduzir o tráfego na <em>HBM</em>.</li><li><strong>Paralelismo Multi-GPU (<code>TP</code>, <code>PP</code>, <code>NCCL</code>, <code>MPI</code>, <code>torch.distributed</code>):</strong> <em><strong>TP</strong></em> (<em>Tensor Parallelism</em>) divide as matrizes de cada camada entre GPUs; <em><strong>PP</strong></em> (<em>Pipeline Parallelism</em>) coloca camadas diferentes em GPUs diferentes. <strong><code>NCCL</code></strong> (<em>NVIDIA Collective Communications Library</em>, ex.: <code>AllReduce</code>), <strong><code>MPI</code></strong> e <strong><code>torch.distributed</code></strong> sincronizam tensores entre GPUs.</li><li><strong><em>Python GIL</em>, <code>asyncio</code>, HTTP/JSON e <em>SSE</em>:</strong> O <em><strong>GIL</strong></em> (<em>Global Interpreter Lock</em>) é o <em>mutex</em> do Python que permite que apenas uma <em>thread</em> execute <em>bytecode</em> Python por vez. <strong><code>asyncio</code></strong> é o <em>event loop</em> cooperativo do Python. <em><strong>SSE</strong></em> (<em>Server-Sent Events</em>) transmite <em>tokens</em> gerados incrementalmente por uma conexão HTTP aberta.</li><li><strong><em>Tokenization</em>, <em>Detokenization</em> e <em>UTF-8 Delta</em>:</strong> <em><strong>Tokenization</strong></em> converte texto do <em>prompt</em> em IDs inteiros de <em>tokens</em>; <em><strong>detokenization</strong></em> converte IDs de <em>tokens</em> de saída de volta em pedaços incrementais de texto <em><strong>UTF-8</strong></em>.</li><li><strong>Modelos de Compilação (<em>Eager</em>, <em>JIT</em>, <code>torch.compile</code>, <em>CUDA Graphs</em>, <em>AoT</em>):</strong> O modo <em><strong>Eager</strong></em> executa operações PyTorch uma a uma; <em><strong>JIT</strong></em> (<em>Just-in-Time</em>, ex.: <code>torch.compile</code>) funde operações dinamicamente em tempo de execução; <em><strong>CUDA Graphs</strong></em> gravam uma sequência fixa de lançamentos de <em>kernels</em> na GPU para que a CPU possa reproduzi-los em uma única chamada. <em><strong>AoT</strong></em> (<em>Ahead-of-Time</em>) compila e autoajusta um plano binário estático inteiro (<code>.engine</code>) antes do início do <em>serving</em>.</li><li><strong><em>IPC</em>, ZeroMQ (<code>ZMQ</code>), gRPC (<code>tonic</code>/<code>grpcio</code>) e <em>UDS</em>:</strong> <em><strong>IPC</strong></em> (<em>Inter-Process Communication</em>) troca dados entre processos do SO usando <em>sockets</em> de mensagens <strong>ZeroMQ (<code>ZMQ</code>)</strong>, memória compartilhada ou <strong>gRPC</strong> (um protocolo binário de chamada remota de procedimento) sobre <em><strong>UDS</strong></em> (<em>Unix Domain Sockets</em>, <em>pipes</em> locais rápidos do SO).</li><li><strong>Rust, <code>tokio</code> e <code>axum</code>:</strong> <strong>Rust</strong> é uma linguagem de sistemas compilada sem <em>GIL</em>; <strong><code>tokio</code></strong> é seu <em>runtime</em> assíncrono e <strong><code>axum</code></strong> é seu <em>framework</em> web HTTP.</li><li><strong><em>Automatic Prefix Caching</em> (<em>APC</em>) vs. <em>RadixAttention</em> (<em>Radix Tree</em>, <em>LPM</em>, <em>LRU</em>):</strong> <em><strong>APC</strong></em> armazena blocos <em>KV</em> em <em>cache</em> calculando o <em>hash</em> do conteúdo de blocos de tamanho fixo. <em><strong>RadixAttention</strong></em> armazena todos os <em>slots</em> <em>KV</em> ativos e históricos em uma <em><strong>Radix Tree</strong></em> (<em>trie</em> de prefixo comprimida) para reuso em nível de <em>token</em>, usando escalonamento <em><strong>LPM</strong></em> (<em>Longest-Prefix-Match</em>) e despejo <em><strong>LRU</strong></em> (<em>Least-Recently-Used</em>) de folhas não referenciadas (<code>lock_ref == 0</code>).</li><li><strong><em>Overlap Scheduling</em> e <code>FutureIndices</code>:</strong> <em><strong>Overlap scheduling</strong></em> prepara o <em>batch</em> do passo $t+1$ na CPU enquanto o passo $t$ executa na GPU, usando <strong><code>FutureIndices</code></strong> (<em>placeholders</em> na memória da GPU do lado do dispositivo) para que o passo $t+1$ possa ser lançado sem aguardar uma sincronização CPU-GPU (<code>cudaStreamSynchronize</code>).</li><li><strong><em>Inflight Batching</em>, <em>DSL</em> e <em>Constrained Decoding</em> (<code>XGrammar</code>, <code>Outlines</code>, <code>llguidance</code>, <em>Jump-Forward</em>):</strong> <em><strong>Inflight Batching</strong></em> é o termo do TensorRT-LLM para <em>continuous batching</em>. Uma <em><strong>DSL</strong></em> (<em>Domain-Specific Language</em>) é uma interface de programação embutida para fluxos multi-etapas com LLMs. <em>Engines</em> de <em><strong>Constrained decoding</strong></em> (<code>XGrammar</code>, <code>Outlines</code>, <code>llguidance</code>) impõem gramáticas aos <em>tokens</em> amostrados, e <em><strong>Jump-Forward Decoding</strong></em> avança rapidamente trechos determinísticos de <em>boilerplate</em> do esquema.</li></ul>
+<hr />
+<h2>1. Por que a Arquitetura do <em>Control Plane</em> Dita a Eficiência da GPU</h2>
+<p>Um equívoco comum é achar que a velocidade de <em>serving</em> de LLMs é determinada exclusivamente pelos <em>kernels</em> CUDA na GPU (<em>FlashAttention</em>, <em>GEMMs</em> em <em>FP8</em>). Na prática, <strong>o <em>CPU control plane</em> frequentemente se torna o gargalo primário</strong> ao rodar modelos pequenos a médios (ex.: 8B em H100) ou configurações com alto paralelismo de tensores (ex.: 70B em <em>TP</em>=8).</p>
+<p>Considere Llama-3-8B em <em>FP8</em> em uma H100 SXM ($3.35\text{ TB/s}$ <em>HBM3</em>):</p>
+<ul><li>Tamanho dos pesos $\approx 8\text{ GB}$.</li><li>Tempo ideal do passo de <em>decode</em> limitado por largura de banda de memória em <em>batch size</em> baixo:</li></ul>
+<div class="math-block">$$T_{\text{GPU\_step}} \approx \frac{8\text{ GB}}{3.35\text{ TB/s}} \approx 2.4\text{ ms}$$</div>
+<ul><li>Se a CPU gasta $1.2\text{ ms}$ por passo dentro do <em>Global Interpreter Lock</em> (<em>GIL</em>) do Python, serialização JSON/HTTP, chamadas de <em>tokenizer</em>/<em>detokenizer</em>, varredura de filas do escalonador e <em>overhead</em> de despacho de <em>kernels</em> do PyTorch (em que cada operação <code>nn.Module</code> dispara uma chamada de <em>driver</em> <code>cudaLaunchKernel</code> separada da CPU para a GPU ao longo de centenas de operações por <em>forward pass</em>), <strong>a GPU fica ociosa 33% do tempo</strong> entre passos!</li></ul>
+<p><em>Serving engines</em> em produção diferem fundamentalmente em <strong>como isolam o <em>CPU control plane</em> do <em>GPU hot path</em></strong>, <strong>como gerenciam a memória <em>KV</em></strong> e <strong>se compilam grafos de execução <em>Ahead-of-Time</em> (<em>AoT</em>) ou <em>Just-in-Time</em> (<em>JIT</em>)</strong>.</p>
+<hr />
+<h2>2. Arquitetura do vLLM (V0 vs. <em>Engine</em> Multiprocesso V1)</h2>
+<h3>2.1 <em>Loop</em> de Execução Clássico do vLLM V0</h3>
+<p>O vLLM V0 estabeleceu o modelo de referência para <em>serving</em> baseado em <em>PagedAttention</em> por meio de cinco abstrações modulares:</p>
+<ol><li><strong><code>AsyncLLMEngine</code> (Ingresso e <em>Event Loop</em>):</strong> Envolve o <code>LLMEngine</code> em um <em>loop</em> assíncrono <code>asyncio</code> atrás de um servidor FastAPI compatível com a OpenAI. Recebe requisições HTTP, tokeniza <em>prompts</em>, envia objetos <code>SequenceGroup</code> para o <em>engine</em> e transmite deltas destokenizados de volta via <code>asyncio.Queue</code>.</li><li><strong><code>Scheduler</code>:</strong> Executa o <em>loop</em> de <em>continuous batching</em> por iteração sobre as <em>deques</em> <code>waiting</code>, <code>running</code> e <code>swapped</code> (detalhado no <a href="01-dynamic-scheduling-continuous-batching.html">Módulo 01</a>), gerando <code>SchedulerOutputs</code> (quais sequências fazer <em>prefill</em>/<em>decode</em>, blocos para <em>copy-on-write</em>, blocos para <em>swap</em>).</li><li><strong><code>BlockSpaceManager</code> (v1/v2):</strong> Detém os mapeamentos de <code>BlockTable</code> lógico para físico, <code>FreeBlockQueue</code>, rastreamento de <code>ref_count</code> e <em>Automatic Prefix Caching</em> (<em>APC</em>) opcional baseado em <em>hash</em> de blocos. Retorna IDs de blocos físicos e pares de cópia <em>CoW</em> ao escalonador.</li><li><strong><code>Executor</code> (<code>GPUExecutor</code> / <code>MultiprocessingGPUExecutor</code> / <code>RayGPUExecutor</code>):</strong> Faz <em>broadcast</em> dos metadados <code>ExecuteModelRequest</code> do processo <em>driver</em> para todos os processos <em>worker</em> de <em>Tensor-Parallel</em> / <em>Pipeline-Parallel</em>.</li><li><strong><code>Worker</code> e <code>ModelRunner</code>:</strong> Cada <em>rank</em> de GPU executa um <code>Worker</code> contendo um <code>ModelRunner</code>. A cada passo, o <code>ModelRunner</code>:<ul><li>Converte metadados do escalonador em tensores de GPU (<code>input_ids</code>, <code>positions</code>, <code>slot_mapping</code>, <code>block_tables</code>, <code>seq_lens</code>, <code>AttentionMetadata</code>).</li><li>Executa o <em>forward pass</em> (reproduzindo <em><strong>CUDA Graphs</strong></em> capturados para <em>batches</em> puros de <em>decode</em> — gravando toda a sequência de ~300+ lançamentos de <em>kernels</em> na GPU uma vez por <em>batch size</em> para que a CPU os reproduza em uma única chamada com zero <em>overhead</em> de despacho Python/CUDA — ou PyTorch <em>eager</em> + <em>FlashAttention</em>/<em>FlashInfer</em> para <em>prefills</em>).</li><li>Executa o <code>Sampler</code> (<em>logits</em> $\to$ penalidades $\to$ <em>temperature</em>/<em>top-$k$</em>/<em>top-$p$</em> $\to$ IDs de <em>tokens</em>) e devolve os <em>tokens</em> amostrados ao <em>driver</em>.</li></ul></li></ol>
+<p><strong>Gargalos do V0 Expostos em Escala:</strong></p>
+<ul><li><strong>Contenção de <em>Event Loop</em> Compartilhado e <em>GIL</em>:</strong> <em>Parsing</em> HTTP, <em>detokenization</em> e <code>LLMEngine.step()</code> competiam dentro do mesmo processo Python, causando <em>jitter</em> quando grandes fluxos concorrentes atingiam a API.</li><li><strong>Reconstrução Redundante de Metadados de Passo:</strong> Em absolutamente toda iteração, a CPU reconstruía do zero os <em>arrays</em> completos de <code>AttentionMetadata</code> e <code>block_tables</code> e os serializava entre <em>workers</em>, consumindo $1\text{–}3\text{ ms}$/passo na CPU.</li><li><strong>Caminhos de Código Separados de <em>Prefill</em>/<em>Decode</em>:</strong> Versões iniciais do V0 escalonavam <em>prefills</em> e <em>decodes</em> separadamente, deixando lacunas ao misturar cargas de trabalho.</li></ul>
+<h3>2.2 Redesenho do <em>Engine</em> Multiprocesso vLLM V1</h3>
+<p>O vLLM V1 reformulou a arquitetura para minimizar o <em>overhead</em> de CPU e isolar E/S do escalonamento da GPU:</p>
+<ul><li><strong>Isolamento Estrito de Processos via ZeroMQ (<code>ZMQ</code>):</strong><ul><li><strong>Processo(s) <code>APIServer</code>:</strong> <em>Frontends</em> sem estado lidando com <em>parsing</em> HTTP/OpenAI, <strong><em>tokenization</em>/<em>detokenization</em> rápida apoiada em Rust</strong> e <em>streaming</em> <em>SSE</em>. Comunica-se assincronamente por <em>sockets</em> <em>IPC</em> <em>ZMQ</em>.</li><li><strong>Processo <code>EngineCore</code>:</strong> Um processo de CPU dedicado em <em>loop</em> apertado que detém o <em><strong>Unified Scheduler</strong></em> (tratando <em>prefill</em> e <em>decode</em> uniformemente via orçamentos em <em>chunks</em> de <em>tokens</em>) e o <em><strong>KV Cache Manager</strong></em> (tabelas de blocos com <em>prefix caching</em>).</li><li><strong>Processos <code>Worker</code> (1 por GPU):</strong> Escutam o <code>EngineCore</code> via <em>ZMQ</em>/memória compartilhada e conduzem o <code>ModelRunner</code>.</li></ul></li><li><strong>Estado Persistente de <em>Batch</em> de Entrada (Atualizações Apenas por Delta):</strong> Em vez de reconstruir o tensor inteiro do <em>batch</em> (<code>input_ids</code>, <code>block_tables</code>) a cada passo, o <code>Worker</code> mantém um <em>buffer</em> persistente <code>InputBatch</code> em memória da CPU/<em>pinned</em> e aplica <strong>apenas diffs incrementais</strong> (requisições recém-adicionadas/removidas e IDs de blocos recém-anexados).</li><li><strong><code>torch.compile</code> por Partes + <em>CUDA Graphs</em>:</strong> Usa <code>torch.compile</code> para fundir operações <em>elementwise</em> (<em>RMSNorm</em>, <em>RoPE</em>, <em>SiLU</em>$\cdot$<em>Mul</em>) enquanto separa a Atenção em <em>kernels</em> CUDA customizados (<code>FlashAttention-3</code> / <code>FlashInfer</code>), capturando <em>CUDA Graphs</em> por partes ao longo de variados tamanhos de <em>batch</em>/contagens de <em>tokens</em>.</li><li><strong>Sobreposição de Escalonamento Assíncrono:</strong> Sobrepõe o escalonamento em CPU para o passo $t+1$ à execução do <em>forward</em> na GPU do passo $t$ (eliminando bolhas na GPU entre passos).</li></ul>
+<hr />
+<h2>3. Arquitetura do SGLang</h2>
+<p>O <strong>SGLang</strong> (<em>Structured Generation Language</em>) foi projetado do zero em torno de <strong>reuso de prefixo <em>KV</em></strong>, <strong>escalonamento em CPU com <em>zero-overhead</em></strong> e <strong>execução de saídas estruturadas fortemente integrada</strong>.</p>
+<h3>3.1 <em>Pipeline</em> de Componentes</h3>
+<ol><li><strong><em>Frontend DSL</em> e Servidor HTTP (<code>TokenizerManager</code>):</strong> Lida com requisições HTTP/OpenAI ou programas <em>DSL</em> compilados do SGLang, executa <em>tokenization</em>/<em>detokenization</em> assíncrona e se comunica com o <em>backend</em> via <em>ZMQ</em>.</li><li><strong><code>Scheduler</code> de <em>Backend</em> (<em>Event Loop</em> em Processo Único):</strong> Detém três componentes fortemente acoplados:<ul><li><strong><code>RadixCache</code>:</strong> Árvore de prefixos mapeando sequências de <em>tokens</em> para <em>slots</em> <em>KV</em>.</li><li><strong>Escalonador de <em>Continuous Batching</em> e <em>Chunked Prefill</em>:</strong> Ordem de escalonamento <em>Longest-Prefix-Match</em> (<em>LPM</em>) (priorizando requisições em espera que acertam o maior prefixo em <em>cache</em> na <em>Radix Tree</em>, maximizando acertos de <em>cache</em> antes do despejo).</li><li><strong><em>Constrained Decoding Engine</em>:</strong> <em>FSMs</em> integradas de <em>XGrammar</em> / <em>Outlines</em> / <code>llguidance</code> com suporte a <em><strong>Jump-Forward Decoding</strong></em>.</li></ul></li><li><strong><code>TpModelWorker</code> / <code>ModelRunner</code>:</strong> Executa camadas do modelo via <strong>FlashInfer</strong> / <em>Triton</em> / <em>kernels</em> CUDA customizados + <em>CUDA Graphs</em>, usando <code>ReqToTokenPool</code> (mapeando índice da requisição $\to$ índices <em>KV</em> de <em>tokens</em>) e <code>TokenToKVPool</code> (armazenamento <em>KV</em> paginado com tamanho de página $B=1$ ou $B=16/64$).</li></ol>
+<h3>3.2 <em>RadixAttention</em> (<em>KV Cache</em> em <em>Radix Tree</em> Dinâmica)</h3>
+<p>Diferente da tabela <em>hash</em> de blocos fixos do vLLM V0 (que só casava múltiplos exatos de <code>block_size</code> = 16 <em>tokens</em>), a <em><strong>RadixAttention</strong></em> gerencia todos os estados <em>KV</em> em <em>cache</em> (tanto requisições ativas quanto requisições históricas já concluídas!) em uma <strong><em>Radix Tree</em> (<em>trie</em> de prefixo comprimida)</strong>:</p>
+<ul><li><strong>Arestas:</strong> Sequências de comprimento variável de IDs de <em>tokens</em> mapeadas diretamente para fatias de <em>slots</em> físicos do <em>KV cache</em>.</li><li><strong>Reuso Automático Multi-Padrão:</strong> Lida automaticamente com histórico de conversas <em>multi-turn</em>, compartilhamento de exemplos <em>few-shot</em>, ramificação de <em>Tree-of-Thoughts</em> e <em>forks</em> de subchamadas multi-agente sem anotações explícitas do usuário.</li><li><strong>Despejo <em>LRU</em> de Folhas:</strong> Caminhos de requisições concluídas permanecem na <em>Radix Tree</em> com <code>lock_ref = 0</code> até que <em>VRAM</em> seja necessária; quando o espaço <em>KV</em> livre fica baixo, nós folha são despejados em ordem <em>Least-Recently-Used</em> (<em>LRU</em>) (<code>lock_ref == 0</code>).</li></ul>
+<h3>3.3 <em>Zero-Overhead CPU Scheduler</em> (<em>Overlap Scheduling</em>)</h3>
+<p>Em <em>engines</em> padrão, a CPU executa: <code>Schedule(t) -&gt; Launch GPU(t) -&gt; Wait/Sync -&gt; Sample(t) -&gt; Schedule(t+1)</code>. Normalmente, o Python precisa ler o <em>token</em> amostrado de volta para o <em>host</em> (por exemplo, <code>next_token.item()</code>, que dispara uma barreira implícita <code>cudaStreamSynchronize</code>) para saber os IDs dos <em>tokens</em> e o status de <code>&lt;EOS&gt;</code> antes de montar o passo $t+1$ — travando a CPU enquanto a GPU trabalha e depois travando a GPU enquanto a CPU escalona.</p>
+<p>O <em><strong>Zero-Overhead Scheduler</strong></em> do SGLang executa um <strong><em>pipeline</em> de <em>lookahead</em> de um passo</strong> em uma <em>thread</em>/<em>stream</em> separada da CPU:</p>
+<ol><li>Enquanto a GPU executa o <em>forward pass</em> $t$ na <em>CUDA Stream</em> <code>compute</code>, a CPU constrói imediatamente os metadados de <em>batch</em> para o passo $t+1$ <strong>assumindo que nenhuma das requisições em execução atingiu <em>EOS</em> no passo $t$</strong>!</li><li>Como o <em>token</em> $y_t$ ainda não terminou a amostragem, <code>input_ids</code> para o passo $t+1$ referencia <strong>índices <em>placeholder</em> do lado do dispositivo (<code>FutureIndices</code>)</strong> apontando para a memória da GPU onde o amostrador do passo $t$ está escrevendo os <em>tokens</em> de saída.</li><li>Um minúsculo <em>kernel</em> na GPU resolve <code>FutureIndices -&gt; input_ids</code> no dispositivo sem uma barreira de sincronização com a CPU (<code>cudaStreamSynchronize</code>), e os <em>kernels</em> do passo $t+1$ são enfileirados na <em>CUDA stream</em> <strong>antes mesmo de o passo $t$ terminar na GPU</strong>!</li><li>Quando os <em>tokens</em> amostrados do passo $t$ chegam assincronamente à CPU um passo depois, se uma requisição <em>de fato</em> atingiu <code>&lt;EOS&gt;</code>, o escalonador simplesmente descarta sua computação redundante de 1 <em>token</em> do passo $t+1$ e libera seu <em>slot</em> <em>KV</em> no passo $t+2$.</li></ol>
+<p><strong>Resultado:</strong> O <em>overhead</em> de escalonamento da CPU cai de $\sim 1\text{–}3\text{ ms}$/passo para <strong>efetivamente $0\text{ ms}$ expostos no caminho crítico</strong>, proporcionando acelerações expressivas em modelos rápidos (8B–32B) e <em>loops</em> especulativos/restritos.</p>
+<h3>3.4 <em>Frontend DSL</em></h3>
+<p>O SGLang fornece uma <em>DSL</em> embutida em Python (<code>@sgl.function</code>, <code>sgl.gen()</code>, <code>sgl.select()</code>, <code>sgl.fork()</code>, <code>sgl.join()</code>):</p>
+<ul><li>Compila fluxos complexos multi-etapas de LLMs (ex.: <em>Chain-of-Thought</em> + extração JSON + ramos paralelos de verificação) em um <strong>grafo de fluxo de dados assíncrono</strong>.</li><li>Explora automaticamente o <strong>compartilhamento de prefixos <em>KV</em> <em>fork/join</em></strong> no <code>RadixCache</code> e o <strong>paralelismo de <em>batch</em></strong> entre ramos independentes de <code>fork()</code> sem orquestração HTTP manual.</li></ul>
+<hr />
+<h2>4. Arquitetura do TensorRT-LLM</h2>
+<p>O <strong>TensorRT-LLM</strong> (NVIDIA) representa o paradigma de <strong><em>runtime</em> C++ compilado <em>Ahead-of-Time</em> (<em>AoT</em>)</strong>, trocando a flexibilidade do Python pela máxima eficiência <em>bare-metal</em> no silício. Em vez de interpretar camadas <code>nn.Module</code> do PyTorch dinamicamente em tempo de <em>serving</em>, ele compila o modelo inteiro em um plano de execução C++ estático e ajustado ao hardware antes de o servidor iniciar.</p>
+<h3>4.1 Compilação de Grafo <em>Ahead-of-Time</em> (<em>AoT</em>) (<code>trtllm-build</code>)</h3>
+<p>Diferente do vLLM/SGLang (que carregam <em>Safetensors</em> do HuggingFace diretamente na inicialização e executam módulos PyTorch/<em>CUDA Graph</em> dinamicamente), o TensorRT-LLM clássico utiliza um fluxo em dois estágios (<em>build-then-serve</em>):</p>
+<ol><li><strong>Definição do Modelo e Conversão de Pesos:</strong> Um modelo é definido na API declarativa de grafos Python do TensorRT-LLM (<code>tensorrt_llm.models</code>, construindo um grafo computacional simbólico <code>INetworkDefinition</code>) e os pesos são convertidos/quantizados (<em>FP8</em>, <em>INT4-AWQ</em>, <em>W4A8</em>) em um <em>checkpoint</em> do TensorRT-LLM.</li><li><strong>Otimização de Compilador e Serialização <code>.engine</code> (<code>trtllm-build</code>):</strong> O construtor do TensorRT realiza:<ul><li><strong>Fusão Agressiva de Padrões em Nível de Grafo:</strong> Funde projeções <code>QKV</code> em únicas <em>GEMMs</em> largas, funde <code>RoPE + Quantize + KV Cache Write</code> em um <em>kernel</em>, funde <code>NCCL AllReduce + Residual Add + RMSNorm</code> (reduzindo latência <em>NCCL</em> + viagens de ida e volta à <em>HBM</em>) e substitui a atenção por <em>plugins</em> customizados <strong><em>XQA</em> / <em>FMHA</em></strong>.</li><li><strong>Auto-Ajuste de <em>Kernels</em> Específico de Hardware:</strong> Faz <em>benchmark</em> de centenas de configurações de <em>tile</em> de <em>GEMM</em> do <em>CUTLASS</em>/<em>cuBLASLt</em> nos formatos <code>(M, N, K)</code> esperados na SKU exata da GPU alvo (ex.: H100 <code>sm_90</code>) e aloca estaticamente <em>buffers</em> compartilhados de espaço de trabalho (<em>scratchpad</em>).</li><li><strong>Saída:</strong> Produz um <strong>TensorRT Engine Plan (<code>.engine</code>)</strong> binário serializado preso à arquitetura de GPU alvo, contagem de <em>ranks</em> <em>TP</em>/<em>PP</em>, <code>max_batch_size</code> e <code>max_num_tokens</code>.</li></ul></li></ol>
+<p><em>(Observação: Lançamentos mais recentes do TensorRT-LLM também introduzem um caminho de runtime com backend PyTorch ao lado do pipeline AoT <code>.engine</code> para reduzir o atrito de build em iterações rápidas de modelos, preservando kernels C++ customizados do TRT-LLM e Inflight Batching.)</em></p>
+<h3>4.2 <em>Runtime</em> C++ de <em>Inflight Batching</em> (<code>Executor</code>)</h3>
+<p>Em tempo de <em>serving</em>, os planos <code>.engine</code> são carregados por um <strong><em>runtime</em> C++ puro <em>multi-threaded</em></strong> (<code>tensorrt_llm::executor::Executor</code> / <code>TrtGptModelInflightBatching</code>), com <strong>zero interpretador Python ou <em>GIL</em></strong> em qualquer ponto do <em>loop</em> de escalonamento ou de <em>forward-pass</em>:</p>
+<ul><li><strong><code>BatchManager</code> (C++):</strong> Implementa <em>continuous batching</em> ("<em>Inflight Batching</em>"), <em>chunked context</em> (<em>chunked prefill</em>), <em>micro-batching</em> para <em>Pipeline Parallelism</em> e reuso de blocos do <em>KV Cache</em> (<code>KvCacheManager</code> com blocos paginados + reuso de prefixo <em>Radix</em>/<em>hash</em>).</li><li><strong>Execução de <em>Kernel</em> C++ <em>Zero-Copy</em>:</strong> Enfileira contextos de execução do TensorRT (<code>IExecutionContext::enqueueV3</code>) diretamente em <em>CUDA streams</em>, orquestrando <em>TP</em>/<em>PP</em> multi-GPU via <em>threads</em> C++ de <em>MPI</em>/<em>NCCL</em>.</li><li><strong><em>Kernels</em> de Atenção Customizados:</strong> Usa <strong>ContextFMHA</strong> (<em>fused multi-head attention</em> para <em>prefill</em>) e <strong>XQA</strong> (<em>kernel</em> de <em>decode</em> <em>GQA</em>/<em>MQA</em> paginado extremamente otimizado e <em>warp-specialized</em> escrito em <em>SASS</em>/CUDA).</li></ul>
+<hr />
+<h2>5. Arquitetura do TGI (<em>Text Generation Inference</em>)</h2>
+<p>O <strong>TGI</strong> (Hugging Face) foi pioneiro em uma arquitetura híbrida de <strong><em>Rust Control Plane</em> + <em>Python GPU Shard</em></strong> — combinando a concorrência livre de travas do Rust na fronteira HTTP/rede com o suporte rápido ao ecossistema de modelos do PyTorch.</p>
+<h3>5.1 Arquitetura de Processos em Três Camadas</h3>
+<ol><li><strong><code>router</code> (Rust / <code>axum</code> / <code>tokio</code>):</strong><ul><li>Expõe o ingresso HTTP/<em>SSE</em> compatível com OpenAI.</li><li>Executa <strong><em>tokenization</em> nativa em Rust e <em>detokenization</em> em <em>streaming</em></strong> via HuggingFace <code>tokenizers</code> (evitando completamente o <em>GIL</em> do Python durante a decodificação de <em>strings</em> e validação de <em>regex</em>/JSON via <code>outlines-core</code> em Rust).</li><li>Roda a <strong>Fila e Escalonador de <em>Continuous Batching</em></strong> em Rust (<code>Queue</code> rastreando requisições em espera, orçamentos de <em>tokens</em> e estado do <em>batch</em> ativo).</li></ul></li><li><strong>gRPC sobre <em>Unix Domain Sockets</em> (<code>tonic</code> $\leftrightarrow$ <code>grpcio</code>):</strong><ul><li>Em vez de enviar históricos completos de requisição a cada passo, o <em>router</em> em Rust envia <strong>deltas leves de estado do <em>batch</em></strong> por <em>gRPC UDS</em> local para o <em>backend</em> Python:<ul><li><code>Prefill(new_batch)</code> — inicializa <em>slots</em> <em>KV</em> para novas requisições e executa <em>prefill</em> + 1º <em>token</em>.</li><li><code>Decode(cached_batch_ids)</code> — avança todos os <em>batches</em> ativos em <em>cache</em> em 1 <em>token</em>.</li><li><code>FilterBatch(keep_request_ids)</code> — descarta requisições finalizadas e libera seus blocos <em>KV</em>.</li><li><code>ClearCache</code> — limpa o estado em reinicializações.</li></ul></li></ul></li><li><strong><code>text-generation-server</code> (<em>Shards</em> de Modelo em Python, 1 processo por GPU):</strong><ul><li>Carrega pesos do HuggingFace via <code>safetensors</code> (<code>mmap</code>) e distribui em <em>shards</em> entre GPUs usando <code>torch.distributed</code> / <em>NCCL</em>.</li><li>Executa <em>kernels</em> <em>FlashAttention-2</em> / <em>PagedAttention</em> / <em>Marlin</em> / <em>EETQ</em>, mantém as tabelas de blocos do <em>KV Cache</em> da GPU localmente dentro do processo <em>shard</em> Python, amostra os próximos IDs de <em>tokens</em> e transmite <code>(token_id, logprob, stop_reason)</code> de volta por gRPC para o <em>router</em> em Rust.</li></ul></li></ol>
+<p><strong><em>Trade-Off</em> Arquitetural:</strong> Descarregar HTTP, <em>tokenization</em> e enfileiramento de <em>batch</em> para o Rust torna o TGI extremamente resiliente sob alta concorrência de conexões (10.000+ clientes <em>SSE</em>). No entanto, manter uma <strong>fronteira síncrona de ida e volta gRPC por iteração de <em>decode</em></strong> entre Rust (<code>router</code>) e Python (<code>model_shard</code>) adiciona $\sim 0.3\text{–}1.0\text{ ms}$ de <em>overhead</em> de <em>IPC</em> + despacho do <em>shard</em> Python por passo, a menos que sobreposição seja implementada.</p>
+<hr />
+<h2>6. Comparação Arquitetural Entre Todos os Quatro <em>Engines</em></h2>
+<h3>6.1 Comparação Estrutural de <em>Pipeline</em></h3>
+<div class="mermaid">
+flowchart TD
+    subgraph VLLM["vLLM V1 (Python + ZMQ Multiprocesso)"]
+        V_API["Processo APIServer\n(HTTP + Fast Tokenizer)"] --&gt;|"ZMQ IPC"| V_Core["Processo EngineCore\n(Unified Scheduler + KV Mgr)"]
+        V_Core --&gt;|"Atualizações Delta ZMQ"| V_Work["Processo Worker\n(torch.compile + CUDA Graphs)"]
+    end
+
+    subgraph SGL["SGLang (Python + Overlap + Radix)"]
+        S_API["TokenizerManager / DSL\n(HTTP + Async Detok)"] --&gt;|"ZMQ IPC"| S_Sched["Processo Scheduler\n(RadixCache + Zero-Overhead Overlap)"]
+        S_Sched --&gt;|"Stream FutureIndices"| S_Work["TpModelWorker\n(FlashInfer + CUDA Graphs)"]
+    end
+
+    subgraph TRT["TensorRT-LLM (Runtime C++ AoT)"]
+        T_Build["Build AoT: trtllm-build\n(Graph Fusion + Plano .engine)"] -.-&gt;|"Carregado na Inicialização"| T_Exec
+        T_API["Frontend C++ / Triton\n(HTTP/gRPC + Tokenizer)"] --&gt; T_Exec["Runtime C++ Executor\n(BatchManager + KvCacheManager)"]
+        T_Exec --&gt;|"enqueueV3 C++ Zero-GIL"| T_GPU["TensorRT Engine + XQA\n(NCCL Fusionado + Kernels FP8/FP4)"]
+    end
+
+    subgraph TGI["Hugging Face TGI (Híbrido Rust + Python)"]
+        H_Router["Router Rust (tokio/axum)\n(HTTP + Rust Tokenizers + Fila)"] --&gt;|"UDS gRPC (Deltas Prefill/Decode)"| H_Shard["Model Shards Python\n(PyTorch + FlashAttn/PagedAttn)"]
+    end
+</div>
+<h3>6.2 Linha do Tempo de Execução Ponta a Ponta de uma Requisição HTTP</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Client as Cliente HTTP
+    participant Front as Frontend / API Server
+    participant Tok as Tokenizer
+    participant Sched as Escalonador + KV Mgr
+    participant GPU as Worker GPU do Modelo
+
+    Client-&gt;&gt;Front: POST /v1/chat/completions (prompt, schema)
+    Front-&gt;&gt;Tok: Codifica string do prompt -&gt; token_ids
+    Tok--&gt;&gt;Front: prompt_ids [L_in]
+    Front-&gt;&gt;Sched: Submete Requisição (IPC / Fila)
+    Sched-&gt;&gt;Sched: Busca Prefix Cache &amp; Aloca Blocos KV Físicos
+    Sched-&gt;&gt;GPU: Despacho Passo t (Batch Ragged de Prefill + Block Tables)
+    GPU--&gt;&gt;Sched: Token amostrado y_1 (Future assíncrono / retorno IPC)
+    Note right of Sched: Engines com overlap lançam Passo t+1 antes de ler y_1
+    Sched--&gt;&gt;Front: Stream de token_id y_1
+    Front-&gt;&gt;Tok: Detokenização Incremental y_1 -&gt; delta UTF-8
+    Tok--&gt;&gt;Client: Chunk de conteúdo delta SSE
+
+    loop Passos de Decode t+1 .. EOS
+        Sched-&gt;&gt;GPU: Despacho Passo t+k (1 token de decode + Block Tables)
+        GPU--&gt;&gt;Sched: Token amostrado y_k
+        Sched--&gt;&gt;Front: Stream y_k (ou sinaliza EOS &amp; libera blocos KV)
+        Front--&gt;&gt;Client: Delta SSE / [DONE]
+    end
+</div>
+<h3>6.3 Matriz Abrangente de <em>Trade-Offs</em> de Engenharia</h3>
+<table><thead><tr><th>Dimensão</th><th><strong>vLLM (V1)</strong></th><th><strong>SGLang</strong></th><th><strong>TensorRT-LLM</strong></th><th><strong>TGI</strong></th></tr></thead><tbody><tr><td><strong>Modelo de Compilação</strong></td><td><em>JIT</em>: <code>torch.compile</code> (por partes) + <em>CUDA Graphs</em></td><td><em>JIT</em>: <em>Torch</em> + <em>FlashInfer</em>/<em>Triton</em> + <em>CUDA Graphs</em></td><td><strong><em>AoT</em>:</strong> <code>trtllm-build</code> compila planos <code>.engine</code> estáticos <em>(backend PyTorch também surgindo)</em></td><td><em>JIT</em> / <em>Eager</em> PyTorch + <em>CUDA Graphs</em> + <em>FlashAttn</em>/<em>Marlin</em></td></tr><tr><td><strong>Linguagem do <em>Hot Path</em></strong></td><td>Python (<code>EngineCore</code> + <code>Worker</code>) + <em>kernels</em> C++/CUDA</td><td>Python (escalonador com <em>overlap</em>) + C++/CUDA/<em>Triton</em></td><td><strong><em>Runtime</em> C++ Puro</strong> (<code>Executor</code>) + CUDA/<em>SASS</em></td><td><strong>Rust</strong> (<code>router</code>) + gRPC + <strong>Python</strong> (<code>model_shard</code>)</td></tr><tr><td><strong><em>Overhead</em> de Escalonamento na CPU</strong></td><td>Muito Baixo no V1 (<code>EngineCore</code> isolado + <em>batch</em> persistente por <em>diff</em>)</td><td><strong>Quase Zero Exposto</strong> (<em>overlap scheduler</em> assíncrono de 1 passo)</td><td><strong>Mínimo</strong> (C++ <em>multi-threaded</em> nativo, zero <em>GIL</em>)</td><td>Baixo–Moderado (<em>router</em> Rust rápido, mas salto <em>UDS</em> gRPC por passo)</td></tr><tr><td><strong>Reuso de Prefixo <em>KV</em></strong></td><td><em>APC</em> por <em>hash</em> de bloco (granularidade <code>block_size</code>, ex.: 16)</td><td><em><strong>RadixAttention</strong></em> (<em>Radix Tree</em> comprimida em nível de <em>token</em> + <em>LPM</em>)</td><td>Reuso de Bloco <em>KV</em> Paginado (baseado em <em>hash</em> no <code>KvCacheManager</code> C++)</td><td><em>Prefix cache</em> em nível de bloco (em versões mais novas)</td></tr><tr><td><strong>Inicialização / <em>Time-to-Deploy</em></strong></td><td>Rápido (segundos–minutos; carrega <em>Safetensors</em> diretamente)</td><td>Rápido (segundos–minutos; carrega <em>Safetensors</em> diretamente)</td><td><strong>Lento</strong> (minutos–horas para compilar e autoajustar <code>.engine</code> por GPU/<em>TP</em>)</td><td>Rápido (segundos–minutos via <em>Safetensors</em> com <code>mmap</code>)</td></tr><tr><td><em><strong>Constrained Decoding</strong></em></td><td>Plugável (<em>XGrammar</em>, <em>Outlines</em>, <em>Guidance</em>)</td><td><strong>Primeira classe</strong> (<em>XGrammar</em>/<em>Outlines</em> + <em>Jump-Forward</em> + <em>DSL</em>)</td><td>Integração C++ nativa de <em>XGrammar</em> / <code>llguidance</code></td><td><code>outlines-core</code> nativo dentro do <em>router</em> Rust</td></tr><tr><td><strong>Cenário de Produção Mais Adequado</strong></td><td>Suporte mais amplo a modelos/hardware (AMD/TPU/CUDA), <em>LoRA</em>, <em>serving</em> geral</td><td>Fluxos agênticos, reuso de prefixo <em>multi-turn</em>, JSON estruturado, alto <em>RPS</em> em modelos pequenos/médios</td><td>Pico bruto de <em>throughput</em>/latência em SKUs NVIDIA fixas (H100/B200) com configurações de modelo estáveis</td><td>Ingresso HTTP/<em>SSE</em> de alta concorrência fortemente integrado ao Hugging Face Hub</td></tr></tbody></table>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Anterior:</strong> <a href="02-paged-memory-management-pagedattention.html">02 — Gerenciamento Paginado de Memória e <em>PagedAttention</em></a></li><li><a href="README.html">Visão Geral do Estágio 4</a></li><li><strong>Próximo:</strong> <a href="04-constrained-decoding-structured-outputs.html">04 — <em>Constrained Decoding</em> e Saídas Estruturadas</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

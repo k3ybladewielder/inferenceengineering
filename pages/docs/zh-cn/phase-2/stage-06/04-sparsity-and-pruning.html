@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — 稀疏性与 Pruning — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-2/stage-06/04-sparsity-and-pruning.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-06/04-sparsity-and-pruning.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-06/04-sparsity-and-pruning.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-06/04-sparsity-and-pruning.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04 — 稀疏性与 <em>Pruning</em></h1>
+<p><a href="03-hardware-execution-w4a16-vs-w8a8.html">← 03 — 硬件执行（<em>W4A16</em> vs. <em>W8A8</em>）</a> · <a href="README.html">关卡 6 索引</a> · <strong>下一篇：</strong> <a href="05-scientific-quality-evaluation.html">05 — 科学质量评估 →</a></p>
+<hr />
+<p><em>Pruning</em>（剪枝）通过把冗余权重置为精确的零来缩小神经网络，但 GPU 只有当这些零值遵循僵硬、对硬件友好的模式时，才能将其转化为真实的加速。本文阐述 NVIDIA 的 <code>2:4</code> 结构化稀疏如何在芯片中运作、为何它必须与量化配对才能加速 <em>token</em> 生成，以及现代算法如何在数分钟内完成 70B 参数模型的剪枝。</p>
+<h2>核心概念与基础术语</h2>
+<p>本文中使用的所有技术术语、硬件机制、数值格式与剪枝算法均按依赖顺序定义如下：</p>
+<ol><li><strong>GPU 执行与稀疏性分类：</strong><ul><li><strong><em>Pruning</em>（剪枝）与稀疏度（Sparsity）：</strong> <em>Pruning</em> 将选定的模型权重 $W \in \mathbb{R}^{K \times N}$ 设为精确的 <code>0.0</code>；稀疏度是零值元素所占的比例。</li><li><strong>Warp、<code>SIMT</code> 与 Warp Divergence：</strong> 一个 <em>warp</em> 是 32 个锁步执行同一指令的 GPU 线程（<code>SIMT</code>：单指令多线程）。当线程走入不同的 <code>if/else</code> 分支时发生 <em>warp divergence</em>（分支发散），迫使执行串行化。</li><li><strong>非合并读取（Uncoalesced Reads）与 <code>CSR</code> / <code>CSC</code> / <code>COO</code>：</strong> 当线程读取分散的内存地址时发生非合并读取。<code>CSR</code>（压缩稀疏行）、<code>CSC</code>（压缩稀疏列）与 <code>COO</code>（坐标列表）是通用稀疏格式，为每个非零值存储 16 到 32 比特的坐标索引。</li><li><strong>粗粒度结构化剪枝（Coarse Structured Pruning）：</strong> 移除整组注意力头、MLP 通道或 <em>Transformer</em> 层，从而产出一个尺寸更小的稠密矩阵。</li><li><strong>半结构化（<code>2:4</code>）稀疏：</strong> 一种由硬件强制执行的模式，沿归约维度 $K$ 每 4 个连续元素构成的块中最多包含 2 个非零值（至少有 2 个零）。</li><li><strong>2 比特元数据索引（<code>E</code>）与半字节（Nibble）：</strong> 在 <code>2:4</code> 压缩中，4 元素块中留存的 2 个非零值各自用一个 2 比特位置索引（<code>00</code>、<code>01</code>、<code>10</code>、<code>11</code>）标记，每 4 元素块构成一个 4 比特 <em>nibble</em>。</li></ul></li><li><strong>GPU 硬件、显存与精度格式：</strong><ul><li><strong>HBM / HBM3、<code>SMEM</code>、寄存器与 SM Occupancy：</strong> 片外 GPU 主显存（HBM/HBM3）、片上共享内存（<code>SMEM</code>）、每线程寄存器以及 SM <em>occupancy</em>（活跃 <em>warp</em> 占满流式多处理器的程度）。</li><li><strong>MAC、FLOPs、TFLOPS 与 ISA：</strong> 乘累加（<code>a * b + c</code>）、浮点运算次数（FLOPs）、每秒万亿次浮点运算（TFLOPS）以及指令集架构（ISA，GPU 的原生指令集）。</li><li><strong>Tensor Cores、稀疏 Tensor Cores（<code>mma.sp.sync</code>、<code>wgmma.mma_async.sp</code>）、<code>MUX</code> 与 <code>cusparseLt</code>：</strong> 在固定 <em>tile</em> 上运行矩阵乘法的硬件单元。稀疏 <em>Tensor Cores</em>（通过 NVIDIA <code>cusparseLt</code> 库暴露）利用由 2 比特元数据索引驱动的硬件 2:1 多路选择器（<code>MUX</code>）跳过零值对应的激活，使逻辑 $K$ 维吞吐翻倍。</li><li><strong><code>FP16</code>、<code>BF16</code>、<code>FP8</code>、<code>INT8</code>、<code>INT4</code>、<code>FP4</code>、<code>FP32</code>、<code>W4A16</code> 与 <code>W8A8</code>：</strong> 16 位、8 位、4 位和 32 位数值格式及权重/激活精度方案（<em>W4A16</em> = 4 比特权重、16 比特激活；<em>W8A8</em> = 8 比特权重、8 比特激活）。</li><li><strong>Prefill、Decode、TTFT 与 <code>Marlin</code> / <code>Sparse-Marlin</code>：</strong> <em>Prefill</em> 并行处理提示词 <em>token</em>（<em>compute-bound</em>，主导首字延迟 <em>TTFT</em>）；<em>decode</em> 每次一步生成输出 <em>token</em>（<em>memory-bound</em>）。<code>Marlin</code> 是高速融合 <em>W4A16</em> <em>kernel</em>；<code>Sparse-Marlin</code> 将其扩展到 <code>2:4</code> 压缩的 <code>INT4</code> 权重。</li></ul></li><li><strong>剪枝与恢复算法：</strong><ul><li><strong>训练后剪枝（PTP）vs. <code>LoRA</code> / <code>Sparse-QAT</code>：</strong> PTP 仅使用约 ~128 条校准序列在数分钟/数小时内对已训练模型完成剪枝，无需全量重新训练；<code>LoRA</code>（低秩自适应）与 <code>Sparse-QAT</code>（稀疏量化感知训练）则在存活权重上执行轻量级恢复微调。</li><li><strong>朴素幅值剪枝、<code>RTN</code> 与 <em>Activation Outliers</em>：</strong> 将最小的 $|W_{ij}|$ 归零（如同朴素的最近邻舍入 <code>RTN</code> 量化）会失败，因为极小权重一旦乘上巨大的激活 <em>outliers</em>（$X_j$），依然会对输出产生强烈影响。</li><li><strong><code>Wanda</code> 与 $\ell_2$ 范数（$\|X_j\|_2$）：</strong> 一种零权重更新的剪枝方法，按 $S_{j,n} = |W_{j,n}| \cdot \|X_j\|_2$ 为每个权重打分，其中 $\|X_j\|_2$ 是输入通道 $j$ 跨校准 <em>token</em> 的欧几里得（$\ell_2$）范数。</li><li><strong><code>SparseGPT</code>、<code>OBS</code>（Optimal Brain Surgeon）、<code>GPTQ</code>、Hessian（$H$）、$H^{-1}$ 与 Cholesky 分解：</strong> <code>SparseGPT</code> 将 OBS/GPTQ 二阶曲率补偿（使用带阻尼的输入 Hessian $H = 2XX^\top + \lambda I$、Cholesky 求逆得到的 $H^{-1}$ 以及 $B=128$ 惰性块更新）引入剪枝，解析地调整存活权重以吸收被归零权重丢失的信号——且可联合执行剪枝与量化。</li></ul></li></ol>
+<hr />
+<h2>1. GPU 芯片上的稀疏性分类谱系</h2>
+<p><em>Pruning</em> 通过将选定表项设为精确零值（<code>0.0</code>）来移除权重矩阵 $W \in \mathbb{R}^{K \times N}$ 中的冗余参数。在 PyTorch 中，将张量 50% 的元素置零（<code>W[mask] = 0</code>）后，<code>X @ W</code> 的运行速度完全不会变快，因为稠密 <code>matmul</code> <em>kernel</em> 依然会加载并乘算每一个零。改用 <code>CSR</code> 或 <code>COO</code> 等通用稀疏格式在带有分支循环的 CPU 上有效，但在大规模并行的 GPU 上——32 个线程在一个 <em>warp</em> 内锁步执行（<code>SIMT</code>），且 <em>Tensor Cores</em> 严格在刚性矩阵 <em>tile</em>（<code>16×8×16</code>、<code>64×N×32</code>）上工作——不规则的索引会打散内存读取并阻塞 <em>warp</em>。因此，<strong>零值的几何结构</strong>决定了剪枝究竟是加速推理还是反而<em>拖慢</em>推理：</p>
+<table><thead><tr><th>稀疏类型</th><th>模式约束</th><th>存储开销</th><th>GPU <em>Tensor Core</em> 支持？</th><th>典型推理影响</th></tr></thead><tbody><tr><td><strong>非结构化稀疏</strong></td><td>任意单个权重置零</td><td>高（<code>CSR</code>/<code>CSC</code>/<code>COO</code> 索引：每个非零值需 16–32 比特）</td><td><strong>不支持</strong></td><td>在稀疏度达到 &gt;90%–95% 前比稠密更慢（非合并读取 + <em>warp divergence</em>）</td></tr><tr><td><strong>粗粒度结构化剪枝</strong></td><td>移除整组注意力头、MLP 通道或 <em>Transformer</em> 层</td><td><strong>零</strong>（产出一个更小的稠密矩阵）</td><td><strong>支持</strong>（标准稠密 <em>Tensor Cores</em>）</td><td>立竿见影加速，但不重训的话超过 ~15%–25% 剪枝率精度暴跌</td></tr><tr><td><strong>半结构化（<code>2:4</code>）稀疏</strong></td><td>沿 $K$ 维每 4 个连续元素块中至少有 <strong>2 个零</strong></td><td><strong>低</strong>（每个存储非零值 2 比特 = 每 4 元素块 4 比特）</td><td><strong>支持</strong>（NVIDIA Ampere / Hopper / Blackwell 稀疏 <em>Tensor Cores</em>）</td><td><strong>权重数值存储减半 + 2× 峰值 <em>Tensor Core</em> 算力 FLOP/s</strong></td></tr></tbody></table>
+<hr />
+<h2>2. NVIDIA <code>2:4</code> 结构化稀疏：芯片与内存机制</h2>
+<p>从 NVIDIA Ampere（A100）引入并延续至 Hopper（H100）与 Blackwell（B200），<strong><code>2:4</code> 结构化稀疏</strong>沿权重矩阵（或 <code>cusparseLt</code> / <code>mma.sp</code> 约定中的操作数 $A$）的归约维度（$K$）强制实施一项严格的硬件不变量：</p>
+<blockquote><p><strong><code>2:4</code> 不变量：</strong> 沿归约维度 $K$ 的每 4 个连续元素向量中<strong>至多包含 2 个非零值</strong>（即至少有 2 个零）。</p></blockquote>
+<h3>2.1 压缩存储布局与精确比特预算计算</h3>
+<p>假设 $K$ 维上的一个 4 元素组为 <code>[0.0, 1.42, 0.0, -0.87]</code>：</p>
+<ol><li><strong>数值数组（<code>W_compressed</code>）：</strong> 仅连续存储那 2 个非零元素：<code>[1.42, -0.87]</code>，使数值存储空间精确缩减 <strong>50%</strong>（从 $K \times N$ 降至 $(K/2) \times N$）。</li><li><strong>元数据索引数组（<code>E</code>）：</strong> 必须编码这两个非零值来自 <code>{0, 1, 2, 3}</code> 中的哪 2 个位置。共有 $\binom{4}{2} = 6$ 种合法组合，每一种都由<strong>两个 2 比特索引</strong>唯一标识：<ul><li>在我们的例子 <code>[0.0, 1.42, 0.0, -0.87]</code> 中：<ul><li>第 0 个非零值（<code>1.42</code>）位于位置 <strong><code>1</code>（<code>01_2</code>）</strong>。</li><li>第 1 个非零值（<code>-0.87</code>）位于位置 <strong><code>3</code>（<code>11_2</code>）</strong>。</li></ul></li><li>该组打包后的 4 比特元数据 <em>nibble</em> 为：<strong><code>[11 | 01]_2</code></strong>。</li><li>注意：<strong>每个存储非零值 2 比特</strong> 等于 <strong>每 4 个原始元素块 4 比特</strong> = <strong>每个原始参数 1 比特</strong>。</li></ul></li></ol>
+<h4>关键细节：真正的显存节省取决于元素位宽！</h4>
+<p>一个普遍误解是认为 <code>2:4</code> 稀疏能把显存占用削减 50%。实际上，随着元素精度降低，固定的**每 4 元素块 4 比特元数据（每原始参数 1 比特）**在总字节数中所占的比例越来越大：</p>
+<table><thead><tr><th>基础格式</th><th>未压缩 4 元素块</th><th>压缩后数值（2 非零值）</th><th>元数据（2 × 2-bit）</th><th>压缩块总大小</th><th>有效比特 / 原始参数</th><th><strong>相对稠密的实际体积</strong></th></tr></thead><tbody><tr><td><strong><code>FP16 / BF16</code></strong>（16 位）</td><td>$64\text{ bits}$</td><td>$32\text{ bits}$</td><td>$4\text{ bits}$</td><td><strong>$36\text{ bits}$</strong></td><td><strong>$9.0\text{ bits}$</strong></td><td><strong>$56.25\%$</strong>（节省 43.75%）</td></tr><tr><td><strong><code>FP8 / INT8</code></strong>（8 位）</td><td>$32\text{ bits}$</td><td>$16\text{ bits}$</td><td>$4\text{ bits}$</td><td><strong>$20\text{ bits}$</strong></td><td><strong>$5.0\text{ bits}$</strong></td><td><strong>$62.50\%$</strong>（节省 37.50%）</td></tr><tr><td><strong><code>INT4 / FP4</code></strong>（4 位）</td><td>$16\text{ bits}$</td><td>$8\text{ bits}$</td><td>$4\text{ bits}$</td><td><strong>$12\text{ bits}$</strong></td><td><strong>$3.0\text{ bits}$</strong></td><td><strong>$75.00\%$</strong>（节省 25.00%）</td></tr></tbody></table>
+<p><em>（注：对于 <code>INT4</code>，NVIDIA Ampere/Hopper 的 <code>mma.sp</code> 硬件根据 ISA 代际以不同方式处理每 2 元素对或 4 比特组的元数据规则——例如 Hopper <code>wgmma.sp</code> 原生支持 <code>FP16</code>/<code>BF16</code>/<code>FP8</code>/<code>INT8</code>，而 <code>INT4</code> <code>2:4</code> <em>kernel</em> 通常需解包到 <code>FP16</code>/<code>INT8</code> 或使用 Blackwell <code>FP4</code> 稀疏指令。即便在软件打包的 <code>INT4</code> <code>2:4</code> 中，4 比特数值 + 每 4 权重 4 比特元数据在计入缩放因子前就已经至少是 $12 / 4 = 3.0$ 比特/参数！）</em></p>
+<h3>2.2 稀疏 <em>Tensor Cores</em> 如何实现 2× 算力吞吐</h3>
+<p>在稀疏 <em>Tensor Core</em> 指令（Ampere/Ada 上的 <code>mma.sp.sync</code>，Hopper 上的 <code>wgmma.mma_async.sp</code>）内部，硬件将压缩权重矩阵与稠密激活矩阵配对，不在零值上浪费乘法器：</p>
+<ol><li>硬件将<strong>压缩后的</strong>权重操作数（$K/2$ 个非零元素）连同其 <strong>2 比特元数据索引</strong>一并加载，同时将<strong>完整的稠密</strong>激活 <em>tile</em>（$K$ 个元素）加载至片上内存。</li><li>直接内建在 <em>Tensor Core</em> 数据通路中的硬件 <strong>2:1 多路选择器</strong>（<code>MUX</code>——高速数字选择开关）读取每个 2 比特索引，从 $X$ 的每 4 元素切片中<em>仅</em>挑选出匹配的 2 个激活元素送入乘法器，直接丢弃权重为零的那 2 个位置。</li><li>由于每个乘法器在单位芯片面积上只需执行<strong>一半的 MAC 运算</strong>，每个时钟周期便能完成两倍数量的逻辑 $K$ 维元素——使 <em>Tensor Core</em> 峰值算力吞吐翻倍：<ul><li><strong>H100 SXM5 <code>FP16</code> 稀疏峰值：</strong> $1{,}979\text{ TFLOPS}$（稠密为 $989\text{ TFLOPS}$）。</li><li><strong>H100 SXM5 <code>FP8</code> 稀疏峰值：</strong> $3{,}958\text{ TFLOPS}$（稠密为 $1{,}979\text{ TFLOPS}$）。</li></ul></li></ol>
+<hr />
+<h2>3. 面向 LLM 的训练后剪枝算法</h2>
+<p>传统的 <code>2:4</code> 剪枝需要昂贵的<strong>量化/剪枝感知重训练</strong>（例如 50B+ <em>token</em> 的微调）。现代训练后剪枝（PTP）仅用 128 条校准序列，在单张 GPU 上花费<strong>数分钟至数小时</strong>即可达成 <code>2:4</code> 稀疏。</p>
+<h3>3.1 为何朴素幅值剪枝会失效</h3>
+<p>将每个 4 元素组内幅值最小的权重 $|W_{ij}|$ 置零，在 LLM 上失败的原因与朴素 <code>RTN</code> 量化完全相同：<strong>激活 <em>outliers</em></strong>。一个极小权重 $W_{ij} = 0.01$ 乘以一个 <em>outlier</em> 激活 $X_j = 50.0$ 会对输出贡献 $|0.50|$，而一个较大的权重 $W_{ik} = 0.10$ 乘以 $X_k = 0.1$ 却仅贡献 $|0.01|$。</p>
+<h3>3.2 <em>Wanda</em>：联合权重与激活进行剪枝</h3>
+<p>由 Sun 等人（2023）提出的 <em><strong>Wanda</strong></em> 需要<strong>零权重更新、零 Hessian 求逆、零反向传播</strong>。</p>
+<h4>重要性度量与逐行比较</h4>
+<p>给定权重矩阵 $W \in \mathbb{R}^{K \times N}$（或 $W_{\text{out} \times \text{in}}$）与校准激活 $X \in \mathbb{R}^{M \times K}$，计算每个输入特征通道 $j$ 在全部 $M$ 个校准 <em>token</em> 上的 $\ell_2$ 范数：</p>
+<div class="math-block">$$\| X_j \|_2 = \sqrt{\sum_{m=1}^{M} X_{m, j}^2}$$</div>
+<p>连接输入特征 $j$ 与输出神经元 $n$ 的权重 $W_{j, n}$ 的 <em>Wanda</em> 重要性分数为：</p>
+<div class="math-block">$$S_{j, n} = |W_{j, n}| \cdot \| X_j \|_2$$</div>
+<p>对于 <strong><code>2:4</code> 结构化剪枝</strong>，将每个输出神经元 $n$ 的每一行沿输入维度 $j$ 划分为连续的 4 元素块，并在<strong>每个 4 元素块中将 $S_{j, n}$ 最低的 2 个权重置零</strong>！</p>
+<ul><li><strong>为何有效：</strong> $S_{j, n}$ 直接衡量了孤立置零权重 $W_{j, n}$ 所造成的 $\ell_2$ 输出扰动：$\| W_{j, n} X_j \|_2 = |W_{j, n}| \cdot \| X_j \|_2$。</li><li><strong>执行速度：</strong> 计算 $\|X_j\|_2$ 仅需单次校准前向传播（70B 模型约 ~1–5 分钟）。</li></ul>
+<h3>3.3 <em>SparseGPT</em>：二阶剪枝 + 误差补偿</h3>
+<p>由 Frantar 与 Alistarh（2023）提出的 <em><strong>SparseGPT</strong></em> 将 Optimal Brain Surgeon（OBS）/ <em>GPTQ</em> 的 Hessian 框架引入剪枝：<strong>当 4 元素组中的 2 个权重被强制归零时，其余 2 个存活权重（以及后续各列）会被解析地调整，以吸收丢失的信号！</strong></p>
+<h4>算法机制</h4>
+<ol><li>从校准序列累积共享层输入 Hessian $H = 2 X X^\top + \lambda I$，并通过 Cholesky 分解计算 $H^{-1}$。</li><li>以 $B = 128$ 的惰性块处理各列（与 <em>GPTQ</em> 相同）：<ul><li>计算块内每个权重的 <strong>OBS 显著性分数</strong>：</li></ul></li></ol>
+<div class="math-block">$$\epsilon_{j, n} = \frac{W_{j, n}^2}{[H^{-1}]_{jj}}$$</div>
+<p><em>（注：$[H^{-1}]_{jj}$ 同时捕获了输入激活能量与跨通道相关性！）</em></p>
+<ul><li>在每个 4 元素 $K$-组内，选出 $\epsilon_{j, n}$ 最低的 2 个权重构成二值剪枝掩码 $M_{j, n} = 0$。</li><li>对于每个被剪枝的权重（$M_{j, n} = 0$），计算剪枝误差 $E_{j, n} = W_{j, n} - 0$，并通过下式更新块内与后续块中所有<strong>未剪枝的剩余权重</strong>：</li></ul>
+<div class="math-block">$$\delta_F = -\frac{W_{j, n}}{[H^{-1}]_{jj}} \cdot H^{-1}_{:, j}$$</div>
+<ol><li><strong>联合稀疏 + 量化（<code>SparseGPT + INT4/FP8</code>）：</strong> 在同一块循环内，存活的非零权重（<code>M == 1</code>）会被立即量化（<code>quant(W_{j, n})</code>），并将<em>剪枝 + 量化的联合误差</em>一并补偿进所有剩余列！</li></ol>
+<h4><em>Wanda</em> vs. <em>SparseGPT</em> 对比</h4>
+<table><thead><tr><th>属性</th><th><strong>Wanda (<code>2:4</code>)</strong></th><th><strong>SparseGPT (<code>2:4</code>)</strong></th></tr></thead><tbody><tr><td><strong>数学基础</strong></td><td>一阶输出范数 $|W_{j,n}| \cdot |X_j|_2$</td><td>二阶 Hessian $W_{j,n}^2 / [H^{-1}]_{jj}$ + OBS 重建</td></tr><tr><td><strong>是否更新存活权重？</strong></td><td><strong>否</strong>（纯掩码置零）</td><td><strong>是</strong>（将剪枝误差补偿进未掩码权重）</td></tr><tr><td><strong>计算成本（70B 模型）</strong></td><td>~2 分钟（无矩阵求逆）</td><td>~30–60 分钟（Cholesky + 块 GEMM）</td></tr><tr><td><strong><code>2:4</code> 精度表现（7B–70B）</strong></td><td>大模型（70B）上表现强劲，较小 7B/8B 模型上存在明显差距</td><td>在 <code>2:4</code> 上<strong>精度严格更高</strong>，尤其适用于 7B–13B 以及联合 <code>2:4 + INT4</code></td></tr></tbody></table>
+<hr />
+<h2>4. 将 <code>2:4</code> 稀疏与 <code>INT4</code>/<code>FP8</code> 结合及 <em>Decode Roofline</em> 现实检验</h2>
+<p>一个关键的系统工程问题是：<strong><code>2:4</code> 稀疏能加速 LLM <em>decode</em> 吗？</strong></p>
+<h3>4.1 为何 <code>2:4</code> <code>FP16</code> 稀疏在 <em>Decode</em> 中打不过稠密 <em>W4A16</em></h3>
+<p>考虑在 H100（<code>3.35 TB/s</code>）上的 <em>batch-1</em> 显存带宽受限 <em>decode</em>：</p>
+<ul><li><strong>稠密 <code>FP16</code>：</strong> 流式读取 $16\text{ bits/param}$。基线 <code>1.0×</code> <em>decode</em> 速度。</li><li><strong><code>2:4</code> 稀疏 <code>FP16</code>：</strong> 流式读取 $9\text{ bits/param}$（<code>FP16</code> 的 <code>56.25%</code>）+ 使用 2× 稀疏 <em>Tensor Core</em> 算力。由于 <em>batch-1 decode</em> 100% 受限于 HBM 带宽，理论最大加速比仅有 $16 / 9 = \mathbf{1.78\times}$（受限于元数据加载与较低 SM <em>occupancy</em>，实测约 <strong>~1.3×–1.5×</strong>）。</li><li><strong>稠密 <em>W4A16</em>（<code>Marlin</code>）：</strong> 流式读取 $4.125\text{ bits/param}$（<code>FP16</code> 的 <code>25.8%</code>）！理论加速比高达 $16 / 4.125 = \mathbf{3.88\times}$！</li></ul>
+<p><strong>核心结论：</strong> 对于受限于显存带宽的 <em>decode</em>，<strong><code>2:4 FP16</code> 稀疏比稠密 <em>W4A16</em> 慢了 2 倍以上</strong>，同时精度损失还更大！<code>2:4</code> 稀疏对 LLM 推理<strong>唯一</strong>有意义的场景，是<strong>与量化叠加使用</strong>，或者用于<strong><em>compute-bound prefill</em> / 超大 <em>batch decode</em></strong>：</p>
+<h3>4.2 叠加 <code>2:4</code> + <code>FP8</code>/<code>INT8</code>（<code>W8A8-2:4</code>）vs. <code>2:4</code> + <code>INT4</code>（<code>W4A16-2:4</code>）</h3>
+<ol><li><strong><code>W8A8-2:4</code>（<code>FP8</code> 或 <code>INT8</code> + <code>2:4</code> 稀疏 <em>Tensor Cores</em>）：</strong><ul><li><strong>HBM 占用：</strong> $5.0\text{ bits/param}$（稠密 <code>FP8</code> 的 62.5%，仅略高于稠密 <code>INT4</code>）。</li><li><strong>算力天花板（H100）：</strong> <strong>$3{,}958\text{ TFLOPS}$</strong>（稠密 <code>FP16</code> 的 4×、稠密 <code>FP8</code> 的 2×！）。</li><li><strong>甜点区间：</strong> <em><strong>Compute-bound prefill</strong></em> 与<strong>超高并发 <em>continuous serving</em></strong>（$B &gt; 300$），其中 <code>FP8 2:4</code> 借助 <em>SparseGPT</em> 或 <code>FP8</code> + 轻量 QAT 恢复校准，能在极低 <em>perplexity</em> 损失下比稠密 <code>FP8</code> 实现最高约 ~1.6×–1.8× 更快的 <em>TTFT</em>。</li></ul></li><li><strong><code>W4A16-2:4</code>（例如 <code>Sparse-Marlin</code>：<code>INT4</code> + <code>2:4</code>）：</strong><ul><li><strong>HBM 占用：</strong> $3.0\text{ bits/param}$ 载荷 + $\sim 0.25$ 比特/参数分组缩放（沿压缩后 $K/2$ 取 $g=128$）$\approx \mathbf{3.25\text{ bits/param}}$——在稠密 <em>W4A16</em> 的基础上再削减 <strong>~21%–25%</strong> 的 HBM 流量！</li><li><strong><em>Decode</em> 现实：</strong> <code>Sparse-Marlin</code> 在寄存器中解包 <code>2:4</code> 压缩 <code>INT4</code> 权重与 2 比特元数据，利用 <code>FP16</code> 稀疏 <em>Tensor Core</em> <code>mma.sp</code>（或在 SMEM/寄存器中展开）实现了比稠密 <code>Marlin W4A16</code> <strong>快 ~1.2×–1.35× 的 <em>batch-1 decode</em></strong>，同时能把更大的模型塞进紧凑的 VRAM。</li><li><strong>精度警示：</strong> 丢弃 50% 的权重（<code>2:4</code>）<em>再</em>将存活者量化为 4 比特，叠加了两种非线性误差源。在 &lt;13B 模型上，训练后 <code>W4A16-2:4</code> 往往会引发推理/编码能力的急剧退化，除非配合 <em>SparseGPT</em> 联合补偿、轻量级剪枝后 LoRA 恢复（<code>Sparse-QAT</code>），或仅应用于较不敏感的 MLP 层而让注意力层保持稠密。</li></ul></li></ol>
+<hr />
+<h2>5. <code>2:4</code> 压缩布局与稀疏 <em>Tensor Core</em> 执行</h2>
+<h3>5.1 <code>2:4</code> 压缩布局与比特预算对比</h3>
+<div class="mermaid">
+flowchart TD
+    DENSE["稠密 4 元素 K-块: [ 0.00, 1.42, 0.00, -0.87 ]"] --&gt; PRUNE["应用 Wanda 或 SparseGPT 2:4 掩码"]
+    PRUNE --&gt; VALS["压缩非零数值 (2 元素): [ 1.42, -0.87 ]"]
+    PRUNE --&gt; META["2-Bit 索引元数据 (共 4 Bits): [ pos1=01, pos3=11 ]"]
+
+    VALS --&gt; FP16_B["FP16 2:4 = 32b 数值 + 4b 元数据 = 36b (9.0 b/param, 体积 56.25%)"]
+    META --&gt; FP16_B
+
+    VALS --&gt; FP8_B["FP8 2:4 = 16b 数值 + 4b 元数据 = 20b (5.0 b/param, 体积 62.50%)"]
+    META --&gt; FP8_B
+
+    VALS --&gt; INT4_B["INT4 2:4 = 8b 数值 + 4b 元数据 = 12b (3.0 b/param, 体积 75.00%)"]
+    META --&gt; INT4_B
+</div>
+<h3>5.2 稀疏元数据查找与压缩 <em>Tensor Core</em> <code>mma.sp</code> 执行</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant HBM as "GPU HBM3"
+    participant SMEM as "共享内存 (SMEM)"
+    participant MUX as "Tensor Core 2:1 激活 MUX"
+    participant STC as "稀疏 Tensor Core (mma.sp / wgmma.sp)"
+
+    HBM-&gt;&gt;SMEM: 加载压缩非零权重 W_comp (K/2 x N) + 2-bit 元数据 E
+    HBM-&gt;&gt;SMEM: 加载完整稠密激活 tile X (M x K)
+    SMEM-&gt;&gt;MUX: 送入 X 的 4 元素稠密切片与 4-bit 元数据 [idx0, idx1]
+    MUX-&gt;&gt;MUX: 选出 2 个匹配的激活元素 X[idx0] 与 X[idx1]，丢弃零值位置
+    MUX-&gt;&gt;STC: 流式送入选中的 2x 激活 + 2x 压缩权重 W_comp
+    STC-&gt;&gt;STC: 以 2x 逻辑 K-吞吐执行半宽点积 (H100 上 FP8 达 3958 TFLOPS)
+    STC--&gt;&gt;SMEM: 将 FP32 累加输出 tile 写入寄存器 / epilogue
+</div>
+<hr />
+<p><a href="03-hardware-execution-w4a16-vs-w8a8.html">← 03 — 硬件执行（<em>W4A16</em> vs. <em>W8A8</em>）</a> · <a href="README.html">关卡 6 索引</a> · <strong>下一篇：</strong> <a href="05-scientific-quality-evaluation.html">05 — 科学质量评估 →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

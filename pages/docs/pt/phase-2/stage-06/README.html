@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Estágio 6: Quantização e Compressão em Escala — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-2/stage-06/README.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-06/README.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-06/README.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-06/README.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>Estágio 6: Quantização e Compressão em Escala</h1>
+<p><strong>Fase 2 — <em>Serving Engines</em>, Memória e Compressão</strong></p>
+<p><a href="../../README.html">← Voltar para o Índice da Documentação</a> · <a href="../../syllabus.html">Syllabus Completo</a></p>
+<hr />
+<h2>Visão Geral do Estágio</h2>
+<p>A inferência de <em>Large Language Models</em> opera em dois regimes físicos fundamentalmente distintos: <strong><em>decode</em> autorregressivo <em>memory-bandwidth-bound</em></strong> (onde cada <em>token</em> gerado força a GPU a transmitir gigabytes de pesos da <em>HBM</em> para a <em>SRAM</em>/registradores para mínima aritmética) e <strong><em>prefill</em> <em>compute-bound</em></strong> (onde <em>prompts</em> de entrada longos saturam o <em>throughput</em> de multiplicação-acumulação matricial dos <em>Tensor Cores</em>).</p>
+<p><strong>Quantização e compressão</strong> atacam diretamente ambos os gargalos — e reduzem a pegada total de <em>VRAM</em> para que modelos maiores caibam em menos GPUs e mais baratas — diminuindo a largura de bits e a densidade estrutural de pesos e ativações. Contudo, o arredondamento ingênuo destrói a acurácia do LLM devido a <em>activation outliers</em> emergentes por canal, saliência desigual de pesos e incompatibilidades de formato no hardware.</p>
+<p>O Estágio 6 cobre a física ponta a ponta, algoritmos, caminhos de execução no silício e validação científica da compressão de modelos em escala:</p>
+<ol><li><strong>Formatos em Nível de Bit e Matemática de Escala:</strong> Como formatos de ponto flutuante de baixa precisão (<code>FP8</code>, <code>FP4</code>, <code>NF4</code>, <code>MXFP4</code>/<code>MXFP8</code>) e inteiros (<code>INT8</code>, <code>INT4</code>) trocam intervalo dinâmico por precisão de mantissa, e como as granularidades de escala governam o <em>overhead</em> de metadados e a fusão no <em>loop</em> interno da <em>GEMM</em>.</li><li><strong><em>Outliers</em> e Calibração Pós-Treinamento:</strong> Por que modelos acima de ~6,7B parâmetros exibem <em>activation outliers</em> extremos por canal, e como <code>SmoothQuant</code>, <code>AWQ</code> e <code>GPTQ</code> resolvem isso matematicamente via migração de escala, proteção por saliência e compensação de erro Hessiana de segunda ordem.</li><li><strong>Física de Execução em Hardware (<code>W4A16</code> vs. <code>W8A8</code>):</strong> Por que a dequantização <em>weight-only</em> em registradores (<code>Marlin</code>) domina o <em>decode</em> em <em>batch</em> pequeno enquanto a execução nativa em <em>Tensor Cores</em> de 8 bits (<code>FP8</code>/<code>INT8</code>) domina o <em>prefill</em> e <em>batches</em> grandes — incluindo uma derivação exata do ponto de cruzamento <em>Roofline</em>.</li><li><strong>Esparsidade Estruturada e <em>Pruning</em>:</strong> Como os <em>Sparse Tensor Cores</em> <code>2:4</code> da NVIDIA armazenam blocos não nulos comprimidos com índices de metadados de 2 bits, como <code>Wanda</code> e <code>SparseGPT</code> fazem <em>pruning</em> sem retreino e por que a esparsidade interage de forma não trivial com quantização de poucos bits no <em>Roofline</em>.</li><li><strong>Avaliação Científica de Qualidade:</strong> Por que a <em>perplexity</em> em janela deslizante é necessária, mas insuficiente, como a divergência <em>KL</em> nos <em>logits</em> expõe deslocamentos de distribuição invisíveis ao <code>argmax</code> e como testes de <code>lm-evaluation-harness</code>, <em>tool-calling</em> e <em>Needle-in-a-Haystack</em> evitam degradação silenciosa e catastrófica.</li></ol>
+<hr />
+<h2>Índice de Tópicos</h2>
+<table><thead><tr><th>#</th><th>Tópico</th><th>Conceitos Centrais</th></tr></thead><tbody><tr><td><strong>01</strong></td><td><a href="01-numerical-representation.html"><strong>Representação Numérica</strong></a></td><td><em>FP8</em> (<em>E4M3</em>/<em>E5M2</em>), <em>FP4</em> (<em>E2M1</em>), <em>NF4</em>, <em>OCP MXFP4</em>/<em>MXFP8</em> (<em>E8M0</em>), <em>INT8</em>/<em>INT4</em> Simétrico/Assimétrico, Granularidades de Escala</td></tr><tr><td><strong>02</strong></td><td><a href="02-outliers-and-calibration.html"><strong><em>Outliers</em> e Calibração</strong></a></td><td><em>Activation Outliers</em> Emergentes (&gt;6,7B), Migração de Escala <em>SmoothQuant</em>, Escalonamento por Saliência <em>AWQ</em>, Compensação por Hessiana Inversa <em>GPTQ</em></td></tr><tr><td><strong>03</strong></td><td><a href="03-hardware-execution-w4a16-vs-w8a8.html"><strong>Execução em Hardware</strong></a></td><td>Dequantização em Registradores <em>On-the-Fly</em> <em>W4A16</em> (<em>Marlin</em>) vs. <em>MMA</em> Nativo em <em>Tensor Cores</em> <em>W8A8</em>, <em>Batch Size</em> de Cruzamento <em>Roofline</em> $B^*$</td></tr><tr><td><strong>04</strong></td><td><a href="04-sparsity-and-pruning.html"><strong>Esparsidade e <em>Pruning</em></strong></a></td><td>Esparsidade Estruturada NVIDIA <code>2:4</code>, <em>Overhead</em> de Metadados de 2 bits, <em>Wanda</em> e <em>SparseGPT</em>, Combinação de <code>2:4</code> com <em>INT4</em>/<em>FP8</em></td></tr><tr><td><strong>05</strong></td><td><a href="05-scientific-quality-evaluation.html"><strong>Avaliação Científica de Qualidade</strong></a></td><td><em>Perplexity</em> em Janela Deslizante (<em>WikiText-2</em>/<em>C4</em>), Divergência <em>KL</em> de <em>Logits</em>, <code>lm-evaluation-harness</code> (<em>MMLU</em>/<em>GSM8K</em>/<em>HumanEval</em>/<em>IFEval</em>), Modos de Falha Ocultos</td></tr></tbody></table>
+<hr />
+<h2>Mapa de Arquitetura do Estágio</h2>
+<div class="mermaid">
+flowchart LR
+    A["01 Formatos Numéricos (FP8, FP4, NF4, MXFP4, INT4/8)"] --&gt; B["02 Calibração &amp; Outliers (SmoothQuant, AWQ, GPTQ)"]
+    B --&gt; C["03 Execução em Hardware (W4A16 Marlin vs W8A8 MMA)"]
+    B --&gt; D["04 Esparsidade &amp; Pruning (2:4 Sparse TC, Wanda, SparseGPT)"]
+    C --&gt; E["05 Avaliação Científica (PPL, KL-Div, Harness, NIAH)"]
+    D --&gt; E
+</div>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Subir:</strong> <a href="../../README.html">Índice da Documentação</a> | <a href="../../syllabus.html">Syllabus Completo</a></li><li><strong>Estágio Anterior:</strong> <a href="../stage-05/README.html">← Estágio 5: <em>KV Cache</em> e Hierarquias de Memória</a></li><li><strong>Começar Leitura:</strong> <a href="01-numerical-representation.html">01 — Representação Numérica</a></li><li><strong>Próximo Estágio:</strong> <a href="../../phase-3/stage-07/README.html">Estágio 7: <em>Speculative Decoding</em> e Paralelismo Avançado →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

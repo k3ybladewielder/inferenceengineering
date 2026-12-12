@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02. Cold Start 缓解 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-4/stage-10/02-cold-start-mitigation.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-10/02-cold-start-mitigation.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-10/02-cold-start-mitigation.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-10/02-cold-start-mitigation.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02. <em>Cold Start</em> 缓解</h1>
+<p><strong>导航：</strong> <a href="README.html">← 关卡 10 概览</a> | <a href="01-inference-metric-driven-autoscaling.html">← 上一篇：基于推理指标的 <em>Autoscaling</em></a> | <strong>主题 02 / 05</strong> | <a href="03-spot-orchestration-and-resilience.html">下一篇：<em>Spot</em> 编排与高可用韧性 →</a></p>
+<hr />
+<p>当流量激增时，自动扩缩器会创建新的 AI 服务器容器，但这些服务器在完成软件环境、数 GB 级模型文件以及 GPU 优化的加载之前，无法处理任何用户请求。这一启动延迟被称为 <em><strong>cold start</strong></em>，默认情况下可能耗时 3 到 8 分钟，对实时应用来说实在太慢；本章讲解如何将 <em>cold start</em> 压缩至 10–25 秒。</p>
+<h2>核心概念与基础术语</h2>
+<p>下文按依赖顺序定义了本文中引用的每一个技术术语、硬件机制与软件工具：</p>
+<h3>A. <em>Cold Start</em>、硬件与 GPU 运行时基础</h3>
+<ul><li><strong><em>Cold Start</em> / <em>Time-to-Ready</em>：</strong> 从请求新建一个推理 <em>Pod</em> 到其通过 <code>/health/ready</code> 检查并能服务第一个 <em>token</em> 的总耗时。</li><li><strong><em>BF16</em>（<em>Brain Float 16</em>）：</strong> 一种 16 位（2 字节）浮点数格式，因保留了较宽的数值范围而广泛用于 LLM 权重。一个 70B 参数的模型在 <em>BF16</em> 下大约占用 140 GB。</li><li><strong><em>VM</em>（虚拟机）、<em>BIOS</em> 与 <em>PCIe BAR1</em>：</strong> 云服务器实例（<em><strong>VM</strong></em>）、其底层启动固件（<em><strong>BIOS</strong></em>），以及 <strong><em>PCIe BAR1</em>（<em>Base Address Register 1</em>）</strong>——CPU 与其他 <em>PCIe</em> 设备借以寻址 GPU <em>VRAM</em> 的内存映射地址窗口。</li><li><strong><em>NVMe</em>（<em>Non-Volatile Memory Express</em>）与 <em>RAID-0</em>（<code>mdadm</code>）：</strong> 直接通过 <em>PCIe</em> 连接的高速 SSD 存储。<em><strong>RAID-0</strong></em>（通过 Linux <code>mdadm</code> 配置）将数据并行条带化分布在多块 <em>NVMe</em> 硬盘上，使读取速度叠加（例如 8 块盘可提供 &gt;40 GB/s）。</li><li><strong><em>NIC</em>（<em>Network Interface Card</em>）：</strong> 将服务器接入网络的硬件网卡（在 GPU 节点上通常为 100–400 Gbps）。</li><li><strong><em>DaemonSet</em> 与 <code>nvidia-device-plugin</code>：</strong> Kubernetes <em><strong>DaemonSet</strong></em> 会自动在每个集群节点上运行一个 <em>Pod</em> 副本。<strong><code>nvidia-device-plugin</code></strong> <em>DaemonSet</em> 负责发现物理 GPU 并向 <code>kubelet</code> 注册为可分配的 <code>nvidia.com/gpu</code> 资源。</li><li><strong><em>CUDA Runtime</em>（<code>cuInit()</code>、<code>cudaMalloc</code>、<code>cudaMemcpyAsync</code>）、<em>cuDNN</em> 与 <em>NCCL</em>：</strong> 底层 NVIDIA 库：<code>cuInit()</code> 初始化 GPU 驱动，<code>cudaMalloc</code> 分配 GPU <em>VRAM</em>，<code>cudaMemcpyAsync</code> 异步拷贝数据，<em><strong>cuDNN</strong></em> 加速神经网络原语，而 <em><strong>NCCL</strong></em> 协调多 GPU 通信（例如通过 <em><strong>NVLink</strong></em> 进行 <em><strong>all-gather</strong></em> 握手），用于跨 GPU 的 **<em>Tensor Parallel</em>（<em>TP</em>）**切分。</li></ul>
+<h3>B. 容器镜像、延迟拉取与 Linux 文件系统</h3>
+<ul><li><strong><em>OCI</em> 容器镜像（<code>.tar.gz</code>）、<code>containerd</code>、<code>runc</code> 与 <code>execve()</code>：</strong> 标准容器镜像（<em><strong>OCI</strong></em>）将文件打包为 <strong>gzip 压缩的 tarball（<code>.tar.gz</code>）</strong>。<code>containerd</code> 负责拉取并解包，<code>runc</code> 启动容器，而 <code>execve()</code> 则是启动 Python 进程的 Linux 系统调用。</li><li><strong><em>Gzip</em> / <em>Zlib</em> / <em>LZ77</em> 滑动窗口与 HTTP <code>Range</code> 请求：</strong> 标准 <code>gzip</code>/<code>zlib</code> 压缩从第 0 字节到末尾使用连续的 <strong><em>LZ77</em> 滑动字典</strong>，迫使程序在读取任何靠后字节前必须从头顺序解压。<strong>HTTP <code>Range</code> 请求</strong>允许仅下载远程文件的特定字节片段，而无需下载整个文件。</li><li><strong><em>SHA-256</em> 摘要与 <em>Cosign</em> / <em>Notary</em>：</strong> 唯一标识容器层的加密哈希（<em><strong>SHA-256</strong></em>），供签名工具（<em><strong>Cosign</strong></em>、<em><strong>Notary</strong></em>）验证镜像真实性。</li><li><strong><code>dlopen()</code>、<code>site-packages</code>、<code>stat</code> 系统调用与 <em>IOPS</em>：</strong> <code>dlopen()</code> 将已编译的 C/CUDA 共享库（如 <code>libtorch_cuda.so</code> 等 <code>.so</code> 文件）加载进 Python；<code>site-packages</code> 存放 Python 库；<code>stat</code> 系统调用检查文件元数据；<em><strong>IOPS</strong></em> 衡量磁盘每秒输入/输出操作次数。</li><li><strong><em>FUSE</em>、<code>overlayfs</code>、<em>VFS</em> 与缺页中断（<em>Page Fault</em>）：</strong> <em><strong>VFS</strong></em> 是 Linux 内核的虚拟文件系统层。<strong><em>FUSE</em>（<em>Filesystem in Userspace</em>）<strong>将文件读取（<code>/dev/fuse</code>）路由到用户态守护进程而非内核代码。</strong><code>overlayfs</code></strong> 将只读镜像层堆叠在可写容器层之下。当程序访问尚未加载到 RAM 中的内存/文件页时就会触发 <em><strong>page fault</strong></em>，促使操作系统前去抓取该页。</li><li><strong><em>eStargz</em>（<code>stargz-snapshotter</code>、<code>stargzify</code>、<code>ctr-remote image optimize</code>）：</strong> 扩展可寻址 Tar.gz——在构建时重建容器层，使每个文件或 4 MB 分块成为独立的 gzip 流，并在末尾附带 <strong>TOC（<em>Table of Contents</em>）JSON 索引</strong>，从而通过 <em>FUSE</em> 实现基于 HTTP <code>Range</code> 的延迟拉取（代价是会改变该镜像层的 <em>SHA-256</em> 摘要）。</li><li><strong><em>AWS SOCI</em>（<code>soci-snapshotter</code>、<em>OCI Referrers</em>、<code>inflate()</code>）：</strong> <em>Seekable OCI</em>——创建一个外部 <em><strong>SOCI Index</strong></em>（作为 <em>OCI Referrers</em> 制品存储），每隔 1–4 MB 记录一次 <em><strong>zlib checkpoints</strong></em>，使 <code>inflate()</code> 能在不修改原始 <code>.tar.gz</code>、不破坏 <em>SHA-256</em> 签名的情况下从流中间恢复解压。</li><li><strong><em>Nydus</em>（<em>RAFS v6</em>）、<em>OverlayBD</em>、<em>EROFS</em>、<code>fscache</code> / <code>cachefilesd</code> 与 <em>SquashFS</em>（<code>.sqsh</code>）：</strong> 先进镜像格式（<em><strong>Nydus</strong></em>、<em><strong>OverlayBD</strong></em>）与 Linux 内核只读文件系统（<em><strong>EROFS</strong></em>、<em><strong>SquashFS</strong></em>）。配合内核缓存（<code>fscache</code>/<code>cachefilesd</code>），<em>EROFS</em> 与 <em>SquashFS</em> 能够以原生内核速度提供镜像块读取，实现<strong>零 <em>FUSE</em> 用户态上下文切换</strong>。</li></ul>
+<h3>C. 宿主机内存、模型权重流式加载与 <em>GPUDirect Storage</em></h3>
+<ul><li><strong><code>.safetensors</code>、<code>torch.load</code>、<code>pickle</code> 与 <code>mmap</code>：</strong> <code>.safetensors</code> 是一种快速、安全的张量文件格式，带有映射张量字节偏移量的 JSON 文件头；<code>torch.load</code> 依赖较慢的 Python <code>pickle</code> 序列化；<code>mmap</code> 将磁盘文件直接映射到进程的虚拟地址空间中。</li><li><strong><em>POSIX</em> 文件系统、<em>BIO</em> 缓冲区、<em>OS Page Cache</em>、<code>kswapd</code> 与 <em>cgroup OOM-Kill</em>：</strong> 标准 Linux 文件 I/O 会将数据拷贝经过内核块（<em><strong>BIO</strong></em>）缓冲区与 <em><strong>OS Page Cache</strong></em>（Linux 用于缓存磁盘文件的 RAM）。如果一个 140 GB 模型填满宿主机 RAM，内核的 <strong><code>kswapd</code></strong> 守护进程会陷入疯狂回收页面的震荡，或者 Linux <em><strong>cgroup OOM-Kill</strong></em> 会直接终结该 <em>Pod</em>，因为 <code>ContainerMemoryUsage</code> 会将 <em>Page Cache</em> 计入容器内存用量。</li><li><strong>临时存储（<em>Ephemeral Storage</em>）、<code>hostPath</code> 与 <em>LRU</em> 缓存：</strong> <strong>临时存储</strong>是 <em>Pod</em> 消亡即被擦除的临时本地磁盘空间。<strong><code>hostPath</code></strong> 卷可将持久化的节点目录（例如由 <strong>LRU —— 最近最少使用</strong>淘汰策略管理的本地 <em>NVMe</em> 缓存）直接挂载到 <em>Pod</em> 中。</li><li><strong><em>Pinned Host Memory</em>（<code>cudaHostAlloc</code>）、<em>DMA</em>、<em>H2D</em> 与 <code>O_DIRECT</code>：</strong> <em><strong>Pinned memory</strong></em>（锁页内存）是操作系统不能换出到磁盘的 CPU RAM，它是执行 <strong><em>DMA</em>（<em>Direct Memory Access</em>）</strong>——即无需 CPU 拷贝直接将数据从 RAM/设备传输至 GPU <em>VRAM</em>（<em><strong>H2D</strong></em>，<em>Host-to-Device</em>）——的先决条件。<strong><code>O_DIRECT</code></strong> 是一种完全绕过 <em>OS Page Cache</em> 的文件打开标志。</li><li><strong><em>GPUDirect Storage</em>（<em>GDS</em> / <code>cuFile</code>、<code>nvidia-fs</code>、<code>libcufile</code>）：</strong> 一条从 <em>NVMe</em> 存储直达 GPU <em>VRAM</em>、完全绕过 CPU 与宿主机 RAM 的直接 <em>DMA</em> 通路，由 <code>nvidia-fs</code> 内核驱动与 <code>cuFileRead()</code> / <code>cuFileBufRegister()</code> 启用。它同样支持通过 <em><strong>NVMe-oF/RDMA</strong></em>（<em>NVMe over Fabrics</em>）工作。<ul><li><strong><em>PRP/SGL</em> 与 <em>TLP</em>：</strong> <em>NVMe</em> 分散-聚集内存列表（<em><strong>PRP/SGL</strong></em>）以及在总线上承载数据的 <em>PCIe</em> <strong>事务层数据包（<em>TLPs</em>）</strong>。</li><li><strong><em>PCIe Switch</em>、<em>Root Complex</em>、<em>ACS</em> 与 <em>IOMMU</em>（<code>iommu=pt</code>）：</strong> <em><strong>PCIe switch</strong></em> 在主板上本地互联 GPU 与 <em>NVMe</em> 硬盘；<em><strong>Root Complex</strong></em> 是 CPU 的 <em>PCIe</em> 桥接器。**<em>ACS</em>（<em>Access Control Services</em>）**会迫使点对点流量绕行 <em>Root Complex</em>；禁用 <em>ACS</em> 并将 <em><strong>IOMMU</strong></em>（I/O 内存管理单元）设为直通模式（<code>iommu=pt</code>），可使 <em>NVMe</em> 到 GPU 的 <em>DMA</em> 保持本地交换机的全速带宽。</li></ul></li><li><strong>对象存储（<em>S3</em> / <em>GCS</em> / <em>MinIO</em>）、<em>AWS CRT</em>、<em>Run:ai Model Streamer</em> 与 <em>CoreWeave Tensorizer</em>：</strong> 云端对象存储（<strong><em>S3</em>/<em>GCS</em>/<em>MinIO</em></strong>）。<em><strong>Run:ai Model Streamer</strong></em> 使用多线程 <em><strong>AWS CRT</strong></em> C++ <em>workers</em> 将 <em>S3</em> 字节范围流式拉取至一个极小的固定锁页内存环形缓冲区，并直接送入 GPU <em>VRAM</em>。<em><strong>CoreWeave Tensorizer</strong></em> 则将权重预先转换为对齐的 <strong><code>.tensors</code></strong> 二进制格式，直接流式写入 GPU 缓冲区（可选配合 <em><strong>LZ4/Zstd</strong></em> 压缩并通过 <strong><code>nvCOMP</code></strong> 在 GPU 上解压）。</li></ul>
+<h3>D. 预热缓存与备用池</h3>
+<ul><li><strong><em>JIT</em> 编译、<em>Triton</em>、<code>torch.compile</code> / <code>torch_inductor</code>、<em>PTX</em>、<code>sm_90</code> 与 TensorRT-LLM <code>.engine</code>：</strong> **<em>JIT</em>（即时）**编译器（<code>Triton</code>、<code>torch.compile</code>/<code>torch_inductor</code>）会在首次运行时将 Python/计算图代码翻译为针对目标 GPU 架构（例如 H100 为 <code>sm_90</code>）的 NVIDIA <em><strong>PTX</strong></em> GPU 汇编。<strong>TensorRT-LLM <code>.engine</code></strong> 文件则是提前编译好的计划文件。限制 <strong><code>--cuda-graph-sizes</code></strong> 可控制启动时捕获多少种 <em>batch size</em> 的 <em>CUDA Graph</em>。</li><li><strong>气球 / 占位 <em>Pods</em>（<em>Balloon / Pause Pods</em>，<code>PriorityClass</code>、<code>/pause</code>）：</strong> 超低优先级的占位 <em>Pod</em>，用于在已预热并缓存好权重的节点上占住空闲 GPU（<code>0%</code> 计算）；当真正的高优先级推理 <em>Pod</em> 到达时，<code>kube-scheduler</code> 会在 &lt;1 秒内驱逐该气球 <em>Pod</em>。</li><li><strong><code>cuda-checkpoint</code>、<em>CRIU</em> 与 vLLM <code>sleep(level=1/2)</code>：</strong> 用于挂起或快照活跃 GPU 推理进程的工具——将 <em>CUDA</em> 状态/权重卸载到宿主机 RAM 或释放 <em>VRAM</em>——并在 2–4 秒内恢复运行，而无需重新初始化 Python 或 <em>CUDA</em>。</li></ul>
+<hr />
+<h2>1. 拆解 LLM <em>Pod</em> 的 <em>Cold-Start</em> 时间线</h2>
+<p>如果一个新调度的 GPU 副本需要 5 分钟才能吐出第一个 <em>token</em>，那么 10 秒响应周期的 <em>autoscaling</em> 策略就形同虚设。与无状态 Go/Rust 二进制服务（50 MB 容器、&lt; 500 ms 启动）不同，LLM 推理 <em>Pod</em> 携带了两个庞大制品——<strong>10–25 GB 的 <em>CUDA</em>/PyTorch 容器镜像</strong>与 <strong>15–400 GB 的模型权重</strong>——外加有状态的 GPU 运行时编译。</p>
+<p>对于运行在 2× H100 <em>PCIe</em>/<em>SXM</em> 节点上、未经优化的 <strong>Llama-3.1-70B-Instruct（<em>BF16</em>，约 140 GB 权重）</strong>，其顺序 <em>cold-start</em> 拆解如下：</p>
+<table><thead><tr><th>阶段</th><th>执行的操作</th><th>未优化耗时</th><th>主要瓶颈</th></tr></thead><tbody><tr><td><strong>1. 节点供应</strong></td><td>云 <em>VM</em> API 启动、<em>PCIe</em> GPU 枚举、Linux 启动、<code>nvidia-device-plugin</code> 与 <code>kubelet</code> 注册</td><td><strong>45 – 120 s</strong></td><td>云控制面、<em>BIOS</em>/<em>PCIe BAR</em> 映射、<em>DaemonSet</em> 启动</td></tr><tr><td><strong>2. 容器镜像拉取</strong></td><td>拉取 15–20 GB <em>OCI</em> <code>.tar.gz</code> 镜像层（<code>cuda</code>、<code>cudnn</code>、<code>nccl</code>、<code>torch</code>、<code>vllm</code>）+ 单线程 gzip 解压与磁盘解包</td><td><strong>40 – 120 s</strong></td><td>顺序 gzip 格式迫使在 <code>execve()</code> 前完整下载；磁盘 <em>IOPS</em></td></tr><tr><td><strong>3. Python / <em>CUDA</em> 初始化</strong></td><td>Python 解释器启动、<code>dlopen()</code> 加载 <code>libtorch_cuda.so</code> / <code>libcudnn.so</code>（数千个符号）、<code>cuInit()</code>、<em>NCCL</em> 环/<em>NVLink</em> 引导</td><td><strong>5 – 15 s</strong></td><td><code>site-packages</code> 上的元数据/<code>stat</code> 系统调用、<em>NCCL</em> <em>all-gather</em> 握手</td></tr><tr><td><strong>4. 模型权重下载</strong></td><td>从 <em>S3</em> / Hugging Face Hub 下载 140 GB <code>.safetensors</code> 文件到 <em>Pod</em> 临时存储 / <em>Page Cache</em></td><td><strong>70 – 140 s</strong></td><td>单/低并发 HTTP 流、NAT 网关 / <em>S3</em> 限流、磁盘写放大</td></tr><tr><td><strong>5. CPU 到 GPU 加载</strong></td><td>打开 <code>safetensors</code> -&gt; 读取 <em>OS Page Cache</em> -&gt; CPU RAM 张量分片切片 -&gt; 锁页内存拷贝 -&gt; <em>PCIe H2D DMA</em>（<code>cudaMemcpy</code>）</td><td><strong>15 – 45 s</strong></td><td><em>Page Cache</em> 震荡（140 GB 权重可能直接 <em>OOM</em> 掉一台 128 GB 宿主机！）、冗余内存拷贝、<em>PCIe H2D</em> 争用</td></tr><tr><td><strong>6. 预热与图捕获</strong></td><td>分配 <em>PagedAttention KV</em> 内存池、<em>Triton</em> / <code>torch.compile</code> <em>JIT kernel</em> 编译、跨 <em>batch sizes</em> <code>[1..512]</code> 捕获 <em>CUDA Graphs</em></td><td><strong>15 – 45 s</strong></td><td><em>JIT</em> 编译器 CPU 延迟 + 同步 <em>CUDA Graph</em> 重放校验</td></tr><tr><td><strong>总 <em>Cold Start</em></strong></td><td><strong>端到端 <em>Time-to-Ready</em></strong></td><td><strong>190 – 485 s (3.2 – 8.1 分钟)</strong></td><td><strong>纯顺序 I/O + 冗余拷贝</strong></td></tr></tbody></table>
+<p>为了让 <em>KEDA autoscaling</em> 与 <em>Spot</em> 恢复在实时 <em>SLO</em> 下切实可行，必须同时向每一个阶段开刀，将 <em>cold start</em> 从 <strong>~300 秒压缩至 10–25 秒</strong>。</p>
+<hr />
+<h2>2. 优化容器镜像：延迟拉取与只读文件系统</h2>
+<p>在常规的 PyTorch <em>notebook</em> 中，<code>import torch</code> 和 <code>AutoModelForCausalLM.from_pretrained(...)</code> 看起来只是简单的函数调用；但在一台刚供应出来的 Kubernetes GPU 节点内部，每一个容器层和每一 GB 模型权重都必须真实地穿过网络、磁盘和 <em>PCIe</em> 总线，之后才能服务出第一个 <em>token</em>。</p>
+<h3>2.1 标准 <em>OCI</em> <code>.tar.gz</code> 镜像为何阻塞容器启动</h3>
+<p>标准 <em>OCI</em> 容器镜像将文件系统层存储为 <strong>gzip 压缩的 tarball（<code>.tar.gz</code>）</strong>。由于标准 <code>gzip</code> 在整个字节流上使用连续的 <em>LZ77</em> 滑动压缩窗口，<strong>随机访问是不可能的</strong>：为了读取字节偏移量 <code>5,000,000,000</code> 处的数据（例如 <code>vllm/_C.abi3.so</code>），<code>containerd</code> 必须从偏移量 <code>0</code> 开始下载并顺序解压之前的所有字节。</p>
+<p>然而对一个典型的 16 GB vLLM 容器（<code>nvidia/cuda:12.4-devel</code> + PyTorch + vLLM）进行的实证剖析显示，<strong>在容器启动和 <em>serving</em> 期间实际被读取的文件仅约 1.5 至 2.5 GB（~10–15%）</strong>（其余都是静态头文件、<code>.a</code> 静态库、未使用的 <em>CUDA</em> 示例、文档与本地化文件）。为了用 2 GB 而下载并解包 16 GB，白白浪费了 85% 的网络与磁盘时间。</p>
+<h3>2.2 <em>eStargz</em>（<em>Extended Seekable Tar.gz</em>）</h3>
+<p><em><strong>eStargz</strong></em>（由 <code>containerd</code> <code>stargz-snapshotter</code> 使用）在构建期重构镜像层 tarball：</p>
+<ol><li>每个文件（或大文件内部的分块，通常为 <strong>4 MB 分块</strong>）都被压缩为一个首尾拼接的<strong>独立 gzip 流</strong>（同时保持与标准 <code>gunzip</code> 和传统 <em>OCI</em> 运行时 100% 向后兼容！）。</li><li>在末尾追加一个 <strong>TOC（<em>Table of Contents</em>）JSON 索引</strong>作为最后条目，将每个文件路径和分块偏移量映射到其在压缩 blob 中的精确字节范围。</li><li>在 <em>Pod</em> 启动时，<code>stargz-snapshotter</code> <em>仅</em>通过一次 HTTP <code>Range</code> 请求下载微小的 <em>TOC</em> 尾部，通过 <em>FUSE</em> 挂载该层（<em>FUSE</em> 之上的 <code>overlayfs</code>），并立即调用 <code>runc</code> / <code>execve()</code>。</li><li>每当 Python <code>import torch</code> 对 <code>.so</code> 文件发起 <code>open()</code>/<code>read()</code> 时，<em>FUSE</em> 拦截该缺页中断，通过 HTTP <code>Range</code> 拉取对应的精确 4 MB 分块，在内存中解压，并可选择性地利用预先记录的工作负载访问轨迹执行后台预取（<code>ctr-remote image optimize</code>）。</li></ol>
+<p><strong>权衡：</strong> <em>eStargz</em> 需要重新构建/转换镜像（<code>stargzify</code>），这会改变 <em>OCI</em> 层的 <em>SHA-256</em> 摘要并破坏原有签名链，除非重新签名。</p>
+<h3>2.3 <em>AWS SOCI</em>（<em>Seekable OCI</em>）</h3>
+<p><em><strong>SOCI</strong></em> 通过<strong>将寻址索引与容器镜像解耦</strong>解决了 <em>eStargz</em> 修改摘要的问题：</p>
+<ol><li>原始 <code>.tar.gz</code> 镜像保持完全原封不动（保留原始 <em>SHA-256</em> 摘要与 <em>Cosign</em>/<em>Notary</em> 签名）。</li><li>独立构建器（<code>soci create</code>）扫描 <code>.tar.gz</code> 层并生成一个 <strong><em>SOCI Index</em>（<em>OCI Referrers</em> 制品）</strong>，其中按固定跨度间隔（例如每 1–4 MB）记录 <em><strong>zlib checkpoints</strong></em>。每个检查点保存了从流中间恢复 <code>inflate()</code> 所需的精确 32 KB <em>LZ77</em> 滑动字典状态，无需从第 0 字节读起。</li><li><code>soci-snapshotter</code> 下载极小的 <em>SOCI</em> 索引（约数 MB），通过 <em>FUSE</em> 挂载远程层，并仅解码 <code>python3 -m vllm.entrypoints.openai.api_server</code> 实际触及的跨度。</li></ol>
+<ul><li><strong>实测效果：</strong> 一个 15 GB PyTorch/vLLM 镜像的容器启动时间从 <strong>60–110 秒</strong>降至 <strong>4–9 秒</strong>。</li></ul>
+<h3>2.4 <em>SquashFS</em>、<em>EROFS</em> 与 <em>Nydus</em>（消除 <em>FUSE</em> 开销）</h3>
+<p>基于 <em>FUSE</em> 的延迟拉取在未缓存的 4 KB 页读取上会引入一次用户态上下文切换（<code>内核 VFS -&gt; /dev/fuse -&gt; 用户态守护进程 -&gt; 内核</code>）。对于需要 <code>dlopen()</code> 加载数百个 <code>.so</code> 文件的场景，这会增加细微的 CPU 抖动：</p>
+<ul><li><strong><em>Nydus</em>（<em>RAFS v6</em>） / <em>OverlayBD</em>：</strong> 将镜像 blob 存储为分块、内容寻址的数据块（支持跨版本 <code>libtorch</code> 的跨镜像去重），并通过基于 <code>fscache</code> / <code>cachefilesd</code> 的 <strong>Linux 内核 <em>EROFS</em></strong>（增强只读文件系统，Linux 5.19+）挂载。一旦某个块被换入，读取即以<strong>原生内核 <em>Page Cache</em> 速度执行，零 <em>FUSE</em> 上下文切换</strong>。</li><li><strong>节点启动时的 <em>SquashFS</em> 叠加层：</strong> 将运行时环境预先打包为单个 <code>.sqsh</code> 文件并缓存在本地 <em>NVMe</em> 上，通过环回挂载（<code>mount -t squashfs</code>），可将运行时解压时间降至 <strong>&lt; 100 ms</strong> 且零网络依赖。</li></ul>
+<hr />
+<h2>3. 绕过宿主机 <em>Page Cache</em>：直达 <em>VRAM</em> 的并行流式加载</h2>
+<p>优化完容器镜像，房间里的大象依然存在：<strong>加载 70–140 GB 的模型权重</strong>。</p>
+<h3>3.1 传统的 4 次拷贝宿主机 <em>Page Cache</em> 瓶颈</h3>
+<p>当一个 <em>Pod</em> 在标准 <em>POSIX</em> 文件系统上运行 <code>huggingface-cli download</code> 或 <code>safetensors.safe_open()</code> 时：</p>
+<ol><li><strong>拷贝 1（网络/磁盘 -&gt; 内核 Socket/BIO 缓冲区）：</strong> 字节从 <em>NIC</em> 或 <em>NVMe</em> 进入内核空间。</li><li><strong>拷贝 2（内核 -&gt; 用户态 -&gt; 内核 <em>Page Cache</em>）：</strong> <code>python</code> 将权重写入磁盘（<code>/tmp</code> 或 EBS），同时在 Linux <em><strong>OS Page Cache</strong></em> 中复制一份。在一台拥有 128 GB 宿主机 RAM 的节点上加载 140 GB 模型时，<em>Page Cache</em> 会填满 100% 的宿主机 RAM，触发激进的 <code>kswapd</code> 页面回收，甚至触发 <em><strong>cgroup OOM-Kills</strong></em>（<code>ContainerMemoryUsage</code> 会将归属于该 <em>Pod cgroup</em> 的 <em>Page Cache</em> 计入其中，即使你的 Python 进程本身只持有一个很小引用！）。</li><li><strong>拷贝 3（<em>Page Cache</em> -&gt; 锁页中转缓冲区）：</strong> PyTorch <code>safetensors</code> 将张量读入 CPU 内存，切分 <em>Tensor Parallel</em>（<em>TP</em>）分片，并拷贝进 <em>CUDA</em> 锁页宿主机内存（<code>cudaHostAlloc</code>）。</li><li><strong>拷贝 4（锁页宿主机 RAM -&gt; GPU <em>HBM</em>）：</strong> <em>PCIe DMA</em> 引擎执行 <code>cudaMemcpyAsync</code> 写入 GPU <em>VRAM</em>。</li></ol>
+<p>这种顺序执行且污染宿主机 RAM 的流水线，即便在配备 100–400 Gbps <em>NIC</em> 与 Gen4/Gen5 <em>NVMe</em> 阵列的节点上，有效加载速度也被死死限制在 <strong>0.5–2.0 GB/s</strong>。</p>
+<h3>3.2 NVIDIA <em>GPUDirect Storage</em>（<em>GDS</em> / <code>cuFile</code>）</h3>
+<p><strong><em>GPUDirect Storage</em>（<em>GDS</em>）</strong> 在 **<em>NVMe</em> 存储（本地 <em>PCIe</em> SSD 或 <em>NVMe-oF</em>/<em>RDMA</em> 存储）**与 <strong>GPU <em>VRAM</em></strong> 之间建立一条直接 <em>DMA</em> 通路，彻底绕过 CPU 与宿主机 DRAM <em>Page Cache</em>。</p>
+<p><strong>硬件与内核机制：</strong></p>
+<ul><li>需要 <code>nvidia-fs</code> Linux 内核模块与 <code>libcufile</code>（<code>cuFileRead()</code>）。</li><li>目标 GPU 分配空间（<code>cudaMalloc</code>）通过 <code>cuFileBufRegister()</code> 注册，锁定其物理页并通过 GPU 的 <em>PCIe</em> <strong><em>BAR1</em> 孔径</strong>（或点对点 <em>DMA</em> 地址）暴露出来。</li><li>当对以 <code>O_DIRECT</code> 打开的文件调用 <code>cuFileRead()</code> 时（要求 4 KB 对齐的文件偏移与传输大小）：<ol><li><em>NVMe</em> 驱动直接用 GPU 的物理 <em>BAR1</em> 总线地址编程 <em>NVMe</em> 控制器的 <strong><em>PRP/SGL</em> 分散-聚集列表</strong>。</li><li><em>NVMe</em> 硬盘通过 <em>PCIe switch</em>（点对点 P2P）或 CPU <em>PCIe Root Complex</em> 直接将 <em>TLP</em>（事务层数据包）推入 GPU <em>HBM</em>。</li><li><strong>零宿主机 DRAM 消耗</strong>，在 30 GB/s 加载期间 CPU 利用率维持在 5% 以下。</li></ol></li><li><strong>拓扑注意事项（<em>ACS</em> 与 <em>Root Complex</em>）：</strong> 如果 <em>NVMe</em> 硬盘与 GPU 位于<strong>同一颗 <em>PCIe switch</em></strong> 下（常见于配备 <em>PCIe switch</em> 的 8× H100 HGX 主板），且 <em>PCIe</em> **<em>ACS</em>（<em>Access Control Services</em>）**被禁用（通过 <code>setpci</code> 或 <em>BIOS</em> 设置），流量将严格留在本地 <em>PCIe switch</em> 内，以完整 **P2P Gen5 速率（每 x16 链路约 50–64 GB/s）**传输。如果被迫穿过启用了严格 <em>IOMMU</em> 的 CPU <em>Root Complex</em>，吞吐量可能下降 30–50%（建议设置 <code>iommu=pt</code>）。</li></ul>
+<h3>3.3 <em>Run:ai Model Streamer</em> 与 <em>CoreWeave Tensorizer</em></h3>
+<p>当权重存放在**对象存储（<em>S3</em> / <em>GCS</em> / <em>MinIO</em>）**而非本地 <em>NVMe</em> 时，<em>GDS</em> 无法直接通过 HTTP/TLS 与 <em>S3</em> 通信。<em><strong>Run:ai Model Streamer</strong></em> 与 <em><strong>Tensorizer</strong></em> 通过从 <em>S3</em> 直接流式写入 GPU <em>VRAM</em>（零磁盘写入）解决了该问题：</p>
+<h4><em>Run:ai Model Streamer</em></h4>
+<ul><li>使用高性能 C++ 编写，内置多线程 <em>AWS CRT</em> / <em>S3</em> Range-GET <em>workers</em>（例如每节点 16–64 条并行 HTTP 连接）。</li><li>分配一个<strong>固定大小的 <em>CUDA</em> 锁页宿主机环形缓冲区</strong>（例如总共仅 2 GB —— 绝非 140 GB！）或 <em>GDS</em> 中转缓冲区。</li><li>当 <code>.safetensors</code> 文件的 <em>S3</em> 字节范围乱序到达锁页环形槽位时，<em>worker</em> 线程一次性解析 safetensors JSON 头，实时抽取精确的 <em>TP</em> 分片张量切片，并在专用非阻塞 <em>CUDA</em> 拷贝流上入队 <code>cudaMemcpyAsync</code>，同时立即释放环形槽位供下一个 <em>S3</em> 分块使用。</li><li><strong>效果：</strong> 跑满 100–200 Gbps 云端 <em>NIC</em> 带宽（<strong>持续 10–22 GB/s</strong>），实现<strong>零本地磁盘写入</strong>与 <strong>&lt; 2 GB 宿主机 RAM 占用</strong>。</li></ul>
+<h4><em>CoreWeave Tensorizer</em></h4>
+<ul><li>预先离线将 Hugging Face <code>.safetensors</code>/PyTorch <em>checkpoints</em> 转换为自定义的 <strong><code>.tensors</code> 扁平二进制格式</strong>，与 GPU 内存页边界对齐，并将张量元数据（dtype、shape、字节偏移）保存在极紧凑的文件头中。</li><li><strong>核心优势：</strong> 无 Python <code>pickle</code>，无逐张量 JSON 解析开销，并支持<strong>直接将字节流反序列化到预分配的 <code>torch.empty(..., device=&#x27;cuda&#x27;)</code> 缓冲区中</strong>（或使用 <em>LZ4/Zstd</em> 压缩分块并通过 <code>nvCOMP</code> 直接在 GPU 上解压）。</li><li><strong>吞吐量：</strong> 从高吞吐 <em>S3</em>/<em>NVMe</em> 端点跑出 <strong>25+ GB/s</strong> —— 在<strong>约 3 秒</strong>内加载一个 70 GB <em>FP8</em> 模型。</li></ul>
+<table><thead><tr><th>加载机制</th><th>是否需要写入磁盘？</th><th>宿主机 <em>Page Cache</em> 影响</th><th>实际最高吞吐量（100GbE / Gen4 NVMe）</th><th>70 GB 模型加载时间</th></tr></thead><tbody><tr><td><strong>朴素 HF 下载 + <code>torch.load</code></strong></td><td>是（70+ GB）</td><td>严重（70–140 GB RAM）</td><td>~0.8 – 1.5 GB/s</td><td><strong>45 – 90 s</strong></td></tr><tr><td><strong>本地 <code>safetensors</code> <code>mmap</code></strong></td><td>是（预下载）</td><td>高（缺页常驻 RAM）</td><td>~3 – 6 GB/s（受限于 H2D）</td><td><strong>12 – 23 s</strong></td></tr><tr><td><strong><em>Run:ai Model Streamer</em>（S3 -&gt; GPU）</strong></td><td><strong>否</strong></td><td><strong>零</strong>（~2 GB 固定锁页环）</td><td><strong>10 – 20 GB/s</strong>（受限于 NIC）</td><td><strong>3.5 – 7 s</strong></td></tr><tr><td><strong><em>Tensorizer</em>（NVMe/HTTP -&gt; GPU）</strong></td><td>可选</td><td><strong>零</strong>（直写缓冲区流）</td><td><strong>12 – 25 GB/s</strong></td><td><strong>2.8 – 6 s</strong></td></tr><tr><td><strong><em>GPUDirect Storage</em>（<code>cuFile</code> + RAID-0 NVMe）</strong></td><td>预缓存在 NVMe</td><td><strong>零</strong>（DMA 绕过 CPU/RAM）</td><td><strong>25 – 50 GB/s</strong></td><td><strong>1.5 – 3 s</strong></td></tr></tbody></table>
+<hr />
+<h2>4. 本地 <em>NVMe DaemonSet</em> 缓存、<em>JIT</em> 缓存与备用池</h2>
+<h3>4.1 本地临时 <em>NVMe DaemonSet</em> 缓存</h3>
+<p>高端 GPU 实例通常标配海量本地 <em>NVMe</em> 临时盘（例如 AWS <code>p5.48xlarge</code> 配备 <strong>8 × 3.84 TB NVMe SSD</strong>；通过 <code>mdadm</code> 组成 <em>RAID-0</em> 后，可提供 <strong>30+ TB 容量与 &gt; 40 GB/s 读取吞吐</strong>）。每次 <em>Pod</em> 重启或扩容都从 <em>S3</em> 拉取 140 GB，会浪费 <em>S3</em> GET 费用、跨 <em>AZ</em>/NAT 带宽以及每次启动 10 秒以上的时间。</p>
+<p><strong>架构设计：</strong></p>
+<ol><li>在每个 GPU 节点上部署一个特权<strong>节点级缓存 <em>DaemonSet</em></strong>（<code>model-cache-sync</code>）。</li><li>节点启动时，该 <em>DaemonSet</em> 将本地 <em>NVMe RAID-0</em> 阵列格式化并挂载至 <code>/mnt/nvme-models</code>，并维护一个 <strong>LRU 内容寻址缓存</strong>（基于 <code>sha256</code> 或 <code>model_id@revision</code>）。</li><li>推理 <em>Pod</em> 通过 <code>hostPath</code>（<code>readOnly: true</code>）挂载 <code>/mnt/nvme-models</code>。</li><li>当 <em>KEDA</em> 将新 <em>Pod</em> 调度到已有节点（或预热节点）时，权重已驻留在本地 <em>NVMe</em> 中，可通过 <code>cuFile</code>/<em>GDS</em> 或 <code>O_DIRECT</code> 在 <strong>1.5–4 秒</strong>内流式加载入 <em>VRAM</em>。若发生缓存未命中，<em>Pod</em> 通过 <em>Run:ai Model Streamer</em> 从 <em>S3</em> 流式加载，同时可选地异步回写至 <em>NVMe</em> 供后续 <em>Pod</em> 使用。</li></ol>
+<h3>4.2 消除预热与 <em>JIT</em> 停顿（<em>CUDA Graphs</em> + <em>Triton</em> 缓存）</h3>
+<p>即便权重已进入 <em>VRAM</em>，未缓存的引擎预热仍会额外增加 <strong>15–45 秒</strong>：</p>
+<ul><li><strong><em>Triton</em> / <code>torch.compile</code> 缓存持久化：</strong> 将 <code>~/.triton/cache</code> 与 <code>/root/.cache/torch_inductor</code>（以 GPU 架构如 H100 的 <code>sm_90</code> 及 <em>CUDA</em>/<em>Triton</em> 版本为键）挂载或烘培进容器镜像或 <em>NVMe</em> 缓存中，可消除首次推理时 10–30 秒的 <em>PTX</em> 编译耗时。</li><li><strong>TensorRT-LLM 计划缓存：</strong> 提前编译好的 <code>.engine</code> 文件已包含针对特定 <em>TP</em>/<em>PP</em> 拓扑与 GPU SKU 调优的融合 <em>kernels</em>——完全跳过 <em>JIT</em>。</li><li><strong>限制 <em>CUDA Graph</em> 捕获数量：</strong> 默认情况下，vLLM 会为约 35–50 个离散 <em>batch size</em>（<code>[1, 2, 4, 8, 16, ..., 512]</code>）捕获 <em>CUDA graphs</em>，耗时 10–20 秒并占用约 1–2 GB <em>VRAM</em>。将 <code>--cuda-graph-sizes</code>（或 <code>compilation_config.cudagraph_capture_sizes</code>）限制为实际运行增量（例如 <code>[1, 2, 4, 8, 16, 32, 64, 128]</code>）可将捕获时间削减 &gt;60%，且填充开销微乎其微。</li></ul>
+<h3>4.3 预热备用池（气球 <em>Pods</em> 与内存检查点）</h3>
+<p>当哪怕 25 秒的节点供应延迟都无法接受时（例如在突发 10x 流量下仍要求严格的 500 ms <em>P99 TTFT SLA</em>）：</p>
+<ol><li><strong>Kubernetes 气球 / 占位 <em>Pods</em>（<code>PriorityClass</code> 抢占）：</strong><ul><li>运行超低优先级（<code>priorityClassName: gpu-standby-balloon</code>，优先级 <code>-10</code>）的占位 <em>Pod</em>，持有 <code>nvidia.com/gpu: 1</code>（运行 <code>/pause</code>，消耗 0% GPU 算力），同时配合 <em>NVMe DaemonSet</em> 让模型权重在磁盘上保持预热缓存。</li><li>当流量激增且 <em>KEDA</em> 创建高优先级推理 <em>Pod</em>（<code>priority: 1000</code>）时，<code>kube-scheduler</code> 会<strong>瞬间驱逐</strong>气球 <em>Pod</em>（&lt; 1 s），并将推理 <em>Pod</em> 绑定到一台<strong>已启动、驱动就绪、<em>NVMe</em> 已预热的节点</strong>上！与此同时，<em>Karpenter</em> 异步为被驱逐的气球 <em>Pod</em> 供应替补节点。</li><li><em>成本权衡：</em> 你需要为备用 GPU 容量付费，因此气球池的规模通常严格控制在仅够吸收<strong>一波扩容浪潮</strong>（例如 1–2 个备用节点），而非覆盖峰值流量。</li></ul></li><li><strong>GPU 内存休眠 / 检查点恢复（<code>cuda-checkpoint</code> + <em>CRIU</em>）：</strong><ul><li>新近引擎（vLLM <code>sleep(level=1/2)</code>）与 NVIDIA 的 <code>cuda-checkpoint</code> 工具允许挂起一个已完全初始化的推理 <em>Pod</em>——将 <em>CUDA</em> 驱动状态与权重从 <em>VRAM</em> 卸载到宿主机 DRAM（Level 1），或丢弃权重但保留 Python/<em>CUDA</em>/<em>NCCL</em>/<em>CUDA-Graphs</em> 存活（Level 2）——从而释放 GPU 给批处理/训练任务，随后在 <strong>2–4 秒内恢复活体 GPU 进程</strong>，无需重新初始化 Python/<em>CUDA</em>/<em>NCCL</em>。</li></ul></li></ol>
+<hr />
+<h2>5. <em>Cold-Start</em> 优化对比与流式加载时序</h2>
+<h3>5.1 传统顺序 <em>Cold Start</em> vs. 优化流式 <em>Cold Start</em></h3>
+<div class="mermaid">
+flowchart LR
+    subgraph TRAD["传统 Cold Start (190 - 485s)"]
+        T1["1. 云 VM 启动 + 驱动 (60s)"] --&gt; T2["2. 拉取并解包 16GB 镜像 (80s)"]
+        T2 --&gt; T3["3. Python + CUDA 初始化 (10s)"]
+        T3 --&gt; T4["4. 从 S3 下载 140GB 到磁盘 (90s)"]
+        T4 --&gt; T5["5. Page Cache -&gt; Pinned -&gt; GPU (30s)"]
+        T5 --&gt; T6["6. JIT + CUDA Graph 捕获 (30s)"]
+    end
+
+    subgraph OPT["优化流式 Cold Start (12 - 22s)"]
+        O1["0. Balloon 节点就绪 + NVMe 预热 (0s)"] --&gt; O2["1. SOCI / EROFS 延迟拉取 (4s)"]
+        O2 --&gt; O3["2. Python + 预热 NCCL (5s)"]
+        O3 --&gt; O4["3. GDS / Tensorizer 直写 VRAM (3s)"]
+        O4 --&gt; O5["4. 缓存 Triton + 调优 CUDA Graphs (4s)"]
+    end
+</div>
+<h3>5.2 并行 <em>S3</em> / <em>NVMe</em> -&gt; GPU <em>VRAM</em> <em>Checkpoint</em> 流式加载时序</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Kube as "Kubelet + SOCI"
+    participant Pod as "vLLM 引擎进程"
+    participant NVMe as "本地 NVMe / S3 Range Workers"
+    participant Ring as "Pinned Ring Buffer 或 GDS"
+    participant GPU as "GPU HBM (TP Rank 0 与 1)"
+
+    Kube-&gt;&gt;Pod: "通过 EROFS/FUSE 挂载 SOCI 层 + 启动 python (&lt;4s)"
+    Pod-&gt;&gt;Pod: "cuInit() + NCCL 初始化 + 预留 PagedAttention 内存池"
+    Pod-&gt;&gt;NVMe: "打开 safetensors/tensors 索引 (解析 TP 分片字节偏移)"
+
+    par 并行分块拉取 (32 线程 / O_DIRECT)
+        NVMe-&gt;&gt;Ring: "拉取分块 N (TP0/TP1 权重切片，零磁盘写入)"
+        Ring-&gt;&gt;GPU: "cudaMemcpyAsync / cuFileRead DMA 直写 GPU VRAM"
+        NVMe-&gt;&gt;Ring: "并发拉取分块 N+1 至下一个环形槽位"
+    end
+
+    Note over Pod,GPU: "网络/NVMe I/O 与 PCIe H2D DMA 100% 重叠 (15-40 GB/s)"
+    Pod-&gt;&gt;GPU: "加载缓存的 Triton PTX + 捕获调优后的 CUDA Graphs (4s)"
+    Pod--&gt;&gt;Kube: "HTTP /health/ready -&gt; 200 OK (Pod 总启动耗时 ~12-18s)"
+</div>
+<hr />
+<h2>6. 关键工程要点</h2>
+<ul><li><strong>切勿构建不带延迟拉取的臃肿镜像：</strong> 使用 <em><strong>AWS SOCI</strong></em>（保留摘要）或 <strong><em>Nydus</em>/<em>EROFS</em></strong> 转换推理容器，使 <code>kubelet</code> 仅拉取启动 Python 与 <em>CUDA</em> 所需的约 15% 文件。</li><li><strong>切勿将模型权重写入容器临时存储：</strong> 通过 Linux <em>OS Page Cache</em> 写入 140 GB 数据会引发 <em>cgroup OOM</em>、磁盘 <em>IOPS</em> 瓶颈以及翻倍的延迟。从 <em>S3</em> 加载应使用 <em><strong>Run:ai Model Streamer</strong></em> 或 <em><strong>Tensorizer</strong></em>，从本地 <em>RAID-0 NVMe</em> 加载应使用 <strong><em>GPUDirect Storage</em>（<code>cuFile</code>）</strong>。</li><li><strong>同时缓存权重与已编译 <em>kernels</em>：</strong> 将<strong>节点级 <em>NVMe DaemonSet</em></strong> 与持久化 <strong><em>Triton</em>/<em>Inductor</em> 缓存</strong>及受控的 <code>--cuda-graph-sizes</code> 结合使用。</li><li><strong>让 <em>cold-start</em> 时间匹配 <em>SLO</em> 容忍度：</strong> 当强制要求 15 秒以内扩容时使用 <em><strong>Balloon Pods</strong></em>；对于弹性 <em>Spot</em> 突发容量池，则依托优化流式加载（~15–25 秒）。</li></ul>
+<hr />
+<p><strong>导航：</strong> <a href="README.html">← 关卡 10 概览</a> | <a href="01-inference-metric-driven-autoscaling.html">← 上一篇：基于推理指标的 <em>Autoscaling</em></a> | <strong>主题 02 / 05</strong> | <a href="03-spot-orchestration-and-resilience.html">下一篇：<em>Spot</em> 编排与高可用韧性 →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

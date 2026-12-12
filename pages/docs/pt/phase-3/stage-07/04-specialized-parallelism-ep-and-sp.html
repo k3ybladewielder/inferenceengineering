@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04. Paralelismo Especializado: Expert Parallelism (EP) e Sequence Parallelism (SP) — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-3/stage-07/04-specialized-parallelism-ep-and-sp.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-07/04-specialized-parallelism-ep-and-sp.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-07/04-specialized-parallelism-ep-and-sp.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-07/04-specialized-parallelism-ep-and-sp.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04. Paralelismo Especializado: <em>Expert Parallelism</em> (<em>EP</em>) e <em>Sequence Parallelism</em> (<em>SP</em>)</h1>
+<p><a href="03-intra-and-inter-layer-parallelism.html">Anterior: Paralelismo Intra-Camada e Inter-Camada</a> | <a href="README.html">Índice do Estágio 7</a> | <a href="05-collective-communication-nccl.html">Próximo: Comunicação Coletiva (<em>NCCL</em>)</a></p>
+<p>Modelos esparsos multi-<em>expert</em> e <em>prompts</em> de milhões de <em>tokens</em> quebram estratégias padrão de divisão de camadas, seja desperdiçando hardware de matemática matricial em fatias minúsculas ou estourando a memória em uma única sequência. Este guia explica como <em>serving engines</em> modernos distribuem <em>experts</em> entre GPUs e dividem <em>prompts</em> ultra-longos sem sacrificar precisão matemática nem saturar <em>links</em> de rede.</p>
+<hr />
+<h2>Conceitos e Terminologia Principais</h2>
+<p>Cada conceito de arquitetura de modelo, primitiva de comunicação e paralelismo usado neste documento é definido abaixo em ordem de dependência:</p>
+<ul><li><strong>Cabeças de Atenção ($H, H_{\text{kv}}, d_h$), <em>GQA</em>, Atenção Causal e <em>KV Cache</em>:</strong> A <em>self-attention</em> projeta <em>tokens</em> em <em>Queries</em> ($Q$), <em>Keys</em> ($K$) e <em>Values</em> ($V$) através de $H$ cabeças de <em>query</em> e $H_{\text{kv}}$ cabeças <em>KV</em> de dimensão $d_h$ (<em><strong>GQA</strong></em>, <em>Grouped-Query Attention</em>, compartilha menos cabeças <em>KV</em> entre grupos de <em>query</em>). Sob <strong>atenção causal</strong>, o <em>token</em> $i$ dá atenção apenas a <em>tokens</em> $\le i$. O <em><strong>KV cache</strong></em> armazena vetores $K, V$ passados na <em><strong>HBM</strong></em> (memória da GPU).</li><li><strong><em>FFN</em> / <em>MLP</em>, <em>Tensor Cores</em>, <em>GEMM</em>, <em>Grouped GEMM</em> e Intensidade Aritmética:</strong> Um <strong><em>FFN</em> / <em>MLP</em></strong> é o bloco <em>feedforward</em> em cada camada <em>Transformer</em>. <em><strong>Tensor Cores</strong></em> executam multiplicações matriz-matriz (<em><strong>GEMM</strong></em>) medidas em <em><strong>FLOPs</strong></em>; <strong>intensidade aritmética</strong> é <em>FLOPs</em> por byte lido da memória. <em><strong>Grouped GEMM</strong></em> (ex.: <code>torch._grouped_mm</code>, <em>CUTLASS</em>) executa muitas multiplicações matriciais de tamanhos variados juntas em um único <em>kernel</em> de GPU.</li><li><strong><em>BF16</em>, <em>FP8</em>, Quantização e Escalas por Grupo:</strong> <em><strong>BF16</strong></em> (2 bytes/elemento) e <em><strong>FP8</strong></em> (1 byte/elemento) são formatos de ponto flutuante compactos. A <strong>quantização</strong> converte ativações <em>BF16</em> em <em>FP8</em> usando <strong>escalas por grupo</strong> (<em>per-group scales</em>) para reduzir pela metade o tráfego de rede e memória.</li><li><strong><em>Mixture-of-Experts</em> (<em>MoE</em>), <em>Experts</em> Roteados/Compartilhados, <em>Router</em> ($W_{\text{gate}}$) e Roteamento <em>Top-$k$</em>:</strong> Uma camada <em><strong>MoE</strong></em> substitui um <em>FFN</em> grande por $E$ <em><strong>routed experts</strong></em> menores (mais <em><strong>shared experts</strong></em> opcionais sempre ativos). Um <em><strong>router</strong></em> aprendido computa pontuações de <em>gating</em> $\text{softmax}(X W_{\text{gate}})$ e roteia cada <em>token</em> apenas para seus <strong><em>top-$k$</em> <em>experts</em></strong>, mantendo os <em>FLOPs</em> ativos baixos apesar das contagens massivas de parâmetros totais.</li><li><strong><em>Data Parallelism</em> (<em>DP</em>), <em>Tensor Parallelism</em> (<em>TP</em>) e <em>Pipeline Parallelism</em> (<em>PP</em>):</strong> <em><strong>DP</strong></em> atribui requisições independentes de usuários a cada GPU (zero <em>KV cache</em> compartilhado); <em><strong>TP</strong></em> faz <em>sharding</em> de matrizes de pesos dentro das camadas entre GPUs via <code>AllReduce</code>; <em><strong>PP</strong></em> atribui diferentes camadas a diferentes GPUs.</li><li><strong><em>Multi-Head Latent Attention</em> (<em>MLA</em>):</strong> Um design de atenção (ex.: DeepSeek-V2/V3) que comprime <em>Keys</em> e <em>Values</em> em um único vetor latente de baixo posto ($d_c = 512$) por <em>token</em> em vez de armazenar cabeças <em>KV</em> separadas.</li><li><strong>Coletivas (<code>AllReduce</code>, <code>AllGather</code>, <code>AllToAll</code>, <code>AllToAllv</code>, <em>P2P</em> <code>Send/Recv</code>) e <em>NVSHMEM</em>:</strong> <strong><code>AllGather</code></strong> coleta <em>shards</em> de todas as GPUs; <strong><code>AllToAll</code></strong> realiza uma troca personalizada onde cada GPU envia um <em>chunk</em> distinto para cada par (<strong><code>AllToAllv</code></strong> lida com <em>chunks</em> de comprimento variável); <strong><code>Send/Recv</code> <em>P2P</em> Assíncrono</strong> transfere <em>buffers</em> entre duas GPUs específicas em uma <em>stream</em> em segundo plano. <em><strong>NVSHMEM</strong></em> habilita transferências diretas de memória iniciadas pela GPU (ex.: <em>kernels</em> <em>DeepEP</em>).</li><li><strong>Interconexões (<em>NVLink</em>, <em>NVSwitch</em>, <em>PCIe</em>, <em>InfiniBand NDR</em>, <em>Fat-Tree</em>, <em>RDMA</em>, <em>Bisection Bandwidth</em>):</strong> <strong><em>NVLink</em> / <em>NVSwitch</em></strong> conectam GPUs dentro de um nó servidor; <em><strong>PCIe</strong></em> é o barramento mais lento da placa-mãe; <strong><em>InfiniBand</em> (<em>IB</em>) <em>NDR</em></strong> liga nós separados via <em>switches</em> <em><strong>RDMA</strong></em> (<em>Remote Direct Memory Access</em>) (frequentemente em uma topologia <em><strong>Fat-Tree</strong></em>). <em><strong>Bisection bandwidth</strong></em> é a largura de banda total através do corte mais estreito que divide uma rede ao meio.</li><li><strong><em>Expert Parallelism</em> (<em>EP</em>), <em>Dispatch</em>/<em>Combine</em>, <em>Capacity Factor</em>, <em>Stragglers</em> e <em>Dual-Batch Overlap</em>:</strong> <em><strong>EP</strong></em> coloca $E / N_{\text{EP}}$ <em>experts</em> completos em cada uma das $N_{\text{EP}}$ GPUs e roteia <em>tokens</em> via duas coletivas <code>AllToAll</code> (<em><strong>Dispatch</strong></em> e <em><strong>Combine</strong></em>). <strong>Assimetria de roteamento</strong> (<em>routing skew</em>, <em>hot experts</em>) cria <em><strong>stragglers</strong></em> (retardatários) que travam pares na barreira <em>Combine</em>. Um <strong><em>Capacity Factor</em> ($C$)</strong> limita <em>tokens</em> por <em>expert</em> descartando excessos, enquanto a <strong>inferência <em>dropless</em></strong> usa <code>AllToAllv</code> para processar 100% dos <em>tokens</em>. <em><strong>Dual-batch overlap</strong></em> divide um <em>batch</em> em dois <em>micro-batches</em> para que um compute enquanto o outro comunica.</li><li><strong><em>Context / Sequence Parallelism</em> (<em>CP</em> / <em>SP</em>), <em>Prefill</em> e <em>Chunked Prefill</em>:</strong> Divide sequências de entrada longas ($S$) em $P$ <em>chunks</em> de comprimento $S/P$ entre $P$ GPUs durante o <em><strong>Prefill</strong></em> (ou <em><strong>Chunked Prefill</strong></em>) para que ativações e <em>KV cache</em> caibam na <em>HBM</em>.</li><li><strong><em>DeepSpeed-Ulysses</em>:</strong> Um algoritmo de <em>SP</em> que usa <code>AllToAll</code> para transpor tensores de <em>sequence-sharded</em> ($[B, S/P, H, d_h]$) para <em>head-sharded</em> ($[B, S, H/P, d_h]$), executa <em><strong>FlashAttention</strong></em> local padrão e transpõe de volta — limitado a $P \le H_{\text{kv}}$ a menos que cabeças <em>KV</em> sejam replicadas.</li><li><strong><em>Ring Attention</em>, <em>Online Softmax</em>, <em>Double Buffering</em>, Particionamento <em>Zig-Zag</em> e <em>USP</em>:</strong> <em><strong>Ring Attention</strong></em> mantém <em>chunks</em> de <em>query</em> $Q^{(r)}$ estacionários e rotaciona <em>chunks</em> $(K, V)$ ao redor de um anel de GPUs via <code>Send/Recv</code> <em>P2P</em> sobreposto em um <em><strong>double buffer</strong></em> (dois <em>buffers</em> alternados para que transferência e computação não colidam). <em><strong>Online Softmax</strong></em> mescla incrementalmente <em>tiles</em> de atenção locais usando máximo corrente por linha ($m_r$) e reescalonamento de <em>log-sum-exp</em> ($l_r$). O <strong>particionamento <em>Zig-Zag</em></strong> pareia <em>chunks</em> da frente e do fundo $(C_r, C_{2P-1-r})$ em cada GPU para equilibrar <em>FLOPs</em> causais. <em><strong>USP</strong></em> (<em>Unified Sequence Parallelism</em>) combina <em>Ulysses</em> intra-nó com <em>Ring Attention</em> inter-nó.</li></ul>
+<hr />
+<h2>1. <em>Expert Parallelism</em> (<em>EP</em>) para <em>Mixture-of-Experts</em> (<em>MoE</em>)</h2>
+<h3>1.1 Por que o <em>Tensor Parallelism</em> Padrão Falha para Modelos <em>MoE</em> de Fronteira</h3>
+<p>Modelos <em>MoE</em> modernos de fronteira (ex.: Mixtral-8x22B, DeepSeek-V3 671B com 256 <em>routed experts</em> + 1 <em>shared expert</em>, Qwen3-MoE) ativam apenas $k$ dentre $E$ <em>experts</em> por <em>token</em> (ex.: $k = 8$ de $E = 256$). Enquanto os <strong>parâmetros totais</strong> são enormes (exigindo <em>VRAM</em> multi-GPU ou multi-nó), os <strong><em>FLOPs</em> ativos por <em>token</em></strong> são pequenos.</p>
+<p>Se você aplicar <strong><em>Tensor Parallelism</em> puro ($\text{TP} = 8$ ou $16$)</strong> a uma camada <em>MoE</em>:</p>
+<ol><li>A dimensão intermediária <em>FFN</em> de cada <em>expert</em> $d_{\text{expert}}$ já é pequena (ex.: $d_{\text{expert}} = 2048$ no DeepSeek-V3 vs. $18{,}432$ no denso 70B). Fatiar $2048$ entre $16$ GPUs deixa matrizes minúsculas $[B_{\text{tok}}, 128]$ — produzindo <strong>eficiência de <em>GEMM</em> catastroficamente baixa</strong> e utilização desperdiçada de <em>Tensor Cores</em>.</li><li>Pior: durante o <em>decode</em> com <em>batch size</em> $B$, cada GPU ainda executa $2 \times L$ barreiras <code>AllReduce</code> por camada enquanto lê pesos para <em>múltiplos</em> <em>experts</em> esparsamente ativados.</li></ol>
+<p>O <strong><em>Expert Parallelism</em> (<em>EP</em>)</strong> resolve isso particionando os $E$ <em>experts</em> <strong>entre $N_{\text{EP}}$ GPUs</strong> sem fatiar matrizes de pesos individuais dos <em>experts</em> ao longo de $d_{\text{expert}}$:</p>
+<ul><li>Cada <em>rank</em> de GPU $r \in \{0, \dots, N_{\text{EP}}-1\}$ armazena $E / N_{\text{EP}}$ <em>experts</em> completos (ex.: para $E = 256, N_{\text{EP}} = 64$, cada GPU armazena $4$ <em>experts</em> inteiros).</li><li>Em vez de manter <em>tokens</em> estacionários e dividir os pesos de cada <em>expert</em> entre GPUs (o que produz fatias matriciais minúsculas e ineficientes), <strong>os <em>tokens</em> viajam dinamicamente pela rede até as GPUs que armazenam seus <em>experts</em> selecionados</strong>, executam multiplicações matriciais em largura total localmente e retornam via duas coletivas <code>AllToAll</code> por camada <em>MoE</em>.</li></ul>
+<h3>1.2 Ciclo de Vida de <em>Dispatch</em> e <em>Combine</em> de <em>Tokens</em> (<code>AllToAll</code>)</h3>
+<p>Considere um <em>batch</em> de $T$ <em>tokens</em> em cada <em>rank</em> <em>DP</em>/atenção (com dimensão oculta $d$ e roteamento <em>top-$k$</em>):</p>
+<ol><li><strong><em>Gate</em> Local e Metadados de Roteamento:</strong> Cada GPU computa os <em>logits</em> do <em>router</em> $g = \text{softmax}(X W_{\text{gate}})$ e seleciona os <em>top-$k$</em> <em>experts</em> $(e_{i,1}, \dots, e_{i,k})$ com pesos de <em>gating</em> $(w_{i,1}, \dots, w_{i,k})$ para cada <em>token</em> local $i \in \{1, \dots, T\}$.</li><li><strong>Troca de Metadados (<code>AllGather</code> ou pequeno <code>AllToAll</code>):</strong> Os <em>ranks</em> trocam contagens de destino de <em>tokens</em> por <em>rank</em> <code>send_counts[r]</code> para que cada GPU saiba quantos <em>tokens</em> de comprimento variável receberá de cada par (necessário para <code>ncclAllToAllv</code> / alocação dinâmica de <em>buffer</em>, a menos que se use preenchimento de capacidade fixa).</li><li><strong>Permuta e <em>Dispatch</em> de <em>Tokens</em> (<code>AllToAll</code> #1):</strong><ul><li>Cada <em>rank</em> empacota <em>tokens</em> de forma contígua por <em>rank</em> de GPU de destino (como ordenar um tensor por <code>dest_rank</code> para que a fatia de cada par fique contígua na memória, duplicando o <em>token</em> $i$ até $k$ vezes — uma vez para cada <em>expert</em> selecionado em um <em>rank</em> distinto, ou deduplicando por nó de destino em roteamento hierárquico limitado por nó!).</li><li>Executa <code>AllToAll</code> (especificamente <code>AllToAllv</code> para contagens variáveis, análogo a <code>torch.distributed.all_to_all_single</code> com divisões desiguais) para rotear os <em>hidden states</em> dos <em>tokens</em> $[T \cdot k, d]$ entre as $N_{\text{EP}}$ GPUs.</li></ul></li><li><strong><em>Grouped GEMM</em> Local (Execução dos <em>Experts</em>):</strong><ul><li>Cada GPU recebe todos os <em>tokens</em> atribuídos aos seus $E/N_{\text{EP}}$ <em>experts</em> locais vindos de todo o <em>cluster</em> e executa uma única <em><strong>Grouped GEMM</strong></em> (<code>torch._grouped_mm</code> / <em>CUTLASS Grouped GEMM</em>) — que executa muitas multiplicações matriciais <code>[n_tokens_e, d] @ [d, d_expert]</code> de tamanhos diferentes em um único lançamento de <em>kernel</em> de GPU em vez de fazer um laço em Python.</li><li>Como <em>tokens</em> de $N_{\text{EP}}$ GPUs diferentes são agrupados juntos, cada <em>expert</em> recebe $N_{\text{EP}}\times$ mais <em>tokens</em> por <em>batch</em> — elevando drasticamente a intensidade aritmética da <em>GEMM</em>!</li></ul></li><li><strong><em>Combine</em> de <em>Tokens</em> (<code>AllToAll</code> #2) e Redução Ponderada:</strong><ul><li>Um segundo <code>AllToAll</code> envia as saídas computadas dos <em>experts</em> de volta às suas GPUs de origem.</li><li>Cada GPU de origem multiplica cada saída retornada de <em>expert</em> pelo seu peso de <em>gating</em> $w_{i,j}$ e soma sobre $j = 1, \dots, k$ (mais qualquer saída local de <em>shared expert</em>).</li></ul></li></ol>
+<h4>Volume Exato de Comunicação por Camada <em>MoE</em></h4>
+<p>Para $T$ <em>tokens</em> por GPU, dimensão oculta $d$, <em>top-$k$</em> <em>experts</em> ativos e tamanho de elemento $b$ bytes (ex.: $b = 1$ byte em <em>dispatch</em> <em>FP8</em>, $b = 2$ bytes em <em>combine</em> <em>BF16</em>):</p>
+<ul><li>Assumindo roteamento uniforme entre $N_{\text{EP}}$ <em>ranks</em>, uma fração $\frac{N_{\text{EP}} - 1}{N_{\text{EP}}}$ das $T \cdot k$ ativações despachadas deixa a GPU local:</li></ul>
+<div class="math-block">$$V_{\text{dispatch}} = T \cdot k \cdot d \cdot b_{\text{dispatch}} \cdot \frac{N_{\text{EP}} - 1}{N_{\text{EP}}}, \qquad V_{\text{combine}} = T \cdot k \cdot d \cdot b_{\text{combine}} \cdot \frac{N_{\text{EP}} - 1}{N_{\text{EP}}}$$</div>
+<ul><li><strong>Otimização de Hardware (<em>Dispatch</em> em <em>FP8</em>):</strong> Como as ativações são quantizadas logo antes da primeira camada linear do <em>expert</em> de qualquer maneira, <em>engines</em> como o DeepSeek-V3 despacham <em>tokens</em> em <strong><em>FP8</em> + escalas por grupo</strong> ($1\text{ byte/elem}$ em vez de $2\text{ bytes}$), cortando a largura de banda de rede do <code>AllToAll</code> #1 em <strong>50%</strong>, enquanto combinam saídas em <em>BF16</em> para precisão de somatório.</li></ul>
+<h3>1.3 Desbalanceamento de Carga, <em>Capacity Factor</em> e <em>Stragglers</em></h3>
+<p>Diferentemente do <em>TP</em> denso, onde cada GPU executa <em>FLOPs</em> idênticos, o <em>EP</em> sofre de <strong>assimetria dinâmica de roteamento</strong>:</p>
+<ul><li><strong>O Problema do <em>Straggler</em>:</strong> Se um <em>hot expert</em> (ex.: <em>expert</em> de pontuação/sintaxe) na GPU 3 receber $40\%$ de todos os <em>tokens</em> de um <em>batch</em> enquanto a GPU 7 recebe $2\%$, <strong>todas as $N_{\text{EP}} - 1$ GPUs travam</strong> na barreira de <em>combine</em> <code>AllToAll</code> #2 esperando pela GPU 3!</li><li><strong><em>Capacity Factor</em> (<em>Dropping</em>) vs. <em>Dropless</em> (<code>AllToAllv</code>):</strong><ul><li><em>Capacidade Fixa ($C$):</em> Limita <em>tokens</em> por <em>expert</em> em $C \cdot \frac{T \cdot k}{E}$ ($C \in [1.0, 1.5]$). Garante tamanhos determinísticos de <em>buffer</em> e latência fixa, <strong>mas descarta <em>tokens</em></strong> quando excedido — degradando a acurácia do modelo de forma imprevisível em produção.</li><li><em>Inferência Dropless (Padrão em vLLM/SGLang):</em> Usa <code>AllToAllv</code> dinâmico (ou <em>kernels</em> <em>P2P</em> <em>NVSHMEM</em> como <em>DeepEP</em>) para processar 100% dos <em>tokens</em> roteados sem descartar nenhum.</li></ul></li><li><strong>Mitigações em Produção:</strong> (1) <strong>Replicação Redundante de <em>Hot Experts</em>:</strong> Duplicar os <em>top-$m$</em> <em>experts</em> mais quentes (rastreados via média móvel exponencial das contagens do <em>router</em>) em múltiplas GPUs e dividir o tráfego entre réplicas; (2) <strong>Roteamento Limitado por Nó:</strong> Restringir o roteamento <em>top-$k$</em> durante o treinamento (ex.: o DeepSeek-V3 restringe cada <em>token</em> a no máximo $M = 4$ nós dentre $N_{\text{nodes}}$) para que o tráfego <code>AllToAll</code> permaneça localizado; (3) <strong>Sobreposição de <em>Shared Expert</em>:</strong> Executar <em>shared experts</em> densos na GPU simultaneamente enquanto o <code>AllToAll</code> #1 está em voo em uma <em>stream</em> <em>RDMA</em>.</li></ul>
+<h3>1.4 Paralelismo Híbrido: <code>DP (Attention) + EP (MoE)</code> vs. <code>TP + EP</code></h3>
+<p>Como as camadas de Atenção e <em>MoE</em> devem ser combinadas entre $G$ GPUs?</p>
+<ol><li><strong><code>TP + EP</code> Clássico (ou <code>TP</code> Puro na Atenção, <code>EP</code> no <em>MoE</em>):</strong><ul><li>A Atenção usa <code>TP</code> (digamos $\text{TP} = 8$ dentro de um nó) para que o <em>KV cache</em> seja dividido $8\times$, enquanto o <em>MoE</em> usa $\text{EP} = 8$ (ou $\text{EP} = 64$ entre nós).</li><li><strong>Problema durante o <em>Decode</em>:</strong> Sob <code>TP = 8</code> para Atenção, todas as $8$ GPUs processam o <em>mesmo</em> <em>batch</em> de $B$ requisições (ou replicam cabeças <em>KV</em> quando $H_{\text{kv}} &lt; \text{TP}$). Especificamente, para <strong><em>Multi-Head Latent Attention</em> (<em>MLA</em>)</strong> (DeepSeek-V2/V3), existe apenas <strong>1 vetor latente <em>KV</em> comprimido</strong> ($d_c = 512$) por <em>token</em>! Fazer <em>sharding</em> de <em>MLA</em> com $\text{TP} = 8$ força você a <strong>replicar o <em>KV cache</em> comprimido $8\times$</strong> em todas as 8 GPUs!</li></ul></li><li><strong>Moderno <code>DP (Attention) + EP (MoE)</code> (Arquitetura <em>Wide-EP</em> do DeepSeek-V3 / SGLang):</strong><ul><li>Rode <strong><em>Data Parallelism</em> ($\text{DP} = G$)</strong> para as camadas de Atenção: cada GPU lida com requisições de usuários <em>diferentes</em> ($B/G$ requisições por GPU), mantendo <strong>zero <em>KV cache</em> duplicado</strong> (100% de entradas <em>KV</em> distintas por GPU)!</li><li>Na fronteira do <em>MoE</em>, alterne perfeitamente para <strong><em>Expert Parallelism</em> ($\text{EP} = G$)</strong> via <em>dispatch</em>/<em>combine</em> <code>AllToAll</code> entre todas as $G$ GPUs (frequentemente abrangendo $32$ a $128$ GPUs H100/H800).</li><li>Para eliminar travamentos de latência de <code>AllToAll</code>, <strong><em>Dual-Batch</em> / <em>Two-Microbatch Overlap</em></strong> divide o <em>batch</em> local em duas metades ($B_A, B_B$): enquanto o <em>micro-batch</em> $B_A$ está esperando pela transferência de rede <code>AllToAll</code>, a GPU executa computação de Atenção/<em>Shared-Expert</em> para o <em>micro-batch</em> $B_B$!</li></ul></li></ol>
+<hr />
+<h2>2. <em>Sequence</em> / <em>Context Parallelism</em> (<em>SP</em>) para Contextos Ultra-Longos</h2>
+<p>Ao servir comprimentos de contexto ultra-longos ($S = 128\text{k}$ a $2\text{M}$ <em>tokens</em>), <strong>nem <em>TP</em> nem <em>PP</em></strong> resolvem a explosão de memória de ativações e <em>KV cache</em> de requisição única durante o <em>Prefill</em>:</p>
+<ul><li>Em $S = 1\text{M}$ <em>tokens</em> no Llama-3-70B, as ativações de atenção e o <em>KV cache</em> ($320\text{ GB}$ apenas para <em>KV</em> em <em>BF16</em>!) excedem de longe a <em>HBM</em> de uma única GPU — e mesmo com $\text{TP}=8$, $H_{\text{kv}} = 8$ limita a escala de <em>TP</em> além de $8$ GPUs!</li><li>O <strong><em>Context</em> / <em>Sequence Parallelism</em> (<em>CP</em> / <em>SP</em>)</strong> divide a dimensão de sequência $S$ em $P$ <em>chunks</em> de comprimento $S/P$ entre $P$ GPUs. O desafio difícil de engenharia é a <em><strong>Self-Attention</strong></em>, onde todo <em>token</em> de <em>query</em> no <em>chunk</em> $i$ precisa dar atenção a <strong>todo <em>token</em> <em>key</em>/<em>value</em> em todos os <em>chunks</em> $0 \dots i$</strong>.</li></ul>
+<p>Dois algoritmos dominantes resolvem a atenção entre <em>chunks</em>: <em><strong>DeepSpeed-Ulysses</strong></em> e <em><strong>Ring Attention</strong></em>.</p>
+<h3>2.1 <em>DeepSpeed-Ulysses</em> (<code>AllToAll</code> <em>Head-Switch</em>)</h3>
+<p>O <em><strong>DeepSpeed-Ulysses</strong></em> (Jacobs et al., 2023) evita escrever matemática distribuída customizada de atenção <strong>transpondo o eixo de <em>sharding</em> entre GPUs</strong> — análogo a chamar <code>tensor.transpose(1, 2)</code> entre máquinas — alternando de <em>sequence-sharded</em> para <em>head-sharded</em> logo antes do <em>FlashAttention</em>:</p>
+<ol><li><strong>Entrada <em>Sequence-Sharded</em>:</strong> Cada uma das $P$ GPUs mantém um <em>shard</em> local de sequência de comprimento $S/P$, formato <code>[B, S/P, d]</code>, e computa projeções locais Q, K, V independentemente (<code>nn.Linear</code> opera <em>token</em> a <em>token</em>, portanto não precisa de comunicação entre GPUs):</li></ol>
+<div class="math-block">$$Q^{(r)}, K^{(r)}, V^{(r)} \in \mathbb{R}^{B \times (S/P) \times H \times d_h}$$</div>
+<ol><li><strong><code>AllToAll</code> Pré-Atenção (<em>Sequence-Split</em> $\to$ <em>Head-Split</em>):</strong><ul><li>Execute <code>AllToAll</code> em $Q, K, V$ entre as $P$ GPUs: cada GPU divide seu tensor <code>[B, S/P, H, d_h]</code> em $P$ grupos de cabeças de tamanho $H/P$ e envia o grupo $j$ para a GPU $j$, enquanto recebe os <em>chunks</em> de sequência restantes para suas próprias $H/P$ cabeças. Em termos de PyTorch, esta é uma transposição distribuída de tensor trocando a dimensão de sequência com a dimensão de cabeças.</li><li>Cada GPU faz a transição de manter <em>(parte da sequência, todas as $H$ cabeças)</em> para manter <em><strong>(sequência inteira $S$, apenas $H/P$ cabeças)</strong></em>:</li></ul></li></ol>
+<div class="math-block">$$Q_{\text{head}}^{(r)}, K_{\text{head}}^{(r)}, V_{\text{head}}^{(r)} \in \mathbb{R}^{B \times S \times (H/P) \times d_h}$$</div>
+<ol><li><strong><em>FlashAttention</em> Local Exato:</strong> Como cada GPU agora possui a <strong>sequência completa $S$</strong> para suas $H/P$ cabeças, ela executa o <em>FlashAttention-2/3</em> padrão de GPU única localmente (exatamente como <code>F.scaled_dot_product_attention</code>) com <strong>zero <em>kernels</em> distribuídos customizados de atenção</strong> e mascaramento causal nativo!</li><li><strong><code>AllToAll</code> Pós-Atenção (<em>Head-Split</em> $\to$ <em>Sequence-Split</em>):</strong><ul><li>Execute mais um <code>AllToAll</code> na saída de atenção $O_{\text{head}}^{(r)} \in \mathbb{R}^{B \times S \times (H/P) \times d_h}$ para voltar ao <em>layout</em> <em>sequence-sharded</em> $[B, S/P, d]$ para as camadas <em>Row</em>/<em>MLP</em>.</li></ul></li></ol>
+<h4>Volume Exato de Comunicação e Restrição Rígida</h4>
+<ul><li><strong>Volume de Comunicação por GPU por Camada:</strong> Seja $M_{\text{seq}} = B \cdot S \cdot d \cdot b$ bytes o tamanho de um tensor completo de ativação ($d = H \cdot d_h$). Ao longo de $4$ chamadas <code>AllToAll</code> ($Q, K, V$ pré-atenção + $O$ pós-atenção; ou $2 + 2\frac{H_{\text{kv}}}{H}$ para <em>GQA</em>):</li></ul>
+<div class="math-block">$$V_{\text{Ulysses}} = \left(2 + 2\frac{H_{\text{kv}}}{H}\right) \cdot \frac{P - 1}{P} \cdot \frac{M_{\text{seq}}}{P}$$</div>
+<p>Observe a escala crucial de $\mathbf{1/P}$ por <em>link</em>: conforme $P$ aumenta, os bytes enviados <em>por GPU</em> na verdade <strong>diminuem</strong>! (O tráfego agregado total do <em>cluster</em> permanece $O(S)$, distribuído entre $P$ <em>links</em>).</p>
+<ul><li><strong>Limitação Arquitetural Rígida ($P \le H_{\text{kv}}$):</strong> O <em>Ulysses</em> <strong>não consegue escalar além do número de cabeças de atenção</strong> (especificamente $H_{\text{kv}}$ para <em>KV</em>, a menos que cabeças <em>KV</em> sejam replicadas antes do <code>AllToAll</code>). Para um modelo <em>GQA</em> com $H_{\text{kv}} = 8$, o <em>Ulysses</em> bate em uma parede rígida em $P = 8$ GPUs!</li></ul>
+<h3>2.2 <em>Ring Attention</em> (Anel <em>P2P</em> de <em>KV</em> Sobreposto + <em>Online Softmax</em>)</h3>
+<p>O <em><strong>Ring Attention</strong></em> (Liu et al., 2023) mantém as <strong><em>queries</em> $Q^{(r)} \in \mathbb{R}^{B \times (S/P) \times H \times d_h}$ estacionárias</strong> na GPU $r$ e circula os blocos $K, V$ em um <strong>anel lógico</strong> entre todas as $P$ GPUs usando <code>Send</code>/<code>Recv</code> ponto a ponto assíncrono sobreposto à computação do <em>FlashAttention</em>.</p>
+<h4>Mecânica Matemática (<em>Online Softmax</em> em Blocos)</h4>
+<p>Por que cada GPU não pode simplesmente computar <code>softmax(Q_r @ K_j.T) @ V_j</code> em cada <em>chunk</em> e fazer a média dos resultados? Porque <code>softmax</code> normaliza por $\sum_j \exp(\cdot)$ sobre a sequência <strong>inteira</strong> — você não pode saber o denominador verdadeiro até ter visto todo <em>chunk</em> $K_j$! O <em><strong>Online Softmax</strong></em> resolve isso rastreando um máximo corrente $m_r$ e uma soma exponencial corrente $l_r$ para que saídas parciais anteriores possam ser reescalonadas matematicamente sempre que um novo <em>chunk</em> chega com uma pontuação máxima maior.</p>
+<p>Suponha que a GPU $r$ mantenha o <em>chunk</em> local de <em>query</em> $Q^{(r)}$ e receba o bloco $K^{(j)}, V^{(j)}$ no passo de anel $t$:</p>
+<ol><li><strong>Atenção de <em>Tile</em> Local:</strong> A GPU $r$ executa <em>FlashAttention</em> em $(Q^{(r)}, K^{(j)}, V^{(j)})$ para obter a saída local do bloco $\tilde{O}_{r,j}$, o máximo local por linha $m_{r,j}$ e o denominador local <em>log-sum-exp</em> $l_{r,j} = \sum \exp(S_{r,j} - m_{r,j})$.</li><li><strong>Mesclagem Exata de <em>Online Softmax</em>:</strong> A GPU $r$ atualiza seus acumuladores correntes $(O_r, m_r, l_r)$ usando reescalonamento exato de <em>FlashAttention</em>:</li></ol>
+<div class="math-block">$$m_{\text{new}} = \max(m_r, m_{r,j}), \qquad l_{\text{new}} = e^{m_r - m_{\text{new}}} l_r + e^{m_{r,j} - m_{\text{new}}} l_{r,j}$$</div>
+<div class="math-block">$$O_r \leftarrow \frac{e^{m_r - m_{\text{new}}} l_r \cdot O_r + e^{m_{r,j} - m_{\text{new}}} l_{r,j} \cdot \tilde{O}_{r,j}}{l_{\text{new}}}$$</div>
+<ol><li><strong>Rotação <em>P2P</em> Assíncrona Simultânea no Anel:</strong> <em>Enquanto</em> os <em>Tensor Cores</em> da GPU $r$ estão computando atenção sobre $(Q^{(r)}, K^{(j)}, V^{(j)})$, sua <em>stream</em> de comunicação <em>CUDA</em> envia assincronamente $(K^{(j)}, V^{(j)})$ para o <em>rank</em> $(r+1) \bmod P$ e recebe $(K^{(j-1)}, V^{(j-1)})$ do <em>rank</em> $(r-1) \bmod P$ dentro de um <em><strong>double buffer</strong></em>.</li><li>Após $P$ passos do anel, toda GPU deu atenção sobre todos os $P$ <em>chunks</em> de <em>KV</em> e detém a saída final exata $O_r$.</li></ol>
+<h4>Desbalanceamento de Carga do Mascaramento Causal e <em>Ring Attention</em> <em>Zig-Zag</em> (<em>Striped</em>)</h4>
+<p>A divisão contígua ingênua de sequência causa severo <strong>desbalanceamento de carga causal</strong>:</p>
+<ul><li>Sob atenção causal, o <em>token</em> $i$ dá atenção apenas aos <em>tokens</em> $\le i$.</li><li>A GPU $0$ (mantendo os <em>tokens</em> $0 \dots \frac{S}{P}-1$) pula $P-1$ blocos <em>KV</em> futuros (fazendo $\frac{1}{P^2}$ dos <em>FLOPs</em> totais), enquanto a GPU $P-1$ (mantendo o final do <em>prompt</em>) dá atenção a <strong>todos os $P$ blocos <em>KV</em></strong> (fazendo $\frac{2P-1}{P^2}$ dos <em>FLOPs</em> totais — até $(2P-1)\times$ mais trabalho que a GPU 0!).</li><li><strong>Correção — Particionamento <em>Zig-Zag</em> (Simétrico):</strong> Divida a sequência em $2P$ <em>chunks</em> $\{C_0, C_1, \dots, C_{2P-1}\}$ e atribua à GPU $r$ um <strong>par frente + fundo</strong> $(C_r, C_{2P-1-r})$! A área total de atenção causal de cada GPU soma exatamente a <strong>mesma constante</strong> $\frac{1}{P} \cdot \frac{S^2}{2}$, restaurando computação 100% balanceada e sobreposição computação/comunicação entre todas as $P$ GPUs.</li></ul>
+<h4>Condição de Sobreposição Computação-Comunicação</h4>
+<p>Em cada um dos $P - 1$ passos do anel, a GPU $r$ transfere $K^{(j)}, V^{(j)}$ de tamanho $2 \cdot B \cdot (S/P) \cdot H_{\text{kv}} \cdot d_h \cdot b$ bytes sobre a largura de banda de interconexão $BW_{\text{link}}$, enquanto executa $4 \cdot B \cdot (S/P)^2 \cdot H \cdot d_h$ <em>FLOPs</em> (ou $2\times$ sob mascaramento causal) ao <em>throughput</em> de <em>Tensor Core</em> $F_{\text{peak}}$:</p>
+<div class="math-block">$$T_{\text{comm}} \le T_{\text{comp}} \iff \frac{2 \cdot B (S/P) H_{\text{kv}} d_h b}{BW_{\text{link}}} \le \frac{2 \cdot B (S/P)^2 H d_h}{F_{\text{peak}}} \implies \frac{S}{P} \ge \frac{F_{\text{peak}}}{BW_{\text{link}}} \cdot \frac{H_{\text{kv}}}{H} \cdot b$$</div>
+<p><strong>Cálculo Concreto na H100:</strong></p>
+<ul><li>$F_{\text{peak}} = 989\text{ TFLOP/s}$, <em>NVLink</em> $BW_{\text{link}} = 450\text{ GB/s}$ unidirecional, <em>BF16</em> $b = 2\text{ B}$, <em>GQA</em> $H_{\text{kv}}/H = 1/8$:</li></ul>
+<div class="math-block">$$\frac{S}{P} \ge \frac{989 \times 10^{12}}{450 \times 10^9} \cdot \frac{1}{8} \cdot 2 \approx \mathbf{550\text{ tokens/GPU}}$$</div>
+<ul><li>Sobre <em>InfiniBand NDR</em> ($BW_{\text{link}} = 50\text{ GB/s}$): $\frac{S}{P} \ge 4{,}945\text{ tokens/GPU}$. Assim, para <em>prefill</em> de contexto longo ($S/P \ge 8\text{k}$), o <strong><em>Ring Attention</em> alcança ocultação de comunicação próxima de 100% mesmo entre nós <em>InfiniBand</em></strong>!</li></ul>
+<hr />
+<h2>3. Comparação de Volume de Comunicação e Interconexões</h2>
+<table><thead><tr><th>Estratégia de Paralelismo</th><th>Coletiva / Mecanismo</th><th>Bytes Movidos por GPU por Camada</th><th>Restrição Rígida de Escala</th><th>Interconexão Ideal</th></tr></thead><tbody><tr><td><strong><em>Expert Parallelism</em> (<em>EP</em>)</strong></td><td>$2\times$ <code>AllToAllv</code> (<em>Dispatch</em> + <em>Combine</em>)</td><td>$2 \cdot T k d b_{\text{avg}} \frac{N_{\text{EP}}-1}{N_{\text{EP}}}$ (não sobreposto se <em>batch</em> único)</td><td>Assimetria de carga / <em>hot experts</em>; latência de <em>batch</em> pequeno</td><td><em>NVLink</em>/<em>NVSwitch</em> (<em>decode</em>) ou <em>IB NDR</em> c/ <em>dual-batch overlap</em></td></tr><tr><td><strong><em>DeepSpeed-Ulysses</em> (<em>SP</em>)</strong></td><td>$4\times$ <code>AllToAll</code> (<em>head-switch</em> Q, K, V, O)</td><td>$(2 + 2\frac{H_{\text{kv}}}{H}) \frac{P-1}{P} \frac{B S d b}{P}$</td><td><strong>$P \le H_{\text{kv}}$</strong> (não escala além da contagem de cabeças <em>KV</em> sem replicação)</td><td><em>NVLink</em> de alta biseção / <em>Fat-Tree IB</em> (não oculta <code>AllToAll</code> dentro da atenção)</td></tr><tr><td><strong><em>Ring Attention</em> (<em>CP</em>)</strong></td><td>$(P-1)\times$ <code>Send/Recv</code> <em>P2P</em> assíncrono de $(K, V)$</td><td>$2 (P - 1) \cdot B \frac{S}{P} H_{\text{kv}} d_h b$ (total, <strong>sobreposto</strong> à computação)</td><td>Requer <em>chunk</em> local $S/P \gtrsim 550\text{--}5\text{k}$ <em>tokens</em> para ocultar comm; <strong>apenas <em>prefill</em>/<em>chunked-prefill</em></strong></td><td>Tolera <strong><em>PCIe</em> e <em>InfiniBand</em> inter-nó</strong> (topologia em anel casa com <em>links</em> <em>P2P</em>)</td></tr><tr><td><strong>Híbrido Unificado (<em>USP</em>)</strong></td><td><strong>Malha 2D <em>Ulysses</em> $\times$ <em>Ring</em></strong></td><td><em>Ulysses</em> dentro do nó <em>NVLink</em> ($P_U \le H_{\text{kv}}$); <em>Ring</em> entre nós ($P_R$)</td><td>Elimina tanto o limite de cabeças do <em>Ulysses</em> quanto o gargalo de <code>AllToAll</code> inter-nó</td><td><em>NVLink</em> intra-nó + <em>InfiniBand</em> inter-nó</td></tr></tbody></table>
+<hr />
+<h2>4. Diagramas de Arquitetura e Execução</h2>
+<h3>4.1 <em>Ring Attention</em> (Anel <em>P2P</em> de <em>KV</em>) vs. <em>DeepSpeed-Ulysses</em> (<code>AllToAll</code> <em>Head-Switch</em>)</h3>
+<div class="mermaid">
+flowchart TD
+    SeqIn["Sequência Longa em Shards entre 4 GPUs: GPU r detém S/4 tokens, todas as H cabeças"]
+
+    SeqIn --&gt; U_Path["Caminho DeepSpeed-Ulysses"]
+    SeqIn --&gt; R_Path["Caminho Ring Attention"]
+
+    U_Path --&gt; U1["1. Proj QKV Local: [S/4, H, d_h]"]
+    U1 --&gt; U2["2. AllToAll Pré-Atenção: Transpor Seq &lt;-&gt; Cabeças"]
+    U2 --&gt; U3["3. FlashAttention Local: Sequência Completa S, apenas H/4 cabeças"]
+    U3 --&gt; U4["4. AllToAll Pós-Atenção: Transpor Cabeças &lt;-&gt; Seq -&gt; [S/4, d]"]
+
+    R_Path --&gt; R1["1. Proj QKV Local: Q_r, K_r, V_r de formato [S/4, H, d_h]"]
+    R1 --&gt; R2["2. Manter Q_r estacionário; Double-buffer de blocos K, V"]
+    R2 --&gt; R3["3. Passo do Anel t: FlashAttention(Q_r, K_j, V_j) + Mesclagem Online Softmax"]
+    R3 --&gt; R4["4. Send/Recv P2P Assíncrono Sobreposto: Passar K_j, V_j para (r+1) mod 4"]
+    R4 --&gt;|"Repetir P-1 vezes"| R3
+</div>
+<h3>4.2 Computação de <em>Ring Attention</em> Sobreposta e Rotação <em>P2P</em> de <em>KV</em> (4 GPUs)</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant G0 as "GPU 0 (Q_0)"
+    participant G1 as "GPU 1 (Q_1)"
+    participant G2 as "GPU 2 (Q_2)"
+    participant G3 as "GPU 3 (Q_3)"
+
+    Note over G0,G3: Passo 0 - Computar bloco local + Iniciar Ring Send/Recv Assíncrono #1
+    par Sobreposição de Computação e Comm do Passo 0
+        G0-&gt;&gt;G0: FlashAttn(Q_0, K_0, V_0) -&gt; init (O_0, m_0, l_0)
+        G1-&gt;&gt;G1: FlashAttn(Q_1, K_1, V_1) -&gt; init (O_1, m_1, l_1)
+        G2-&gt;&gt;G2: FlashAttn(Q_2, K_2, V_2) -&gt; init (O_2, m_2, l_2)
+        G3-&gt;&gt;G3: FlashAttn(Q_3, K_3, V_3) -&gt; init (O_3, m_3, l_3)
+        G0-&gt;&gt;G1: Async Send (K_0, V_0)
+        G1-&gt;&gt;G2: Async Send (K_1, V_1)
+        G2-&gt;&gt;G3: Async Send (K_2, V_2)
+        G3-&gt;&gt;G0: Async Send (K_3, V_3)
+    end
+
+    Note over G0,G3: Passo 1 - Mesclagem Online Softmax no KV recebido + Ring Send/Recv Assíncrono #2
+    par Sobreposição de Computação e Comm do Passo 1
+        G0-&gt;&gt;G0: FlashAttn(Q_0, K_3, V_3) + Atualização Online Softmax
+        G1-&gt;&gt;G1: FlashAttn(Q_1, K_0, V_0) + Atualização Online Softmax
+        G2-&gt;&gt;G2: FlashAttn(Q_2, K_1, V_1) + Atualização Online Softmax
+        G3-&gt;&gt;G3: FlashAttn(Q_3, K_2, V_2) + Atualização Online Softmax
+        G0-&gt;&gt;G1: Async Send (K_3, V_3)
+        G1-&gt;&gt;G2: Async Send (K_0, V_0)
+        G2-&gt;&gt;G3: Async Send (K_1, V_1)
+        G3-&gt;&gt;G0: Async Send (K_2, V_2)
+    end
+
+    Note over G0,G3: Passos 2 e 3 completam as 2 rotações restantes -&gt; Saída Exata de Contexto Completo O_0..O_3
+</div>
+<hr />
+<p><a href="03-intra-and-inter-layer-parallelism.html">Anterior: Paralelismo Intra-Camada e Inter-Camada</a> | <a href="README.html">Índice do Estágio 7</a> | <a href="05-collective-communication-nccl.html">Próximo: Comunicação Coletiva (<em>NCCL</em>)</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

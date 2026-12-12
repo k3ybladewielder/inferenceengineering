@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Occupancy 与现代架构（Hopper &amp; Blackwell） — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-1/stage-02/04-occupancy-and-modern-architectures.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-02/04-occupancy-and-modern-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-02/04-occupancy-and-modern-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-02/04-occupancy-and-modern-architectures.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04 — <em>Occupancy</em> 与现代架构（<em>Hopper</em> &amp; <em>Blackwell</em>）</h1>
+<p><a href="README.html">关卡 2 目录</a> | <a href="../../syllabus.html">完整教学大纲</a> | 上一篇：<a href="03-compute-units-cuda-vs-tensor-cores.html">03 — 计算单元：CUDA Cores vs. Tensor Cores</a> | 下一篇：<a href="05-hardware-telemetry.html">05 — 硬件遥测</a></p>
+<hr />
+<p>本文档解释一个 GPU 处理单元同时能够驻留多少并行任务——以及为什么打满现代 GPU 依赖的是隐藏流水线延迟，而非一味追求最高 <em>occupancy</em>。随后深入剖析 NVIDIA <em>Hopper</em> 与 <em>Blackwell</em> 架构中专门面向大规模 Transformer 推理打造的硬件创新。</p>
+<h2>核心概念与术语</h2>
+<p>本指南中使用的所有技术术语、缩写、硬件单元与推理概念均按依赖顺序定义如下：</p>
+<ul><li><strong><em>SM</em>（流式多处理器）、<em>GPC</em>（图形处理簇）、<em>Warp</em>、<em>Warpgroup</em> 与 <em>CTA</em>：</strong> <em><strong>SM</strong></em> 是 GPU 上的独立处理复合体；<em><strong>GPC</strong></em> 是多个 <em>SMs</em> 组成的硬件簇。<em><strong>Warp</strong></em> 是协同执行的 32 个线程；<em><strong>Warpgroup</strong></em>（Hopper+）是 4 个连续 <em>warps</em>（128 线程）。**<em>CTA</em>（协同线程阵列）**或 <em>Thread Block</em> 是由 <em><strong>GigaThread Engine</strong></em>（全局工作分派器）调度到单个 <em>SM</em> 上的一组 <em>warps</em>。</li><li><strong>寄存器文件、<em>Shared Memory</em>（<em>SMEM</em>）、L1/L2 缓存、局部内存与 <em>HBM3/HBM3e</em>：</strong> 每个 <em>SM</em> 拥有一个 256 KB <strong>寄存器文件</strong>（65,536 个 32 位寄存器）和一块在 <em><strong>SMEM</strong></em>（程序员管理的暂存器）与 <strong>L1 缓存</strong>之间切分的统一 <em>SRAM</em> 池。<strong>局部内存</strong>是物理上位于片外 <em><strong>HBM3/HBM3e</strong></em>（高带宽内存）中的寄存器溢出存储。<strong>L2 缓存</strong>跨所有 <em>SMs</em> 共享。</li><li><strong><em>SM Occupancy</em>（理论 vs. 实测）：</strong> <strong>理论 <em>Occupancy</em></strong> 是每 <em>SM</em> 驻留 <em>warps</em> 数与 <em>SM</em> 硬件最大容量（Ampere/Hopper/Blackwell 上为 64 <em>warps/SM</em>，Ada Lovelace 上为 48）的比值，受限于块槽位、<em>warp</em> 槽位、寄存器与 <em>SMEM</em>。<strong>实测 <em>Occupancy</em></strong> 是通过硬件计数器测得的实际时间平均占用率（<strong>DCGM <code>sm_occupancy</code></strong> 或 <strong><em>Nsight Compute</em> <code>sm__warps_active.avg.pct_of_peak_sustained_active</code></strong>）。</li><li><strong>波次量化 / 尾部效应（<em>Wave Quantization / Tail Effect</em>）与屏障偏斜（<em>Barrier Skew</em>，<code>__syncthreads()</code>）：</strong> 当 <em>CTAs</em> 数量不是 <em>SM</em> 容量的整数倍时发生 <strong>Wave Quantization</strong>，导致最后一个非满载波次中大部分 <em>SMs</em> 空闲。<strong>Barrier Skew</strong> 发生在快速 <em>warps</em> 在 <code>__syncthreads()</code> 处等待 <em>CTA</em> 内最慢的 <em>warp</em> 时，锁死 <em>SMEM</em>/寄存器。</li><li><strong><em>Little's Law</em>（$L = \lambda \times W$）、<em>ILP</em> 与向量化加载（<code>float4</code> / <code>LDG.E.128</code>）：</strong> <em><strong>Little's Law</strong></em> 指出所需并发度（$L$）等于吞吐率（$\lambda$）乘以流水线延迟（$W$）。<strong><em>ILP</em>（指令级并行）</strong>——每线程发射多个独立操作，如四次 128 位 <code>float4</code>（<code>LDG.E.128</code>）加载——使更少的 <em>warps</em> 就能隐藏 <em>HBM</em> 延迟。</li><li><strong>计算能力（<code>cc</code>）、工艺节点（<code>TSMC 4N</code>/<code>4NP</code>）与光罩极限（<em>Reticle Limit</em>）：</strong> <strong>计算能力</strong>标识 GPU 的硬件代际（<code>9.0</code> = Hopper，<code>10.0</code> = Blackwell）。<strong>TSMC 4N/4NP</strong> 是半导体制造工艺节点。<strong>光罩极限</strong>（~$858\text{ mm}^2$）是光刻机单次曝光所能印制的单块硅裸片的最大物理面积。</li><li><strong><em>TMA</em>（<em>Tensor Memory Accelerator</em>）、<em>DMA</em> 与 <code>CUtensorMap</code>：</strong> **<em>DMA</em>（直接内存访问）**是不占用计算线程即可自主拷贝内存的硬件。Hopper 的 <em><strong>TMA</strong></em> 是每 <em>SM</em> 的 DMA 引擎：单个线程传入一个 64 字节的 **Tensor Map（<code>CUtensorMap</code>）**描述符，<em>TMA</em> 即可在 <em>HBM/L2</em> 与 <em>SMEM</em> 之间拷贝多达 5D 的分块，并自动处理越界裁剪、<em><strong>XOR swizzling</strong></em>（避免 <em>bank-conflict</em>）以及跨集群的 <em><strong>TMA Multicast</strong></em>。</li><li><strong><code>cp.async</code> vs. <code>mbarrier</code>：</strong> <strong><code>cp.async</code></strong>（Ampere）是每线程的异步全局到 <em>SMEM</em> 拷贝；<strong><code>mbarrier</code></strong>（Hopper）是 <em>SMEM</em> 中的异步硬件屏障，追踪预期**事务字节数（<em>transaction bytes</em>）**并在 <em>TMA</em> 完成时自动翻转阶段。</li><li><strong><em>Warp Specialization</em> 与动态寄存器重分配（<code>setmaxnreg</code>）：</strong> 在一个 <em>CTA</em> 内分配生产者 <em>warps</em>（<em>TMA</em> 数据加载）和消费者 <em>warps</em>（<code>wgmma.mma_async</code> 数学计算），利用 <code>setmaxnreg.dec.sync</code> / <code>setmaxnreg.inc.sync</code> 将寄存器预算从生产者让渡给消费者。</li><li><strong><em>Thread Block Cluster</em> 与 <em>DSMEM</em>（分布式共享内存）：</strong> Hopper <strong>Cluster</strong> 通过 <em>SM-to-SM</em> 网络在同一个 <em>GPC</em> 内同时协同调度 2–16 个 <em>CTAs</em>，使它们能通过 <em><strong>DSMEM</strong></em>（<code>mapa.shared::cluster</code>）直接读写并对彼此的 <em>SMEM</em> 执行原子操作。</li><li><strong><em>Transformer Engine</em>（<code>amax</code> 追踪）与 <em>NVLink 4.0</em>：</strong> <em><strong>Transformer Engine</strong></em> 追踪每张量的绝对最大值（<code>amax</code>）以动态缩放 FP8（<code>E4M3</code>/<code>E5M2</code>）张量。<em><strong>NVLink 4.0</strong></em> 是 900 GB/s 双向 GPU 到 GPU 互联，用于**张量并行（<em>TP</em>）**的 <strong><code>AllReduce</code></strong> 集合通信。</li><li><strong><em>Blackwell</em> 双芯粒（<em>Dual-Die Chiplet</em>）、<em>NV-HBI</em>、<em>NCCL</em>、<em>Kubernetes</em> 与 <em>NUMA</em>：</strong> 为了突破光罩极限，Blackwell 通过 <strong><em>NV-HBI</em>（NVIDIA 高带宽接口）</strong>——一座 10 TB/s 缓存一致性的硅桥——将两颗计算裸片键合在一起。对于 CUDA、<em><strong>NCCL</strong></em>（NVIDIA 集合通信库）与 <em><strong>Kubernetes</strong></em>（容器编排器）而言，B200 表现为单一统一的 GPU，没有任何 <em><strong>NUMA</strong></em> 切分。</li><li><strong>第 5 代 <em>Tensor Cores</em>、<em>TMEM</em>、<code>tcgen05.mma</code> 与 <em>MXFP4</em> / <em>NVFP4</em>：</strong> Blackwell 每 <em>SM</em> 增加了 256 KB 用于矩阵累加器的 <strong><em>TMEM</em>（<em>Tensor Memory</em>）</strong>、单线程发射的 <strong><code>tcgen05.mma</code></strong>（包括 2-CTA 协作 <em>MMA</em>），以及原生<strong>微缩放 FP4（<code>MXFP4</code>/<code>NVFP4</code>）</strong>，提供高达 9 PFLOPS 稠密（18 PFLOPS 稀疏）算力。</li><li><strong><em>NVLink 5.0</em>、<em>NVL72</em>、<em>MoE</em> 专家并行（<code>AllToAll</code>）、<em>NVLink-C2C</em> 与硬件解压：</strong> <em><strong>NVLink 5.0</strong></em> 提供每 GPU 1.8 TB/s 双向带宽（可扩展至 72 卡 <em><strong>NVL72</strong></em> 机柜以支撑 <em><strong>MoE</strong></em> 混合专家 <code>AllToAll</code> 路由）。<em><strong>NVLink-C2C</strong></em> 是连接 Blackwell GPU 与 <strong>Grace ARM CPU</strong>（<code>LPDDR5X</code> 内存）的 900 GB/s 一致性链路，用于 <em>KV-cache offloading</em>。<strong>硬件解压引擎</strong>以 800 GB/s 速率解压 <strong>LZ4、Snappy 与 Deflate</strong>，加速 <em>checkpoint</em> 加载和 <em><strong>RAG</strong></em>（检索增强生成）流水线。</li><li><strong>LLM <em>Kernel</em> 示例：</strong> <em><strong>CUTLASS 3.x</strong></em>（NVIDIA 模板库）、<em><strong>FlashAttention-3</strong></em>、<em><strong>Split-K GEMM</strong></em>、<em><strong>LayerNorm</strong></em>、<em><strong>Prefill</strong></em> 与 <em><strong>Decode</strong></em>。</li></ul>
+<hr />
+<h2>1. <em>SM Occupancy</em>：理论、限制因素与现实</h2>
+<p><em>SM</em> 之所以能隐藏从 <em>HBM</em> 读取数据的 ~400 周期延迟，靠的是每当当前 <em>warp</em> 停顿时立刻切换到另一个驻留 <em>warp</em>。<em><strong>SM Occupancy</strong></em> 衡量这个 <em>warps</em> “候补席”有多满——具体定义为 <em>SM</em> 上活跃驻留的 <em>warps</em> 数与该 <em>SM</em> 架构支持的最大驻留 <em>warps</em> 数之比：</p>
+<div class="math-block">$$\text{Theoretical Occupancy} = \frac{\text{Resident Warps per SM}}{\text{Max Warps per SM}}$$</div>
+<p>在 Ampere（A100）、Hopper（H100/H200）和 Blackwell（B200）上，每 <em>SM</em> 最大容量为 <strong>$64$ 个 <em>warps</em>（$2048$ 个线程）</strong>（在 Ada Lovelace L40S / <code>cc 8.9</code> 上最大为 <strong>$48$ 个 <em>warps</em> / $1536$ 个线程</strong>）。</p>
+<h3>硬件资源限制因素（理论 <em>Occupancy</em>）</h3>
+<p>当 <em>GigaThread Engine</em> 向一个 <em>SM</em> 调度 <em>Thread Blocks</em>（<em>CTAs</em>）时，单个 <em>SM</em> 上最多可同时共存的 <em>CTAs</em> 数量取决于以下四个独立硬件约束中的<strong>最小值</strong>：</p>
+<div class="math-block">$$\text{CTAs/SM} = \min\!\left(\text{Max CTAs/SM},\; \left\lfloor \frac{\text{Max Warps/SM}}{\text{Warps/CTA}} \right\rfloor,\; \left\lfloor \frac{\text{Regs/SM}}{\text{Regs/CTA}} \right\rfloor,\; \left\lfloor \frac{\text{SMEM/SM}}{\text{SMEM/CTA}} \right\rfloor\right)$$</div>
+<p>Hopper（H100）每 <em>SM</em> 的具体上限：</p>
+<ol><li><strong>块槽位上限：</strong> 最多 <strong>$32$ <em>CTAs/SM</em></strong>。（哪怕是极小的 1-<em>warp CTA</em>，每 <em>SM</em> 也最多只能达到 $32$ <em>warps/SM</em> $= 50\%$ <em>occupancy</em>，因为块槽位在 $32$ 个时就耗尽了！）。</li><li><strong><em>Warp</em> 槽位上限：</strong> 最多 <strong>$64$ <em>warps/SM</em></strong>（例如若 <code>blockDim = 256</code> = $8$ <em>warps</em>，最多驻留 $8$ <em>CTAs/SM</em>）。</li><li><strong>寄存器文件上限：</strong> 每 <em>SM</em> <strong>$65,536$ 个 32 位寄存器</strong>。<ul><li><em>演算示例：</em> 假设一个 <em>FlashAttention kernel</em> 使用 $256$ 线程/<em>CTA</em>（$8$ <em>warps</em>），编译后每线程占用 $96$ 个寄存器。</li><li>每 <em>warp</em> 寄存器 = $96 \times 32 = 3072$（对齐到 256 寄存器粒度 $\to 3072$）。</li><li>每 <em>CTA</em> 寄存器 = $8 \times 3072 = 24,576$ 个寄存器。</li><li>$\lfloor 65536 / 24576 \rfloor = \mathbf{2\text{ CTAs/SM}} \implies 16\text{ warps/SM} \implies \mathbf{25\%\text{ 理论 Occupancy}}$。</li><li><em>悬崖效应：</em> 只要每线程多用一点达到 <strong>$129$ 个寄存器</strong>，每 <em>CTA</em> 占用就跳涨到 $8 \times (136 \times 32) = 34,816$ 个寄存器 $\implies$ 只能驻留 <strong>$1\text{ CTA/SM}$（$12.5\%$ <em>occupancy</em>）</strong>！</li></ul></li><li><strong><em>Shared Memory</em> 上限：</strong> H100 上每 <em>SM</em> 最多 <strong>$228\text{ KB}$（$233,472\text{ B}$）<em>SMEM</em></strong>。<ul><li><em>演算示例：</em> 一个 <em>CUTLASS GEMM kernel</em> 为多级双缓冲 $A/B$ 分块每 <em>CTA</em> 分配了 <strong>$120\text{ KB}$</strong> <em>SMEM</em>。即使每线程只用 $16$ 个寄存器，$\lfloor 228 / 120 \rfloor = \mathbf{1\text{ CTA/SM}}$。</li></ul></li></ol>
+<h3>理论 vs. 实测 <em>Occupancy</em></h3>
+<p><strong>实测 <em>Occupancy</em></strong>（通过硬件计数器实证测量，如 DCGM <code>sm_occupancy</code> 或 <em>Nsight Compute</em> <code>sm__warps_active.avg.pct_of_peak_sustained_active</code>）由于运行时动态特性必然严格 $\le$ 理论 <em>Occupancy</em>：</p>
+<ol><li><strong>波次量化 / 尾部效应：</strong> 如果一个 <em>grid</em> 在 $132$ 个 <em>SMs</em> 上发射了 $150$ 个 <em>CTAs</em>（按每 <em>SM</em> $1$ <em>CTA</em> 计算），Wave 1 在所有 $132$ 个 <em>SMs</em> 上达到 $100\%$ 理论 <em>occupancy</em>，而 Wave 2 在 $18$ 个 <em>SMs</em> 上运行 $18$ 个 <em>CTAs</em>，留下 $114$ 个 <em>SMs</em> 完全空置（$0\%$ <em>occupancy</em>），将时间平均后的实测 <em>occupancy</em> 拖低至理论值的 $\sim 57\%$！</li><li><strong><em>CTA</em> 内部屏障偏斜（<code>__syncthreads()</code>）：</strong> 提前抵达 <code>exit</code> 或在屏障处等待的 <em>warps</em> 会一直驻留——锁住 <em>SMEM</em>/寄存器——直到 <em>CTA</em> 中最慢的那个 <em>warp</em> 完成。</li><li><strong>小网格规模：</strong> 在 <code>batch_size = 1</code> 下使用未切分的 KV 头执行 <em>Decode</em> 时，可能仅向 $132$ 个 <em>SMs</em> 发射 $32$ 个 <em>CTAs</em>（无论块大小如何，<em>SM</em> 覆盖率都 $\le 24\%$）。</li></ol>
+<hr />
+<h2>2. 为何不需要 100% <em>Occupancy</em>：用于延迟隐藏的 <em>Little's Law</em></h2>
+<p>CUDA 编程中有一个流传甚广的迷思：<em>occupancy</em> 越高，性能就一定越好。实际上，<strong><em>occupancy</em> 只是隐藏流水线延迟的一种手段</strong>，它严格受 <em><strong>Little's Law</strong></em>（与网络和数据库中所用的同一排队论原理）支配：</p>
+<div class="math-block">$$L = \lambda \times W$$</div>
+<p>其中：</p>
+<ul><li>$L$ = 使硬件流水线保持 100% 繁忙所需的<strong>并发度</strong>（每 <em>SM</em> 的在途操作数或字节数），</li><li>$\lambda$ = 每 <em>SM</em> 的硬件峰值<strong>发射速率 / 吞吐量</strong>，</li><li>$W$ = 硬件<strong>流水线延迟</strong>（周期数）。</li></ul>
+<p>想象一条往返耗时 400 个周期的高速公路：一旦路上的车辆数（$L$）多到足以让收费站（$\lambda$）在每一个周期都满负荷工作，再往路上塞入更多车并不会提高吞吐量——只会造成拥堵。在 <em>SM</em> 上，把 <em>occupancy</em> 硬推到 $100\%$ 会挤压每个线程可用的寄存器和 <em>Shared Memory</em>，迫使使用更小的分块或引发寄存器溢出。相反，顶尖性能的 LLM <em>kernels</em> 瞄准的是满足 <em>Little's Law</em> 所需的<em>最低</em> <em>occupancy</em>，从而把剩余的全部寄存器与 <em>SRAM</em> 倾注给更大的矩阵分块。</p>
+<h3>定量证明 1：<em>Compute-Bound Tensor Core GEMM</em>（H100）</h3>
+<ul><li>一条 <code>wgmma</code> 流水线的延迟约为 $\sim 16$–$32$ 个周期，而每个子分区有 $1$ 个 <em>Tensor Core</em>，每几个周期可接收 $1$ 条宏指令。</li><li>只要有 **$1$ 个 <em>warpgroup</em>（$4$ <em>warps</em> = $6.25\%$ <em>occupancy</em>）**连续发射相互独立的 <code>wgmma</code> 指令（或 <strong>$2$ 个 <em>warpgroups</em> = $8$ <em>warps</em> = $12.5\%$ <em>occupancy</em></strong>），<em>Tensor Core</em> 流水线就已 $100\%$ 饱和！</li><li>高性能 <em>CUTLASS</em> / <em>FlashAttention-3</em> <em>kernels</em> 刻意将目标定在 <strong>$25\%$–$50\%$ <em>occupancy</em></strong>（每 <em>SM</em> $16$–$32$ 个 <em>warps</em>），以便每个线程都能在<strong>寄存器</strong>中容纳巨大的 $64 \times 128$ FP32 累加器分块（高达每线程 $200+$ 个寄存器）并在 <em><strong>Shared Memory</strong></em> 中维持深层多级流水线缓冲（高达每 <em>SM</em> $228\text{ KB}$），而绝不溢出到局部内存。</li></ul>
+<h3>定量证明 2：<em>Memory-Bandwidth-Bound Decode</em>（H100）</h3>
+<ul><li>H100 峰值 <em>HBM3</em> 带宽 = $3.35\text{ TB/s}$ 分布在 $132$ 个 <em>SMs</em> 上 $\implies$ <strong>每 <em>SM</em> $25.38\text{ GB/s}$</strong>。</li><li>在 $1.83\text{ GHz}$ 时钟下，$\lambda = \frac{25.38\text{ GB/s}}{1.83\text{ GHz}} \approx \mathbf{13.9\text{ bytes/cycle per SM}}$。</li><li><em>HBM3</em> 往返延迟 $W \approx 400\text{ ns} \approx \mathbf{732\text{ cycles}}$。</li><li>根据 <em>Little's Law</em>，为了完全打满 <em>HBM3</em>，每 <em>SM</em> 所需的在途字节数为：</li></ul>
+<div class="math-block">$$L = 13.9\text{ B/cycle} \times 732\text{ cycles} \approx \mathbf{10.17\text{ KB per SM}}$$</div>
+<ul><li>如果每个 <em>warp</em> 发射单次向量化 <code>float4</code>（<code>LDG.E.128</code>）加载，则 $1$ 个 <em>warp</em> 让 $32 \times 16\text{ B} = \mathbf{512\text{ bytes}}$ 处于在途状态。因此，$10,170 / 512 \approx \mathbf{20\text{ warps/SM}}$（<strong>$31.25\%$ <em>occupancy</em></strong>）即可打满 <em>HBM3</em>！更进一步，如果每个线程在计算前发出 <strong>$4$ 次独立的 <code>float4</code> 加载</strong>（通过循环展开实现 <strong>ILP = 4</strong>），只需 **$5$–$8$ <em>warps/SM</em>（$\sim 12.5\%$ <em>occupancy</em>）**就能让每 <em>SM</em> 保持 $10+\text{ KB}$ 在途数据！</li></ul>
+<hr />
+<h2>3. NVIDIA <em>Hopper</em> 架构（H100 / H200）</h2>
+<p><em>Hopper</em>（计算能力 <code>9.0</code>，TSMC 4N，$80\text{B}$ 晶体管）引入了四项专门针对 Transformer <em>prefill/decode</em> 瓶颈设计的硬件原语：</p>
+<h3>1. <em>TMA</em>（<em>Tensor Memory Accelerator</em>）</h3>
+<p>在 Hopper 之前（Ampere <code>cp.async</code>），<em>warp</em> 中的每一个线程都必须自己计算 1D 全局指针偏移、检查张量边界条件（<code>if (row &lt; M &amp;&amp; col &lt; N)</code>），并发射各自的 16 字节 <code>cp.async.cg</code> 指令——白白消耗寄存器、<em>ALU</em> 周期与 <em>LSU</em> 发射槽位。</p>
+<p>Hopper 的 <em><strong>TMA</strong></em> 是<strong>每个 <em>SM</em> 内部的专用硬件 <em>DMA</em> 引擎</strong>：</p>
+<ul><li><strong>单线程发射：</strong> 只需<strong>单个线程</strong>（生产者 <em>warp</em> 的领头线程）执行 <code>cp.async.bulk.tensor.2d.shared::cluster.global</code>，仅需传入一个 64 字节的 **Tensor Map（<code>CUtensorMap</code>）**描述符与 $(x, y, z, \dots)$ 坐标（支持高达 5D 张量）。</li><li><strong>自主硬件执行：</strong> <em>TMA</em> 自主计算所有多维步长、将越界元素裁剪为零、实时应用 <em><strong>Shared Memory swizzling</strong></em>（<code>128B</code>/<code>64B</code>/<code>32B</code>）以防止 <em>bank conflicts</em>，并以<strong>零寄存器消耗</strong>将整个分块（例如 $64 \times 128$ FP16 = $16\text{ KB}$）直接从 <em>HBM/L2</em> 拷贝进 <em>Shared Memory</em>！</li><li><strong><em>TMA Multicast</em>：</strong> 在一个 <em>Thread Block Cluster</em> 内，来自 <em>HBM/L2</em> 的单次 <em>TMA</em> 读取可以*<em>组播（<em>multicast</em>）<em><em>相同的矩阵分块（例如跨 <em>batch</em> 行复用的权重分块 $B$）到</em>多个 <em>SMs</em></em></em> 的 <em>Shared Memory</em> 中，大幅削减 L2/<em>HBM</em> 读流量。</li><li><strong>异步屏障（<code>mbarrier</code>）：</strong> <em>TMA</em> 不再用 <code>__syncthreads()</code> 阻塞整个 <em>CTA</em>，而是递增 <em>Shared Memory</em> 中 <code>mbarrier</code> 对象上的硬件 <strong>transaction bytes</strong>，一旦精确的字节数落入 <em>SRAM</em>，硬件便自动翻转屏障阶段。</li></ul>
+<h3>2. <em>Warp Specialization</em>（生产者-消费者数据流）</h3>
+<p>结合 <em>TMA</em> + <code>mbarrier</code> + <code>wgmma</code>，Hopper <em>kernels</em>（如 <em><strong>FlashAttention-3</strong></em>、<em><strong>CUTLASS 3.x</strong></em>）将 <em>CTA</em> 内部的 <em>warps</em> 解耦为专职角色：</p>
+<ul><li><strong>生产者 <em>Warpgroup</em>（1 个 <em>warp</em> / 1 个 <em>warpgroup</em>）：</strong> 持续向环形 <em>Shared Memory</em> 缓冲（<code>Stages 0..3</code>）发射 <em>TMA</em> 加载，并通过 <code>setmaxnreg.dec.sync</code> 释放寄存器预算（降至例如每线程 $24$–$40$ 个寄存器！）。</li><li><strong>消费者 <em>Warpgroup(s)</em>（1–2 个 <em>warpgroups</em>）：</strong> 通过 <code>setmaxnreg.inc.sync</code> 认领释放出来的寄存器（最高可达每线程 $232$–$240$ 个寄存器！），等待 <code>mbarrier</code>，直接在 <em>SMEM</em> 分块上执行 <code>wgmma.mma_async</code>，并将 <em>Softmax</em>/<em>epilogue</em> 计算与下一次 <em>TMA</em> 加载重叠。</li></ul>
+<h3>3. <em>Thread Block Clusters</em> 与分布式共享内存（<em>DSMEM</em>）</h3>
+<p>Hopper 在 CUDA 层级的 <em>Grid</em> 与 <em>Block</em> 之间插入了一个新层级：<em><strong>Thread Block Cluster</strong></em>（通常为 $2, 4, 8$，最多 $16$ 个 <em>CTAs</em>）。</p>
+<ul><li>硬件保证同一 <em>Cluster</em> 内的所有 <em>CTAs</em> 在同一个 <strong><em>GPC</em>（图形处理簇）<strong>内的 <em>SMs</em> 上</strong>同时</strong>执行，并由专用的 <strong><em>SM-to-SM</em> 网络</strong>相连。</li><li><em>CTA</em> $0$ 中的线程可以通过 <em><strong>DSMEM</strong></em>（<code>mapa.shared::cluster</code>）直接在 <em>CTA</em> $1$ 的 <em>Shared Memory</em> 中执行加载、存储与硬件原子操作，全程无需触碰 L2 或 <em>HBM</em>！这对跨 <em>SM</em> 归约（如 <em>Split-K GEMM epilogues</em>、<em>LayerNorm</em> 或基于环的 <em>FlashAttention</em> 归约）至关重要。</li></ul>
+<h3>4. <em>Transformer Engine</em> 与 <em>NVLink 4.0</em></h3>
+<ul><li><strong><em>Transformer Engine</em>：</strong> 硬件/软件协同系统（<code>amax</code> 历史追踪 + 动态缩放因子），实现无缝的 FP8（<code>E4M3</code>/<code>E5M2</code>）执行并按层自动回退/重缩放。</li><li><strong><em>NVLink 4.0</em>：</strong> 每张 H100 SXM5 配备 $18$ 条链路 $\times$ $50\text{ GB/s}$ 双向 = <strong>$900\text{ GB/s}$</strong> GPU 到 GPU 互联（单向各 450 GB/s），对 <em>decode</em> 期间低延迟的张量并行 <code>AllReduce</code> 不可或缺。</li></ul>
+<hr />
+<h2>4. NVIDIA <em>Blackwell</em> 架构（B200 / GB200）</h2>
+<p>现代光刻机单次曝光印制单片硅芯片的面积存在物理上限——<strong>光罩极限（<em>reticle limit</em>）</strong>（$\sim 858\text{ mm}^2$）。Hopper H100 已经紧贴这一物理天花板，意味着 NVIDIA 无法再靠单纯做大单片裸片来把算力和 <em>HBM</em> 堆叠翻倍。Blackwell（计算能力 <code>10.0</code>，TSMC 4NP，$208\text{B}$ 晶体管）通过<strong>一致性双芯粒（<em>coherent dual-die chiplet</em>）架构</strong>跨越了单片光罩极限：</p>
+<h3>1. 双芯粒与 10 TB/s <em>NV-HBI</em></h3>
+<ul><li><strong>光罩极限解法：</strong> Blackwell 通过名为 <strong><em>NV-HBI</em>（<em>NVIDIA High-Bandwidth Interface</em>）<strong>的超高密度硅中介层桥接，将</strong>两颗满光罩尺寸的计算裸片</strong>并排键合在一起。</li><li><strong>10 TB/s 一致性互联：</strong> <em>NV-HBI</em> 提供高达 <strong>$10\text{ TB/s}$</strong> 的芯片间带宽——甚至超过了 $8.0\text{ TB/s}$ 的 <em>HBM3e</em> 带宽——跨越统一的 126 MB L2 缓存维持完全的<strong>缓存一致性</strong>。对于 CUDA 软件、Kubernetes 和 <em>NCCL</em> 而言，B200 表现为<strong>单个整体的 GPU</strong>（程序员无需在两颗裸片之间做任何 <em>NUMA</em> 管理）。</li></ul>
+<h3>2. 第 5 代 <em>Tensor Cores</em>、<em>TMEM</em> 与原生 <em>MXFP4/NVFP4</em></h3>
+<ul><li><strong>原生微缩放 FP4（<em>MXFP4</em> / <em>NVFP4</em>）：</strong> 在 <em>Tensor Core</em> 流水线内部直接硬件支持分块缩放 FP4（<code>E2M1</code> + 每 16 个元素 <code>E4M3</code> 或每 32 个元素 <code>E8M0</code> 缩放因子），单张 B200 即可爆发 <strong>$9\text{ PFLOPS}$ 稠密算力（$18\text{ PFLOPS}$ 稀疏）</strong>——达到 Hopper FP8 稠密峰值（$1.98\text{ PFLOPS}$）的 $4.5\times$。</li><li><strong><em>TMEM</em>（<em>Tensor Memory</em> — 每 <em>SM</em> 256 KB）：</strong> 独立于通用寄存器的专用矩阵累加器内存，消除了巨大 $128 \times 256$ <em>MMA</em> 分块下的寄存器压力，并支持 <strong>2-CTA 协作 <code>tcgen05.mma</code></strong>，让两个 <em>SMs</em> 通过 <em>DSMEM</em> 共享操作数。</li></ul>
+<h3>3. <em>NVLink 5.0</em>、<em>NVLink-C2C</em> 与硬件解压引擎</h3>
+<ul><li><strong><em>NVLink 5.0</em>：</strong> $18$ 条链路 $\times$ $100\text{ GB/s}$ = 每 GPU <strong>$1.8\text{ TB/s}$</strong> 双向带宽（$2\times$ 于 Hopper），可扩展至 72 卡 NVLink 域（<em><strong>NVL72</strong></em>），提供 $130\text{ TB/s}$ 聚合交换矩阵，支撑超大规模 <em>MoE Expert Parallelism</em>（<code>AllToAll</code>）。</li><li><strong><em>NVLink-C2C</em>（Grace Blackwell GB200）：</strong> 一致性的 <strong>$900\text{ GB/s}$</strong> 双向芯片间链路，将两颗 Blackwell GPU 连接到一颗 NVIDIA <strong>Grace ARM CPU</strong>（配备高达 $480\text{ GB}$ LPDDR5X）。它允许 Blackwell <em>SMs</em> 通过统一虚拟寻址以高带宽直接访问 CPU 内存——彻底革新 CPU 卸载的 <em>KV cache</em> 与冷启动权重流式加载。</li><li><strong>硬件解压引擎：</strong> 专用硅硬件单元，能够以高达 <strong>$800\text{ GB/s}$</strong> 的速度将 LZ4、Snappy 和 Deflate 格式直接解压入 <em>HBM/L2</em>，大幅加速 <em>checkpoint</em> 加载与压缩 <em>KV/RAG</em> 数据流水线。</li></ul>
+<div class="mermaid">
+flowchart TD
+    subgraph B200["NVIDIA Blackwell B200 (单一统一 CUDA 设备, 208B 晶体管)"]
+        direction LR
+        subgraph DIE0["计算裸片 Die 0 (4 个 HBM3e 堆叠 = 96 GB, 4 TB/s)"]
+            SM_D0["SMs (256KB RF + 256KB TMEM + 256KB L1/SMEM + TMA + 第5代 TC)"]
+            L2_D0["63 MB L2 Cache 切片"]
+            SM_D0 &lt;--&gt; L2_D0
+        end
+
+        NVHBI["NV-HBI 桥接: 10 TB/s 一致性片间互联"]
+
+        subgraph DIE1["计算裸片 Die 1 (4 个 HBM3e 堆叠 = 96 GB, 4 TB/s)"]
+            SM_D1["SMs (256KB RF + 256KB TMEM + 256KB L1/SMEM + TMA + 第5代 TC)"]
+            L2_D1["63 MB L2 Cache 切片"]
+            SM_D1 &lt;--&gt; L2_D1
+        end
+
+        L2_D0 &lt;--&gt;|"Cache-Coherent"| NVHBI
+        NVHBI &lt;--&gt;|"Cache-Coherent"| L2_D1
+    end
+
+    DECOMP["硬件解压引擎 (800 GB/s LZ4/Snappy/Deflate)"] --&gt; B200
+    NVL5["NVLink 5.0 交换矩阵 (1.8 TB/s 双向 / GPU, 最高 NVL72)"] &lt;--&gt; B200
+    C2C["NVLink-C2C (900 GB/s 一致性直连 GB200 Grace CPU LPDDR5X)"] &lt;--&gt; B200
+</div>
+<hr />
+<h2>5. <code>cp.async</code>（Ampere）vs. Hopper <em>TMA</em> <em>Warp-Specialized</em> 数据搬运</h2>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Prod as "Producer Warp (32 线程)"
+    participant Cons as "Consumer Warpgroup (128 线程)"
+    participant TMA as "Hopper TMA 硬件 DMA"
+    participant SMEM as "Shared Memory + mbarrier"
+    participant TC as "Tensor Cores (wgmma)"
+
+    Note over Prod,TC: 传统 Ampere 模式 (所有 Warps 均做地址计算 + cp.async)
+    Cons-&gt;&gt;Cons: 每个线程各自计算 1D 全局指针与边界检查
+    Cons-&gt;&gt;SMEM: 128 线程发射 16B cp.async 指令 (高 RF/ALU 负载)
+    Cons-&gt;&gt;Cons: cp.async.wait_group + __syncthreads() (整个 CTA 停顿)
+
+    Note over Prod,TC: Hopper Warp-Specialized TMA + wgmma 模式 (零停顿重叠)
+    Prod-&gt;&gt;Prod: setmaxnreg.dec (向 Consumer 释放寄存器)
+    Cons-&gt;&gt;Cons: setmaxnreg.inc (扩充累加器寄存器)
+    Prod-&gt;&gt;TMA: 单线程发射 1 次 TMA 2D 拷贝 + mbarrier.expect_tx(16KB)
+    TMA-&gt;&gt;SMEM: 自主 DMA 拷贝并 swizzle Tile K+1 直接进入 SMEM Stage 1
+    Note over Cons,TC: 同时在 Stage 0 上计算 (零等待 Stage 1 DMA)
+    Cons-&gt;&gt;TC: 在 Stage 0 SMEM 描述符上发射 wgmma.mma_async
+    TMA--&gt;&gt;SMEM: Tile K+1 完成 -&gt; 硬件翻转 mbarrier Phase 0
+    Cons-&gt;&gt;SMEM: 等待 mbarrier Phase 0 (若已完成则立即返回)
+    Cons-&gt;&gt;TC: 立即在 Stage 1 上发射 wgmma，同时 TMA 预取 Stage 2
+</div>
+<hr />
+<p><a href="README.html">关卡 2 目录</a> | <a href="../../syllabus.html">完整教学大纲</a> | 上一篇：<a href="03-compute-units-cuda-vs-tensor-cores.html">03 — 计算单元：CUDA Cores vs. Tensor Cores</a> | 下一篇：<a href="05-hardware-telemetry.html">05 — 硬件遥测</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

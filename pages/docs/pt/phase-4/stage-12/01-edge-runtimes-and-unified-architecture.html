@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — Runtimes de Edge e Arquitetura Unificada — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-4/stage-12/01-edge-runtimes-and-unified-architecture.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-12/01-edge-runtimes-and-unified-architecture.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-12/01-edge-runtimes-and-unified-architecture.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-12/01-edge-runtimes-and-unified-architecture.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01 — <em>Runtimes</em> de <em>Edge</em> e Arquitetura Unificada</h1>
+<p><a href="README.html">← Visão Geral do Estágio 12</a> · <a href="../../README.html">Docs Principais</a> · <a href="../../syllabus.html">Syllabus</a> · <a href="02-hybrid-cloud-edge-architectures.html">Próximo: Arquiteturas <em>Hybrid Cloud-Edge</em> →</a></p>
+<hr />
+<p>Executar modelos de linguagem grandes diretamente em <em>laptops</em>, <em>desktops</em> e navegadores web — em vez de datacenters remotos — exige adaptação a <em>pools</em> de memória muito menores, barramentos de dados mais lentos e limites mais rígidos do sistema operacional. Este guia explica as restrições de hardware e as arquiteturas de software por trás das três <em>engines</em> locais dominantes de execução: <code>llama.cpp</code>, Apple Silicon <em>MLX</em> e <em>WebGPU</em> no navegador.</p>
+<h2>Conceitos e Terminologia Fundamentais</h2>
+<p>Antes de examinar a matemática de hardware e os internos de <em>runtime</em>, cada termo técnico, acrônimo e mecanismo de hardware usado neste documento é definido abaixo em ordem de dependência:</p>
+<ul><li><strong><em>Token</em> e Inferência Autoregressiva de <em>LLM</em>:</strong> Um <em><strong>token</strong></em> é a unidade básica de texto (cerca de três quartos de uma palavra em inglês) que um <em>Large Language Model</em> (<em><strong>LLM</strong></em>, uma rede neural construída sobre a arquitetura <em><strong>Transformer</strong></em>) lê e emite. <strong>Inferência autoregressiva</strong> significa gerar texto um <em>token</em> por vez, realimentando cada <em>token</em> recém-produzido para prever o próximo.</li><li><strong>Pesos do Modelo, <em>Logits</em> e Perplexidade:</strong> <strong>Pesos</strong> (parâmetros) são os valores numéricos aprendidos armazenados dentro de uma rede neural. <em><strong>Logits</strong></em> são as pontuações de predição brutas e não normalizadas que o modelo emite para cada <em>token</em> em seu vocabulário antes de selecionar o próximo <em>token</em>. <strong>Perplexidade</strong> mede quão bem um modelo de linguagem prediz texto (quanto menor, melhor; perplexidade crescente sinaliza perda de qualidade).</li><li><strong><em>Batch Size</em> ($B$), <em>Prefill</em> e <em>Decode</em>:</strong> <strong><em>Batch size</em> ($B$)</strong> é o número de requisições de usuários processadas juntas em uma passagem <em>forward</em> ($B = 1$ para uma sessão local típica de usuário único). A inferência tem duas fases: <em><strong>Prefill</strong></em> processa todo o <em>prompt</em> de entrada em paralelo para produzir o primeiro <em>token</em> (limitado pela velocidade bruta de matemática, ou <em><strong>compute-bound</strong></em>), enquanto <em><strong>Decode</strong></em> gera os <em>tokens</em> subsequentes um a um (limitado por quão rápido os pesos podem ser lidos da memória, ou <em><strong>memory-bandwidth-bound</strong></em>).</li><li><strong><em>TTFT</em> e <em>TPOT</em>:</strong> <strong><em>Time to First Token</em> (<em>TTFT</em>)</strong> é quanto tempo um usuário espera desde o envio do <em>prompt</em> até o primeiro <em>token</em> de saída aparecer. <strong><em>Time Per Output Token</em> (<em>TPOT</em>)</strong> é o intervalo médio entre <em>tokens</em> de saída consecutivos durante o <em>decode</em> (seu recíproco, $1/\text{TPOT}$, são <em>tokens</em> por segundo, $\text{tok/s}$).</li><li><strong><em>KV Cache</em> (<em>Key-Value Cache</em>):</strong> Um <em>buffer</em> de memória que armazena tensores intermediários de atenção <em>"Key"</em> e <em>"Value"</em> para todos os <em>tokens</em> processados anteriormente para que não precisem ser recomputados a cada passo de <em>decode</em>.</li><li><strong><em>RAM</em>, <em>DDR5</em>, <em>LPDDR5/5X</em>, <em>VRAM</em>, <em>GDDR6X</em> e <em>HBM3/3e</em>:</strong> <em><strong>RAM</strong></em> (ou <em><strong>DRAM</strong></em>) é a memória principal do sistema usada pela CPU; <em><strong>DDR5</strong></em> é a RAM padrão de <em>desktop</em>/<em>laptop</em>, enquanto <strong><em>LPDDR5</em> / <em>LPDDR5X</em></strong> é RAM de baixo consumo soldada próxima a processadores móveis ou Apple Silicon. <em><strong>VRAM</strong></em> é memória dedicada em uma placa gráfica (GPU): GPUs discretas de consumo usam <em><strong>GDDR6X</strong></em>, enquanto GPUs de datacenter (como NVIDIA H100/B200) usam <strong><em>HBM3</em> / <em>HBM3e</em> (<em>High Bandwidth Memory</em>)</strong> empilhada.</li><li><strong>Largura de Banda de Memória ($\text{BW}_{\text{effective}}$):</strong> A taxa (em GB/s ou TB/s) na qual dados podem ser transferidos da RAM ou <em>VRAM</em> para as unidades computacionais do processador.</li><li><strong>GPU Discreta, <em>iGPU</em> e <em>PCIe</em>:</strong> Uma <strong>GPU discreta</strong> é uma placa gráfica separada com sua própria <em>VRAM</em> conectada à CPU via <strong><em>PCIe</em> (<em>Peripheral Component Interconnect Express</em>)</strong> — um barramento físico de expansão (ex.: <em>PCIe</em> 4.0 x16) que é muito mais lento do que a <em>VRAM</em> na placa. Uma <strong>GPU integrada (<em>iGPU</em>)</strong> compartilha a RAM principal do sistema no mesmo pacote de <em>chip</em> da CPU.</li><li><strong><em>Tensor Cores</em>, <em>FLOPs</em> e <em>MFU</em>:</strong> <em><strong>Tensor Cores</strong></em> são unidades especializadas de hardware para multiplicação de matrizes em GPUs modernas. <em><strong>FLOPs</strong></em> contam operações matemáticas de ponto flutuante, e <strong><em>Model FLOPs Utilization</em> (<em>MFU</em>)</strong> é a fração da velocidade matemática teórica de pico de um <em>chip</em> efetivamente alcançada durante a execução.</li><li><strong><em>FP16</em> e Quantização (<code>bpw</code>):</strong> <strong><em>FP16</em> (Ponto Flutuante de 16 bits)</strong> armazena cada número em 2 bytes. <strong>Quantização</strong> comprime pesos em formatos menores (como inteiros de 4 bits ou 2 bits) para encolher o uso de memória e acelerar o <em>decode</em> limitado por memória. <strong><em>Bits per weight</em> (<code>bpw</code>)</strong> é o tamanho médio de armazenamento por peso após incluir metadados de compressão.</li><li><strong>Quantização em Bloco, Desquantização e <code>vec_dot</code>:</strong> Armazenamento de pesos em pequenos grupos de tamanho fixo (blocos, ex.: 32 pesos) que compartilham um fator de escala (<code>d</code>). Os pesos são desempacotados (<strong>desquantizados</strong>) de volta em números de 16 bits dentro de registradores do processador imediatamente antes de executar um <strong>produto escalar vetorial (<code>vec_dot</code>)</strong>.</li><li><strong><em>K-Quants</em> (<code>Q4_0</code>, <code>Q4_K_M</code>, <code>Q5_K_M</code>, <code>Q6_K</code>):</strong> <code>Q4_0</code> é um formato legado de bloco de 4 bits com uma escala por 32 pesos. <em><strong>K-quants</strong></em> usam uma hierarquia em dois níveis: "super-blocos" de 256 pesos divididos em oito sub-blocos de 32 pesos, cada um com sua própria escala e deslocamento mínimo (<code>dmin</code>), impedindo que um único peso <em>outlier</em> arruíne a precisão. Sufixos <code>_S</code>, <code>_M</code>, <code>_L</code> aplicam precisão mista (promovendo camadas sensíveis para <code>Q5_K</code> ou <code>Q6_K</code>).</li><li><strong><em>IQ-Quants</em> (<code>IQ4_NL</code>, <code>IQ4_XS</code>, <code>IQ2_XXS</code>, <code>IQ3_XXS</code>) e <code>imatrix</code>:</strong> Quantização de bits ultrabaixos usando tabelas de consulta não lineares (<em><strong>LUTs</strong></em>) ou <em>codebooks</em> vetoriais multidimensionais (grades <em>E8-lattice</em>) em vez de passos inteiros uniformes. Eles dependem de uma <strong><em>Importance Matrix</em> (<code>imatrix</code>)</strong> — uma passagem pré-computada de calibração que mede quais canais de peso importam mais para as ativações para que os erros de quantização sejam minimizados nos canais importantes.</li><li><strong><em>SIMD</em> (<code>AVX2</code>, <code>AVX-512</code>, <code>AMX</code>, <code>NEON</code>, <code>i8mm</code>, <code>SME</code>):</strong> <strong><em>Single Instruction, Multiple Data</em> (<em>SIMD</em>)</strong> permite que uma CPU aplique uma instrução matemática a muitos números de uma só vez. CPUs x86 usam <code>AVX2</code>, <code>AVX-512</code> e extensões matriciais (<code>AMX</code>); CPUs ARM/Apple usam <code>NEON</code>, <code>i8mm</code> e <code>SME</code>.</li><li><strong><em>Cache Line</em> e Alinhamento:</strong> CPUs buscam RAM em blocos de tamanho fixo chamados <em><strong>cache lines</strong></em> (tipicamente 64 bytes). <strong>Alinhamento</strong> garante que tensores comecem em deslocamentos de bytes múltiplos de 32 ou 64 bytes para que cargas <em>SIMD</em> não cruzem fronteiras e acionem <strong>penalidades de <em>split-load</em></strong>.</li><li><strong>Memória Virtual, <em>Page Cache</em>, <em>Page Fault</em>, <code>mmap()</code> e E/S Direta:</strong> Sistemas operacionais fornecem aos programas endereços de <strong>memória virtual</strong> mapeados para páginas físicas de RAM e mantêm em <em>cache</em> blocos lidos recentemente do disco no <em><strong>page cache</strong></em>. <strong><code>mmap()</code></strong> (POSIX) e <strong><code>MapViewOfFile</code></strong> (Windows) mapeiam um arquivo em um <em><strong>NVMe SSD</strong></em> diretamente na memória virtual (carga <em>"zero-copy"</em>) sem cópias <code>malloc</code> + <code>read</code>; uma <em><strong>page fault</strong></em> carrega preguiçosamente cada página de 4 KB do disco no primeiro acesso, enquanto <strong><code>madvise(MADV_WILLNEED)</code></strong> sugere ao SO fazer <em>prefetch</em> assíncrono das páginas.</li><li><strong><code>llama.cpp</code>, <code>ggml</code> e <em>GGUF</em> (v3):</strong> <strong><code>llama.cpp</code></strong> é um <em>runtime</em> de inferência de <em>edge</em> em C/C++ construído sobre a biblioteca de tensores <strong><code>ggml</code></strong>, suportando <em>SIMD</em> de CPU e <em>backends</em> de GPU (<em><strong>CUDA</strong></em> para NVIDIA, <em><strong>Metal</strong></em> para Apple, <em><strong>Vulkan</strong></em> e <em><strong>SYCL</strong></em>). <strong><em>GGUF</em> (<em>GGML Universal File</em>, v3)</strong> é seu formato binário de arquivo único armazenando cabeçalhos, metadados do modelo, <em>tokens</em> do <em>tokenizer</em> e dados de tensores alinhados.</li><li><strong><em>Offloading</em> Híbrido de Camadas (<code>-ngl</code>, <code>-ot</code>), <code>cudaMemcpyAsync</code>, Lei de Amdahl e <em>MoE</em>:</strong> <strong><code>-ngl</code> (<code>--n-gpu-layers</code>)</strong> informa ao escalonador do <code>llama.cpp</code> (<code>ggml_backend_sched</code>) quantas camadas <em>transformer</em> executar na GPU deixando o restante na CPU, transferindo ativações intermediárias sobre <em>PCIe</em> via <strong><code>cudaMemcpyAsync</code></strong>. A <strong>Lei de Amdahl</strong> afirma que a aceleração global é limitada pela parte não acelerada mais lenta (largura de banda da RAM da CPU). Modelos <strong><em>MoE</em> (<em>Mixture of Experts</em>)</strong> ativam apenas algumas sub-redes "especialistas" por <em>token</em>; <strong><code>-ot</code> (<em>tensor override</em>)</strong> mantém a atenção densa na GPU enquanto transmite especialistas esparsos da RAM da CPU.</li><li><strong>SoC Apple Silicon, <em>ANE</em>, <em>Unified Memory Architecture</em> (<em>UMA</em>), <code>MTLBuffer</code> e <code>iogpu.wired_limit_mb</code>:</strong> Um <strong><em>SoC</em> (<em>System on a Chip</em>)</strong> da Apple integra CPU, GPU e o <strong><em>ANE</em> (<em>Apple Neural Engine</em>)</strong> em um único pacote compartilhando um único <em>pool</em> de memória <strong><em>Unified Memory Architecture</em> (<em>UMA</em>)</strong> LPDDR5/5X. Como CPU e GPU compartilham endereços físicos idênticos (<code>MTLResourceStorageModeShared</code> <strong><code>MTLBuffer</code></strong> no <em>framework</em> <em><strong>Metal</strong></em> da Apple), zero bytes são copiados entre eles. <em><strong>Wired memory</strong></em> é RAM travada contra <em>swapping</em> para disco; o macOS limita a <em>wired memory</em> da GPU via <strong><code>iogpu.wired_limit_mb</code></strong>.</li><li><strong><em>MLX</em>, <em>Lazy Evaluation</em>, <em>Computation DAG</em>, <em>Kernel Fusion</em>, <em>JIT</em> e <em>Buffer Aliasing</em>:</strong> <em><strong>MLX</strong></em> é o <em>framework</em> de <em>arrays</em> da Apple para <em>UMA</em>. Ao contrário da execução <em>eager</em>, a <em><strong>lazy evaluation</strong></em> registra operações em um <strong>Grafo Acíclico Dirigido (<em>DAG</em>)</strong> e as compila/executa apenas em <code>mx.eval()</code> (ou <code>mx.async_eval()</code>). <em><strong>Kernel fusion</strong></em> funde operações adjacentes (como codificação posicional <em><strong>RoPE</strong></em>, <em><strong>RMSNorm</strong></em> e ativações <em><strong>SwiGLU</strong></em>) via compilação <strong><em>JIT</em> (<em>Just-In-Time</em>)</strong> em um único programa de GPU (<em><strong>compute shader</strong></em>), enquanto <em><strong>buffer aliasing</strong></em> reutiliza <em>buffers</em> intermediários mortos <em>in-place</em>.</li><li><strong><em>Metal <code>threadgroup</code> SRAM</em>, <code>simdgroup</code>, <em>FlashAttention</em>, <code>qmv</code> / <code>qmm</code>:</strong> Cada núcleo da GPU Apple possui <em><strong>threadgroup SRAM</strong></em> rápida no <em>chip</em> ($32\text{–}64\text{ KB}$) usada para dividir blocos de atenção em <em>tiles</em> (<em><strong>FlashAttention</strong></em>). Um <strong><code>simdgroup</code></strong> é um grupo síncrono de 32 <em>threads</em> de GPU (como um <em>warp CUDA</em>) com reduções rápidas em registradores (<code>simd_sum()</code>) e instruções matriciais (<code>simdgroup_multiply_accumulate</code>). <strong><code>qmv</code></strong> (multiplicação matriz-vetor quantizada) lida com <em>decode</em> $B=1$, enquanto <strong><code>qmm</code></strong> lida com <em>prefill</em> multi-<em>token</em>.</li><li><strong><em>WebGPU</em>, <em>WGSL</em>, <em>Dawn</em>/<em>Tint</em>, <em>wgpu</em>/<em>Naga</em> e <em>IRs</em> Nativos de <em>Shader</em> (<em>MSL</em>, <em>SPIR-V</em>, <em>DXIL</em>):</strong> <em><strong>WebGPU</strong></em> é uma API de navegador para computação em GPU em <em>sandbox</em>. <em>Shaders</em> são escritos em <strong><em>WGSL</em> (<em>WebGPU Shading Language</em>)</strong>, validados por <em><strong>Tint</strong></em> (no <em><strong>Dawn</strong></em> do Chromium) ou <em><strong>Naga</strong></em> (no <em><strong>wgpu</strong></em> do Firefox) e compilados para <em><strong>MSL</strong></em> (macOS), <em><strong>SPIR-V</strong></em> (Vulkan no Linux/Android) ou <em><strong>DXIL</strong></em> (Windows).</li><li><strong><em>Web Worker</em>, <em>WebAssembly</em> (<code>wasm32</code>, <code>SIMD128</code>), <em>FSM</em>, <code>maxBufferSize</code> e <em>OPFS</em>:</strong> Um <em><strong>Web Worker</strong></em> executa tarefas em segundo plano para que a UI principal do navegador (<em><strong>DOM</strong></em>) não congele. <strong><em>WebAssembly</em> (<code>wasm32</code>)</strong> executa código C/C++/Rust compilado com <em>SIMD</em> de 128 bits (<code>SIMD128</code>), mas usa ponteiros de 32 bits, limitando o <em>heap</em> a 4 GB (~2 GB de limite prático antes do encerramento por <em><strong>OOM</strong></em>, <em>Out-Of-Memory</em>, do navegador). <strong><em>FSM</em> (<em>Finite-State Machine</em>)</strong> impõe saídas estruturadas como JSON. <strong><code>maxBufferSize</code></strong> e <strong><code>maxStorageBufferBindingSize</code></strong> limitam alocações individuais de <code>GPUBuffer</code>, exigindo que pesos sejam transmitidos em blocos a partir do <strong><em>OPFS</em> (<em>Origin Private File System</em>)</strong> ou da <em><strong>Cache API</strong></em>.</li></ul>
+<hr />
+<h2>1. A Física da Inferência <em>On-Device</em> de <em>LLMs</em></h2>
+<p>Mover a inferência autoregressiva de <em>LLMs</em> de aceleradores de datacenter (H100/B200 com $3,35\text{–}8,0\text{ TB/s}$ de <em>HBM3</em>/<em>3e</em> e $80\text{–}192\text{ GB}$ de <em>VRAM</em>) para <em>laptops</em> de consumo, estações de trabalho e abas de navegador altera todas as restrições de hardware simultaneamente:</p>
+<ol><li><strong><em>Decode</em> Permanece Estritamente <em>Memory-Bandwidth-Bound</em>:</strong> Em <em>batch size</em> $B = 1$ (sessões locais interativas típicas de usuário único), gerar um <em>token</em> exige transmitir toda a pegada quantizada dos pesos do modelo $M_{\text{weights}}$ mais o <em>KV Cache</em> ativo $M_{\text{KV}}$ da memória para as unidades computacionais:</li></ol>
+<div class="math-block">$$\text{TPOT}_{\text{ideal}} = \frac{M_{\text{weights}} + M_{\text{KV}}}{\text{BW}_{\text{effective}}}$$</div>
+<p>Em hardware de consumo, a largura de banda de memória varia em duas ordens de grandeza:</p>
+<ul><li><strong>CPU <em>Host</em> <em>DDR5-5600 Dual-Channel</em>:</strong> $\sim 89,6\text{ GB/s}$ teórico ($\sim 65\text{ GB/s}$ sustentado). Um modelo 8B de 4 bits ($M_{\text{weights}} \approx 4,8\text{ GB}$) entrega $\le 13,5\text{ tok/s}$.</li><li><strong>Memória Unificada Apple Silicon (<em>LPDDR5</em>/<em>5X</em>):</strong> $100\text{–}120\text{ GB/s}$ (M2/M3 base), $400\text{ GB/s}$ (M3 Max), $546\text{ GB/s}$ (M4 Max), $800\text{ GB/s}$ (M2 Ultra). No M4 Max ($\sim 440\text{ GB/s}$ sustentado), o mesmo modelo de 4,8 GB alcança $\sim 90\text{ tok/s}$.</li><li><strong>GPU Discreta de Consumo (ex.: RTX 4090 <em>GDDR6X</em>):</strong> $1.008\text{ GB/s}$ de <em>VRAM</em>, mas limitada a $24\text{ GB}$ de capacidade e ligada à RAM do <em>host</em> por <strong><em>PCIe</em> 4.0 x16</strong> ($\sim 25\text{ GB/s}$ unidirecional efetivo).</li></ul>
+<ol><li><strong>Assimetria de Computação do <em>Prefill</em>:</strong> <em>iGPUs</em> de <em>laptop</em> e <em>WebGPU</em> no navegador carecem de densidade de <em>Tensor Cores</em> comparável a GPUs de servidor, fazendo <em>prefills</em> de contexto longo ($4\text{K–}16\text{K}$ <em>tokens</em>) dominarem o <em>Time-to-First-Token</em> (<em>TTFT</em>).</li><li><strong>Quantização Agressiva e Carga <em>Zero-Copy</em>:</strong> Como a RAM/<em>VRAM</em> de <em>edge</em> é escassa ($8\text{–}32\text{ GB}$ compartilhados com o SO e navegador), formatos quantizados em bloco abaixo de 5 bits (<code>Q4_K_M</code>, <code>IQ4_XS</code>, <em>MLX</em> 4-bit) e carregamento <em>zero-copy</em> mapeado em memória (<code>mmap</code>) são obrigatórios e não opcionais.</li></ol>
+<hr />
+<h2>2. <code>llama.cpp</code> e o Formato Binário <em>GGUF</em></h2>
+<p><code>llama.cpp</code> (construído sobre a biblioteca de tensores <code>ggml</code>) é o <em>runtime</em> canônico de inferência de <em>edge</em> em C/C++ projetado para executar <em>transformers</em> quantizados em <em>SIMD</em> heterogêneo de CPU (<code>AVX2</code>, <code>AVX-512</code>, <code>AMX</code>, <code>ARM NEON</code>/<code>i8mm</code>/<code>SME</code>) e <em>backends</em> de GPU (<code>CUDA</code>, <code>Metal</code>, <code>Vulkan</code>, <code>SYCL</code>). Ao contrário de GPUs de servidor que mantêm todo o modelo em <em>HBM</em> dedicada, <em>laptops</em> de consumo e navegadores precisam dividir camadas entre a RAM da CPU e a <em>VRAM</em> da GPU discreta ou compartilhar um único <em>pool</em> de memória unificada no Apple Silicon:</p>
+<h3>2.1 <em>Layout</em> Binário <em>GGUF</em> e Mecânica de <code>mmap()</code> <em>Zero-Copy</em></h3>
+<p>Formatos anteriores (<em>GGML</em> v1–v3, <em>pickles</em> <code>.pt</code> do PyTorch) sofriam de deslocamentos desalinhados, ausência de metadados de arquitetura ou vulnerabilidades de execução arbitrária de código. <strong><em>GGUF</em> (<em>GGML Universal File</em>, atualmente v3)</strong> impõe um <em>layout</em> binário autocontido, em arquivo único e ciente de alinhamento projetado explicitamente para <code>mmap()</code> <em>POSIX</em> e <code>MapViewOfFile</code> do Windows:</p>
+<pre><code class="language-text">+-----------------------------------------------------------------------+
+| 1. Cabeçalho (24 bytes)                                               |
+|    magic: "GGUF" (0x46554747) | version: uint32 (3)                   |
+|    tensor_count: uint64       | metadata_kv_count: uint64             |
++-----------------------------------------------------------------------+
+| 2. Armazenamento Chave-Valor de Metadados (comprimento variável)      |
+|    general.architecture ("llama"), general.alignment (padrão: 32 B)   |
+|    llama.context_length, llama.rope.freq_base, tokenizer.ggml.tokens  |
++-----------------------------------------------------------------------+
+| 3. Array de Info de Tensores (tensor_count entradas)                  |
+|    name (string), n_dims (uint32), dims[n_dims] (uint64),             |
+|    type (enum ggml_type: F16, Q4_K, IQ4_XS, ...), offset (uint64)     |
++-----------------------------------------------------------------------+
+| 4. Preenchimento de Alinhamento (bytes zero até múltiplo de alignment)|
++-----------------------------------------------------------------------+
+| 5. Seção Contígua de Dados dos Tensores                               |
+|    Cada tensor inicia em (data_base + offset), alinhado ao alignment  |
+|    (ex., 32 bytes para AVX-256 / 64 bytes para cache lines AVX-512)   |
++-----------------------------------------------------------------------+</code></pre>
+<p><strong>Por que <code>general.alignment</code> Importa para o Desempenho de Inferência:</strong></p>
+<ul><li>Quando o <code>llama.cpp</code> abre um arquivo <code>.gguf</code> via <code>mmap(..., PROT_READ, MAP_SHARED, fd, 0)</code>, o SO mapeia as páginas do <em>page cache</em> do arquivo diretamente na memória virtual sem copiar bytes para <em>buffers</em> do <em>heap</em> (<code>malloc</code> + <code>read</code>).</li><li>Alinhar o deslocamento de bytes de cada tensor a pelo menos <code>32</code> bytes (ou <code>64</code> bytes para <em>cache lines AVX-512</em>, ou <code>4096</code> bytes para E/S Direta alinhada à página) garante que cargas vetoriais <em>SIMD</em> (<code>_mm256_load_si256</code> / <code>_mm512_load_si512</code> / <code>vld1q_u8</code>) nunca cruzem fronteiras de alinhamento nem acionem penalidades microarquiteturais de <em>split-load</em>.</li><li>A latência de <em>cold-start</em> cai de segundos de desserialização disco-para-RAM para mapeamento virtual sub-milissegundo; páginas físicas sofrem <em>fault</em> preguiçosamente na primeira travessia de camada (ou assincronamente via <code>madvise(MADV_WILLNEED)</code>).</li></ul>
+<h3>2.2 Quantização em Bloco: Legado vs. <em>K-Quants</em> vs. <em>IQ-Quants</em></h3>
+<p>Todo <em>quant</em> do <code>llama.cpp</code> empacota pesos em blocos de tamanho fixo para que a desquantização aconteça dentro de registradores imediatamente antes do <em>multiply-accumulate</em> (<code>vec_dot</code>).</p>
+<h4><em>Quants</em> Legados (<code>Q4_0</code>, <code>Q8_0</code>)</h4>
+<ul><li><strong><code>Q4_0</code>:</strong> Tamanho de grupo $g = 32$ pesos. Armazena $1 \times \text{FP16}$ escala $d$ ($2\text{ B}$) + $32$ <em>nibbles</em> de 4 bits com sinal ($16\text{ B}$) = $18\text{ B}$ por $32$ pesos = <strong>$4,50\text{ bits/peso (bpw)}$</strong>.</li><li>Reconstrução: $w_i = d \cdot (q_i - 8)$, onde $q_i \in \{0, \dots, 15\}$. Como carece de um deslocamento mínimo assimétrico e usa uma faixa dinâmica relativamente grosseira de 32 pesos, <em>outliers</em> em um peso esmagam a precisão em todo o bloco.</li></ul>
+<h4><em>K-Quants</em> (<code>Q4_K_M</code>, <code>Q5_K_M</code>, <code>Q6_K</code>) — Super-Blocos e Escalas Duplas</h4>
+<p>Introduzidos para eliminar a sensibilidade a <em>outliers</em> sem explodir o <em>overhead</em> de escalas, os <em><strong>K-quants</strong></em> organizam pesos em <strong>super-blocos de 256 pesos</strong> divididos em <strong>8 sub-blocos de 32 pesos</strong> (quantização hierárquica de dois níveis):</p>
+<ul><li><strong>Struct do Bloco <code>Q4_K</code> (144 bytes por 256 pesos = 4,50 bpw):</strong><ol><li><code>d</code> (<code>ggml_fp16_t</code>, $2\text{ B}$): Escala de super-bloco para as escalas de sub-bloco.</li><li><code>dmin</code> (<code>ggml_fp16_t</code>, $2\text{ B}$): Escala de super-bloco para os mínimos de sub-bloco.</li><li><code>scales[12]</code> ($12\text{ B} = 96\text{ bits}$): Escalas quantizadas de 6 bits empacotadas em bits $s_b \in [0, 63]$ e mínimos quantizados de 6 bits $m_b \in [0, 63]$ para cada um dos $8$ sub-blocos ($8 \times 6 + 8 \times 6 = 96\text{ bits}$ — zero bits desperdiçados!).</li><li><code>qs[128]</code> ($128\text{ B}$): 256 pesos quantizados sem sinal de 4 bits empacotados $q_i \in [0, 15]$.</li></ol><ul><li><strong>Fórmula Exata de Desquantização:</strong> Para o peso $i$ dentro do sub-bloco $b = \lfloor i / 32 \rfloor$:</li></ul></li></ul>
+<div class="math-block">$$w_i = (d \cdot s_b) \cdot q_i - (d_{\min} \cdot m_b)$$</div>
+<ul><li>Note a elegância: apesar de ter a <strong>exata mesma pegada de memória de $4,50\text{ bpw}$</strong> que <code>Q4_0</code>, <code>Q4_K</code> oferece ajuste assimétrico <code>[min, max]</code> por 32 pesos enquanto amortiza os cabeçalhos <em>FP16</em> ao longo de 256 pesos!</li></ul>
+<ul><li><strong>Struct do Bloco <code>Q5_K</code> (176 bytes por 256 pesos = 5,50 bpw):</strong> Cabeçalho idêntico (<code>d</code>, <code>dmin</code>, <code>scales[12]</code>) mais <code>qh[32]</code> ($32\text{ B}$ guardando o 5º bit alto de cada peso) e <code>qs[128]</code> ($128\text{ B}$).</li><li><strong>Receitas de Precisão Mista (<code>_S</code>, <code>_M</code>, <code>_L</code>):</strong> Um sufixo de quantização <em>GGUF</em> como <code>Q4_K_M</code> <em>não</em> torna todo tensor <code>Q4_K</code>. Em vez disso, <code>llama-quantize</code> aplica precisão mista ciente de sensibilidade:<ul><li><strong>Tensores de alta sensibilidade</strong> (<code>token_embd</code>, <code>output.weight</code>, <code>attn_v</code> em camadas-chave, <code>ffn_down</code> nas primeiras/últimas camadas e metade das camadas do meio) são promovidos para <strong><code>Q6_K</code></strong> ($6,5625\text{ bpw}$, 210 B por 256 pesos) ou <strong><code>Q5_K</code></strong>.</li><li><strong>Tensores restantes</strong> (<code>attn_q</code>, <code>attn_k</code>, <code>ffn_gate</code>, <code>ffn_up</code>) permanecem em <strong><code>Q4_K</code></strong>.</li><li>Resultado: <strong><code>Q4_K_M</code> tem média de $\sim 4,85\text{ bpw}$</strong> mantendo perplexidade quase indistinguível do <em>FP16</em> em modelos 7B–70B; <strong><code>Q5_K_M</code> tem média de $\sim 5,68\text{ bpw}$</strong>.</li></ul></li></ul>
+<h4><em>IQ-Quants</em> (<code>IQ2_XXS</code>, <code>IQ3_S</code>, <code>IQ4_XS</code>, <code>IQ4_NL</code>) — Quantização por Grade (<em>Lattice</em>) e Matriz de Importância</h4>
+<p>Abaixo de 4 bits por peso, grades escalares uniformes degradam severamente. <em><strong>IQ-quants</strong></em> combinam duas técnicas:</p>
+<ol><li><strong><em>Importance Matrix</em> (<code>imatrix</code>):</strong> Computada previamente rodando um <em>corpus</em> curto de calibração pelo modelo <em>FP16</em> e registrando magnitudes quadráticas de ativação $I_j = \sum_t x_{t,j}^2$ por canal de entrada $j$ (medindo conceitualmente quais colunas de <code>x</code> carregam a maior energia de sinal em <code>y = x @ W.T</code>). A quantização minimiza o erro ponderado de reconstrução $\sum_j I_j (W_{ij} - \hat{W}_{ij})^2$, protegendo canais de peso salientes.</li><li><strong><em>Codebooks</em> Não Lineares e de Grade Vetorial:</strong><ul><li><strong><code>IQ4_NL</code> / <code>IQ4_XS</code> ($\sim 4,25\text{ bpw}$):</strong> Substitui inteiros uniformes de 4 bits por uma tabela de consulta fixa de 16 entradas não linear ótima gaussiana (<code>kvalues_iq4nl = [-127, -104, ..., 113]</code>) indexada por <em>nibbles</em> de 4 bits, trocando latência desprezível de <em>LUT</em> em registradores/memória compartilhada por menor <em>MSE</em> de quantização.</li><li><strong><code>IQ2_XXS</code> ($\sim 2,06\text{ bpw}$) / <code>IQ3_XXS</code> ($\sim 3,06\text{ bpw}$):</strong> Usa <strong>quantização vetorial sobre um <em>codebook</em> inspirado na grade E8</strong>. Grupos de 8 pesos são codificados conjuntamente como um índice em uma grade compacta pré-computada de vetores 8D normalizados mais bits de sinal empacotados e escalas <em>FP16</em> de super-bloco — permitindo que modelos 70B ($\sim 19\text{ GB}$) caibam dentro de uma única GPU de consumo de $24\text{ GB}$.</li></ul></li></ol>
+<table><thead><tr><th>Formato</th><th>Tamanho do Bloco / Super-Bloco</th><th>Bits Efetivos/Peso</th><th>Tamanho Modelo 8B</th><th>Estrutura de Escala</th><th>Alvo Principal de Hardware</th></tr></thead><tbody><tr><td><code>Q4_0</code></td><td>32</td><td>$4,50\text{ bpw}$</td><td>$\sim 4,5\text{ GB}$</td><td>1 escala <em>FP16</em>, simétrico</td><td>CPU/GPU legado</td></tr><tr><td><code>Q4_K_M</code></td><td>256</td><td>$\sim 4,85\text{ bpw}$</td><td>$\sim 4,9\text{ GB}$</td><td>2 <em>FP16</em> + sub-escalas/míns de 6 bits (mistura <code>Q6_K</code>)</td><td>Padrão geral CPU/Metal/CUDA</td></tr><tr><td><code>Q5_K_M</code></td><td>256</td><td>$\sim 5,68\text{ bpw}$</td><td>$\sim 5,7\text{ GB}$</td><td>2 <em>FP16</em> + sub-escalas/míns de 6 bits + 5º bit</td><td>Implantação de <em>edge</em> priorizando qualidade</td></tr><tr><td><code>IQ4_XS</code></td><td>256</td><td>$\sim 4,25\text{ bpw}$</td><td>$\sim 4,3\text{ GB}$</td><td><em>LUT</em> não linear de 16 entradas + <code>imatrix</code></td><td><em>VRAM</em> limitada por largura de banda</td></tr><tr><td><code>IQ2_XXS</code></td><td>256</td><td>$\sim 2,06\text{ bpw}$</td><td>$\sim 2,1\text{ GB}$</td><td>Grade vetorial 8D + bits de sinal + <code>imatrix</code></td><td>Compressão extrema (70B em 24 GB)</td></tr></tbody></table>
+<h3>2.3 <em>Offloading</em> Híbrido de Camadas CPU/GPU (<code>-ngl</code>)</h3>
+<p>Quando um modelo excede a <em>VRAM</em> da GPU discreta (ex.: um modelo 70B <code>Q4_K_M</code> de $40\text{ GB}$ em uma RTX 4090 de $24\text{ GB}$ + $64\text{ GB}$ de RAM DDR5 do <em>host</em>), o <code>ggml_backend_sched</code> do <code>llama.cpp</code> divide as camadas <em>transformer</em> $[0, L-1]$ via <code>--n-gpu-layers</code> (<code>-ngl</code>):</p>
+<ul><li><strong>Particionamento de Grafo:</strong> Camadas $[0, K-1]$ (ou camadas superiores dependendo da atribuição do escalonador) e suas fatias correspondentes de <em>KV Cache</em> residem no <em>backend</em> de GPU (<code>CUDA</code>/<code>Vulkan</code>); camadas $[K, L-1]$, <em>embeddings</em> ou cabeça <code>output</code> (se a <em>VRAM</em> acabar) executam na CPU (<code>ggml_backend_cpu</code>).</li><li><strong>Penalidade de Sincronização <em>PCIe</em>:</strong> Toda passagem <em>forward</em> transfere o tensor de ativação de estado oculto $X \in \mathbb{R}^{B \times d_{\text{model}}}$ pelo <em>PCIe</em> no ponto de corte CPU↔GPU (<code>cudaMemcpyAsync</code> + sincronia de <em>stream</em>). Embora $X$ em si seja minúsculo em $B=1$ ($8192 \times 2\text{ B} = 16\text{ KB}$, levando $\sim 5\text{–}15\ \mu\text{s}$ de latência), o <strong>gargalo de largura de banda de memória</strong> obedece à Lei de Amdahl entre camadas!</li><li><strong>Matemática do Colapso de Banda:</strong> Considere um modelo de 40 GB dividido 50/50 entre uma RTX 4090 ($1.008\text{ GB/s}$) e CPU DDR5-5600 ($65\text{ GB/s}$ sustentados):</li></ul>
+<div class="math-block">$$T_{\text{token}} = \frac{20\text{ GB}}{1{,}008\text{ GB/s}} + \frac{20\text{ GB}}{65\text{ GB/s}} \approx 19.8\text{ ms} + 307.7\text{ ms} = 327.5\text{ ms} \implies 3.05\text{ tok/s}$$</div>
+<p>Fazer <em>offload</em> de <strong>mesmo 50% dos pesos para a CPU derruba o <em>throughput</em> em $\sim 88\%$</strong> comparado à execução total em GPU ($25,2\text{ tok/s}$), pois a <em>DRAM</em> da CPU é $15\times$ mais lenta por byte do que a <em>GDDR6X</em>. O <em>offloading</em> híbrido é, portanto, um <strong>mecanismo de sobrevivência por capacidade</strong>, não uma aceleração linear. <em>(Observação: modelos MoE como Mixtral ou DeepSeek beneficiam-se assimetricamente do offloading por tensor-override <code>-ot</code>: fixar atenção densa + KV + roteador na GPU enquanto transmite matrizes de especialistas FFN esparsamente ativadas da RAM da CPU).</em></p>
+<hr />
+<h2>3. <em>MLX</em> no Apple Silicon: Memória Unificada e Grafos <em>Metal</em> Preguiçosos</h2>
+<p>Diferentemente de sistemas x86 + GPU discreta separados por um barramento <em>PCIe</em> estreito, <em>SoCs</em> Apple Silicon (séries M1–M4) integram fisicamente núcleos de CPU, núcleos de GPU e o <em>Apple Neural Engine</em> (<em>ANE</em>) em um único <em>die</em>/<em>interposer</em> ligado a um <strong><em>pool</em> de memória <em>LPDDR5</em>/<em>LPDDR5X</em> unificado e coerente em hardware</strong>.</p>
+<h3>3.1 <em>Unified Memory Architecture</em> (<em>UMA</em>) e Compartilhamento <em>Zero-Copy</em></h3>
+<p>Na <em>UMA</em> do Apple Silicon, CPU e GPU compartilham os exatos mesmos endereços físicos de <em>DRAM</em>:</p>
+<ul><li><strong>Primitiva de Alocação:</strong> Quando o <em>MLX</em> aloca um <code>mlx::core::array</code>, seu <em>backend Metal</em> chama <code>MTLDevice::newBufferWithLength:options:MTLResourceStorageModeShared</code>. Tanto o ponteiro da CPU (<code>buffer.contents</code>) quanto o manipulador do dispositivo GPU apontam para as <strong>mesmas páginas físicas</strong>.</li><li><strong>Ciclo de Vida <em>Zero-Copy</em>:</strong> Tokenização na CPU, carregamento de pesos via <code>mmap</code>/disco, escritas no <em>KV Cache</em> na GPU e amostragem/inspeção de <em>logits</em> na CPU exigem <strong>zero <code>memcpy</code> através de barramentos</strong>. A sincronização é puramente uma barreira de execução (conclusão / <em>fence</em> de <code>MTLCommandBuffer</code>) em vez de uma transferência física de bytes.</li><li><strong>Teto de <em>Wired Memory</em> do macOS (<code>iogpu.wired_limit_mb</code>):</strong> Como o macOS compartilha RAM com o <em>kernel</em> do SO e aplicativos, o <em>driver Metal</em> impõe um teto padrão de <em>wired-memory</em> da GPU (tipicamente $\sim 66\%\text{–}75\%$ da RAM física, ex.: $\sim 85\text{ GB}$ em um Mac Studio de $128\text{ GB}$). Exceder esse teto faz alocações <em>Metal</em> falharem ou sofrerem <em>thrashing</em> de <em>swap</em>. Implantações Apple Silicon em produção elevam esse teto explicitamente via <code>sudo sysctl iogpu.wired_limit_mb=...</code> deixando $8\text{–}16\text{ GB}$ de folga para tabelas de página do <em>kernel</em> do macOS.</li></ul>
+<h3>3.2 Grafos de <em>Lazy Evaluation</em> e <em>Kernel Fusion</em> Dinâmico</h3>
+<p>Ao contrário do modo <em>eager</em> do PyTorch — que despacha um <em>kernel</em> de GPU separado para cada operador Python (<code>x + y</code>, <code>* scale</code>, <code>silu</code>) — o <em>MLX</em> usa <em><strong>lazy evaluation</strong></em> (<code>mlx::core::eval</code>):</p>
+<pre><code class="language-python">import mlx.core as mx
+
+# Nada executa no Metal ainda; o MLX registra um DAG de computação:
+q = mx.fast.rope(q_proj(x), dims=64, traditional=False, base=500000.0, scale=1.0, offset=pos)
+k = mx.fast.rope(k_proj(x), dims=64, traditional=False, base=500000.0, scale=1.0, offset=pos)
+scores = (q @ k.transpose(0, 1, 3, 2)) * scale  # Ainda nós preguiçosos do DAG!
+probs = mx.softmax(scores, axis=-1)
+
+# A fronteira de materialização aciona compilação, fusão e codificação de comandos Metal:
+mx.eval(probs)</code></pre>
+<p><strong>O que Acontece em <code>mx.eval()</code>:</strong></p>
+<ol><li><strong>Caminhamento Topológico do Grafo e Eliminação de Código Morto:</strong> Ramificações intermediárias não referenciadas são podadas.</li><li><strong>Fusão de <em>Kernels</em> Elemento-a-Elemento e <em>Broadcast</em>:</strong> Operações elemento-a-elemento adjacentes (ex.: soma residual + <em>RMSNorm</em>, ou <em>SwiGLU</em> <code>silu(gate) * up</code>) são fundidas dinamicamente via <em>codegen JIT Metal</em> do <em>MLX</em> em um único <em>compute shader Metal</em>, eliminando idas e vindas intermediárias à <em>DRAM</em>.</li><li><strong><em>Buffer Aliasing</em> e Reciclagem de Tempo de Vida:</strong> Como o escalonador enxerga o grafo inteiro até a fronteira <code>eval()</code>, <code>MTLBuffer</code>s intermediários mortos são reciclados <em>in-place</em> para ativações a jusante sem retornar ao alocador <em>Metal</em>.</li><li><strong><em>Pipelining</em> Assíncrono:</strong> Chamar <code>mx.async_eval(next_token)</code> permite que a CPU prepare o grafo do <em>token</em> $t+1$ e amostre o <em>token</em> $t$ concorrentemente enquanto a GPU executa o <em>buffer</em> de comandos <em>Metal</em> do <em>token</em> $t+1$.</li></ol>
+<h3>3.3 <em>Compute Shaders Metal</em> e <em>Kernels</em> Quantizados <code>simdgroup</code></h3>
+<p>Dentro do <em>backend Metal</em>, o <em>MLX</em> despacha <em>compute kernels</em> <code>.metal</code> customizados otimizados para a microarquitetura das GPUs Apple:</p>
+<ul><li><strong><em>Threadgroup SRAM</em>:</strong> Cada núcleo da GPU Apple expõe $32\text{ KB}$ (ou $64\text{ KB}$ nas gerações mais novas) de memória <code>threadgroup</code> rápida para fatiamento em <em>tiles</em> dos blocos $Q, K, V$ (<code>mx.fast.scaled_dot_product_attention</code> estilo <em>FlashAttention</em>).</li><li><strong>Matemática Matricial <em>SIMD-Group</em>:</strong> Para <em>prefill compute-bound</em>, o <em>Metal</em> fornece primitivas <code>simdgroup_half8x8</code> / <code>simdgroup_float8x8</code> (<code>simdgroup_multiply_accumulate</code>), análogas às instruções <em>MMA</em> de <em>Tensor Core</em> no nível de <em>warp</em>.</li><li><strong><em>Matvec</em> Quantizado Fundido (<code>qmv</code>) para <em>Decode</em>:</strong> Durante o <em>decode</em> $B=1$, o <em>MLX</em> armazena pesos de 4 bits empacotados em palavras <code>uint32_t</code> (8 pesos por palavra de 32 bits) com escalas e vieses <em>FP16</em> por grupo (<code>group_size=64</code> ou <code>128</code>). Cada <em>threadgroup Metal</em> carrega fatias do vetor de ativação na memória <code>threadgroup</code>, lê pesos empacotados <code>uint32_t</code> coalescidos diretamente da <em>LPDDR5</em> <em>UMA</em>, extrai <em>nibbles</em> com deslocamentos/máscaras de bits (<code>(w &gt;&gt; 4) &amp; 0xF</code>), reescala em registradores <em>FP16</em> e reduz através do <code>simdgroup</code> de 32 <em>threads</em> usando <code>simd_sum()</code>. Isso satura $&gt;85\%$ da largura de banda bruta <em>LPDDR5</em> do Apple Silicon.</li></ul>
+<hr />
+<h2>4. <em>WebGPU</em>: Inferência em GPU em <em>Sandbox</em> no Navegador</h2>
+<p><em><strong>WebGPU</strong></em> (embarcado no Chromium, Safari e Firefox Nightly) expõe <em>compute shaders</em> modernos dentro de uma aba do navegador sem binários nativos, alimentando <em>engines</em> como <strong><em>WebLLM</em> (<em>MLC-LLM</em>)</strong>, <strong><em>Transformers.js</em> (<em>ONNX Runtime Web</em>)</strong> e <em><strong>wllama</strong></em>.</p>
+<h3>4.1 Pilha de Execução no Navegador</h3>
+<pre><code class="language-text">[Thread JS / Web Worker]
+   |-- Tokenização e FSM de JSON/Gramática em WebAssembly (WASM + SIMD128)
+   |-- Escalona passagem forward -&gt; chama API navigator.gpu
+   v
+[Processo de GPU do Navegador (IPC em Sandbox via Chromium Dawn / Firefox wgpu)]
+   |-- Valida shaders WGSL, checa limites de bindings de buffer (Tint / Naga)
+   |-- Compila WGSL -&gt; Metal MSL (macOS) / Vulkan SPIR-V (Linux/Android) / DXIL (Windows)
+   v
+[Driver Gráfico do SO e GPU Física]</code></pre>
+<p>Executar dentro de um <em><strong>Web Worker</strong></em> é obrigatório em produção: <em>loops</em> síncronos de JS ou tokenização <em>WASM</em> na <em>thread</em> principal da UI do navegador congelam a renderização do <em>DOM</em> a 0 FPS.</p>
+<h3>4.2 <em>Compute Shaders WGSL</em> e Restrições de Hardware</h3>
+<p><em>Shaders</em> <em>WebGPU</em> são escritos em <strong><em>WGSL</em> (<em>WebGPU Shading Language</em>)</strong>. Ao contrário de <em>CUDA</em> ou <em>Metal</em>, <em>WGSL</em> impõe segurança estrita de memória (limitação de fronteiras em acessos a <em>buffers</em>) e expõe uma abstração de hardware mais conservadora:</p>
+<pre><code class="language-wgsl">struct Params { M: u32, K: u32, group_size: u32 };
+@group(0) @binding(0) var&lt;uniform&gt; params: Params;
+@group(0) @binding(1) var&lt;storage, read&gt; x: array&lt;f16&gt;;
+@group(0) @binding(2) var&lt;storage, read&gt; w_packed: array&lt;u32&gt;; // 8x pesos de 4 bits
+@group(0) @binding(3) var&lt;storage, read&gt; scales: array&lt;f16&gt;;
+@group(0) @binding(4) var&lt;storage, read_write&gt; out: array&lt;f16&gt;;
+
+var&lt;workgroup&gt; smem_acc: array&lt;f32, 256&gt;;
+
+@compute @workgroup_size(256, 1, 1)
+fn q4_matvec(@builtin(workgroup_id) wg: vec3&lt;u32&gt;,
+             @builtin(local_invocation_id) lid: vec3&lt;u32&gt;) {
+    // Leitura coalescida de pesos empacotados u32 -&gt; desempacotamento de bits -&gt; FMA f16 -&gt; redução em árvore no workgroup
+}</code></pre>
+<p>Limitações arquiteturais-chave do <em>WebGPU</em> comparado a <em>CUDA</em>/<em>Metal</em>:</p>
+<ol><li><strong>Sem Intrínsecos Diretos de <em>Tensor Core</em>:</strong> O <em>WGSL</em> 1.0 padrão não tem instrução matricial portátil <code>wmma</code>/<code>mma</code>, limitando a <em>MFU</em> de <em>prefill</em> ao <em>throughput</em> vetorial <em>ALU</em>/<em>FMA</em> (embora <code>enable f16;</code> dobre a capacidade de registradores e o <em>throughput</em> <em>ALU</em> em GPUs suportadas, e <code>enable subgroups;</code> habilite reduções de hardware <code>subgroupAdd</code> sem barreiras em árvore na memória compartilhada).</li><li><strong>Tetos Rígidos de <code>GPUBuffer</code> e Tamanho de <em>Binding</em>:</strong> <code>GPUAdapter.limits</code> restringe alocações individuais:<ul><li><code>maxBufferSize</code>: O mínimo padrão da especificação é <strong>$256\text{ MB}$</strong>; adaptadores de <em>desktop</em> tipicamente concedem <strong>$1\text{–}4\text{ GB}$</strong> quando solicitados explicitamente em <code>requestDevice({ requiredLimits })</code>.</li><li><code>maxStorageBufferBindingSize</code>: O padrão é <strong>$128\text{ MB}$</strong> (frequentemente limitado em $1\text{–}2\text{ GB}$). Se a matriz de <em>embedding</em> de um modelo ou <em>buffer</em> concatenado de pesos exceder esse limite, o <em>runtime</em> <strong>precisa fragmentar tensores entre múltiplos objetos <code>GPUBuffer</code></strong> e vinculá-los em <em>slots</em> <code>@binding</code> separados ou executar <em>GEMMs</em> fatiados em múltiplos despachos.</li><li><code>maxComputeWorkgroupStorageSize</code>: Tipicamente <strong>$16\text{ KB–}32\text{ KB}$</strong>, restringindo tamanhos de <em>tile</em> do <em>FlashAttention</em>.</li></ul></li><li><strong>Teto de 4 GB do <em>WASM</em> e <em>OOM</em> da Aba:</strong> <em>WebAssembly</em> (<code>wasm32</code>) usa ponteiros de 32 bits, impondo um limite arquitetural rígido de <strong>$4\text{ GB}$</strong> no <em>heap</em> JS/<em>WASM</em> (na prática <strong>$\sim 2\text{ GB}$</strong> antes de o <em>OOM killer</em> do V8/PartitionAlloc do Chromium encerrar a aba). Pesos do modelo precisam, portanto, ser transmitidos em pequenos blocos (<em>shards</em> de $32\text{–}128\text{ MB}$) diretamente da <strong><em>Cache API</em> / <em>OPFS</em> (<em>Origin Private File System</em>)</strong> para <code>GPUBuffer</code>s via <code>device.queue.writeBuffer</code> e liberados imediatamente do <em>heap</em> JS/<em>WASM</em> para que a RAM da CPU não espelhe a <em>VRAM</em> da GPU.</li><li><strong><em>Jitter</em> de Compilação de <em>Shaders</em>:</strong> Converter dezenas de <em>pipelines</em> de computação <em>WGSL</em> através de Tint/Naga $\rightarrow$ SPIR-V/MSL/DXIL na primeira carga pode travar a inicialização por $1\text{–}5\text{ segundos}$ a menos que os <em>pipelines</em> sejam pré-compilados assincronamente durante o download do modelo.</li></ol>
+<hr />
+<h2>5. Comparação Arquitetural: <em>PCIe</em> Discreto vs. <em>UMA</em> da Apple vs. <em>WebGPU</em></h2>
+<div class="mermaid">
+flowchart TD
+    subgraph PCIe["GPU Discreta + CPU (llama.cpp Híbrido -ngl)"]
+        C1["CPU Host + RAM DDR5 (65 GB/s)"] &lt;--&gt;|"PCIe Gen4 x16 (~25 GB/s Cópia)"| G1["VRAM GPU Discreta (1008 GB/s, 24 GB)"]
+        C1 --&gt;|"mmap .gguf (K-Quant/IQ)"| D1["NVMe SSD"]
+        G1 --&gt; K1["Kernels CUDA / Vulkan"]
+    end
+
+    subgraph UMA["Memória Unificada Apple Silicon (MLX)"]
+        U1["Pool Compartilhado LPDDR5X (400-800 GB/s, até 192 GB)"]
+        U1 &lt;--&gt;|"MTLBuffer Zero-Copy"| CPU2["CPU Apple + AMX"]
+        U1 &lt;--&gt;|"MTLBuffer Zero-Copy"| GPU2["GPU Metal + simdgroup"]
+        K2["DAG Preguiçoso -&gt; Shaders Metal Fundidos"] --&gt; GPU2
+    end
+
+    subgraph Web["Aba em Sandbox do Navegador (WebGPU / WebLLM)"]
+        OPFS["Shards OPFS / Cache API"] --&gt;|"Stream em Blocos (&lt;2 GB Heap WASM)"| WASM["Web Worker + Tokenizer WASM"]
+        WASM --&gt;|"IPC WebGPU (maxStorageBufferBindingSize)"| Tint["Validador Dawn/Tint ou wgpu/Naga"]
+        Tint --&gt;|"WGSL -&gt; MSL / SPIR-V / DXIL"| GPUBuf["Pool GPUBuffer do Navegador"]
+    end
+</div>
+<hr />
+<h2>6. Linha do Tempo de Execução: <em>Offload</em> Híbrido do <code>llama.cpp</code> vs. <em>Metal Zero-Copy</em> do <em>MLX</em></h2>
+<div class="mermaid">
+sequenceDiagram
+    participant App as "Aplicação Cliente"
+    participant CPU as "CPU Host / WASM"
+    participant Bus as "Barramento PCIe / Barramento Unificado"
+    participant GPU as "Backend GPU (CUDA ou Metal)"
+
+    Note over App,GPU: Caminho A - llama.cpp Híbrido CPU/GPU (-ngl parcial)
+    App-&gt;&gt;CPU: "1. Tokenizar prompt e iniciar loop de camadas"
+    CPU-&gt;&gt;Bus: "2. H2D cudaMemcpyAsync(X_hidden, 16 KB)"
+    Bus-&gt;&gt;GPU: "3. Executar camadas 0..K-1 na VRAM (1008 GB/s)"
+    GPU-&gt;&gt;Bus: "4. D2H cudaMemcpyAsync(X_mid) + Stream Sync"
+    Bus-&gt;&gt;CPU: "5. Executar camadas K..L-1 na CPU DDR5 (gargalo 65 GB/s)"
+    CPU-&gt;&gt;App: "6. Amostrar logits na CPU (latência dominada pelo Passo 5)"
+
+    Note over App,GPU: Caminho B - Apple Silicon MLX (UMA Zero-Copy)
+    App-&gt;&gt;CPU: "1. Construir DAG preguiçoso de computação (sem despacho Metal)"
+    CPU-&gt;&gt;CPU: "2. mx.eval() funde ops + vincula MTLBuffer compartilhado"
+    CPU-&gt;&gt;GPU: "3. Submeter MTLCommandBuffer (0 bytes copiados pelo barramento)"
+    GPU-&gt;&gt;GPU: "4. Kernels Metal qmv/qmm leem LPDDR5X diretamente (546 GB/s)"
+    GPU--&gt;&gt;CPU: "5. Fence concluído -&gt; CPU lê ID do token amostrado in-place"
+    CPU-&gt;&gt;App: "6. Transmitir token enquanto async_eval prepara passo t+1"
+</div>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Subir:</strong> <a href="README.html">Visão Geral do Estágio 12</a> · <a href="../../README.html">Docs Principais</a> · <a href="../../syllabus.html">Syllabus</a></li><li><strong>Próximo:</strong> <a href="02-hybrid-cloud-edge-architectures.html">02 — Arquiteturas <em>Hybrid Cloud-Edge</em> →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

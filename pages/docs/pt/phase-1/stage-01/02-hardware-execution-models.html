@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — Modelos de Execução de Hardware — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-1/stage-01/02-hardware-execution-models.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-01/02-hardware-execution-models.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-01/02-hardware-execution-models.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-01/02-hardware-execution-models.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02 — Modelos de Execução de Hardware</h1>
+<p><a href="01-memory-hierarchy-and-buses.html">Anterior: 01 — Hierarquia de Memória e Barramentos</a> | <a href="README.html">Índice do Estágio 1</a> | <a href="03-linux-internals-for-io-and-memory.html">Próximo: 03 — Internals do Linux para E/S e Memória</a></p>
+<hr />
+<p>Este documento compara como CPUs, GPUs e aceleradores de IA dedicados (NPUs/TPUs) gastam sua área de chip e eletricidade para executar programas — explicando por que cada processador se destaca em uma etapa diferente da inferência de IA. Cada termo de hardware, execução de instruções e inferência de IA usado abaixo é definido primeiro em linguagem clara.</p>
+<h2>Conceitos e Terminologia Central</h2>
+<h3>1. Orçamentos de Silício, Métricas e Blocos de Memória</h3>
+<ul><li><strong><em>Silicon Die</em>, Transistores e <em>TDP</em>:</strong> Um chip processador é construído sobre um quadrado de silício (um <em>die</em>) contendo bilhões de interruptores microscópicos (<strong>transistores</strong>). <em>TDP</em> (<em>Thermal Design Power</em>) é o calor máximo (em <strong>Watts</strong>) que o sistema de resfriamento deve dissipar, limitando quanta energia e área de chip ($\text{mm}^2$) os arquitetos podem gastar.</li><li><strong>Ciclo de <em>Clock</em>, <em>FLOP/s</em> e <em>TOPS</em>:</strong> Processadores executam passos a cada pulso de um <em>clock</em> interno (<strong>ciclo de <em>clock</em></strong>). <em>FLOP/s</em> mede Operações de Ponto Flutuante por segundo (taxa de matemática decimal), enquanto <em>TOPS</em> mede Tera (trilhões) de Operações inteiras/de baixa precisão por segundo.</li><li><strong>SRAM <em>On-Die</em>, Caches (L1/L2/L3), <em>Register File</em> e <em>Scratchpad</em>:</strong> <strong>SRAM</strong> é memória rápida construída diretamente no <em>die</em> do processador. Processadores a utilizam de três formas: <em>Register Files</em> (armazenamento minúsculo e ultrarrápido que guarda os números exatos atualmente sendo calculados), <strong>Caches de Hardware (L1/L2/L3)</strong> (cópias automáticas da memória principal usada recentemente) e <em>Scratchpad SRAM</em> (memória <em>on-die</em> gerenciada explicitamente por software/compiladores em vez de hardware).</li><li><strong>HBM3 / HBM3e (<em>High Bandwidth Memory</em>) e <em>Shared Memory</em>:</strong> <strong>HBM</strong> é DRAM de alta velocidade empilhada verticalmente ao lado de um <em>die</em> de GPU (entregando terabytes por segundo de largura de banda). Dentro de cada bloco de computação da GPU, <em>Shared Memory</em> é um pequeno reservatório de SRAM <em>on-die</em> rápida compartilhada entre <em>threads</em> cooperantes.</li><li><strong>ALUs, MACs, <em>Tensor Cores</em>, MMA e <em>Processing Elements</em> (PEs):</strong> <strong>ALUs</strong> (<em>Arithmetic Logic Units</em>) são os circuitos que realizam matemática básica. Um <strong>MAC</strong> (<em>Multiply-Accumulate</em>) computa $a \times b + c$ em um único passo. <em>Tensor Cores</em> (e <strong>MMA</strong>, unidades <em>Matrix Multiply-Accumulate</em>) são circuitos especializados de GPU que multiplicam blocos (<em>tiles</em>) inteiros de matrizes por ciclo. Em chips dedicados de IA, cada nó matemático simples é chamado de <em>Processing Element</em> (<em>PE</em>).</li><li><strong>Formatos de Dados (FP32, FP16, BF16, INT8, INT32):</strong> <strong>FP32</strong> (4 bytes), <strong>FP16</strong> (2 bytes) e <strong>BF16</strong> (2 bytes, ampla faixa de expoente) são formatos decimais de ponto flutuante. <strong>INT8</strong> (1 byte) e <strong>INT32</strong> (4 bytes) são formatos inteiros exatos; INT32 é frequentemente usado para acumular somas parciais sem perda por arredondamento.</li></ul>
+<h3>2. Execução de Instruções e Paralelismo na CPU</h3>
+<ul><li><strong><em>Instruction Fetch</em>, <em>Decode</em>, <em>Program Counter</em> (PC) e $\mu$ops:</strong> Todo programa é uma lista de instruções de máquina armazenadas na memória. O <em>Program Counter</em> (<em>PC</em>) rastreia qual instrução é a próxima. A CPU busca (<em>fetch</em>) uma instrução, decodifica (<em>decode</em>) o que ela significa e — em arquiteturas complexas como <strong>x86-64</strong> (instruções variáveis de 1–15 bytes) — quebra-a em <strong>micro-operações ($\mu$ops)</strong> internas mais simples, guardando-as em um <em>Decoded Stream Buffer</em> (<em>DSB</em> / <em>$\mu$op cache</em>). <strong>ARM64 (<code>AArch64</code>)</strong> usa instruções fixas de 4 bytes, tornando a decodificação mais simples.</li><li><strong>Predição de Desvio (TAGE, BTB) e Execução Especulativa:</strong> Programas encontram frequentemente decisões <code>if/else</code> (<strong>desvios condicionais</strong> / <em>conditional branches</em>). Em vez de esperar para ver qual caminho um <code>if</code> toma, a CPU usa preditores de hardware — como um preditor <strong>TAGE</strong> e um <em>Branch Target Buffer</em> (<em>BTB</em>) — para adivinhar o resultado e <strong>executar especulativamente</strong> adiante. Se o palpite estiver errado (<em>misprediction</em>), a CPU descarta o trabalho especulativo e reinicia, desperdiçando 15–20 ciclos de <em>clock</em>.</li><li><strong>Execução <em>Out-of-Order</em> (OoO), ILP, ROB e <em>Register Renaming</em> (RAT / PRF / GPRs):</strong> Para encontrar <em>Instruction-Level Parallelism</em> (<em>ILP</em>) dentro de uma única <em>thread</em>, CPUs modernas executam instruções <strong>Fora de Ordem (<em>Out of Order</em> / OoO)</strong> assim que suas entradas ficam prontas, em vez de parar atrás de uma leitura lenta de memória. Um <em>Reorder Buffer</em> (<em>ROB</em>) e <em>Reservation Stations</em> guardam centenas de $\mu$ops em voo e garantem que elas ainda terminem (<em>retire</em>) na ordem original do programa para que erros (<em>precise exceptions</em>) se comportem de forma limpa. O <em>Register Renaming</em> usa uma <em>Register Alias Table</em> (<em>RAT</em>) para mapear <em>General-Purpose Registers</em> (<em>GPRs</em>) visíveis ao software sobre um <em>Physical Register File</em> (<em>PRF</em>) muito maior, eliminando falsos conflitos de nome <strong>WAR</strong> (<em>Write-After-Read</em>) e <strong>WAW</strong> (<em>Write-After-Write</em>). Uma <em>Load/Store Queue</em> realiza desambiguação de memória (<em>memory disambiguation</em>) para que leituras posteriores possam ultrapassar com segurança escritas anteriores não relacionadas.</li><li><strong>MIMD (<em>Multiple Instruction, Multiple Data</em>):</strong> Uma CPU <em>multi-core</em> executa <strong>MIMD</strong> — cada <em>core</em> tem seu próprio PC e executa uma <em>thread</em> de SO e fluxo de instruções completamente independentes.</li><li><strong>SIMD (<em>Single Instruction, Multiple Data</em>):</strong> Dentro de um único <em>core</em>, <strong>SIMD</strong> empacota múltiplos números (<em>lanes</em>) em registradores vetoriais largos (como <code>YMM</code> de 256 bits no <strong>AVX2</strong>, <code>ZMM</code> de 512 bits no <strong>AVX-512</strong>, <em>tiles</em> 2D <code>TMM</code> no <strong>Intel AMX</strong>, registradores <code>V</code> de 128 bits no <strong>ARM NEON</strong> ou <strong>ARM SVE/SVE2</strong> escalável, além de instruções de produto escalar de IA <strong>VNNI</strong>) e realiza exatamente a mesma matemática em todas as <em>lanes</em> com uma instrução. <em>Predicate bitmasks</em> / <em>opmasks</em> (<code>k0-k7</code>) permitem que o SIMD ligue ou desligue <em>lanes</em> individuais para elementos finais (<em>tail elements</em>) ou lógica <code>if/else</code>.</li></ul>
+<h3>3. Execução em GPU e Paralelismo SIMT</h3>
+<ul><li><strong><em>Streaming Multiprocessor</em> (SM) e <em>CUDA Cores</em>:</strong> Uma GPU é construída com dezenas de blocos de computação idênticos chamados <em>Streaming Multiprocessors</em> (<em>SMs</em>), cada um recheado de unidades matemáticas escalares simples (<em>CUDA Cores</em>), <em>Tensor Cores</em> e um <em>register file</em> massivo.</li><li><strong>SIMT (<em>Single Instruction, Multiple Threads</em>), <em>Warp</em> / <em>Wavefront</em> e <em>Lockstep</em>:</strong> No <strong>SIMT</strong>, programadores escrevem código como se fosse para uma única <em>thread</em>, e o hardware da GPU agrupa <strong>32 <em>threads</em> em um <em>Warp</em></strong> (NVIDIA) ou <strong>64 <em>threads</em> em um <em>Wavefront</em></strong> (AMD) que compartilham uma unidade de busca de instrução e executam em <em>lockstep</em> (ou via <em>Independent Thread Scheduling</em> com PCs por <em>thread</em>, ainda agendadas juntas).</li><li><strong><em>Active Execution Mask</em> e <em>Warp Divergence</em>:</strong> Se <em>threads</em> dentro do mesmo <em>warp</em> tomam lados diferentes de um <code>if/else</code>, ocorre <em>warp divergence</em>: a GPU usa uma <em>Active Execution Mask</em> de 32 bits para executar o Caminho A com as <em>threads</em> do Caminho B desligadas, depois inverte a máscara para executar o Caminho B, antes de <strong>reconvergir</strong> (por exemplo, em um <em>post-dominator</em> ou <code>__syncwarp()</code>).</li><li><strong><em>Thread Oversubscription</em>, <em>Scoreboarding</em> e <em>Zero-Cycle Context Switch</em>:</strong> Em vez de usar caches gigantes para evitar leituras lentas da HBM (<code>LDG.E</code>), uma GPU mantém dezenas de <em>warps</em> residentes em cada SM ao mesmo tempo (<em>oversubscription</em>), segurando todos os seus registradores vivos <em>on-chip</em>. Um <em>scoreboard</em> de hardware rastreia quais <em>warps</em> estão esperando por memória; quando o Warp 0 trava, o escalonador de <em>warps</em> (<em>warp scheduler</em>) troca para o Warp 1 pronto em <strong>0 ciclos de <em>clock</em></strong> (aplicando a <strong>Lei de Little</strong> para ocultar latência de memória com <em>warps</em> paralelos).</li></ul>
+<h3>4. NPUs, <em>Systolic Arrays</em> e Arquiteturas <em>Dataflow</em></h3>
+<ul><li><strong>O Gargalo de Von Neumann:</strong> CPUs e GPUs tradicionais gastam 10x–30x mais energia buscando instruções e lendo/escrevendo <em>register files</em> centrais do que fazendo matemática de verdade.</li><li><strong>NPU / TPU e <em>Systolic Array</em>:</strong> <em>NPUs</em> (<em>Neural Processing Units</em>) — como Google <strong>TPUs</strong> (com sua <strong>MXU</strong>, <em>Matrix Multiply Unit</em>), <strong>AWS Inferentia/Trainium</strong>, <strong>Apple Neural Engine</strong>, <strong>Groq TSP</strong> e <strong>Cerebras</strong> — conectam milhares de PEs em um <em>2D Systolic Array</em> onde os dados fluem diretamente de vizinho para vizinho a cada pulso de <em>clock</em>, amortizando a busca de instrução ao longo de toda uma operação matricial.</li><li><strong><em>Dataflow</em> (<em>Weight-Stationary</em> vs. <em>Output-Stationary</em>):</strong> <em>Dataflow</em> descreve como os elementos da matriz se movem através do arranjo. Em <em>Weight-Stationary</em> (<em>WS</em>), os pesos permanecem fixos nos registradores dos PEs enquanto ativações fluem pelas linhas e somas parciais (<code>psum</code>) descem em cascata pelas colunas (exigindo uma inclinação triangular / <em>wavefront</em> nas entradas). Em <em>Output-Stationary</em> (<em>OS</em>), cada PE acumula um elemento de saída no lugar enquanto pesos e ativações fluem passando por ele.</li><li><strong>VLIW, DMA, <em>Static Shapes</em>, <em>Sharding</em> e <em>Tail Latency</em>:</strong> Chips espaciais dedicados usam escalonamento de compilador <strong>VLIW</strong> (<em>Very Long Instruction Word</em>) e <strong>DMA</strong> (<em>Direct Memory Access</em>) gerenciado por software para mover tensores deterministicamente com <em>tail latency</em> de <em>zero-jitter</em> (sem picos imprevisíveis), desde que as dimensões dos tensores sejam conhecidas antecipadamente (<em>static tensor shapes</em>) e caibam entre chips (<em>multi-chip sharding</em>).</li></ul>
+<h3>5. Matemática de Matrizes e Termos de Inferência de LLMs</h3>
+<ul><li><strong>GEMM vs. GEMV:</strong> <strong>GEMM</strong> é <em>General Matrix-Matrix Multiplication</em> ($C = A \times B$, multiplicando uma matriz $M \times K$ por uma matriz $K \times N$, onde $d_{\text{model}}$ é frequentemente a dimensão interna $K$). <strong>GEMV</strong> é <em>General Matrix-Vector Multiplication</em> ($M = 1$, multiplicando um único vetor por uma matriz de pesos).</li><li><strong>Pipeline de Inferência de LLM (HTTP/gRPC, BPE, FSM, <em>Prefill</em>, <em>Decode</em>, <em>Continuous Batching</em>, <em>MoE</em>):</strong> Requisições de usuários chegam via <strong>HTTP/gRPC</strong>, são divididas em IDs de <em>tokens</em> via <em>tokenization</em> <strong>BPE</strong> (<em>Byte-Pair Encoding</em>) e podem usar máscaras gramaticais de <strong>FSM</strong> (<em>Finite State Machine</em>) para restringir saídas válidas. O <em>Prefill</em> processa todos os <em>tokens</em> do <em>prompt</em> de uma vez ($M = \text{comprimento do prompt}$, ideal para GEMM). O <em>Autoregressive Decode</em> gera um <em>token</em> por passo até o <strong><code>EOS_ID</code></strong> (<em>End-Of-Sequence</em>) e faz o <em>sample</em> do próximo <em>token</em>; em <code>batch_size = 1</code> ($M = 1$), torna-se um GEMV pesado em memória, a menos que o <em>Continuous Batching</em> empacote muitas requisições juntas. Modelos <em>MoE</em> (<em>Mixture of Experts</em>) roteiam cada <em>token</em> dinamicamente para diferentes sub-redes.</li></ul>
+<hr />
+<h2>1. O <em>Trade-Off</em> Fundamental do Silício: Latência vs. <em>Throughput</em></h2>
+<p>Todo processador tem um <strong>orçamento fixo de transistores e energia</strong> (por exemplo, ~80–208 bilhões de transistores dentro de um envelope de ~300–700 W de TDP). Arquitetos precisam decidir como gastar esse espaço de silício entre três consumidores concorrentes:</p>
+<ol><li><strong>Lógica de Controle:</strong> Busca/decodificação de instruções, preditores de desvio, escalonadores <em>out-of-order</em> (OoO), <em>reorder buffers</em> e despachantes de <em>warps</em>/<em>threads</em>.</li><li><strong>SRAM / Caches <em>On-Die</em>:</strong> Caches L1/L2/L3, <em>register files</em> e <em>scratchpad SRAMs</em>.</li><li><strong>Unidades Lógicas Aritméticas (ALUs):</strong> Unidades escalares inteiras/FP, <em>lanes</em> vetoriais SIMD, <em>Tensor Cores</em> ou <em>Systolic Processing Elements</em> (PEs).</li></ol>
+<p>Essa única escolha de alocação produz três filosofias de execução fundamentalmente distintas, cada uma combinando com uma parte diferente de uma <em>stack</em> de serviço de <em>LLM</em>:</p>
+<ul><li><strong>CPU (MIMD + SIMD Otimizado para Latência):</strong> Gasta <strong>~50–70%</strong> da área do <em>die</em> em caches L1/L2/L3 gigantes e lógica de controle OoO/especulativa complexa, deixando <strong>~15–25%</strong> para ALUs. Objetivo: fazer <em>uma</em> <em>thread</em> imprevisível e cheia de desvios (como <em>parsing</em> HTTP, <em>tokenization</em> BPE ou escalonamento de <em>continuous batching</em>) terminar o mais rápido possível.</li><li><strong>GPU (SIMT Otimizado para <em>Throughput</em>):</strong> Remove preditores de desvio e escalonadores OoO, encolhe a cache por <em>thread</em> e dedica <strong>~75–85%</strong> da área do <em>die</em> a milhares de ALUs/<em>Tensor Cores</em> e <em>register files</em> massivos. Objetivo: maximizar operações agregadas por segundo através de <em>dezenas de milhares</em> de <em>threads</em> paralelas (como projeções <code>X @ W</code> e <em>kernels</em> de atenção).</li><li><strong>NPU / TPU (<em>Dataflow</em> / <em>Systolic Array</em>):</strong> Elimina busca/decodificação de instrução por operação e tráfego de <em>register-file</em> de propósito geral para álgebra linear densa, conectando ALUs em uma grade espacial apoiada por SRAM gerenciada por software. Objetivo: alcançar máximo <strong>FLOP/s por Watt</strong> e <strong>FLOP/s por $\text{mm}^2$</strong> em <em>static tensor shapes</em>.</li></ul>
+<div class="mermaid">
+flowchart LR
+    subgraph CPU["Filosofia do Die de CPU (Otimizada para Latência)"]
+        direction TB
+        C_Ctrl["Controle Complexo (Fetch/Decode, TAGE Branch Pred, OoO ROB, RAT)"]
+        C_Cache["Cache Multi-Nível Massiva (L1 64KB + L2 2MB + L3 32-384MB)"]
+        C_ALU["Poucos Cores SIMD Largos (AVX-512 / NEON)"]
+        C_Ctrl --&gt; C_ALU
+        C_Cache &lt;--&gt; C_ALU
+    end
+
+    subgraph GPU["Filosofia do SM de GPU (Otimizada para Throughput)"]
+        direction TB
+        G_Warp["Warp Schedulers Simples In-Order (4 por SM, Troca em 0 Ciclos)"]
+        G_RF["Register File Massivo (256 KB/SM) + Pequena Shared SRAM/L1"]
+        G_ALU["CUDA Cores Densos + Tensor Cores (Milhares por Die)"]
+        G_Warp --&gt; G_ALU
+        G_RF &lt;--&gt; G_ALU
+    end
+
+    subgraph NPU["Filosofia de NPU / TPU (Dataflow Espacial)"]
+        direction TB
+        N_DMA["DMA Gerenciado por Software + Controle VLIW"]
+        N_SRAM["Grande SRAM On-Chip para Vetores/Pesos (Dezenas de MB)"]
+        N_Sys["2D Systolic Array (ex: 128x128 = 16.384 PEs, Fios de Vizinho Mais Próximo)"]
+        N_DMA --&gt; N_SRAM --&gt; N_Sys
+    end
+</div>
+<hr />
+<h2>2. Modelo de Execução da CPU: MIMD, <em>Out-of-Order</em> e SIMD</h2>
+<p>Uma CPU de servidor <em>multi-core</em> implementa <strong>MIMD (<em>Multiple Instruction, Multiple Data</em>)</strong> através de seus <em>cores</em> — cada um dos 32–192 <em>cores</em> roda um <em>Program Counter</em> (PC), <em>thread</em> de SO e fluxo de instruções independentes — aumentado por <em>pipelines</em> vetoriais <strong>SIMD (<em>Single Instruction, Multiple Data</em>)</strong> dentro de cada <em>core</em>.</p>
+<h3>2.1 <em>Instruction Fetch</em>, <em>Decode</em> e Micro-Ops ($\mu$ops)</h3>
+<ol><li><strong><em>Fetch</em> e Decodificação de Comprimento Variável:</strong> Em x86-64, instruções variam de <strong>1 a 15 bytes</strong>. Encontrar fronteiras de instruções é inerentemente sequencial e caro; <em>cores</em> modernos armazenam micro-operações ($\mu$ops) já decodificadas em um <em>Decoded Stream Buffer</em> (<em>DSB</em> / <em>$\mu$op cache</em>) (tipicamente 1,5K–4K $\mu$ops) para contornar os decodificadores x86 complexos em <em>loops</em> quentes. ARM64 (<code>AArch64</code>) usa instruções fixas de 32 bits, permitindo decodificadores paralelos mais largos e simples com menor consumo de energia.</li><li><strong>Predição de Desvio e Execução Especulativa:</strong> Cerca de 1 em cada 5–7 instruções em código de propósito geral (como <em>parsers</em> JSON, <em>tokenizers</em> BPE ou escalonadores de requisições) é um desvio condicional. Em vez de travar o <em>pipeline</em> de 15–20 estágios, a CPU consulta um preditor <strong>TAGE (<em>TAgged GEometric history length</em>)</strong> + <em>Branch Target Buffer</em> (<em>BTB</em>) (~97–99% de precisão) e busca/executa especulativamente pelo caminho previsto.<ul><li><strong>Penalidade de <em>Misprediction</em>:</strong> Se o resultado do desvio diferir da previsão, a CPU precisa esvaziar (<em>flush</em>) todo o <em>pipeline</em> especulativo e o <em>Reorder Buffer</em>, perdendo <strong>15–20 ciclos de <em>clock</em></strong> (~4–6 ns) de trabalho.</li></ul></li></ol>
+<h3>2.2 Motor de Execução <em>Out-of-Order</em> (OoO)</h3>
+<p>Em código sequencial, uma leitura lenta na memória não significa que as próximas 50 instruções dependam dela. Por exemplo, se seu código computa <code>a = x[0] + 1</code> e depois <code>b = y[0] * 2</code>, <code>b</code> tem zero dependência de dados em relação a <code>a</code> — se <code>x[0]</code> falhar na cache L1 e levar 85 ns para chegar da DDR5, um <em>core</em> <em>in-order</em> ingênuo ficaria ocioso por ~300 ciclos mesmo se <code>y[0]</code> já estiver na L1.</p>
+<p>Para extrair <em>Instruction-Level Parallelism</em> (<em>ILP</em>) de uma única <em>thread</em> sequencial, CPUs modernas rodam um motor <strong>Out-of-Order (OoO)</strong>:</p>
+<ul><li><strong><em>Register Renaming</em> (RAT $\rightarrow$ <em>Physical Register File</em>):</strong> O software tem apenas ~16 nomes de registradores arquiteturais (como <code>rax</code>, <code>rbx</code>), então compiladores reutilizam constantemente os mesmos nomes para variáveis não relacionadas. Se a instrução 2 escreve em <code>rax</code> enquanto a instrução 1 ainda está esperando para ler um valor antigo de <code>rax</code>, um <em>core</em> ingênuo teria que esperar. O hardware elimina esses falsos conflitos de nome <strong>WAR (<em>Write-After-Read</em>)</strong> e <strong>WAW (<em>Write-After-Write</em>)</strong> mapeando os 16 nomes de software para <strong>200–300+ registradores físicos</strong> através da <em>Register Alias Table</em> (<em>RAT</em>).</li><li><strong><em>Reorder Buffer</em> (ROB) e <em>Reservation Stations</em> (<em>Scheduler</em>):</strong> Mantém <strong>250–600+ $\mu$ops em voo</strong>. Mesmo se a instrução <code>i</code> travar por 300 ciclos esperando uma carga de L3/DDR5, instruções independentes <code>i+1 ... i+200</code> executam fora de ordem assim que suas entradas ficam prontas. O ROB guarda seus resultados e os retira (<em>retires</em>) estritamente na ordem original do programa para que exceções (como um <em>segfault</em> ou divisão por zero) sempre apareçam na linha exata que as causou.</li><li><strong><em>Memory Disambiguation</em> (<em>Load/Store Queue</em>):</strong> Rastreia cargas e escritas especulativas em voo para que leituras posteriores possam executar com segurança à frente de escritas anteriores para endereços de memória diferentes.</li></ul>
+<h3>2.3 <em>Lanes</em> Vetoriais SIMD (AVX-512 / AMX / NEON)</h3>
+<p>Dentro de um único <em>core</em>, <strong>SIMD</strong> executa uma instrução através de múltiplos elementos de dados contíguos empacotados em registradores vetoriais largos — este é o motor de hardware por trás de operações vetorizadas de NumPy e PyTorch na CPU (<code>c = a + b</code> em <em>arrays</em> contíguos em vez de um laço <code>for</code> em Python):</p>
+<table><thead><tr><th>Arquitetura</th><th>Largura do Vetor</th><th><em>Lanes</em> FP32</th><th><em>Lanes</em> BF16 / FP16</th><th><em>Lanes</em> INT8</th><th>Instruções-Chave de Inferência</th></tr></thead><tbody><tr><td><strong>x86 AVX2</strong></td><td>256 bits (16 <code>YMM</code>)</td><td>8</td><td>16 (conversão)</td><td>32</td><td><code>VFMADD231PS</code></td></tr><tr><td><strong>x86 AVX-512</strong></td><td>512 bits (32 <code>ZMM</code>)</td><td>16</td><td>32 (<code>AVX512_BF16</code>)</td><td>64 (<code>VNNI</code>)</td><td><code>VDPBF16PS</code>, <code>VPDPBUSD</code>, <em>opmasks</em> <code>k0-k7</code></td></tr><tr><td><strong>Intel AMX</strong></td><td><em>Tiles</em> 2D (8x <code>TMM</code> 1KB)</td><td>—</td><td>MACs 16x32 $\times$ 32x16</td><td>MACs 16x64 $\times$ 64x16</td><td><code>TDPBF16PS</code>, <code>TDPBSSD</code> (2048 ops INT8/ciclo/<em>core</em>)</td></tr><tr><td><strong>ARM NEON</strong></td><td>128 bits (32 regs <code>V</code>)</td><td>4</td><td>8 (<code>FP16</code>/<code>BF16</code>)</td><td>16 (<code>SDOT</code>)</td><td><code>VFMLA</code>, <code>BFMMLA</code>, <code>SDOT</code></td></tr><tr><td><strong>ARM SVE / SVE2</strong></td><td>128–2048 bits (escalável)</td><td>4–64</td><td>8–128</td><td>16–256</td><td><em>Loops</em> predicados agnósticos ao comprimento do vetor</td></tr></tbody></table>
+<p><strong>Mascaramento de <em>Lanes</em> Vetoriais:</strong> AVX-512 (<code>k0–k7</code>) e ARM SVE usam <em>predicate bitmasks</em> para habilitar/desabilitar condicionalmente <em>lanes</em> individuais para elementos finais (<em>tail elements</em>) ou <code>if/else</code> dentro de <em>loops</em> sem desviar. No entanto, SIMD tem apenas <strong>1 ponteiro de instrução</strong> — o programador/compilador precisa vetorizar explicitamente os <em>loops</em>, alinhar/reunir (<em>gather</em>) as <em>lanes</em> e tratar o restante final (<em>tail cleanup</em>).</p>
+<hr />
+<h2>3. Modelo de Execução da GPU: SIMT e <em>Oversubscription</em> Massivo de <em>Threads</em></h2>
+<p>Uma GPU é organizada em dezenas ou centenas de <em>Streaming Multiprocessors</em> (<em>SMs</em>) (por exemplo, 132 SMs na NVIDIA H100). Cada SM abandona a execução OoO, predição de desvio e caches profundas em favor de <strong>SIMT (<em>Single Instruction, Multiple Threads</em>)</strong>.</p>
+<h3>3.1 SIMT vs. SIMD: <em>Lockstep</em> de <em>Warp</em> e Mascaramento de Divergência</h3>
+<p>Em SIMD de CPU, o <em>programador</em> ou compilador empacota explicitamente 16 <em>floats</em> em um registrador <code>__m512</code> dentro de 1 <em>thread</em>. No <strong>SIMT</strong> de GPU, o <em>programador</em> escreve código de aparência escalar para <strong>1 <em>thread</em> lógica</strong> (por exemplo, computando um único elemento de saída <code>idx = threadIdx.x + blockIdx.x * blockDim.x</code> em um <em>kernel</em> CUDA), e o hardware agrupa automaticamente <strong>32 <em>threads</em> consecutivas em um <em>Warp</em></strong> (NVIDIA) ou <strong>64 <em>threads</em> em um <em>Wavefront</em></strong> (AMD RDNA/CDNA):</p>
+<ul><li><strong>Estado Individual, <em>Fetch</em> Compartilhado:</strong> Cada <em>thread</em> em um <em>warp</em> tem seus próprios registradores privados de 32 bits e estado de predicado, enquanto todas as 32 <em>threads</em> compartilham uma única unidade de busca/decodificação de instrução e executam a <strong>mesma instrução em <em>lockstep</em></strong> (ou via <em>Independent Thread Scheduling</em> em arquiteturas Volta+, onde cada <em>thread</em> mantém seu próprio PC e pilha de chamadas, ainda escalonada em granularidade de <em>warp</em>).</li><li><strong><em>Active Execution Mask</em> (32 bits):</strong> Todo <em>warp</em> mantém uma máscara ativa de 32 bits. Suponha que um <em>kernel</em> execute:</li></ul>
+<pre><code class="language-cuda">  if (token_id == EOS_ID) {
+      finish_sequence(); // Caminho A
+  } else {
+      sample_next();     // Caminho B
+  }</code></pre>
+<p>Se 4 <em>threads</em> atingirem <code>EOS_ID</code> e 28 <em>threads</em> não (<em>warp divergence</em>):</p>
+<ol><li>O escalonador de <em>warps</em> define <code>ActiveMask = 0b...</code> para as 4 <em>threads</em> no Caminho A; as outras 28 <em>lanes</em> executam <strong>mascaradas/desligadas (ociosas)</strong>, queimando <em>slots</em> de execução.</li><li>Em seguida, o escalonador inverte a máscara para as 28 <em>threads</em> no Caminho B; as primeiras 4 <em>lanes</em> ficam ociosas.</li><li>A execução <strong>reconverge</strong> após o desvio (no <em>post-dominator</em> ou <code>__syncwarp()</code>).</li></ol>
+<ul><li><strong>Custo:</strong> O tempo total de execução do <em>warp</em> torna-se $T_{\text{Caminho A}} + T_{\text{Caminho B}}$, reduzindo a eficiência SIMD efetiva para $1/k$ em desvios divergentes de $k$ vias!</li></ul>
+<h3>3.2 Ocultação de Latência: <em>Oversubscription</em> Massivo vs. <em>Caching</em></h3>
+<p>Uma leitura global da memória HBM3/HBM3e leva <strong>~350–500 ciclos de <em>clock</em></strong> em uma GPU. Por que uma GPU não sofre paradas catastróficas tendo apenas ~128–256 KB de L1/<em>Shared Memory</em> por SM?</p>
+<p>Por causa da <strong>troca de contexto em hardware de zero ciclo entre <em>warps</em> em <em>oversubscription</em></strong>:</p>
+<ul><li><strong><em>Register File</em> Enorme <em>On-Chip</em>:</strong> Um SM de NVIDIA H100 tem <strong>256 KB (65.536 registradores $\times$ 32 bits)</strong> e até <strong>64 <em>warps</em> residentes (2.048 <em>threads</em>)</strong> por SM. Todos os 64 <em>warps</em> mantêm todo o seu contexto arquitetural <em>vivo nos registradores de hardware simultaneamente</em> — não há <strong><em>stack spilling</em> nem penalidade de troca de contexto do SO</strong>.</li><li><strong><em>Scoreboarding</em> e Troca de <em>Warp</em> em Zero Ciclos:</strong> Cada SM tem 4 escalonadores de <em>warps</em> (<em>warp schedulers</em>). Em cada único ciclo de <em>clock</em>, cada escalonador inspeciona seu grupo de <em>warps</em> atribuídos (até 16 <em>warps</em>):<ul><li>Se o Warp 0 emitiu uma carga da HBM (<code>LDG.E</code>) e está travado esperando ~400 ciclos pelos dados, seu <em>scoreboard</em> marca o Warp 0 como <em>não pronto</em>.</li><li>Naquele <strong>ciclo de <em>clock</em> imediatamente seguinte (<em>overhead</em> de 0 ciclos)</strong>, o escalonador emite uma instrução do Warp 1 pronto, depois do Warp 2, depois do Warp 3, etc.</li></ul></li><li><strong>Lei de Little Aplicada aos <em>Warps</em>:</strong> Para ocultar completamente uma latência de HBM de 400 ciclos com instruções ALU de 4 ciclos entre 4 escalonadores de <em>warps</em>, o SM precisa de <em>warps</em> independentes (e <em>Instruction-Level Parallelism</em>) suficientes em voo para que, quando o escalonador retornar ao Warp 0, sua carga de memória de 400 ciclos já tenha retornado.</li><li><strong>Contraste <em>Caching</em> vs. <em>Oversubscription</em>:</strong><ul><li><strong>Estratégia da CPU:</strong> Evitar que o <em>miss</em> aconteça usando 100+ MB de cache L3; se um <em>miss</em> ocorrer, usar um ROB OoO caro para olhar ~200 instruções à frente dentro de <em>uma</em> <em>thread</em>.</li><li><strong>Estratégia da GPU:</strong> Aceitar o <em>miss</em> de 400 ciclos, eliminar o ROB OoO e intercalar <strong>dezenas de <em>warps</em> independentes</strong> para que as ALUs fiquem 100% ocupadas enquanto os <em>misses</em> são resolvidos em segundo plano.</li></ul></li></ul>
+<hr />
+<h2>4. Modelo de Execução de NPU / TPU: <em>Systolic Arrays</em> e <em>Dataflow</em> Dedicado</h2>
+<p>Mesmo em uma GPU, toda instrução escalar ou vetorial ainda paga um imposto energético de <strong>busca de instrução + decodificação + leitura do <em>register-file</em> + escrita no <em>register-file</em></strong> ("gargalo de von Neumann"). Toda vez que um <em>CUDA core</em> computa <code>c = a * b + c</code>, ele precisa ler <code>a</code>, <code>b</code> e <code>c</code> de um grande <em>register file</em> central em SRAM e escrever o novo <code>c</code> de volta — mover operandos pelos fios do <em>register-file</em> custa <strong>~10x–30x mais energia</strong> do que o próprio MAC em FP16!</p>
+<p><strong><em>Neural Processing Units</em> (NPUs)</strong> — como Google TPUs (MXU), AWS Inferentia/Trainium, Apple Neural Engine ou aceleradores espaciais como Groq TSP — atacam esse <em>overhead</em> de energia e área usando <em>2D Systolic Arrays</em> e <strong><em>dataflow</em> dedicado</strong>, passando operandos diretamente de unidade matemática para unidade matemática como em uma corrente de baldes sem tocar um <em>register file</em> central entre cada <em>multiply-add</em>.</p>
+<h3>4.1 Anatomia de um <em>Systolic Array</em></h3>
+<p>Um <em>systolic array</em> (por exemplo, MXU de $128 \times 128$ do Google TPU v4/v5e = <strong>16.384 MACs</strong>, ou TPU v1 de $256 \times 256$ = <strong>65.536 MACs</strong>) é uma grade 2D de <em>Processing Elements</em> (<em>PEs</em>) simples conectados estritamente aos seus vizinhos ortogonais mais próximos (Norte/Sul, Leste/Oeste):</p>
+<ul><li><strong>Sem fluxo de instrução por PE:</strong> Uma única instrução matricial de granularidade grossa (<code>MatMul</code> sobre um <em>tile</em> de $128 \times 128$) conduz 16.384 PEs por centenas de ciclos — amortizando o <em>overhead</em> de busca/decodificação em <strong>&gt;10.000x</strong>.</li><li><strong>Reuso de dados em fios locais:</strong> Operandos entram nas bordas do arranjo vindos de <em>buffers</em> SRAM <em>on-chip</em> e são <strong>bombeados ritmicamente de PE para PE</strong> a cada pulso de <em>clock</em> (análogo ao sangue bombeado pelo coração — daí <em>systolic</em>), sem nunca retornar valores intermediários a um <em>register file</em> central.</li></ul>
+<h3>4.2 Regimes de <em>Dataflow</em>: <em>Weight-Stationary</em> vs. <em>Output-Stationary</em></h3>
+<p>A forma como matrizes $C = A \times B$ ($M \times K$ vezes $K \times N$) são mapeadas sobre o arranjo $R \times C$ de PEs define o <em>dataflow</em>:</p>
+<ol><li><strong><em>Dataflow Weight-Stationary</em> (WS)</strong> <em>(usado na MXU do Google TPU)</em>:<ul><li><strong>Mecanismo:</strong> O <em>tile</em> de pesos $W$ ($K \times N$) é pré-carregado nos registradores locais dos PEs e <strong>mantido estacionário</strong>. Vetores de ativação (linhas de $A$) fluem da esquerda para a direita pelas linhas; somas parciais (<code>psum</code>) fluem de cima para baixo pelas colunas, acumulando $psum_{\text{out}} = psum_{\text{in}} + a \times w$.</li><li><strong>Temporização Inclinada (<em>Wavefront</em>):</strong> Para garantir que somas parciais cheguem a cada PE no ciclo de <em>clock</em> exato que seu elemento de ativação correspondente, as entradas na linha $r$ são atrasadas em $r$ ciclos de <em>clock</em> (inclinação triangular).</li><li><strong><em>Trade-off</em>:</strong> Zero movimento de pesos durante os $M$ passos de ativação! Ideal quando $M$ (<em>batch size</em> ou comprimento do <em>prompt</em> de <em>prefill</em>) é grande o suficiente ($M \ge R$) para amortizar os ciclos de pré-carregamento dos pesos. <strong>Fraqueza:</strong> Se $M=1$ (<em>decode</em> de <em>LLM</em> de requisição única), apenas 1 vetor de ativação entra enquanto o <em>tile</em> de pesos foi carregado para 1 único uso — a latência de carregamento de pesos domina e a utilização do arranjo colapsa!</li></ul></li><li><strong><em>Dataflow Output-Stationary</em> (OS)</strong> <em>(comum em NPUs de borda/móveis e certos motores GEMM)</em>:<ul><li><strong>Mecanismo:</strong> Cada PE detém um elemento de saída $C_{i,j}$ em um registrador acumulador dedicado de alta precisão (FP32/INT32) <strong>mantido estacionário</strong>. Elementos de ativação $A_{i,k}$ fluem horizontalmente e elementos de peso $B_{k,j}$ fluem verticalmente através da grade; após $K$ ciclos, o $C_{i,j}$ concluído é drenado para fora.</li><li><strong><em>Trade-off</em>:</strong> Elimina a movimentação de somas parciais largas de 32 bits entre PEs a cada ciclo (reduzindo energia nos fios e tráfego de precisão do acumulador), maximizando o reuso quando $K$ (dimensão interna de redução, ex. $d_{\text{model}} = 4096$ ou $8192$) é grande.</li></ul></li><li><strong><em>Dataflow</em> Espacial Dedicado / Escalonado pelo Compilador</strong> <em>(ex. Groq TSP, Cerebras)</em>:<ul><li>Elimina caches de hardware, árbitros dinâmicos e controladores DRAM em favor de SRAM <em>on-chip</em> massiva (centenas de MB) e <strong>roteamento espacial/VLIW determinístico</strong>. O compilador sabe estaticamente o ciclo exato em que cada byte chega a cada ALU, entregando <strong><em>tail latency</em> de <em>zero-jitter</em></strong> — ao custo de <em>static tensor shapes</em> estritos e <em>multi-chip sharding</em> caso os pesos excedam a SRAM <em>on-chip</em>.</li></ul></li></ol>
+<hr />
+<h2>5. Comparação de Linha do Tempo de Execução: CPU vs. GPU vs. NPU</h2>
+<p>O diagrama abaixo traça como cada arquitetura lida com sua carga de trabalho característica: um passo de controle/memória imprevisível na CPU, um <em>kernel</em> paralelo travado em HBM na GPU e uma onda sistólica <em>Weight-Stationary</em> inclinada de $2 \times 2$ na NPU.</p>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant CPU as "Core da CPU (OoO + L1/L3)"
+    participant GPU_S as "GPU Warp Scheduler"
+    participant GPU_W0 as "GPU Warp 0"
+    participant GPU_W1 as "GPU Warp 1"
+    participant NPU_PE as "Grade Sistólica NPU (WS)"
+
+    Note over CPU: Execução Otimizada para Latência (Single Thread)
+    CPU-&gt;&gt;CPU: Fetch/Decode + Predição de Desvio TAGE
+    CPU-&gt;&gt;CPU: Carregar X -&gt; Miss L1/L3 (~85 ns de stall no ROB)
+    CPU-&gt;&gt;CPU: OoO executa ops independentes i+1..i+40 enquanto espera
+    CPU-&gt;&gt;CPU: X chega -&gt; retire em ordem
+
+    Note over GPU_S,GPU_W1: Execução Otimizada para Throughput (Oversubscription de 0 Ciclos)
+    GPU_S-&gt;&gt;GPU_W0: Ciclo 1 - Emitir LDG da HBM (trava ~400 ciclos)
+    GPU_S-&gt;&gt;GPU_W1: Ciclo 2 - Troca em 0 ciclos, emitir Tensor Core MMA
+    GPU_S-&gt;&gt;GPU_W1: Ciclos 3..N - Manter ALUs saturadas com 64 warps
+    GPU_W0--&gt;&gt;GPU_S: Ciclo 401 - Scoreboard marca Warp 0 como Pronto
+
+    Note over NPU_PE: Dataflow Sistólico Weight-Stationary (Zero Busca de Instr por MAC)
+    NPU_PE-&gt;&gt;NPU_PE: Pré-carregar Tile de Pesos W nos registradores dos PEs (estacionário)
+    NPU_PE-&gt;&gt;NPU_PE: Ciclo t - Enviar A[0,0] para PE(0,0), computar psum
+    NPU_PE-&gt;&gt;NPU_PE: Ciclo t+1 - Encaminhar A[0,0] Leste para PE(0,1), psum Sul para PE(1,0)
+    NPU_PE-&gt;&gt;NPU_PE: Ciclo t+K - Drenar linha de saída concluída C[0,*] para SRAM
+</div>
+<hr />
+<h2>6. Resumo Comparativo e Mapeamento de Cargas de Trabalho de Inferência de LLMs</h2>
+<table><thead><tr><th>Dimensão</th><th>CPU (MIMD + SIMD)</th><th>GPU (SIMT)</th><th>NPU / <em>Systolic Array</em></th></tr></thead><tbody><tr><td><strong>Objetivo Primário de Otimização</strong></td><td>Latência mínima de <em>thread</em> única</td><td><em>Throughput</em> paralelo máximo</td><td>Máximo de TOPS/Watt em <em>matmuls</em> densos e estáticos</td></tr><tr><td><strong>Mecanismo de Ocultação de Latência</strong></td><td>Caches L1/L2/L3 grandes + ROB OoO</td><td><em>Oversubscription</em> massivo de <em>threads</em>/<em>warps</em> (troca em 0 ciclos)</td><td><em>Prefetch</em> em SRAM escalonado por compilador + <em>pipelining</em> espacial</td></tr><tr><td><strong>Tratamento de Desvios (<em>Branches</em>)</strong></td><td>Preditor TAGE em hardware (~15–20 ciclos de <em>mispredict</em>)</td><td>Máscaras de <em>warp</em> predicadas (serializa caminhos divergentes)</td><td>Fraco/ausente; exige formas estáticas ou <em>fallback</em> para o <em>host</em></td></tr><tr><td><strong>Papel Ideal na Inferência de LLMs</strong></td><td><em>Parsing</em> HTTP/gRPC, <em>tokenization</em> BPE, escalonador de <em>continuous batching</em>, mascaramento gramatical FSM</td><td><strong>GEMM de <em>Prefill</em></strong> (<em>Tensor Cores</em>) e <strong>GEMV de <em>Decode</em></strong> (alta largura de banda HBM + paralelismo de <em>warps</em>)</td><td><strong><em>Prefill</em> de alto <em>batch</em></strong> e <strong>GEMM denso de forma fixa</strong>; sofre no <em>decode</em> $M=1$ sem <em>weight streaming</em>/<em>batching</em></td></tr><tr><td><strong>Modo de Falha Típico</strong></td><td>Fica faminta em <em>matmuls</em> densos de Transformer (gargalo de computação e largura de banda DDR5)</td><td><em>Warp divergence</em> em roteamento MoE irregular / <em>sampling</em>; grades minúsculas ($M=1$) subutilizam os SMs</td><td>Subutilização severa do arranjo quando $M \ll \text{ArrayDim}$ (ex.: 1 linha ativa em um arranjo $128 \times 128$ = $0{,}78\%$ de utilização de MACs)</td></tr></tbody></table>
+<h3>Implicação Concreta na Inferência de LLMs: Por que Arranjos $128 \times 128$ Odeiam <em>Decode</em> com <code>batch=1</code></h3>
+<p>Durante o <em>Prefill</em> de um <em>prompt</em> de 2.048 <em>tokens</em> ($M = 2048$), um <em>systolic array Weight-Stationary</em> de $128 \times 128$ (ou unidade MMA de <em>Tensor Core</em>) processa $16$ <em>tiles</em> completos de $128$ linhas em sequência contínua, mantendo todos os <strong>16.384 PEs ativos simultaneamente</strong> (~90%+ de utilização de computação).</p>
+<p>Durante o <em>Autoregressive Decode</em> com <code>batch_size = 1</code> ($M = 1$):</p>
+<ul><li>Apenas <strong>1 vetor de ativação</strong> flui por cada <em>tile</em> de pesos!</li><li>Em um arranjo <em>Weight-Stationary</em> de $128 \times 128$, você gasta 128 ciclos carregando pesos e apenas <strong>1 ciclo</strong> transmitindo o vetor do <em>token</em> — a menos que você agrupe em <em>batch</em> $B \ge 64\text{--}128$ requisições de <em>decode</em> concorrentes juntas (transformando o GEMV de volta em GEMM, que é a motivação central por trás do <em>Continuous Batching</em> no Estágio 4) ou dependa de <strong>HBM3e de alta largura de banda + <em>warps</em> SIMT da GPU</strong> para transmitir pesos diretamente para registradores CUDA/<em>Tensor</em>.</li></ul>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Anterior:</strong> <a href="01-memory-hierarchy-and-buses.html">01 — Hierarquia de Memória e Barramentos</a></li><li><strong>Subir:</strong> <a href="README.html">Índice do Estágio 1</a></li><li><strong>Próximo:</strong> <a href="03-linux-internals-for-io-and-memory.html">03 — Internals do Linux para E/S e Memória</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

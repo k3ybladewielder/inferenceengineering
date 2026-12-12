@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01. 推理阶段解剖：Prefill vs. Decode — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-1/stage-03/01-inference-phase-anatomy-prefill-vs-decode.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-03/01-inference-phase-anatomy-prefill-vs-decode.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-03/01-inference-phase-anatomy-prefill-vs-decode.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-03/01-inference-phase-anatomy-prefill-vs-decode.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01. 推理阶段解剖：<em>Prefill</em> vs. <em>Decode</em></h1>
+<p><a href="README.html">← 关卡 3 概览</a> | <a href="../../syllabus.html">完整教学大纲</a> | <a href="02-kv-cache-mathematics.html">下一篇：02. KV Cache 数学计算 →</a></p>
+<p>向现代语言模型发起的每一次请求，都会分裂成两个物理特性截然相反的阶段：初始阶段一次性读完你的全部提示词（<em>prompt</em>），随后的较慢循环则每次吐出一个词元来生成回答。想要理解为什么同一块 GPU 在第一阶段能以接近 100% 的算力运转，而在第二阶段却跌至不足 1%，必须从硬件与矩阵数学的最基本构件出发。</p>
+<hr />
+<h2>核心概念与术语</h2>
+<p>以下术语按依赖顺序排列，确保后面的定义仅建立在前面的基础之上：</p>
+<ul><li><strong><em>Token</em>（词元）：</strong> 语言模型读写文本的基本单位（单词、子词或标点符号）。在模型内部，每个 <em>token</em> 都会映射为一串数字构成的向量。</li><li><strong>大语言模型（<em>LLM</em>）与 <em>Transformer</em>：</strong> 现代 LLM 所采用的神经网络架构（<em>Transformer</em>），通过多层堆叠的<strong>自注意力（<em>Self-Attention</em>）</strong>（在 <em>tokens</em> 之间相互比对）与<strong>前馈网络（<em>Feed-Forward Networks</em>）</strong>（独立变换每个 <em>token</em> 的向量）处理 <em>token</em> 序列。</li><li><strong>前向传播（<em>Forward Pass</em>）：</strong> 输入 <em>token</em> 向量完整穿过神经网络全部层，从而计算出下一个 <em>token</em> 输出概率的一次过程。</li><li><strong>自回归生成（<em>Autoregressive Generation</em>）：</strong> 每次生成文本中的一个 <em>token</em>，每选出一个新 <em>token</em> 就拼接到序列末尾并送回下一次前向传播，用以预测再下一个 <em>token</em>。</li><li><strong>因果掩码（<em>Causal Masking</em>）：</strong> Decoder-only <em>Transformer</em> 内部的一条规则，保证位置 $i$ 的 <em>token</em> 只能读取位置 $1 \dots i$ 的信息，绝不能窥视 $&gt; i$ 的未来位置。</li><li><strong>线性投影（<em>Linear Projection</em>）、权重（<em>Weights</em>）与激活值（<em>Activations</em>）：</strong> 线性投影将<strong>激活值</strong>矩阵（流经模型的每 <em>token</em> 临时向量）乘以学得的<strong>权重</strong>矩阵（固定的模型参数）。在 <em>Transformer</em> 中，$W_Q, W_K, W_V, W_O$ 是注意力投影权重，而 $W_{\text{gate}}, W_{\text{up}}, W_{\text{down}}$ 是 <em><strong>SwiGLU MLP / FFN</strong></em>（门控前馈网络模块）的权重。</li><li><strong><em>KV</em>（<em>Key-Value</em>）<em>Cache</em>：</strong> 为每个已处理 <em>token</em> 计算出的中间 <em>Key</em> 和 <em>Value</em> 向量，保存在 GPU 显存中，从而在后续生成步骤中无需重复计算。</li><li><strong><em>Prefill</em>（提示词处理阶段）：</strong> 推理的第一阶段，将用户 <em>prompt</em> 的全部 $S_p$ 个 <em>tokens</em> 在单次前向传播中并行计算，填充初始 <em>KV Cache</em> 并产出第一个输出 <em>token</em>。</li><li><strong><em>Decode</em>（词元生成阶段）：</strong> 推理的第二阶段，模型每步运行一次前向传播，为每个活跃请求生成 <strong>1 个新 <em>token</em></strong>，从 <em>KV Cache</em> 中读取所有先前的 Keys 和 Values 并追加新 <em>token</em> 的 Key 与 Value。</li><li><strong><em>TTFT</em>、<em>ITL</em>、<em>TPOT</em> 与端到端延迟（<em>E2E Latency</em>）：</strong> 面向用户的速度指标：<ul><li><strong><em>TTFT</em>（首字延迟，<em>Time to First Token</em>）：</strong> 从请求开始执行（排队之后）到产出第一个输出 <em>token</em> 所经过的时间。</li><li><strong><em>ITL</em>（词元间延迟，<em>Inter-Token Latency</em>）：</strong> <em>Decode</em> 期间相邻两个输出 <em>token</em> 之间的间隔时间。</li><li><strong><em>TPOT</em>（每输出词元耗时，<em>Time Per Output Token</em>）：</strong> 生成后续每个输出 <em>token</em> 的平均耗时。</li><li><strong><em>E2E</em>（端到端）延迟：</strong> 从请求抵达直到 **<em>EOS</em>（<em>End-of-Sequence</em>）**停止符或长度上限结束流式输出的总时间。</li></ul></li><li><strong><em>GEMM</em> vs. <em>GEMV</em>：</strong> **<em>GEMM</em>（通用矩阵-矩阵乘法）**将两个二维矩阵（$M \times K$ 乘以 $K \times N$）相乘（$M &gt; 1$），使每个权重可在 $M$ 个 <em>tokens</em> 间复用。**<em>GEMV</em>（通用矩阵-向量乘法）**是 $M = 1$ 的退化情形（单个向量乘以矩阵），权重仅为单个 <em>token</em> 读取一次，毫无复用。</li><li><strong>数值精度（<em>BF16</em>、<em>FP16</em>、<em>FP8</em>、<em>INT4</em>）：</strong> 在内存中存储数值的格式。<em><strong>BF16</strong></em>（<em>Brain Float 16</em>）和 <em><strong>FP16</strong></em>（IEEE 半精度）每个数占 $b = 2$ 字节。<em><strong>FP8</strong></em>（8 位浮点，$b = 1$ 字节）与 <em><strong>INT4</strong></em>（4 位整数，$b = 0.5$ 字节）属于压缩（<em>量化</em>）格式。**仅权重量化（<em>Weight-only quantization</em>）**以紧凑的 <em>FP8/INT4</em> 存储权重，同时保持激活值为 <em>BF16/FP16</em>。</li><li><strong><em>HBM</em>（高带宽内存，如 <em>HBM3</em> / <em>HBM3e</em>）与 <em>VRAM</em>：</strong> 紧邻 GPU 堆叠的大容量片外主显存（常称 <em>VRAM</em>；例如 NVIDIA H100 SXM5 拥有 80 GB 容量与 $3.35\text{ TB/s}$ 峰值传输速率）。权重、<em>KV Caches</em> 和激活值均存储于此。</li><li><strong><em>SRAM</em>（片上共享内存）与分块（<em>Tiling</em>）：</strong> 直接构建在 GPU 计算核心内部的小型超高速存储器。<em><strong>Tiling</strong></em> 从 <em>HBM</em> 加载小块矩形矩阵到 <em>SRAM</em> 中，使 GPU 可以反复复用它们而无需重读 <em>HBM</em>。（当部分结果必须写回 <em>HBM</em> 时，会发生缓存未命中或 <em>split-$K$</em> 写回。）</li><li><strong><em>Tensor Cores</em> 与 <em>MMA</em>：</strong> NVIDIA GPU 内部专门构建的硬件单元，用于以极高速度执行 **<em>MMA</em>（矩阵乘加，<em>Matrix Multiply-Accumulate</em>）**运算。</li><li><strong><em>FLOP</em>、<em>FLOPs</em>、<em>FLOP/s</em> 与 <em>FMA</em>：</strong> <em><strong>FLOP</strong></em> 是单次浮点算术运算（加法或乘法）；<em><strong>FLOPs</strong></em> 是运算总次数；<em><strong>FLOP/s</strong></em>（如 $\text{TFLOP/s} = 10^{12}\text{ FLOP/s}$）是执行速率。**<em>FMA</em>（融合乘加）**在一条硬件指令中计算 $a \times b + c$，等于 $2\text{ FLOPs}$。</li><li><strong>算术强度（<em>Arithmetic Intensity</em>, $I$）：</strong> 执行的数学运算次数与搬运的 <em>HBM</em> 字节数之比：$I = \text{FLOPs} / \text{Bytes}_{\text{HBM}}$（单位：$\text{FLOPs/Byte}$）。</li><li><strong><em>Roofline</em> 模型、脊点（<em>Ridge Point</em>, $I^*$）、<em>Compute-Bound</em> vs. <em>Memory-Bandwidth-Bound</em>：</strong> <strong><em>Roofline</em> 模型</strong>指出实际达到的计算速度既不能超过 GPU 的峰值算力（$F_{\text{peak}}$），也不能超过其显存带宽天花板（$I \times \text{BW}_{\text{peak}}$）。<strong>脊点</strong>（$I^* = F_{\text{peak}} / \text{BW}_{\text{peak}}$）是两条上限相交的算术强度临界点：<ul><li><strong><em>Memory-Bandwidth-Bound</em>（$I &lt; I^*$）：</strong> 计算单元因等待 <em>HBM</em> 数据而部分空闲。</li><li><strong><em>Compute-Bound</em>（$I \ge I^*$）：</strong> <em>HBM</em> 供数足够快，足以打满 <em>Tensor Cores</em>。</li></ul></li><li><strong><em>GQA</em>、<em>Continuous Batching</em>、<em>Speculative Decoding</em> 与 <em>SLA</em>：</strong><ul><li><strong><em>GQA</em>（分组查询注意力）：</strong> 多个查询头共享更少数量的 Key/Value 头的注意力设计，缩小了 KV 投影与缓存体积。</li><li><strong><em>Continuous Batching</em>：</strong> 引擎调度策略，在每一个 <em>decode</em> 步加入新请求并移出已完成请求，而非傻等整个静态 <em>batch</em> 全部结束。</li><li><strong><em>Speculative Decoding</em>：</strong> 低成本地猜测多个未来 <em>tokens</em>，并在单次前向传播中并行验证，从而在 <em>Decode</em> 期间增大 $M$。</li><li><strong><em>SLA</em>（服务等级协议）：</strong> 向用户承诺的延迟或吞吐量目标（例如允许的最大 <em>TTFT</em> 或 <em>TPOT</em>）。</li></ul></li></ul>
+<hr />
+<h2>1. 自回归推理的两个物理阶段</h2>
+<p>自回归 <em>decoder-only Transformer</em> 通过链式法则对序列 $x = (x_1, x_2, \dots, x_T)$ 的联合概率建模：</p>
+<div class="math-block">$$P(x_1, \dots, x_T) = \prod_{t=1}^{T} P(x_t \mid x_1, \dots, x_{t-1})$$</div>
+<p>在 PyTorch 中，这意味着生成回复本质上是一个顺序 <code>for</code> 循环：在完成对 <em>token</em> $x_t$ 的模型运行并从输出 <em>logits</em> 中采样出它之前，你无法预测 <em>token</em> $x_{t+1}$。然而，在请求抵达的那一刻，用户的输入提示词 $(x_1, \dots, x_{S_p})$ 已经完全已知。由于<strong>因果掩码</strong>保证了第 $i$ 个 <em>token</em> 只读取位置 $1 \dots i$ 的 Keys 和 Values 而绝不偷看 $j &gt; i$ 的未来位置，模型可以在单次批处理矩阵运算中同时算出全部 $S_p$ 个 <em>prompt tokens</em> 的隐藏状态，就像训练时那样。</p>
+<p>这种结构上的不对称性将每个 LLM 请求拆分为两个截然不同的执行阶段。尽管两个阶段执行的是完全相同的 <code>nn.Linear</code> 层和 <em>Transformer</em> 权重，它们的张量形状——以及由此决定的硬件瓶颈——却完全相反：</p>
+<ol><li><strong><em>Prefill</em>（提示词处理阶段）：</strong><ul><li><strong>发生过程：</strong> 将全部 $S_p$ 个 <em>prompt tokens</em> 堆叠成一个形状为 <code>[B, S_p, d_model]</code> 的张量（展平为 <code>[M, d_model]</code>，其中 $M = B \cdot S_p$），在单次前向传播中推过全部 <em>Transformer</em> 层。</li><li><strong>为何能并行：</strong> 因果掩码确保 <em>token</em> $i$ 只关注 <em>tokens</em> $1 \dots i$，从而允许所有 $S_p$ 个位置沿序列维度同时执行。这单次传递填满了整个 <em>prompt</em> 的初始 <em><strong>KV Cache</strong></em>，并输出首个生成 <em>token</em> $x_{S_p+1}$ 的 <em>logits</em>。</li><li><strong>面向用户的延迟指标：</strong> <strong><em>TTFT</em>（首字延迟）</strong>——从请求开始执行（排队等待之后）到产出第一个输出 <em>token</em> $x_{S_p+1}$ 所经历的时间。</li><li><strong>硬件状态：</strong> 由于 $M = B \cdot S_p$ 很大（数百乃至数千个 <em>tokens</em>），每一个线性投影都是大型矩阵-矩阵乘法（<em><strong>GEMM</strong></em>）。从 GPU 显存加载的每一个权重都在所有 $M$ 个 <em>tokens</em> 上得到复用，带来极高的 <em>arithmetic intensity</em> 并打满 GPU 的 <em>Tensor Cores</em>（<em><strong>compute-bound</strong></em>）。</li></ul></li><li><strong><em>Decode</em>（自回归词元生成阶段）：</strong><ul><li><strong>发生过程：</strong> 模型进入顺序循环，每轮前向传播为每个活跃请求<strong>生成 1 个新 <em>token</em></strong>（$x_{S_p+1}, x_{S_p+2}, \dots$）。输入张量从 <code>[B, S_p, d_model]</code> 萎缩至 <code>[B, 1, d_model]</code>（$M = B$）。模型不再重算之前所有 <em>tokens</em> 的 Keys 与 Values，而是每层仅投影这 1 个新 <em>token</em>，将其 Key 和 Value 追加到 <em><strong>KV Cache</strong></em>，并对所有先前缓存的 Keys 和 Values 计算注意力。</li><li><strong>面向用户的延迟指标：</strong> **<em>ITL</em>（词元间延迟）**或 <strong><em>TPOT</em>（每输出词元耗时）</strong>——连续吐出两个 <em>token</em> 之间的间隔。总请求延迟为：</li></ul></li></ol>
+<div class="math-block">$$\text{E2E Latency} = \text{TTFT} + (S_g - 1) \times \text{TPOT}$$</div>
+<p>其中 $S_g$ 为生成的 <em>token</em> 数量。</p>
+<ul><li><strong>硬件状态：</strong> 对于单个请求（$B=1$），$M = 1$，因此每一个 <code>nn.Linear</code> 投影都退化为矩阵-向量乘法（<em><strong>GEMV</strong></em>）。GPU 必须从片外显存（<em><strong>HBM3/HBM3e</strong></em>）流式读取整张权重矩阵，却仅仅为了将它乘以单个向量，导致 <em>Tensor Cores</em> 挨饿空转（<em><strong>memory-bandwidth-bound</strong></em>）。</li></ul>
+<div class="mermaid">
+flowchart TD
+    Req["传入请求: Sp 个 tokens 的 Prompt"] --&gt; PhaseSplit{"执行阶段"}
+
+    PhaseSplit --&gt;|"第 0 步: 并行"| Prefill["PREFILL 阶段: 输入 B x Sp x d_model (M = B * Sp)"]
+    Prefill --&gt; P_Op["线性投影: 稠密 GEMM (M x K 乘以 K x N)"]
+    P_Op --&gt; P_Attn["因果自注意力: 写入初始 KV Cache (Sp 条目)"]
+    P_Attn --&gt; P_Regime["高 Arithmetic Intensity: 打满 Tensor Cores (COMPUTE-BOUND)"]
+    P_Regime --&gt; FirstTok["采样第一个 Token (测量 TTFT)"]
+
+    FirstTok --&gt; DecodeLoop{"停止符或达到最大长度?"}
+    DecodeLoop --&gt;|"否"| Decode["DECODE 第 t 步: 输入 B x 1 x d_model (M = B)"]
+    Decode --&gt; D_Op["线性投影: GEMV 或瘦长 GEMM (M x K 乘以 K x N)"]
+    D_Op --&gt; D_Attn["因果注意力: 读取 Sp + t - 1 条 KV，追加 1 条"]
+    D_Attn --&gt; D_Regime["低 Arithmetic Intensity: 停顿于 HBM 读取 (MEMORY-BOUND)"]
+    D_Regime --&gt; NextTok["采样 Token t (测量 ITL / TPOT)"]
+    NextTok --&gt; DecodeLoop
+    DecodeLoop --&gt;|"是"| Done["流式结束 (E2E Latency)"]
+</div>
+<hr />
+<h2>2. 精确的线性层物理：<em>FLOPs</em>、搬运字节数与 <em>Arithmetic Intensity</em></h2>
+<p>标准 <em>Transformer</em> 中超过 90% 的参数与运算量都驻留在稠密线性投影（无偏置 <code>torch.nn.Linear</code>）中：注意力内部的 $W_Q, W_K, W_V, W_O$，以及前馈网络（<em>SwiGLU MLP</em>）内部的 $W_{\text{gate}}, W_{\text{up}}, W_{\text{down}}$。在 PyTorch 中，你写下 <code>Y = X @ W</code>，其中 <em>batch</em> 维与序列维被展平为单个行维度 $M$：</p>
+<div class="math-block">$$Y = X W, \quad X \in \mathbb{R}^{M \times K}, \quad W \in \mathbb{R}^{K \times N}, \quad Y \in \mathbb{R}^{M \times N}$$</div>
+<p>其中：</p>
+<ul><li><strong>$M$</strong>：当前 <em>batch</em> 中并发处理的总 <em>token</em> 数（<em>Prefill</em> 时 $M = B \cdot S_p$；<em>Decode</em> 时 $M = B \cdot 1 = B$）。</li><li><strong>$K$</strong>：输入特征维度（例如 $d_{\text{model}} = 4096$ 或 $d_{\text{ffn}} = 14336$）。</li><li><strong>$N$</strong>：输出特征维度（例如 $d_{\text{ffn}} = 14336$ 或 $d_{\text{model}} = 4096$）。</li></ul>
+<h3>2.1 精确 <em>FLOP</em> 计数</h3>
+<p>计算输出中的每一个标量元素 $Y_{i,j} = \sum_{k=1}^{K} X_{i,k} W_{k,j}$ 需要 $K$ 次乘法和 $K-1 \approx K$ 次加法（由 GPU <em>Tensor Cores</em> 执行为 $K$ 条融合乘加或 <em>FMA</em> 指令，其中 $1\text{ FMA} = 2\text{ FLOPs}$）。跨越全部 $M \cdot N$ 个输出元素：</p>
+<div class="math-block">$$\text{FLOPs}(M, N, K) = 2 \cdot M \cdot N \cdot K$$</div>
+<p><em>（注：严格而言，求和需要 $K-1$ 次加法，给出 $M N (2K - 1)$ <em>FLOPs</em>；对于 $K \ge 1024$ 的 <em>Transformer</em> 维度，差异 $&lt; 0.05\%$，$2MNK$ 是行业通用的分析标准。）</em></p>
+<h3>2.2 精确搬运的 <em>HBM</em> 字节数</h3>
+<p>当你调用 <code>.to(&quot;cuda&quot;)</code> 分配一个 <code>torch.Tensor</code> 时，它存放在 <strong><em>HBM</em>（高带宽内存）</strong>——大容量片外 <em>VRAM</em>（如 H100 上的 80 GB）中。然而，GPU 的 <em>Tensor Cores</em> 无法直接在 <em>HBM</em> 上做数学运算；数据必须先穿过显存总线被抓取到微小的超高速片上 <em><strong>SRAM</strong></em>（每个计算模块内部的共享内存）中，完成乘法后再写回 <em>HBM</em>。</p>
+<p>由于 <em>SRAM</em> 极小（每个计算单元仅有数百 KB），GPU 矩阵乘 <em>kernels</em> 采用<strong>分块（<em>tiling</em>）</strong>：它们将 $X$ 的一小块矩形和 $W$ 的一小块矩形加载进 <em>SRAM</em>，趁它们停留在高速 <em>SRAM</em> 期间算完这两块之间的全部乘积，然后仅将算完的 $Y$ 分块写回 <em>HBM</em>。</p>
+<p>假设激活值与权重以 <strong><em>BF16</em> 或 <em>FP16</em></strong>（$b = 2\text{ bytes/parameter}$）存储，并忽略片上缓存未命中或 <em>split-$K$</em> 写回（即假设完美 <em>SRAM tiling</em> 下的理论最小片外 <em>HBM</em> 流量）：</p>
+<ul><li>读取输入激活矩阵 $X$（<code>[M, K]</code>）：$b \cdot M \cdot K$ 字节</li><li>读取权重矩阵 $W$（<code>[K, N]</code>）：$b \cdot K \cdot N$ 字节</li><li>写入输出矩阵 $Y$（<code>[M, N]</code>）：$b \cdot M \cdot N$ 字节</li></ul>
+<p>通用 $b$ 字节精度下（以及专门针对 $b = 2$ 的 <em>BF16/FP16</em>）的最小总 <em>HBM</em> 流量：</p>
+<div class="math-block">$$\text{Bytes}_{\text{HBM}}(M, N, K) = b \cdot (M K + K N + M N)$$</div>
+<div class="math-block">$$\text{Bytes}_{\text{HBM, BF16}}(M, N, K) = 2 \cdot (M K + K N + M N)$$</div>
+<p><em>（针对 FP8/INT4 仅权重量化的说明：若权重 $W$ 使用 $b_W = 0.5\text{ B}$ 或 $1\text{ B}$，而激活值 $X, Y$ 保持 $b_A = 2\text{ B}$，则总流量变为 $b_A (MK + MN) + b_W KN$。请注意，量化权重缩小了 $K \cdot N$ 项，却完全不改变 $2MNK$ 次数学运算——这正是为何仅权重量化能够直接加速 memory-bound 的 Decode 而不改变计算 FLOPs。）</em></p>
+<h3>2.3 精确算术强度推导</h3>
+<p>**算术强度（<em>Arithmetic Intensity</em>, $I$，单位为 $\text{FLOPs/Byte}$）**衡量 GPU 每从 <em>HBM</em> 拖运 1 个字节的数据，能完成多少次数学运算。你可以把它看作“计算数据比”：</p>
+<div class="math-block">$$I(M, N, K) = \frac{\text{FLOPs}}{\text{Bytes}_{\text{HBM}}} = \frac{2 M N K}{b \cdot (M K + K N + M N)}$$</div>
+<p>对于 <em><strong>BF16 / FP16</strong></em>（$b = 2$），系数 $2$ 恰好约掉：</p>
+<div class="math-block">$$I_{\text{BF16}}(M, N, K) = \frac{M \cdot N \cdot K}{M K + K N + M N}$$</div>
+<p>分子分母同除以 $M N K$，立即揭示出精确的调和均值结构：</p>
+<div class="math-block">$$I_{\text{BF16}}(M, N, K) = \frac{1}{\frac{1}{N} + \frac{1}{M} + \frac{1}{K}}$$</div>
+<p>这单独一条公式就解释了 LLM 推理阶段行为的全部物理规律：</p>
+<ul><li>$I_{\text{BF16}}$ 的上界受限于三个矩阵维度中<strong>最小</strong>的那个：$I_{\text{BF16}} &lt; \min(M, N, K)$。</li><li>由于 $N$ 和 $K$ 是模型的固定架构常数（通常为 $4096$ 至 $32768$），<strong>$M$ 是唯一决定 GPU 是跑在峰值算力上还是在 <em>HBM</em> 带宽上挨饿的运行时变量</strong>。当 $M = 1$ 时，$\frac{1}{M} = 1$ 主导了分母，将 $I_{\text{BF16}}$ 钉死在 $\approx 1$。当 $M = 2048$ 时，$\frac{1}{M}$ 变得微不足道，使得 $I_{\text{BF16}}$ 得以攀升至 $1{,}000$ 以上。</li></ul>
+<hr />
+<h2>3. 为何 $M = 1$ 会撞上内存墙（以及批处理如何恢复强度）</h2>
+<p>GPU 拥有两道独立的物理速度上限：其 <em><strong>Tensor Cores</strong></em> 执行数学运算的最高速率（$F_{\text{peak}}$，单位 FLOP/s），以及其 <strong><em>HBM</em> 显存总线</strong>向这些 <em>Tensor Cores</em> 输送数据的最高速率（$\text{BW}_{\text{peak}}$，单位 Bytes/s）。<strong><em>Roofline</em> 模型</strong>用一个简单的上限公式捕捉了这一规律：</p>
+<div class="math-block">$$\text{Attainable Throughput} = \min\!\left(F_{\text{peak}},\;\; I \times \text{BW}_{\text{peak}}\right)$$</div>
+<p>如果从 <em>HBM</em> 交付的每个字节仅能喂给 $I$ 次数学运算，那么显存总线最多只能支撑 $I \times \text{BW}_{\text{peak}}$ 的 FLOP/s。**脊点（<em>Ridge Point</em>, $I^*$）**正是满足 $I \times \text{BW}_{\text{peak}} = F_{\text{peak}}$ 的精确交叉算术强度——意味着显存总线终于以足够快的速度输送数据，让 100% 的 <em>Tensor Cores</em> 保持忙碌。</p>
+<p>考虑一块 **NVIDIA H100 SXM5（80 GB HBM3）**在 BF16（$b = 2$）下运行 <strong>Llama-3 8B</strong> <em>SwiGLU FFN</em> 层（$K = 4096, N = 14336$）：</p>
+<ul><li><strong>H100 BF16 <em>Tensor Core</em> 峰值：</strong> $F_{\text{peak}} = 989.4\text{ TFLOP/s} = 9.894 \times 10^{14}\text{ FLOP/s}$ <em>（稠密、非稀疏）</em>。</li><li><strong>H100 HBM3 峰值带宽：</strong> $\text{BW}_{\text{peak}} = 3.35\text{ TB/s} = 3.35 \times 10^{12}\text{ B/s}$。</li><li><strong>H100 BF16 脊点（$I^*$）：</strong></li></ul>
+<div class="math-block">$$I^*_{\text{H100, BF16}} = \frac{F_{\text{peak}}}{\text{BW}_{\text{peak}}} = \frac{989.4 \times 10^{12}\text{ FLOP/s}}{3.35 \times 10^{12}\text{ B/s}} \approx 295.3\text{ FLOPs/Byte}$$</div>
+<p>一个操作必须每从 <em>HBM</em> 读取 1 字节就执行至少 $295.3\text{ FLOPs}$（$I \ge 295.3$），才能让所有 <em>Tensor Cores</em> 忙起来；任何低于 $295.3$ 的操作都严格属于 <em><strong>memory-bandwidth-bound</strong></em>，因为算术单元算完手头数据后只能空等下一批字节从 <em>HBM</em> 抵达。</p>
+<h3>情形 A：单请求 <em>Decode</em>（$M = 1$，<em>GEMV</em>）</h3>
+<p>将 $M = 1, K = 4096, N = 14336$ 代入我们的 BF16 方程：</p>
+<ul><li><strong><em>FLOPs</em>：</strong> $2 \times 1 \times 14336 \times 4096 = 117,440,512\text{ FLOPs} \approx 117.4\text{ MFLOPs}$。</li><li><strong>读写字节数：</strong> $2 \times (4096 + 4096 \times 14336 + 14336) = 117,477,376\text{ B} \approx 117.5\text{ MB}$。</li><li><strong>算术强度：</strong></li></ul>
+<div class="math-block">$$I_{\text{BF16}}(1) = \frac{1}{\frac{1}{14336} + \frac{1}{1} + \frac{1}{4096}} = \frac{1}{1.000314} \approx 0.9997\text{ FLOPs/Byte}$$</div>
+<p>看看 <em>Roofline</em> 落差：</p>
+<ul><li>可达到的计算吞吐量 = $I \times \text{BW}_{\text{peak}} = 0.9997 \times 3.35\text{ TB/s} = 3.35\text{ TFLOP/s}$。</li><li><strong><em>Tensor Core</em> 利用率：</strong> $\frac{3.35}{989.4} = \mathbf{0.34\%}$！<strong>GPU 99.66% 的 <em>Tensor Core</em> 算力都在闲置</strong>，仅仅为了等待那 $117.4\text{ MB}$ 的权重矩阵 $W$ 为单个 <em>token</em> 从 HBM3 流式读出。</li><li>一般地，对于精度 $b$ 下的 $M = 1$：</li></ul>
+<div class="math-block">$$I(1) \approx \frac{2 N K}{b \cdot N K} = \frac{2}{b} \quad \Longrightarrow \quad 1.0\text{ FLOP/B (BF16)}, \; 2.0\text{ FLOP/B (FP8)}, \; 4.0\text{ FLOP/B (INT4)}$$</div>
+<h3>情形 B：<em>Prefill</em>（$S_p = 2048, B = 1 \implies M = 2048$，<em>GEMM</em>）</h3>
+<p>现在代入 $M = 2048, K = 4096, N = 14336$：</p>
+<ul><li><strong><em>FLOPs</em>：</strong> $2 \times 2048 \times 14336 \times 4096 \approx 240.5\text{ GFLOPs}$。</li><li><strong>读写字节数：</strong> $2 \times (2048 \times 4096 + 4096 \times 14336 + 2048 \times 14336) \approx 192.9\text{ MB}$。</li><li><strong>算术强度：</strong></li></ul>
+<div class="math-block">$$I_{\text{BF16}}(2048) = \frac{1}{\frac{1}{14336} + \frac{1}{2048} + \frac{1}{4096}} \approx \mathbf{1246.5\text{ FLOPs/Byte}}$$</div>
+<p>因为 $1246.5 \gg 295.3\text{ FLOPs/Byte}$，<em>Prefill</em> 落在<strong>脊点右侧 4.2 倍处</strong>，稳稳处于 <em><strong>compute-bound</strong></em> 区域。</p>
+<h3>情形 C：抵达脊点的临界 <em>Batch Size</em> $M^*$</h3>
+<p>在 <em>Decode</em> 期间，$M = B$（每个序列 1 个 <em>token</em>）。<em>batch size</em> $B$ 必须达到多大，才能让线性层抵达 GPU 的脊点 $I^*$？解方程 $I_{\text{BF16}}(M^*) = I^*$：</p>
+<div class="math-block">$$\frac{1}{\frac{1}{M^*} + \frac{1}{N} + \frac{1}{K}} = I^* \implies M^* = \frac{1}{\frac{1}{I^*} - \frac{1}{N} - \frac{1}{K}}$$</div>
+<p>对于 H100（$I^* = 295.3$）与 Llama-3 8B FFN（$K = 4096, N = 14336$）：</p>
+<div class="math-block">$$M^* = \frac{1}{\frac{1}{295.3} - \frac{1}{14336} - \frac{1}{4096}} = \frac{1}{0.003386 - 0.000070 - 0.000244} = \frac{1}{0.003072} \approx \mathbf{325.5\text{ tokens}}$$</div>
+<p>注意这一重要的硬件推论：</p>
+<ul><li>在 <strong>H100</strong>（$I^* = 295.3$）上，稠密的 Llama-3 8B FFN 光是在 BF16 <em>Roofline</em> 上达到盈亏平衡，就需要在 <em>batch</em> 中凑齐 <strong>$M \ge 326$ 个 <em>tokens</em></strong>！</li><li>对于更窄的投影（如 $W_Q$，$K=4096, N=4096$），$M^* = \frac{1}{1/295.3 - 2/4096} \approx \mathbf{345}$；对于 <em>GQA</em> $W_K/W_V$（$K=4096, N=1024$），$M^* = \frac{1}{1/295.3 - 1/1024 - 1/4096} \approx \mathbf{462}$。</li><li>更关键的是，在 H100 上切换到 <em><strong>FP8</strong></em> 会使 <em>Tensor Core</em> 峰值 <em>FLOP/s</em> 翻倍（$1979\text{ TFLOP/s}$）而保持 HBM3 带宽不变（$3.35\text{ TB/s}$），将 $I^*_{\text{FP8}}$ 推高至 $\approx \mathbf{591\text{ FLOPs/Byte}}$——这意味着即便权重与激活值均为 FP8（$b=1$），$I_{\text{FP8}}(M) = \frac{2MNK}{MK+KN+MN}$，盈亏平衡点 $M^*$ 依然高达 $\sim 320\text{--}450$ <em>tokens</em>！在 <strong>Blackwell B200</strong>（具有更高算力带宽比的 FP4 / FP8）上，除非使用仅权重量化或 <em>speculative decoding</em>，否则所需的临界 <em>batch size</em> 还会进一步攀升。</li></ul>
+<table><thead><tr><th><em>Batch</em> / <em>Token</em> 数量 $M$</th><th>$4096 \times 14336$ 上的 $I_{\text{BF16}}$（FLOP/B）</th><th>H100 运行区间</th><th>达到的 <em>Roofline</em> 上限</th><th>瓶颈</th></tr></thead><tbody><tr><td><strong>1</strong>（单请求 <em>Decode</em>）</td><td>$1.00$</td><td><em>Memory-Bound</em></td><td>$3.35\text{ TFLOP/s}$（$0.34\%$）</td><td>从 <em>HBM</em> 读取权重</td></tr><tr><td><strong>16</strong>（小 <em>Batch Decode</em>）</td><td>$15.9$</td><td><em>Memory-Bound</em></td><td>$53.3\text{ TFLOP/s}$（$5.4\%$）</td><td>从 <em>HBM</em> 读取权重</td></tr><tr><td><strong>64</strong>（中 <em>Batch Decode</em>）</td><td>$62.7$</td><td><em>Memory-Bound</em></td><td>$210.0\text{ TFLOP/s}$（$21.2\%$）</td><td>从 <em>HBM</em> 读取权重</td></tr><tr><td><strong>256</strong>（大 <em>Batch Decode</em>）</td><td>$237.0$</td><td><em>Memory-Bound</em>（接近脊点）</td><td>$794.0\text{ TFLOP/s}$（$80.2\%$）</td><td>权重 + 激活值流量</td></tr><tr><td><strong>326</strong>（临界 $M^*$）</td><td>$295.3$</td><td><strong>脊点（<em>Ridge Point</em>）</strong></td><td>$989.4\text{ TFLOP/s}$（$100\%$）</td><td>算力与带宽平衡</td></tr><tr><td><strong>2048</strong>（<em>Prefill</em>, $S_p=2048$）</td><td>$1246.5$</td><td><em>Compute-Bound</em></td><td>$989.4\text{ TFLOP/s}$（$100\%$）</td><td><em>Tensor Core MMA</em> 吞吐</td></tr></tbody></table>
+<div class="mermaid">
+xychart-beta
+    title "BF16 Arithmetic Intensity vs Batch Tokens M (K=4096, N=14336)"
+    x-axis "Active Tokens M" [1, 16, 64, 128, 256, 326, 512, 1024, 2048]
+    y-axis "Arithmetic Intensity (FLOPs/Byte)" 0 --&gt; 1300
+    line [1.0, 15.9, 62.7, 123.1, 237.0, 295.3, 441.2, 774.9, 1246.5]
+    line [295.3, 295.3, 295.3, 295.3, 295.3, 295.3, 295.3, 295.3, 295.3]
+</div>
+<p><em>（上图中，上升曲线追踪 $I_{\text{BF16}}(M)$，水平直线标出了 H100 BF16 位于 $295.3\text{ FLOPs/Byte}$ 的脊点。）</em></p>
+<h3>为何 <em>Decode</em> 不能毫无限制地把 <em>Batch</em> 堆到 $M = 512$</h3>
+<p>既然批处理到 $M \ge 326$ 就能恢复计算效率，为什么不是所有推理服务器都直接把 512 个 <em>decode</em> 请求打包在一起呢？三道物理约束阻止了无界 <em>decode</em> 批处理：</p>
+<ol><li><strong><em>KV Cache</em> 容量墙：</strong> <em>batch</em> 中的每个活跃序列都携带着跨越所有层与上下文 <em>tokens</em> 的独立 <em>KV Cache</em>（主题 02）。在长上下文（32k–128k）下，远在凑够 $M^* = 326$ 之前，<em>VRAM</em> 就会在 $B = 4\text{ 到 }32$ 时被塞满。</li><li><strong>注意力核心无论 $B$ 多大都始终处于 <em>Memory-Bound</em>：</strong> 与线性投影权重 $W$（在 <em>batch</em> 的所有 $B$ 个请求间<strong>共享</strong>，允许权重复用）不同，<em>batch</em> 中的每个请求拥有<strong>自己专属的 <em>KV Cache</em></strong>。因此，把 $B$ 个请求批处理在一起会让注意力 <em>KV</em> 读取量随 $B$ 倍增的同时注意力 <em>FLOPs</em> 也仅随 $B$ 倍增——使得 <em>Decode</em> 注意力无论 <em>batch size</em> 多大，其算术强度都被死死锁在 $\approx 1\text{ FLOP/Byte}$（在 BF16 下，每个 KV 条目对应 1 个查询 <em>token</em>）！</li><li><strong><em>ITL</em> 延迟恶化：</strong> 即使处于 <em>memory-bound</em> 区间，一旦激活流量和 <em>KV Cache</em> 读取量随 $B$ 增长，每步 <em>decode</em> 读取的总字节数就会增加（$\text{Bytes}_{\text{weights}} + B \cdot \text{Bytes}_{\text{KV\_per\_seq}}$），推高 <em>TPOT</em> 并带来违背 <em>SLA</em> 的风险。</li></ol>
+<hr />
+<h2>4. 端到端请求生命周期：<em>TTFT</em> 紧接自回归 <em>Decode</em></h2>
+<p>为了将阶段物理特性与 <em>serving</em> 遥测挂钩，考虑客户端发送一个 1,024-<em>token</em> 的 <em>prompt</em> 并接收 4-<em>token</em> 回复的过程。注意 GPU 如何从单次高强度的 <em>Prefill</em>（决定 <em><strong>TTFT</strong></em>）急剧切换为连续低强度的 <em>Decode</em> 步骤（每步决定 <em><strong>ITL/TPOT</strong></em>）。</p>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as "客户端应用"
+    participant Sched as "引擎调度器"
+    participant HBM as "GPU HBM3 显存"
+    participant TC as "GPU Tensor Cores"
+
+    Client-&gt;&gt;Sched: 发送 Prompt (Sp = 1024 tokens)
+    Sched-&gt;&gt;HBM: 暂存输入 IDs (M = 1024)
+    Note over HBM,TC: PREFILL 阶段 (GEMM, Compute-Bound)
+    HBM-&gt;&gt;TC: 流式读取层权重 (读取 1 次并在 1024 个 tokens 间复用)
+    TC-&gt;&gt;TC: 执行 QKV, 因果注意力, O, SwiGLU (I &gt; 295 FLOP/B)
+    TC-&gt;&gt;HBM: 写入初始 KV Cache (每层 1024 条目)
+    TC-&gt;&gt;Sched: 采样首个 Token x_1025
+    Sched--&gt;&gt;Client: 流式返回 Token 1 (耗时 = TTFT)
+
+    Note over HBM,TC: DECODE 第 1 步 (GEMV, Memory-Bound)
+    Sched-&gt;&gt;HBM: 暂存 Token x_1025 (M = 1)
+    HBM-&gt;&gt;TC: 流式读取完整权重 + 读取 1024 条 KV
+    TC-&gt;&gt;TC: 计算投影 (I ~ 1 FLOP/B, 99% TC 空闲)
+    TC-&gt;&gt;HBM: 追加 KV 条目 1025
+    TC-&gt;&gt;Sched: 采样 Token x_1026
+    Sched--&gt;&gt;Client: 流式返回 Token 2 (耗时 = ITL 1)
+
+    Note over HBM,TC: DECODE 第 2 步 (GEMV, Memory-Bound)
+    Sched-&gt;&gt;HBM: 暂存 Token x_1026 (M = 1)
+    HBM-&gt;&gt;TC: 流式读取完整权重 + 读取 1025 条 KV
+    TC-&gt;&gt;TC: 计算投影 (I ~ 1 FLOP/B, HBM 停顿)
+    TC-&gt;&gt;HBM: 追加 KV 条目 1026
+    TC-&gt;&gt;Sched: 采样 Token x_1027
+    Sched--&gt;&gt;Client: 流式返回 Token 3 (耗时 = ITL 2)
+
+    Note over HBM,TC: DECODE 第 3 步 (采样到 EOS)
+    Sched-&gt;&gt;HBM: 暂存 Token x_1027 (M = 1)
+    HBM-&gt;&gt;TC: 流式读取完整权重 + 读取 1026 条 KV
+    TC-&gt;&gt;HBM: 追加 KV 条目 1027
+    TC-&gt;&gt;Sched: 采样到 EOS Token
+    Sched--&gt;&gt;Client: 流式返回最终 Token 并结束 (E2E = TTFT + ITLs 之和)
+</div>
+<hr />
+<h2>5. Python 解析验证</h2>
+<p>下面这段自包含脚本针对不同 $M$ 值计算了 H100 SXM5 上单个线性层的精确 <em>FLOPs</em>、<em>HBM</em> 字节数、算术强度以及 <em>Roofline</em> 利用率：</p>
+<pre><code class="language-python">def analyze_linear_layer(
+    M: int,
+    K: int = 4096,
+    N: int = 14336,
+    bytes_per_elem: int = 2,      # BF16/FP16 为 2，FP8 为 1
+    peak_tflops: float = 989.4,   # H100 SXM5 BF16 稠密峰值
+    peak_bw_tbs: float = 3.35,    # H100 SXM5 HBM3 带宽
+) -&gt; dict:
+    flops = 2 * M * N * K
+    bytes_moved = bytes_per_elem * (M * K + K * N + M * N)
+    arith_intensity = flops / bytes_moved
+    ridge_point = (peak_tflops * 1e12) / (peak_bw_tbs * 1e12)
+
+    # Roofline 可达性能 (FLOP/s) 与理论最短延迟
+    attainable_tflops = min(peak_tflops, arith_intensity * peak_bw_tbs)
+    min_time_us = (flops / (attainable_tflops * 1e12)) * 1e6
+    regime = "Compute-Bound" if arith_intensity &gt;= ridge_point else "Memory-Bound"
+
+    return {
+        "M": M,
+        "GFLOPs": round(flops / 1e9, 3),
+        "MB_moved": round(bytes_moved / 1e6, 2),
+        "AI_FLOPs_per_B": round(arith_intensity, 2),
+        "ridge_point": round(ridge_point, 1),
+        "attainable_TFLOPs": round(attainable_tflops, 2),
+        "tc_utilization_pct": round(100.0 * attainable_tflops / peak_tflops, 2),
+        "min_time_us": round(min_time_us, 2),
+        "regime": regime,
+    }
+
+for m in [1, 16, 64, 256, 326, 2048]:
+    print(analyze_linear_layer(M=m))</code></pre>
+<p>请留意在 <em>memory-bound</em> 区间（$M = 1$ vs. $M = 64$）中 <code>min_time_us</code> 的变化：</p>
+<ul><li>在 $M = 1$ 时：$\text{Bytes} \approx 117.5\text{ MB} \implies t_{\min} = \frac{117.5\text{ MB}}{3.35\text{ TB/s}} \approx 35.1\ \mu\text{s}$。</li><li>在 $M = 64$ 时：$\text{Bytes} \approx 119.8\text{ MB} \implies t_{\min} = \frac{119.8\text{ MB}}{3.35\text{ TB/s}} \approx 35.8\ \mu\text{s}$。</li></ul>
+<p>将 <em>batch size</em> 从 $1$ 提高到 $64$，在几乎<strong>完全相同的物理执行时间（$35.1\ \mu\text{s} \to 35.8\ \mu\text{s}$）内计算了 64 倍数量的 <em>tokens</em></strong>，因为权重矩阵读取（$117.4\text{ MB}$）被摊销到了全部 64 个 <em>tokens</em> 上。这种物理不变性正是 <em><strong>Continuous Batching</strong></em> 与推理吞吐量扩展的数学基石。</p>
+<hr />
+<p><strong>页面导航：</strong> <a href="README.html">← 关卡 3 概览</a> | <a href="../../syllabus.html">完整教学大纲</a> | <a href="02-kv-cache-mathematics.html">下一篇：02. KV Cache 数学计算 →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

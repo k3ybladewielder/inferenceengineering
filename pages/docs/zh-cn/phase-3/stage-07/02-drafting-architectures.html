@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02. Drafting 架构 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-3/stage-07/02-drafting-architectures.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-07/02-drafting-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-07/02-drafting-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-07/02-drafting-architectures.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02. <em>Drafting</em> 架构</h1>
+<p><a href="01-speculative-decoding-foundations.html">上一篇：Speculative Decoding 基础</a> | <a href="README.html">关卡 7 目录</a> | <a href="03-intra-and-inter-layer-parallelism.html">下一篇：层内与层间并行</a></p>
+<p>尽管投机验证（<em>speculative verification</em>）在数学上保证了精确的输出质量，其真实加速比却完全取决于候选 <em>token</em> 是如何被提出的。本指南对比了推理引擎生成草稿 <em>token</em> 的四种主要方式——从独立的轻量级小模型到零参数的文本匹配方法。</p>
+<hr />
+<h2>核心概念与术语</h2>
+<p>下文按依赖顺序定义了本文涉及的全部技术术语、模型组件与 <em>drafting</em> 机制：</p>
+<ul><li><strong><em>Token</em>、词表（$\mathcal{V}$）、<em>Logits</em> 与 <em>Softmax</em>：</strong> <em>token</em> 是文本的基本单元；<strong>词表</strong> $\mathcal{V}$ 是模型所知晓的全部 <em>token</em> 构成的有限字典。<em><strong>logits</strong></em> 是每个 <em>token</em> 对应的原始未归一化分数，经 <em><strong>softmax</strong></em> 函数转化为概率分布。</li><li><strong><em>Speculative Decoding</em>、目标模型（$M_p$）、草稿模型（$M_q$）、$\gamma$、$\alpha$ 与 $c$：</strong> <em><strong>speculative decoding</strong></em> 使用快速的 <strong>草稿</strong> 机制（$M_q$）提出 $\gamma$ 个候选 <em>token</em>，再由大型 <strong>目标模型</strong>（$M_p$）在单次并行 <em>pass</em> 中验证。性能由单步<strong>接受率</strong>（$\alpha$）、<strong>每轮平均接受 <em>token</em> 数</strong>（$\tau$）以及<strong>草稿-目标成本比</strong>（$c = T_{\text{draft}} / T_{\text{target}}$）共同决定。</li><li><strong><em>Transformer</em>、隐藏状态（$h_t, f_t$）、嵌入表（$E$）与 <em>LM Head</em>（$W_{\text{lm}}$）：</strong> <em><strong>Transformer</strong></em> 通过顺序网络层处理 <em>token</em>，产生内部向量即<strong>隐藏状态（<em>hidden states</em>）</strong>（$h_t$ 或 $f_t \in \mathbb{R}^d$，其中 $d$ 为模型隐藏维度）。<strong>嵌入表（<em>embedding table</em>）</strong>（$E$）将 <em>token ID</em> 映射为向量；<em><strong>LM head</strong></em>（$W_{\text{lm}}$）是将顶层隐藏状态映射到词表 <em>logits</em> 的最终线性层。</li><li><strong><em>Prefill</em>、<em>Decode</em>、<em>TTFT</em>、<em>KV Cache</em> 与 <em>VRAM</em>：</strong> <em><strong>Prefill</strong></em> 并行处理提示词以填充 <em><strong>KV cache</strong></em>（保存的 <em>Key</em>/<em>Value</em> 注意力向量）；<em><strong>TTFT</strong></em>（<em>Time-To-First-Token</em>）是输出第一个 <em>token</em> 的延迟；<em><strong>Decode</strong></em> 顺序生成后续 <em>token</em>；<em><strong>VRAM</strong></em>（<em>Video RAM</em>）即 GPU 显存。</li><li><strong><em>Tokenizer</em>（<em>Byte-Level BPE</em> / <em>SentencePiece</em>）与 <em>BOS</em>/<em>EOS</em>：</strong> <em><strong>tokenizer</strong></em> 使用 <em><strong>Byte-Level BPE</strong></em>（字节级字节对编码）或 <em><strong>SentencePiece</strong></em> 等算法将原始文本转换为整数 <em>token ID</em>。<em><strong>BOS</strong></em> 和 <em><strong>EOS</strong></em> 是标记序列开始（<em>Beginning of Sequence</em>）和结束（<em>End of Sequence</em>）的特殊控制 <em>token</em>。</li><li><strong><em>CUDA Stream</em>、<em>Tensor Parallelism</em>（<em>TP</em>）、<code>AllReduce</code>、<em>GEMV</em> 与 <em>Tensor Cores</em>：</strong> <em><strong>CUDA stream</strong></em> 是允许操作重叠执行的独立 GPU 执行队列。<strong><em>Tensor Parallelism</em>（<em>TP</em>）</strong> 将模型权重切分到多张 GPU 上（需要 <code>AllReduce</code> 同步屏障来汇总局部结果）。<em><strong>GEMV</strong></em> 是矩阵-向量乘法；<em><strong>Tensor Cores</strong></em> 是 GPU 专用的矩阵数学电路。</li><li><strong><em>MLP</em>、残差连接（<em>Residual Connection</em>）与 <em>SiLU</em>：</strong> <strong><em>Multi-Layer Perceptron</em>（<em>MLP</em>）</strong> 是前馈神经网络块。<strong>残差连接</strong>将块的输入直接加到其输出上（$h + f(h)$）。<em><strong>SiLU</strong></em>（<em>Sigmoid Linear Unit</em>）是一种平滑非线性激活函数。</li><li><strong>自回归分解（<em>Autoregressive Factorization</em>）vs. 条件独立（<em>Conditional Independence</em>）：</strong> <strong>自回归分解</strong>根据全部先前 <em>token</em> 预测每个 <em>token</em>（$p(x_{t+3} \mid x_{\le t+2})$）。<strong>条件独立</strong>则假设多个未来位置仅从同一个共享状态 $h_t$ 出发进行预测，彼此之间看不到对方采样出的 <em>token</em>。</li><li><strong><em>Tree Attention</em> 验证、树掩码（$M_{\text{tree}}$）与 <em>RoPE</em> 位置 ID：</strong> <em><strong>Tree attention</strong></em> 通过将树节点展平为一维序列，在目标模型的单次 <em>pass</em> 中同时验证多条分支草稿路径。<strong>树注意力掩码（<em>tree attention mask</em>）</strong>（$M_{\text{tree}}$）确保每个节点仅能关注其祖先（绝不能关注兄弟分支），而 <em><strong>RoPE</strong></em>（旋转位置编码，<em>Rotary Position Embedding</em>）位置 ID 则与每个节点在树中的深度保持一致。</li><li><strong><em>Medusa</em>（<em>Medusa-1</em> / <em>Medusa-2</em>）、交叉熵损失（<em>Cross-Entropy Loss</em>）与 <em>KL Divergence</em>：</strong> <em><strong>Medusa</strong></em> 在目标模型最终隐藏状态之上附加 $K$ 个并行的 <em>MLP</em> 预测头。<em><strong>Medusa-1</strong></em> 冻结目标模型，仅使用<strong>交叉熵损失</strong>（标准的下一个 <em>token</em> 分类损失）训练预测头。<em><strong>Medusa-2</strong></em> 使用 <em><strong>KL divergence</strong></em>（<em>Kullback-Leibler</em> 散度，衡量两个概率分布的差异）进行<strong>知识蒸馏</strong>（<em>knowledge distillation</em>），联合微调骨干网络与预测头。</li><li><strong><em>EAGLE</em> / <em>EAGLE-2</em> / <em>EAGLE-3</em>、$L_2$ 损失与 <em>Training-Time Test</em>（<em>TTT</em>）：</strong> <em><strong>EAGLE</strong></em>（<em>Extrapolation Algorithm for Greater Language-model Efficiency</em>）训练单个轻量级 <em>Transformer</em> 层，根据 $[f_t; e_{t+1}]$ 预测目标模型的下一个隐藏特征 $\hat{f}_{t+1}$，并直接复用冻结的目标 <em>LM head</em>。<em><strong>EAGLE-2</strong></em> 利用累计路径置信度 $C(v)$ 动态剪枝草稿树。<em><strong>EAGLE-3</strong></em> 融合目标模型低、中、高层的特征，移除 <strong>$L_2$ 回归损失</strong>（$\|\hat{f} - f\|_2^2$），并采用 <strong><em>Training-Time Test</em>（<em>TTT</em>）</strong>（在训练期间将自身预测出的特征回馈作为输入）配合多步 <em>KL</em> 蒸馏。</li><li><strong>无模型草稿（<em>Model-Free Drafting</em>）、<em>N-gram</em>、<em>Prompt Lookup Decoding</em>（<em>PLD</em>）、后缀自动机（<em>Suffix Automaton</em>）、<em>Trie</em> 与哈希索引（<em>Hash Index</em>）：</strong> <em><strong>Model-free</strong></em> 方法无需额外神经网络权重即可起草。<strong><em>Prompt Lookup Decoding</em>（<em>PLD</em>）</strong> 利用快速 CPU 数据结构（<strong>后缀自动机</strong>、<em><strong>Trie</strong></em> 或<strong>哈希索引</strong>）在提示词与历史文本中检索匹配的 <em><strong>$n$-grams</strong></em>（连续 $n$ 个 <em>token</em> 构成的序列），从而直接提出原样续写——非常适合 <em><strong>RAG</strong></em>（检索增强生成）与文档问答。</li><li><strong><em>Lookahead Decoding</em> 与 <em>Jacobi</em> 不动点迭代（<em>Jacobi Fixed-Point Iteration</em>）：</strong> <em><strong>Lookahead Decoding</strong></em> 将顺序 <em>token</em> 生成视作 <strong><em>Jacobi</em> 不动点迭代</strong>——同时猜测包含 $W$ 个未来 <em>token</em> 的窗口，并在单次 <em>forward pass</em> 中并行精炼全部 $W$ 个位置，将收敛形成的有效 $n$-grams 收集到池中以供并行验证。</li></ul>
+<hr />
+<h2>1. <em>Drafting</em> 设计空间</h2>
+<p>在专题 1 中，我们证明了 <em>speculative decoding</em> 的加速比受以下公式支配：</p>
+<div class="math-block">$$S(\alpha, \gamma, c) = \frac{1 - \alpha^{\gamma+1}}{(1 - \alpha)(\gamma c + 1)}$$</div>
+<p>最大化 $S$ 需要同时向两个相互牵制的方向努力：</p>
+<ol><li><strong>最小化草稿-目标成本比 $c = T_{\text{draft}} / T_{\text{target}}$：</strong> 草稿生成器必须比目标模型快几个数量级（或者完全零计算）。</li><li><strong>最大化单步接受率 $\alpha$（以及树接受深度）：</strong> 草稿必须紧密逼近目标模型的条件分布 $p(x_{t+k} \mid x_{\le t+k-1})$。</li></ol>
+<p>现代 LLM 推理系统通过四种截然不同的架构范式来化解这一矛盾：</p>
+<ol><li><strong>独立草稿模型（<em>Draft-Target</em>）</strong></li><li><strong>辅助多 <em>Token</em> 解码头（<em>Medusa</em>）</strong></li><li><strong>特征级自回归外推（<em>EAGLE</em> / <em>EAGLE-2</em> / <em>EAGLE-3</em>）</strong></li><li><strong>无模型与 <em>Jacobi</em> 草稿（<em>Prompt Lookup</em> / <em>N-gram</em> / <em>Lookahead Decoding</em>）</strong></li></ol>
+<hr />
+<h2>2. 独立草稿模型（<em>Draft-Target</em>）</h2>
+<h3>2.1 架构与执行机制</h3>
+<p>经典的 <em>Draft-Target</em> 方案将一个小型独立 <em>Transformer</em> $M_q$（例如 <code>Llama-3.2-1B</code>、<code>Qwen2.5-0.5B</code> 或 160M–680M 的蒸馏模型）与<strong>同模型家族</strong>的大型目标 <em>Transformer</em> $M_p$（例如 <code>70B</code> 或 <code>405B</code>）配对。</p>
+<p>在每一轮中：</p>
+<ol><li>$M_q$ 执行 $\gamma$ 步微小的自回归 <em>decode</em>，并维护<strong>自己独立的 <em>KV cache</em></strong>。由于 $M_q$ 拥有自己学到的 $W_K, W_V$ 投影和更小的隐藏维度，它无法复用 $M_p$ 的 <em>KV cache</em>；不过它的缓存极小（通常比 $M_p$ 小 $10\times\text{--}50\times$）。</li><li>$M_p$ 在单次并行 <em>pass</em> 中验证 $[x_0, x_1, \dots, x_\gamma]$。</li><li>当位置 $k$ 发生拒绝时，$M_p$ 的 <em>KV cache</em> 和 $M_q$ 的 <em>KV cache</em> 都必须回滚至 <code>L_ctx + (k - 1)</code>，而重采样得到的替代 <em>token</em> $x'_k$ 将在下一轮草稿开始时喂给 $M_q$。</li></ol>
+<h3>2.2 <em>Tokenizer</em>、词表与对齐约束</h3>
+<p>修正拒绝采样是在同一个离散词表 $\mathcal{V}$ 上逐 <em>token</em> 比较 $p(x)$ 与 $q(x)$（例如直接对比 <code>target_probs[token_id]</code> 与 <code>draft_probs[token_id]</code>）。因此，<strong>严格的 <em>tokenizer</em> 与词表对齐</strong>是硬性前提：</p>
+<ul><li><strong><em>Byte-Level BPE</em> / <em>SentencePiece</em> 等价性：</strong> 两个模型必须共享完全相同的合并规则（<em>merge rules</em>）、特殊 <em>token ID</em>（<code>&lt;|eot_id|&gt;</code>、<code>&lt;|im_end|&gt;</code>、<em>BOS</em>/<em>EOS</em>）以及词表大小 $|\mathcal{V}|$（例如 Llama-3 为 $128{,}256$）。如果 <code>token ID</code> <code>421</code> 在目标模型中代表 <code>&quot;ing&quot;</code> 而在草稿模型中代表 <code>&quot;the&quot;</code>，比较 $p(421)$ 和 $q(421)$ 在数学上毫无意义，会引发静默拒绝雪崩或文本损坏。</li><li><strong>跨 <em>Tokenizer</em> 变通方案（罕见）：</strong> 当词表不同时，系统必须在字符/字节边界上对齐，或通过字节串交集翻译 <em>token ID</em>，这会引入 CPU 同步开销并降低 $\alpha$。</li><li><strong><em>Embedding</em>/<em>LM-Head</em> 权重开销：</strong> 即便是一个“微小”的 0.5B 草稿模型，在 $|\mathcal{V}| = 151{,}936$ 且 $d = 896$ 时，仅 <em>embedding</em> + 未绑定 <em>LM head</em> 权重就会消耗 $2 \times 151{,}936 \times 896 \times 2\text{ bytes} \approx 544\text{ MB}$——且每步草稿依然要执行一次 <code>[1, d] @ [d, |V|]</code> <em>GEMV</em>！</li></ul>
+<h3>2.3 系统权衡（<em>Systems Tradeoffs</em>）</h3>
+<ul><li><strong><em>Prefill</em> 同步开销：</strong> 在 $M_q$ 开始起草之前，$M_q$ 还必须对用户的 <em>prompt</em> 执行 <em>prefill</em> 以填充自身的 <em>KV cache</em>。对于长 <em>prompt</em>（$32\text{k}$ <em>token</em>），除非在独立的 <em>CUDA stream</em> 上重叠执行或流水线化，否则草稿 <em>prefill</em> 会增加不可忽视的 <em>TTFT</em>。</li><li><strong><em>Tensor Parallelism</em> 失配：</strong> 70B 目标模型通常运行在 $\text{TP}=4$ 或 $\text{TP}=8$ 上，而 1B 草稿模型在 $\text{TP}=1$ 上反而更快。将微小的 1B 模型切分到 8 张 GPU 上，会把它的权重矩阵切成极细的碎片，以至于矩阵计算飞快结束，而 GPU 之间的 <code>AllReduce</code> 同步延迟反而比矩阵数学运算本身更长。因此生产级引擎（vLLM、TensorRT-LLM）会将 1B 草稿模型完整复制到 <em>rank 0</em> 或所有 <em>ranks</em> 上，而不对其进行张量切分。</li></ul>
+<hr />
+<h2>3. 辅助多 <em>Token</em> 解码头（<em>Medusa</em>）</h2>
+<h3>3.1 位于最后隐藏状态之上的并行 <em>MLP</em> 头</h3>
+<p><em><strong>Medusa</strong></em>（Cai 等，2024）通过在目标模型的最终隐藏状态 $h_t \in \mathbb{R}^d$ 上（紧接原始 <em>LM head</em> $W_{\text{lm}}$ 之前）直接附加 $K$ 个轻量级<strong>预测头（<em>prediction heads</em>）</strong>，彻底消除了独立的草稿模型——及其单独的 <em>KV cache</em>、<em>tokenizer</em> 对齐问题和串行 $\gamma$ 步草稿循环。</p>
+<p>每个 <em>Medusa</em> 头 $k \in \{1, \dots, K\}$ 使用单个残差 <em>MLP</em> 块后接词表投影，<strong>并行</strong>预测未来偏移 $t + 1 + k$ 处的 <em>token</em>：</p>
+<div class="math-block">$$\tilde{h}_t^{(k)} = h_t + \text{SiLU}\!\left(W_1^{(k)} h_t + b_1^{(k)}\right), \qquad q_{t+1+k}(\cdot) = \text{softmax}\!\left(W_2^{(k)} \tilde{h}_t^{(k)}\right)$$</div>
+<p>其中头 $0$ 是预测 $x_{t+1}$ 的原始目标 <em>LM head</em>，头 $1$ 预测 $x_{t+2}$，头 $K$ 预测 $x_{t+1+K}$（通常 $K = 4$ 或 $5$）。</p>
+<p>由于全部 $K$ 个头从 $h_t$ 出发在<strong>单次 <em>batched kernel</em> 中同时执行</strong>，草稿成本接近于零（$c \approx 0.01\text{--}0.03$），且<strong>不存在草稿 <em>KV cache</em></strong>。</p>
+<h3>3.2 为何条件独立会损害单路径准确率——以及 <em>Tree Attention</em> 如何修复它</h3>
+<p><em>Medusa</em> 头存在一个根本的统计局限：头 $2$ 仅以 $h_t$ 为条件预测 $x_{t+3}$，<strong>完全看不到头 $1$ 究竟选择了哪个 <em>token</em> $x_{t+2}$</strong>！这就像只知道一句话的第一个词，就要猜测第三个词是什么，却不知道第二个词究竟是 <code>&quot;is&quot;</code> 还是 <code>&quot;was&quot;</code>。形式化地，<em>Medusa</em> 建模的是：</p>
+<div class="math-block">$$q(x_{t+2}, x_{t+3} \mid x_{\le t}) = q^{(1)}(x_{t+2} \mid h_t) \cdot q^{(2)}(x_{t+3} \mid h_t)$$</div>
+<p>而非真实的自回归分解 $p(x_{t+2} \mid x_{\le t}) \cdot p(x_{t+3} \mid x_{\le t}, x_{t+2})$。</p>
+<p>如果位置 $t+2$ 有两个高概率候选（例如 <code>&quot;the&quot;</code> 占 $45\%$，<code>&quot;a&quot;</code> 占 $40\%$），单条贪心链大约有一半时间会猜错。<em>Medusa</em> 通过 **基于树的注意力验证（<em>Tree-Based Attention Verification</em>）**克服这一缺陷，将一棵充满分支猜测的树转化为单次 <em>batched</em> PyTorch 风格的注意力调用：</p>
+<ol><li>从每个头 $k$ 取出前 $s_k$ 个候选 <em>token</em>（例如头 1 取 <em>top-2</em>，头 2 取 <em>top-3</em> 等），构造一棵由候选路径组成的<strong>稀疏候选树</strong>（通常根据各头的经验准确率剪枝至总节点数 $N_{\text{tree}} \approx 32\text{--}64$）。</li><li>将全部 $N_{\text{tree}}$ 个树节点展平为长度为 $N_{\text{tree}}$ 的单个一维 <em>token</em> 序列（形状 <code>[1, N_tree]</code>），并构造定制的<strong>树注意力掩码</strong> $M_{\text{tree}} \in \{0, -\infty\}^{N_{\text{tree}} \times N_{\text{tree}}}$（同时配合等于每个节点在树中深度的 <em>RoPE</em> 位置 ID，使位置编码反映树深度而非展平后的数组下标）。</li><li>在 $M_{\text{tree}}$ 中，节点 $u$ <strong>只能关注其祖先节点</strong>（即从根到 $u$ 路径上的节点以及全部前缀 <em>KV token</em>），<strong>绝不能关注兄弟分支</strong>——从而允许几十个相互竞争的假设共存于同一个张量中而互不泄露。</li><li>目标模型在<strong>单次 <em>forward pass</em> 中</strong>验证整棵包含 $64$ 个节点的树！尽管验证了 $64$ 个节点，处于 <em>memory-bound</em> 的目标模型仍只加载一次权重，并将最长被接受的根到叶路径提交到 <em>KV cache</em>。</li></ol>
+<h3>3.3 <em>Medusa-1</em> vs. <em>Medusa-2</em> 训练</h3>
+<ul><li><strong><em>Medusa-1</em>：</strong> 目标骨干网络权重<strong>冻结</strong>；仅通过未来 <em>token</em> 的交叉熵损失训练这 $K$ 个 <em>Medusa</em> 头（100% 保留原模型行为，可作为即插即用适配器）。单节点仅需数小时训练，即可获得约 2.2 倍加速。</li><li><strong><em>Medusa-2</em>：</strong> 使用差分学习率以及知识蒸馏损失（与原始冻结目标模型 <em>logits</em> 的 <em>KL divergence</em>），联合微调<strong>整个目标骨干网络 + <em>Medusa</em> 头</strong>，使骨干网络学会将未来 <em>token</em> 的信息压缩进 $h_t$ 中。这将接受率与加速比提升至约 2.3x–2.8x，但会修改目标模型权重。</li></ul>
+<hr />
+<h2>4. 特征级自回归外推（<em>EAGLE</em> / <em>EAGLE-2</em> / <em>EAGLE-3</em>）</h2>
+<h3>4.1 为何 <em>EAGLE</em> 同时超越了 <em>Draft-Target</em> 与 <em>Medusa</em></h3>
+<p><em>Medusa</em> 无法将头 $k$ 锚定在已采样出的 <em>token</em> $x_{t+k}$ 上，而独立 <em>Draft-Target</em> 模型则丢弃了 70B 目标模型辛辛苦苦计算出的丰富上下文表示，仅从原始 <em>token ID</em> 重新开始起草。</p>
+<p><em><strong>EAGLE</strong></em>（<em>Extrapolation Algorithm for Greater Language-model Efficiency</em>，Li 等，2024）集两者之长：</p>
+<ol><li><strong>特征级自回归（<em>Autoregressive at the Feature Level</em>）：</strong> <em>EAGLE</em> 不再独立并行地预测 <em>token</em>，而是使用单个轻量级自回归 <em>Transformer</em> 层（1 个解码器层，对于 70B 目标模型仅约 0.2B–0.3B 参数）来预测<strong>目标模型的下一个顶层隐藏特征向量</strong> $\hat{f}_{t+1} \in \mathbb{R}^d$。用 PyTorch 术语来说，这只是一个作用于 <code>lm_head</code> 之前最后隐藏状态的单个 <code>nn.TransformerDecoderLayer</code>，而非完整的 80 层模型。</li><li><strong>通过 <em>Token Embedding</em> 注入消除采样不确定性：</strong> 仅靠隐藏特征 $f_t$ 具有很高的方差，因为下一个 <em>token</em> $x_{t+1}$ 尚未选定（例如选择 <code>&quot;I&quot;</code> 还是 <code>&quot;We&quot;</code> 会导致截然不同的后续隐藏状态）。通过将前一步的特征向量 $f_t$ 与<strong>实际采样出的 <em>token</em> 的嵌入向量</strong> $e_{t+1} = E(x_{t+1})$ 进行拼接（<code>torch.cat([f_t, e_next], dim=-1)</code>），<em>EAGLE</em> 在预测 $\hat{f}_{t+1}$ 之前就告诉了单层 <em>Transformer</em> 刚刚走入了哪条分支：</li></ol>
+<div class="math-block">$$\hat{f}_{t+1} = \text{EAGLE\_Layer}\Big(\text{Linear}\big([f_t \,;\, e_{t+1}]\big)\Big)$$</div>
+<ol><li><strong>复用目标 <em>LM Head</em>（零额外词表参数）：</strong> 为了获得草稿 <em>logits</em> $q_{t+2}$，<em>EAGLE</em> 直接将 $\hat{f}_{t+1}$ 送入<strong>目标模型冻结的 <em>LM head</em></strong> $W_{\text{lm}}$！由于大词表下的 <code>lm_head</code>（<code>[d_model, vocab_size]</code>）动辄占用 0.5–1 GB 显存，共享它可以避免重复存储嵌入表或输出投影层。</li></ol>
+<p>因为 $\hat{f}_{t+1}$ 融合了实际采样出的精确 <em>token</em> $x_{t+1}$，条件不确定性大幅坍缩，在仅有独立草稿模型极小一部分参数量的前提下，取得了远高于 <em>Medusa</em> 的接受率（$\alpha \approx 0.75\text{--}0.88$）。</p>
+<h3>4.2 <em>EAGLE-2</em>：上下文感知动态草稿树</h3>
+<p>初代 <em>EAGLE</em>（以及 <em>Medusa</em>）无论当前上下文是高度确定的（例如 Python 样板语法）还是高熵的（创意发散），都使用<strong>静态、固定拓扑的草稿树</strong>。</p>
+<p><em><strong>EAGLE-2</strong></em> 利用了“<em>EAGLE</em> 草稿层输出概率是目标接受概率的<strong>良好校准代理（<em>well-calibrated proxy</em>）</strong>”这一经验规律：</p>
+<ol><li>在每个树扩展深度 $d$，为每个活跃节点保留 <em>top-$k$</em> 个子节点，并计算<strong>累计路径置信度</strong>：</li></ol>
+<div class="math-block">$$C(v) = \prod_{u \in \text{path}(\text{root} \to v)} q(u \mid \text{ancestors}(u))$$</div>
+<ol><li>在候选节点间维护一个全局优先队列；在每一层深度，仅扩展<strong>置信度最高的路径</strong>（例如 <em>top-$m$</em> 条束 <em>beams</em>）。</li><li>达到深度 $D$ 后，按累计分数 $C(v)$ 跨越所有深度全局选出 <strong><em>top-$N_{\text{tree}}$</em> 个节点</strong>组成验证批次。<ul><li>面对简单/可预测的 <em>token</em> 时，动态树会自动伸展成<strong>又深又窄</strong>的形态（单次验证即可接受 6–10 个 <em>token</em>）。</li><li>面对不确定的 <em>token</em> 时，动态树会自动铺展成<strong>又浅又宽</strong>的形态（覆盖多个高概率备选分支）。</li></ul></li></ol>
+<h3>4.3 <em>EAGLE-3</em>：多层特征融合与 <em>Training-Time Test</em></h3>
+<p><em>EAGLE-1/2</em> 使用<strong>特征级回归损失</strong>（$\mathcal{L}_{\text{reg}} = \| \hat{f}_{t+1} - f_{t+1} \|_2^2$）加 <em>logit</em> 蒸馏来训练其单层草稿网络，强迫草稿层去模仿目标模型的<em>顶层</em>特征 $f_t$。这留下了两个瓶颈：</p>
+<ol><li>精确预测连续特征向量 $f_{t+1}$ 会将模型容量浪费在并不影响下一个 <em>token</em> <em>logits</em> 的隐藏维度上。</li><li>顶层特征 $f_t$ 已经丢弃了浅层和中层那些对预测未来多步 <em>token</em> 极有价值的句法与词汇线索。</li></ol>
+<p><em><strong>EAGLE-3</strong></em>（2025）引入了两项关键架构升级：</p>
+<ol><li><strong>多层特征融合（低层 + 中层 + 高层）：</strong> 不再仅输入目标模型最后一层的隐藏状态 $f_t^{(L)}$，<em>EAGLE-3</em> 将来自早期、中期和末期目标层的隐藏状态（例如第 $\{2, L/2, L-3\}$ 层）拼接起来，并通过线性融合层投影回维度 $d$。</li><li><strong>移除特征回归损失 + <em>Training-Time Test</em>（<em>TTT</em>）：</strong> <em>EAGLE-3</em> 完全抛弃了 $L_2$ 特征预测约束，仅在多步展开预测上针对目标 <em>logits</em> 使用<strong>下一个 <em>token</em> <em>KL</em> 蒸馏</strong>进行训练（<em><strong>Training-Time Test</strong></em>：在训练期间将自己预测出的隐藏特征 $\hat{f}_{t+k}$ 回馈作为输入，使草稿器适应多步展开带来的误差累积漂移）。这在推理与编程负载上实现了 <strong>4x–6x</strong> 的加速（每次验证平均常可接受 3.5–4.5 个 <em>token</em>）。</li></ol>
+<hr />
+<h2>5. 无模型草稿（零额外参数）</h2>
+<p>当修改模型权重、训练草稿头或托管第二个模型在工程上不可行时，<em><strong>model-free</strong></em> 技术可以纯靠上下文匹配或并行 <em>Jacobi</em> 解码来生成草稿 <em>token</em>。</p>
+<h3>5.1 <em>N-gram</em> / <em>Prompt Lookup Decoding</em>（<em>PLD</em>）</h3>
+<p>在 <em>RAG</em>、摘要、代码编辑、多轮对话与文档问答中，输出的很大一部分片段都是从提示词或先前对话中**原样复制（<em>copied verbatim</em>）**过来的。</p>
+<p><em><strong>Prompt Lookup Decoding</strong></em>（Saxena，2023）的工作流程如下：</p>
+<ol><li>取最后生成的 $n$ 个 <em>token</em>（例如 $n$-gram 窗口 $n \in \{1, 2, 3, 4\}$）作为查询后缀。</li><li>扫描提示词 + 已生成历史（或维护一个 $O(1)$ 查找的<strong>后缀自动机 / <em>Trie</em> / 哈希索引</strong>），寻找最近一次匹配的 $n$-gram 出现位置。</li><li>若匹配结束于索引 $j$，立即提出紧随其后的 $\gamma$ 个 <em>token</em> $[x_{j+1}, \dots, x_{j+\gamma}]$ 作为草稿候选！</li><li>在 1 次目标 <em>pass</em> 中验证（精确贪心，或者以 $q(x) = \mathbb{1}[x = x_{\text{match}}]$ 执行拒绝采样；注意：对于确定性的 $q(x) = 1$，拒绝采样在 $r \le p(x)$ 时接受——并且<em>只有</em>在允许从 $\max(0, p(x) - \mathbb{1}[x = x_{\text{match}}])$ 重采样时，才严格匹配目标概率 $p(x)$！）。</li></ol>
+<ul><li><strong>开销：</strong> <strong>0 字节</strong>额外 GPU <em>VRAM</em>，起草阶段 <strong>0 GPU <em>FLOPs</em></strong>（$c \approx 0.001$），<strong>0 训练成本</strong>。</li><li><strong>局限：</strong> 在几乎没有词面重叠的开放式推理或创意写作任务上，接受率会崩溃（$\alpha \to 0.1$）；但在代码编辑、文档抽取和工具调用 JSON 重复生成上可实现 <strong>2x–4x 加速</strong>。</li></ul>
+<h3>5.2 <em>Lookahead Decoding</em>（<em>Jacobi</em> 迭代 + <em>N-gram</em> 池）</h3>
+<p><em><strong>Lookahead Decoding</strong></em>（Fu 等，2024）无需草稿模型也无需训练，将自回归解码转化为单次 <em>forward pass</em> 内的并行 <strong><em>Jacobi</em> 不动点迭代</strong>：</p>
+<ol><li><strong><em>Jacobi</em> 迭代原理：</strong> 自回归生成 $W$ 个未来 <em>token</em> $(x_{t+1}, \dots, x_{t+W})$ 等价于求解一个由 $W$ 个耦合非线性方程组成的方程组 $x_{t+k} = \arg\max P(\cdot \mid x_{\le t}, x_{t+1}, \dots, x_{t+k-1})$。<em>Jacobi</em> 迭代不再逐个求解，而是同时猜测全部 $W$ 个 <em>token</em>（就像同时填满一排拼图）并将所有 $W$ 个位置并行送入模型；每次 <em>pass</em> 利用上一轮的猜测同时精炼每个位置，在 $\le W$ 步内收敛到完全相同的不动点（每当 <em>token</em> 对紧邻前驱的依赖不强时，收敛速度会快得多）。</li><li><strong>二维 <em>Lookahead</em> 窗口 + 验证分支：</strong> <em>Lookahead Decoding</em> 将目标模型的单次 <em>forward pass</em> 划分为两个并行的注意力掩码区域：<ul><li><strong><em>Lookahead</em> 分支（尺寸 $(N-1) \times W$）：</strong> 维护一个涵盖过去 $N-1$ 步 <em>Jacobi</em> 迭代、长度为 $W$ 的滑动二维轨迹缓冲区，将新形成的候选 $N$-gram 收集到一个以首 <em>token</em> 为键的局部 <strong><em>n-gram</em> 池</strong>中。</li><li><strong>验证分支（尺寸 $G \times N$）：</strong> 从池中查找最多 $G$ 个匹配当前最后一个 <em>token</em> $x_t$ 的候选 $N$-gram，并在<strong>完全同一次 <em>forward pass</em></strong> 中并行验证它们！</li></ul></li><li><strong>权衡：</strong> 与 <em>Draft-Target</em> 不同，<em>Lookahead Decoding</em> 会显著增加每次目标 <em>forward pass</em> 的 <em>query token</em> 数（例如 $W=5, N=4, G=15 \implies$ 每步多出约 $60$ 个 <em>query token</em>），会激进地消耗富余的 <em>Tensor Core</em> <em>FLOPs</em>——使其仅在<strong>极小的 <em>batch size</em>（$B \le 4$）</strong>、GPU 拥有充沛闲置算力余量时才有效。</li></ol>
+<hr />
+<h2>6. 架构对比分析与流程图</h2>
+<h3>6.1 定量对比表</h3>
+<table><thead><tr><th>维度</th><th><em>Draft-Target</em>（独立模型）</th><th><em>Medusa</em>（1 / 2）</th><th><em>EAGLE</em> / <em>EAGLE-2</em> / <em>EAGLE-3</em></th><th><em>Prompt Lookup</em> / 后缀自动机</th><th><em>Lookahead Decoding</em></th></tr></thead><tbody><tr><td><strong>额外 <em>VRAM</em>（70B 目标）</strong></td><td>1–4 GB（权重 + 草稿 <em>KV cache</em>）</td><td>0.5–1.5 GB（<em>MLP</em> 头 + <em>LM</em> 投影）</td><td>~0.5–1.0 GB（1 层 + 微小草稿 <em>KV</em>；复用 <em>LM head</em>）</td><td><strong>0 GB</strong>（CPU 哈希 / 后缀自动机）</td><td><strong>0 GB</strong>（微小 <em>token</em> 缓冲区）</td></tr><tr><td><strong>是否需要训练？</strong></td><td>可选（可直接用同家族现成 0.5B–1B 模型）</td><td><strong>需要</strong>（训练 $K$ 个头；<em>Medusa-2</em> 微调骨干）</td><td><strong>需要</strong>（在目标输出上蒸馏 1 层特征预测器）</td><td><strong>不需要</strong></td><td><strong>不需要</strong></td></tr><tr><td><strong>草稿成本比 $c$</strong></td><td>中等（$0.03\text{--}0.10$，$\gamma$ 步串行）</td><td>极低（$0.01\text{--}0.03$，1 次并行头计算）</td><td>低（$0.02\text{--}0.05$，$\gamma$ 步单层前向）</td><td>近乎为零（$&lt;0.002$，CPU 查找）</td><td>摊销在目标验证 <em>pass</em> 中（增加约 $40\text{--}80$ 个 <em>query token</em>）</td></tr><tr><td><strong>典型平均接受 <em>Token</em> 数（$\tau$）</strong></td><td>$2.5\text{--}3.5$</td><td>$2.2\text{--}3.0$</td><td><strong>$3.0\text{--}4.5$</strong>（<em>EAGLE-3</em>）</td><td>$1.2\text{--}4.0$（高度依赖负载）</td><td>$1.5\text{--}2.3$</td></tr><tr><td><strong>是否支持无损采样？</strong></td><td>是（精确修正拒绝采样）</td><td>主要为贪心 / 典型接受（精确树拒绝可行但复杂）</td><td>是（<em>EAGLE-2/3</em> 支持精确树拒绝采样）</td><td>是（当 $q$ 为 <em>one-hot</em>/平滑分布时精确）</td><td>仅限贪心（精确 <em>Jacobi</em> 不动点）</td></tr><tr><td><strong>最佳适用场景</strong></td><td>通用场景、零训练、中低 <em>batch</em></td><td>固定模型家族且可接受微调预测头</td><td>单请求与低 <em>batch</em> 峰值加速（$B \le 16$）</td><td>代码编辑、<em>RAG</em>、摘要、智能体工具调用</td><td>无草稿/无训练可用时的 $B=1$ 贪心解码</td></tr></tbody></table>
+<h3>6.2 四种 <em>Drafting</em> 架构对比</h3>
+<div class="mermaid">
+flowchart TD
+    Prefix["当前上下文前缀 x_1..x_t 与目标隐藏状态 f_t"]
+
+    Prefix --&gt; DT["1. 独立 Draft-Target"]
+    Prefix --&gt; Med["2. Medusa 并行预测头"]
+    Prefix --&gt; Eag["3. EAGLE / EAGLE-2 / EAGLE-3"]
+    Prefix --&gt; MF["4. 无模型 (PLD / Lookahead)"]
+
+    DT --&gt; DT1["小型 Transformer M_q 运行 gamma 步串行前向"]
+    DT1 --&gt; DT2["使用独立的 Draft KV Cache 与自有 LM Head"]
+    DT2 --&gt; Verify["Target 模型 M_p: 1 次并行验证 Pass"]
+
+    Med --&gt; Med1["K 个并行 MLP 头同时读取 f_t"]
+    Med1 --&gt; Med2["构建静态稀疏 token 树 (每头 top-s_k)"]
+    Med2 --&gt; Verify
+
+    Eag --&gt; Eag1["将目标特征 f_t 与已采样 token embedding e_t+1 融合"]
+    Eag1 --&gt; Eag2["1 个轻量级解码器层预测下一特征 f_hat"]
+    Eag2 --&gt; Eag3["复用 Target LM Head + 构建动态置信度树"]
+    Eag3 --&gt; Verify
+
+    MF --&gt; MF1["PLD: 在 prompt/历史中做后缀匹配 | Lookahead: 2D Jacobi n-gram 池"]
+    MF1 --&gt; Verify
+
+    Verify --&gt; Mask["Causal 或 Tree Attention Mask + 拒绝时 KV 回滚"]
+</div>
+<h3>6.3 树结构验证时序（<em>Medusa</em> / <em>EAGLE-2</em>）</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Engine as "Serving Engine"
+    participant Draft as "EAGLE Layer / Medusa Heads"
+    participant Target as "Target Model M_p"
+    participant KVCache as "Target KV Cache"
+
+    Engine-&gt;&gt;Draft: 输入最后隐藏特征 f_t 与 token x_t
+    activate Draft
+    Note over Draft: 使用累计置信度 C(v) 展开深度 1..D
+    Draft--&gt;&gt;Engine: 剪枝后的候选树 (N=32 节点, 树掩码 M_tree, RoPE 深度)
+    deactivate Draft
+
+    Engine-&gt;&gt;Target: 对展平后的 32 个树 token 执行 1 次 Forward Pass (带掩码 M_tree)
+    activate Target
+    Target-&gt;&gt;KVCache: 读取前缀 KV (0..t) 并写入临时树 KV (t+1..t+32)
+    KVCache--&gt;&gt;Target: 通过 M_tree 实现仅关注祖先的注意力
+    Target--&gt;&gt;Engine: 返回全部 32 个树节点的目标概率 p_v
+    deactivate Target
+
+    Note over Engine: 从根节点出发通过 rejection sampling 或贪心匹配遍历树
+    Note over Engine: 接受路径: root -&gt; n_1 -&gt; n_4 -&gt; n_12 (+ bonus token n_bonus)
+    Engine-&gt;&gt;KVCache: 将 KV 槽位 [n_1, n_4, n_12] 聚集/压缩到位置 t+1..t+3
+    Engine-&gt;&gt;KVCache: 释放其余 29 个被拒绝分支的 KV 槽位
+    Engine--&gt;&gt;Engine: 携带已接受 token 与特征 f(n_12) 推进下一步
+</div>
+<hr />
+<p><a href="01-speculative-decoding-foundations.html">上一篇：Speculative Decoding 基础</a> | <a href="README.html">关卡 7 目录</a> | <a href="03-intra-and-inter-layer-parallelism.html">下一篇：层内与层间并行</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — CUDA 执行层级 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-1/stage-02/01-cuda-execution-hierarchy.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-02/01-cuda-execution-hierarchy.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-02/01-cuda-execution-hierarchy.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-02/01-cuda-execution-hierarchy.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01 — CUDA 执行层级</h1>
+<p><a href="README.html">关卡 2 目录</a> | <a href="../../syllabus.html">完整教学大纲</a> | 下一篇：<a href="02-gpu-memory-hierarchy.html">02 — GPU 显存层级</a></p>
+<hr />
+<p>本文档解释 NVIDIA GPU 如何组织并调度成千上万个并行任务——从程序员编写的代码一直下探到实际执行它的硅芯片硬件。理解这一执行层级是诊断大语言模型（<em>LLM</em>）推理为何停顿或让硬件空转的关键。</p>
+<h2>核心概念与术语</h2>
+<p>本指南中使用的所有技术术语、缩写、硬件单元与推理概念均按依赖顺序定义如下：</p>
+<ul><li><strong>GPU（图形处理器）与 <em>Kernel</em>：</strong> <strong>GPU</strong> 是一种包含数千个简单算术通道的处理器，旨在同时对大量数据元素运行同一个程序。<em><strong>Kernel</strong></em> 则是编写用于跨数千个 GPU 工作单元并行执行的函数。</li><li><strong><em>Host</em> vs. <em>Device</em>：</strong> **<em>Host</em>（主机）**指 CPU 及其主系统内存（RAM）；**<em>Device</em>（设备）**指 GPU 及其专用显存。</li><li><strong><em>CUDA</em>（<em>Compute Unified Device Architecture</em>）与 <em>CUDA C++</em>：</strong> NVIDIA 的并行计算平台及用于编写、编译和发射 GPU <em>kernels</em> 的 C++ 语言扩展。</li><li><strong><em>PTX ISA</em>、<code>nvcc</code>、<code>ptxas</code> 与 <em>SASS</em>：</strong> **<em>ISA</em>（指令集架构）**是处理器所能理解的正式指令集合。**<em>PTX</em>（<em>Parallel Thread Execution</em>）**是 NVIDIA 与具体硬件无关的虚拟汇编语言。编译器 <strong><code>nvcc</code></strong> 将 CUDA C++ 翻译为 PTX，汇编器 <strong><code>ptxas</code></strong> 再将 PTX 编译为 <strong><em>SASS</em>（<em>Streaming Assembler</em>）</strong>，即特定 GPU 芯片真正执行的二进制机器指令。</li><li><strong>计算能力（<em>Compute Capability</em>, <code>cc</code>）：</strong> 一个版本号（如 Hopper H100 的 <code>cc 9.0</code> 或 Volta 的 <code>cc 7.0</code>），用于标识 NVIDIA GPU 的硬件代际与所支持的特性。</li><li><strong><em>SM</em>（流式多处理器，<em>Streaming Multiprocessor</em>）与 <em>GPC</em>（图形处理簇，<em>Graphics Processing Cluster</em>）：</strong> <em><strong>SM</strong></em> 是 GPU 内部一个独立、自包含的处理复合体（例如 H100 GPU 拥有 132 个 <em>SMs</em>）。<em><strong>GPC</strong></em> 是更高层级的硬件分组，将芯片上的多个 <em>SMs</em> 捆绑在一起。</li><li><strong>寄存器（<em>Register</em>）与寄存器文件（<em>Register File</em>）：</strong> <strong>寄存器</strong>是片上最快、最小的存储槽位，直接在 <em>SM</em> 内部保存单个 32 位数值。<strong>寄存器文件</strong>是 <em>SM</em> 内部所有 32 位寄存器的总池（H100 上每 <em>SM</em> 拥有 65,536 个寄存器）。</li><li><strong><em>SRAM</em>、共享内存（<em>Shared Memory</em>, <em>SMEM</em>）、L1/L2 缓存与指令缓存（<em>I-cache</em>）：</strong> <em><em><em>SRAM</em>（静态随机存取存储器）<strong>是直接蚀刻在处理器硅片上的超高速存储器。每个 <em>SM</em> 拥有一块由</strong></em>SMEM</em>**（程序员显式管理的快速暂存器）与 <strong>L1 数据缓存</strong>（硬件自动管理的近期数据读取缓存）共享的 <em>SRAM</em> 池。<strong>L2 缓存</strong>是跨<em>所有</em> <em>SMs</em> 共享的更大容量片上缓存。**指令缓存（<em>I-cache</em>）**在每个 <em>SM</em> 内部保存近期取指的 <em>SASS</em> 指令。</li><li><strong>全局内存（<em>Global Memory</em>）、局部内存（<em>Local Memory</em>）与 <em>HBM3</em>（高带宽内存 3）：</strong> <strong>全局内存</strong>是所有 <em>SMs</em> 均可访问的 GPU 主大容量显存池，物理上由片外 <em><strong>HBM3</strong></em>（3D 堆叠内存芯片）构成。<strong>局部内存</strong>是线程私有的溢出存储，物理上同样位于片外 <em>HBM3</em> 中（缓存在 L1/L2 中）。</li><li><strong><em>Thread</em>、<em>Thread Block</em>（<em>CTA</em>）、<em>Grid</em> 与 <em>Stream</em>：</strong><ul><li>**<em>Thread</em>（线程）**是最小的执行单元：一条拥有各自线程索引和私有寄存器的独立指令序列。</li><li><strong><em>Thread Block</em>（线程块）</strong>——在 PTX 中正式称为 <strong><em>CTA</em>（协同线程阵列，<em>Cooperative Thread Array</em>）</strong>——是一组在单个 <em>SM</em> 上共同运行的线程（最多 1,024 个），它们可以共享 <em>SMEM</em> 并互相同步。</li><li>**<em>Grid</em>（网格）**是单次 <em>kernel</em> 调用（<code>kernel&lt;&lt;&lt;gridDim, blockDim, sharedMemBytes, stream&gt;&gt;&gt;</code>）所发射的全部 <em>Thread Blocks</em> 的集合。</li><li>**<em>Stream</em>（流）**是一个有序的 GPU 命令队列（包含 <em>kernels</em> 与内存拷贝），队列内命令按顺序执行。</li></ul></li><li><strong><em>Thread Block Cluster</em> 与协作网格发射（<em>Cooperative Grid Launch</em>）：</strong> <em><strong>Thread Block Cluster</strong></em>（Hopper+）是一组保证在相邻 <em>SMs</em> 上同时运行的 <em>CTAs</em>，使它们能够直接协同。<strong>协作网格发射</strong>（<code>cudaLaunchCooperativeKernel</code>）是一种特殊的发射模式，允许整个 <em>Grid</em> 中的所有 <em>CTAs</em> 进行全局同步。</li><li><strong><em>GigaThread Engine</em>：</strong> GPU 的全局硬件工作分派器，负责将 <em>Grid</em> 中的 <em>Thread Blocks</em>（<em>CTAs</em>）分配到拥有足够空闲资源的 <em>SMs</em> 上。</li><li><strong><em>Warp</em>、<em>Lane</em> 与 <em>SM Sub-Partition</em>：</strong> <em><strong>Warp</strong></em> 是一个由 <strong>32 个连续线程</strong>组成的硬件组，在 <em>SM</em> 内部共同执行。<em>warp</em> 内的每个线程位置（$0 \dots 31$）称为一个 <em><strong>Lane</strong></em>。每个 <em>SM</em> 被划分为 4 个 <em><strong>SM Sub-Partitions</strong></em>（处理块），每个子分区拥有自己的 <em><strong>Warp Scheduler</strong></em>（挑选下一个运行哪个 <em>warp</em> 的硬件）与 <em><strong>Dispatch Unit</strong></em>（将指令送入执行流水线的硬件）。</li><li><strong>程序计数器（<em>PC</em>）、<em>SIMD</em> 与 <em>SIMT</em>：</strong> **程序计数器（<em>PC</em>）**追踪下一条待执行指令的内存地址。**<em>SIMD</em>（单指令流多数据流，用于 <code>__m512</code> 等 CPU 向量寄存器）**在单个 <em>PC</em> 下将多个标量打包进一个宽向量寄存器。**<em>SIMT</em>（单指令流多线程，用于 GPU）**允许程序员为单个线程编写标量代码，而硬件自动将 32 个线程分组为一个共享取指和译码的 <em>warp</em>。</li><li><strong><em>ALU</em>、<em>CUDA Core</em>、<em>FP32</em>、<em>INT32</em>、<em>Tensor Core</em>、<em>SFU</em>、<em>LSU</em> 与 <em>MIO Queue</em>：</strong><ul><li><strong><em>ALU</em>（算术逻辑单元）/ <em>CUDA Core</em>：</strong> 执行标量数学与逻辑运算的硬件电路（例如 <strong>FP32</strong> = 32 位浮点；<strong>INT32</strong> = 32 位整数；<code>FFMA</code> = 融合乘加；<code>FADD</code> = 浮点加；<code>ISETP</code> = 整数比较；<code>BRA</code> = 分支跳转）。</li><li><strong><em>Tensor Core</em>：</strong> <em>SM</em> 上专用的矩阵乘法硬件单元。</li><li><strong><em>SFU</em>（特殊函数单元，<em>Special Function Unit</em>）：</strong> 专用于 <code>exp2</code>（以 2 为底的指数）和 <code>rsqrt</code>（平方根倒数）等超越函数的硬件。</li><li><strong><em>LSU</em>（加载/存储单元）与 <em>MIO</em>（内存输入/输出）队列：</strong> <em><strong>LSU</strong></em> 执行内存读写（<code>LDG</code> = 全局加载、<code>LDS</code> = 共享内存加载、<code>STS</code> = 共享内存存储、<code>ldmatrix</code> = 从 <em>SMEM</em> 加载矩阵分块）。<em><strong>MIO</strong></em> 是向 <em>SMEM</em>、常量/纹理内存以及 <em>SFU</em> 供数的硬件 FIFO（先进先出）队列。</li></ul></li><li><strong><em>Active Mask</em>、<em>Warp Divergence</em>、<em>Predication</em> 与独立线程调度（<em>ITS</em>）：</strong><ul><li><strong><em>Active Mask</em>（<code>__activemask()</code>）：</strong> 一个 32 位的位掩码，指示 <em>warp</em> 中的 32 个 <em>lanes</em> 哪些在当前指令中处于激活状态。</li><li><strong><em>Warp Divergence</em>（线程束分化）：</strong> 当同一 <em>warp</em> 中的线程在 <code>if/else</code> 分支处走向不同路径时发生。</li><li><strong><em>Predication</em>（谓词执行）：</strong> 一种无分支技术，每个 <em>lane</em> 设置一个 1 位<strong>谓词寄存器</strong>（<code>P0</code>），并同时执行两条路径，但在未激活 <em>lanes</em> 上抑制寄存器写回。</li><li><strong><em>ITS</em>（独立线程调度，<em>Independent Thread Scheduling</em>）：</strong> 在 Volta（<code>cc &gt;= 7.0</code>）中引入，<em>ITS</em> 为每个 <em>lane</em> 赋予独立的 <em>PC</em> 与调用栈，使得分化后的线程可以交错执行并使用 <em>warp</em> 内锁（<code>atomicCAS</code> = 原子比较并交换）而不会死锁，由**汇聚屏障（<em>Convergence Barriers</em>，<code>BSSY</code>/<code>BSYNC</code>）**及 <em>warp</em> 同步原语（<code>__shfl_sync</code>、<code>__ballot_sync</code>、<code>__shfl_down_sync</code>、<code>__reduce_add_sync</code>）协同控制。</li></ul></li><li><strong>硬件屏障（<code>__syncthreads()</code>、<code>bar.sync</code>、<code>mbarrier</code>）：</strong> 同步点，<em>CTA</em> 内的线程在此暂停等待，直到所有参与线程（对于 Hopper 的 <code>mbarrier</code>，则是异步内存拷贝）完成为止。</li><li><strong><em>Occupancy</em>、<em>ILP</em>、<em>IPC</em>、<em>Scoreboard</em> 与 <em>RAW</em> 依赖：</strong><ul><li><strong><em>SM Occupancy</em>：</strong> <em>SM</em> 上驻留的 <em>warps</em> 数与 <em>SM</em> 最大 <em>warp</em> 容量之比。</li><li><strong><em>ILP</em>（指令级并行）：</strong> 来自同一 <em>warp</em> 的多条相互独立的指令无需互相等待即可同时执行（常通过 <code>#pragma unroll</code> 循环展开来提高）。</li><li><strong><em>IPC</em>（每周期指令数）：</strong> 每个时钟周期平均发射的指令条数。</li><li><strong><em>Scoreboard</em> 与 <em>RAW</em>（写后读）依赖：</strong> 硬件 <strong>scoreboard</strong> 追踪在途指令；当一条指令必须等待前序指令完成寄存器写入后才能读取该寄存器时，即发生 <strong>RAW 依赖</strong>。</li></ul></li><li><strong><em>Nsight Compute</em>（<code>ncu</code>）与停顿计数器：</strong> <strong><code>ncu</code></strong> 是 NVIDIA 的离线 <em>kernel</em> 剖析器，报告精确的每周期 <em>warp</em> 停顿原因（<code>stall_long_scoreboard</code>、<code>stall_short_scoreboard</code>、<code>stall_wait</code>、<code>stall_barrier</code>、<code>stall_math_pipe_throttle</code>、<code>stall_mio_throttle</code>、<code>stall_drain</code>、<code>stall_no_instruction</code>、<code>stall_not_selected</code>）。</li><li><strong>LLM 推理与数据搬运术语：</strong><ul><li><strong><em>Prefill</em> vs. <em>Decode</em>：</strong> <em><strong>Prefill</strong></em> 并行处理所有输入 <em>prompt tokens</em>（计算密集型）；<em><strong>Decode</strong></em> 每次生成一个输出 <em>token</em>（显存带宽密集型）。</li><li><strong><em>Continuous Batching</em> / <em>Ragged Batches</em>：</strong> 将不同 <em>prompt</em> 长度的请求动态打包进同一个 GPU <em>batch</em>。</li><li><strong><em>FlashAttention</em> / <em>FlashDecoding</em> / <em>PagedAttention</em>（<em>split-K</em>）：</strong> 分块注意力算法，将中间数据保留在 <em>SRAM</em> 中，并跨 <em>CTAs</em> 切分长序列（<em><strong>split-K</strong></em>）以减少 <em>HBM</em> 流量和尾延迟。</li><li><strong>量化（<em>FP8</em> / <em>FP4</em>）、<em>Softmax</em> 与 <em>FLOP/s</em>：</strong> <strong>量化</strong>以更低精度（8 位 <code>FP8</code>、4 位 <code>FP4</code>）存储数值以削减显存流量；<em><strong>Softmax</strong></em> 将原始得分转换为概率分布；<em><strong>FLOP/s</strong></em> 为每秒浮点运算次数。</li><li><strong><code>cp.async</code>、<em>TMA</em>（<em>Tensor Memory Accelerator</em>）与 <em>WMMA</em>：</strong> 异步硬件拷贝机制（Ampere 上的 <code>cp.async</code>，Hopper 上的 <code>TMA</code>），无需停顿线程即可将分块从 <em>HBM/L2</em> 搬运至 <em>SMEM</em>；<em><strong>WMMA</strong></em> 指 <em>Warp</em> 矩阵乘加 <em>Tensor Core</em> 操作。</li><li><strong><em>Warp Specialization</em>：</strong> 在同一个 <em>CTA</em> 内部分配生产者 <em>warps</em>（负责加载数据）和消费者 <em>warps</em>（负责执行计算）。</li></ul></li></ul>
+<hr />
+<h2>1. 软件抽象 vs. 硬件拓扑</h2>
+<p>当你在 PyTorch 中对 GPU 张量调用 <code>y = x + 1</code> 或 <code>torch.matmul(A, B)</code> 时，Python 解释器本身并不会遍历元素。相反，PyTorch 会向 GPU 分派一个已编译的 <strong>CUDA <em>kernel</em></strong>。在该 <em>kernel</em> 内部，程序员为单个工作单元（<em><strong>Thread</strong></em>）编写逻辑，并同时发射数百万个该工作单元的副本。</p>
+<p>为了确保完全相同的已编译 <em>kernel</em> 无需修改即可在 28 个 <em>SM</em> 的笔记本 GPU 和 132 个 <em>SM</em> 的 H100 数据中心 GPU 上运行，CUDA 通过三级软件层级——<em><strong>Grid</strong></em>、<strong><em>Thread Block</em>（<em>CTA</em>）</strong> 与 <em><strong>Thread</strong></em>——将算法并行度与物理核心数量解耦。GPU 硬件在运行时动态地将这些软件单元映射到 <strong>流式多处理器（<em>SMs</em>）</strong>、<em><strong>SM Sub-Partitions</strong></em> 和 <em><strong>Warps</strong></em> 上：</p>
+<table><thead><tr><th>软件概念</th><th>硬件映射</th><th>架构约束（Hopper H100 / cc 9.0）</th></tr></thead><tbody><tr><td><em><strong>Grid</strong></em></td><td>整个 GPU（跨越所有 <em>GPCs</em> 与 <em>SMs</em>）</td><td>最大网格维度：$(2^{31}-1, 65535, 65535)$ 个块</td></tr><tr><td><strong><em>Thread Block</em>（<em>CTA</em>）</strong></td><td>分配给单个 <em><strong>SM</strong></em>（在该 <em>SM</em> 上运行直至完成）</td><td>最多 $1024$ 线程/块；每 <em>SM</em> 最多 $32$ 个驻留块</td></tr><tr><td><em><strong>Warp</strong></em>（32 线程）</td><td>分配给单个 <em><strong>SM Sub-Partition</strong></em>（<em>Warp Scheduler</em>）</td><td>固定硬件宽度 $32$ 线程；每 <em>SM</em> 最多 $64$ 个驻留 <em>warps</em></td></tr><tr><td><em><strong>Thread</strong></em></td><td><em>Warp</em> 内的一个 <em><strong>Lane</strong></em>（$0 \dots 31$）</td><td>每线程最多 $255$ 个 32 位寄存器</td></tr></tbody></table>
+<blockquote><p><strong>关于 <em>CTA</em>（<em>Cooperative Thread Array</em>）的说明：</strong> 在 NVIDIA PTX ISA 术语中，<em>Thread Block</em> 正式称为 <em><strong>CTA</strong></em>。同一个 <em>CTA</em> 内的所有线程都可以通过快速硬件屏障（<code>__syncthreads()</code> / <code>bar.sync</code>）进行同步，并共享低延迟片上 <em>Shared Memory</em>（<em>SRAM</em>）。位于<em>不同</em> <em>CTAs</em> 中的线程在 <em>kernel</em> 执行期间无法安全地通过全局内存锁互相同步（否则有死锁风险），除非使用 Hopper <em><strong>Thread Block Clusters</strong></em> 或协作网格发射（<code>cudaLaunchCooperativeKernel</code>）。</p></blockquote>
+<h3><em>Grid</em> $\to$ <em>Block</em> $\to$ <em>Warp</em> $\to$ <em>Thread</em> 向 <em>SMs</em> 的映射</h3>
+<p>将这一层级对应到 PyTorch 心智模型：若一个形状为 <code>[M, N]</code> 的 <code>torch.Tensor</code> 存放在片外**全局内存（<em>HBM</em>）**中，矩阵乘法 <em>kernel</em> 会将输出张量划分为 <code>[B_m, B_n]</code> 个分块（<em>tiles</em>）。每个 **<em>Thread Block</em>（<em>CTA</em>）**计算一个输出分块，使用片上 <strong><em>Shared Memory</em>（<em>SMEM</em>）<strong>作为快速本地暂存数组来中转输入分块，并使用</strong>寄存器</strong>作为私有标量变量来累加部分和。覆盖所有分块的全部 <em>CTAs</em> 集合共同构成了 <em><strong>Grid</strong></em>。</p>
+<p>当通过 <code>kernel&lt;&lt;&lt;gridDim, blockDim, sharedMemBytes, stream&gt;&gt;&gt;(...)</code> 发射 <em>kernel</em> 时，<em><strong>GigaThread Engine</strong></em>（GPU 的全局硬件工作分派器）会遍历 <em>Grid</em> 中的 <em>CTAs</em>，并将它们分配给在四个维度上均拥有足够空闲硬件资源的 <em>SMs</em>：</p>
+<ol><li><strong><em>Warp</em> 槽位</strong>（可用 <em>warps</em> $\ge \lceil \text{threads\_per\_block} / 32 \rceil$）。</li><li><strong><em>Block</em> 槽位</strong>（至少 1 个 <em>CTA</em> 槽位可用）。</li><li><strong>寄存器</strong>（<em>SM</em> 的 65,536 个寄存器文件中拥有足够的空闲寄存器满足该块需求）。</li><li><em><strong>Shared Memory</strong></em>（<em>SM</em> 的统一 L1/<em>SMEM</em> 池中拥有足够的动态 + 静态 <em>SMEM</em> 字节数）。</li></ol>
+<p>一旦 <em>CTA</em> 被放置到某个 <em>SM</em> 上，它<strong>绝不会迁移</strong>到另一个 <em>SM</em>——它会持有分配给自己的寄存器与 <em>SMEM</em>，并在该 <em>SM</em> 上运行至结束。在 <em>SM</em> 内部，<em>CTA</em> 立即被划分为每组 32 个连续线程的 <em>warps</em>，按 <code>linear_tid</code> 线性编号：</p>
+<div class="math-block">$$\text{linear\_tid} = t_x + t_y \cdot B_x + t_z \cdot (B_x \cdot B_y)$$</div>
+<div class="math-block">$$\text{warp\_id} = \left\lfloor \frac{\text{linear\_tid}}{32} \right\rfloor, \qquad \text{lane\_id} = \text{linear\_tid} \bmod 32$$</div>
+<p>如果 <code>threads_per_block</code> 不是 $32$ 的整数倍（例如 $100$ 个线程），<em>SM</em> 仍然会分配 $\lceil 100 / 32 \rceil = 4$ 个 <em>warps</em>（$128$ 个硬件通道），而最后一个 <em>warp</em> 的第 $4 \dots 31$ 号通道将被永久屏蔽（<code>inactive</code>），白白浪费计算槽位。<strong>经验法则：</strong> 务必将 <code>blockDim.x</code>（或每块总线程数）配置为 $32$ 的倍数——理想情况下为 $128$、$256$ 或 $512$。</p>
+<div class="mermaid">
+flowchart TD
+    G["Kernel Grid (例如 1056 个 Thread Blocks / CTAs)"] --&gt; GTE["GigaThread Engine (全局工作分派器)"]
+    GTE --&gt;|"根据空闲 Warps, Regs, SMEM 分配 CTAs"| SM0["SM 0 (H100 共 132 个 SMs 之一)"]
+    GTE --&gt;|"轮询 / 负载均衡"| SM1["SM 1 .. SM 131"]
+
+    subgraph SM_Detail["SM 0 内部 (最多 64 个驻留 Warps / 2048 线程)"]
+        CTA0["驻留 CTA A (256 线程 = 8 Warps)"]
+        CTA1["驻留 CTA B (256 线程 = 8 Warps)"]
+        SP0["Sub-Partition 0: Warp Scheduler 0 + Dispatch"]
+        SP1["Sub-Partition 1: Warp Scheduler 1 + Dispatch"]
+        SP2["Sub-Partition 2: Warp Scheduler 2 + Dispatch"]
+        SP3["Sub-Partition 3: Warp Scheduler 3 + Dispatch"]
+
+        CTA0 --&gt;|"Warps 0, 4"| SP0
+        CTA0 --&gt;|"Warps 1, 5"| SP1
+        CTA0 --&gt;|"Warps 2, 6"| SP2
+        CTA0 --&gt;|"Warps 3, 7"| SP3
+        CTA1 --&gt;|"跨 Sub-Partitions 分布"| SP0
+        CTA1 --&gt;|"跨 Sub-Partitions 分布"| SP1
+    end
+
+    SM0 --&gt; SM_Detail
+    SP0 --&gt; W0["Warp 0: 32 线程 (Lanes 0..31) 以 SIMT 执行"]
+</div>
+<h3>对 LLM 推理的物理影响</h3>
+<ul><li><strong>波次量化效应（<em>Wave Quantization</em>）：</strong> NVIDIA H100 SXM5 拥有 <strong>132 个 <em>SMs</em></strong>。把 GPU 上每一轮并发执行的 <em>CTAs</em> 想象成一个“波次（<em>wave</em>）”。如果某个 <em>decode kernel</em> 发射了 $133$ 个 <em>CTAs</em> 的网格，而每个 <em>CTA</em> 恰好占满一整颗 <em>SM</em>（即 1 CTA/SM），那么前 $132$ 个 <em>CTAs</em> 会在 <strong>Wave 1</strong> 中并发运行，而最后那 $1$ 个 <em>CTA</em> 则在 <strong>Wave 2</strong> 中独自运行，期间 $131$ 个 <em>SMs</em>（<strong>GPU 的 $99.2\%$</strong>）完全闲置！仅增加了 $0.75\%$ 的工作量，延迟却几乎翻倍！在 PyTorch/TensorRT-LLM 中，这就是为什么选择能产生接近 $132$ 整数倍网格数的 <em>batch sizes</em>、张量并行切分或分块大小（例如 $132, 264, 528$），往往会带来延迟阶梯式骤降的原因。</li><li><strong>变长 <em>Batches</em> 中的尾延迟：</strong> 由于 <em>Grid</em> 必须等到最慢的那个 <em>CTA</em> 完成才算结束，跨 <em>CTAs</em> 的工作负载不均衡会造成严重的尾延迟。在不规则的 <em>continuous batching</em> 中，如果 <em>CTA</em> $k$ 处理长度为 $4096$ 的 <em>prompt</em>，而其他 <em>CTAs</em> 处理长度为 $128$ 的 <em>prompts</em>，最长的那个 <em>CTA</em> 就会钉死自己的 <em>SM</em> 槽位并拖慢整个 <em>kernel</em> 的完成时间（除非像 <em><strong>FlashDecoding</strong></em> / <strong><em>PagedAttention</em> split-K</strong> 那样跨序列分块切分任务）。</li></ul>
+<hr />
+<h2>2. <em>SIMT</em> 执行模型</h2>
+<p>传统 CPU 核心针对<strong>单线程低延迟</strong>优化：它将绝大部分硅片面积花在大容量缓存、分支预测器和乱序执行缓冲区上，以使单条指令流跑得尽可能快。GPU 则做出了截然相反的架构权衡，追求<strong>大规模并行吞吐量</strong>：它剥离了沉重的每线程控制逻辑，并在 32 个线程之间共享同一个取指和译码单元。</p>
+<p>CPU 执行 <em><strong>SIMD</strong></em>（单指令流多数据流）：软件显式地将 $8$ 或 $16$ 个标量打包进宽向量寄存器（<code>__m512</code>，概念上类似于微小的定长 NumPy 向量），并在单个程序计数器（<em>PC</em>）下执行一条向量指令。GPU 执行 <em><strong>SIMT</strong></em>（单指令流多线程）：软件从<em>单个标量线程</em>的视角编写，拥有自己的线程索引（<code>threadIdx.x</code>）、寄存器和控制流，而硬件动态地将 $32$ 个线程分组为一个共享取指/译码带宽的 <em><strong>Warp</strong></em>。</p>
+<p><em>SIMT</em> 的关键架构特性：</p>
+<ol><li><strong>摊销控制逻辑：</strong> 每 $32$ 条执行通道只需 $1$ 套取指、译码与依赖检查单元，从而将远多得多的芯片面积献给 <em>ALUs</em> 和 <em>Tensor Cores</em>，而非分支预测器或乱序重排序缓冲区。</li><li><strong>线程私有寄存器，共享指令流：</strong> 每个 <em>lane</em> $i \in [0, 31]$ 拥有私有的 32 位寄存器（<code>R0</code>、<code>R1</code>、...），因此一条 <code>ADD R2, R0, R1</code> 在一个发射周期内即可在 $32$ 组不同的寄存器上完成 $32$ 次独立加法。</li><li><strong>32 位活动掩码（<em>Active Mask</em>）：</strong> 在任意周期，<em>warp</em> 都携带着一个 32 位的位掩码（<code>active_mask</code>，在 CUDA C++ 中可通过 <code>__activemask()</code> 查询），指示 $32$ 个线程中哪些针对当前发射的指令处于激活状态。</li></ol>
+<hr />
+<h2>3. <em>Warp Divergence</em>、<em>Active Masks</em> 与独立线程调度</h2>
+<h3>Pre-Volta <em>SIMT</em> 栈 vs. Volta+ 独立线程调度</h3>
+<p>在 Python 或 CPU C++ 中，执行 <code>if/else</code> 分支的两个线程各自在独立的核心上运行。然而在 GPU <em>warp</em> 内部，全部 $32$ 个线程每个周期共享同一个指令发射槽位。当同一 <em>warp</em> 内的线程对依赖数据的分支（<code>if (cond) { A } else { B }</code>）求值结果不同时——例如 <code>if (x[tid] &gt; 0)</code> 中一半元素为正、一半为负——就会发生 <strong>线程束分化（<em>warp divergence</em>）</strong>。由于 <em>warp</em> 一次只能发射一条指令流，硬件必须屏蔽掉未激活通道并串行化执行两条路径。</p>
+<ul><li><strong>Pre-Volta（Kepler、Maxwell、Pascal — <code>cc</code> $\le 6.x$）：</strong> <em>warp</em> 内的所有 $32$ 个线程共享<strong>单个程序计数器（<em>PC</em>）<strong>和一个硬件 <em><strong>SIMT Divergence Stack</strong></em>（存放 <code>(reconvergence_PC, active_mask)</code>）。发生分化时，硬件将 <code>else</code> 路径压入栈中，完整执行 <code>if</code> 路径直到直接后支配（<em>post-dominator</em>）汇聚点，然后再弹出并执行 <code>else</code> 路径。因此，处于不同分支上的线程</strong>永远无法交错执行</strong>——如果一个线程在 <code>while (atomicCAS(...))</code> 循环中自旋等待<em>同一个</em> <em>warp</em> 内的另一个线程释放锁，GPU 就会直接<strong>死锁</strong>。</li><li><strong>Volta 及更新架构（Volta、Turing、Ampere、Ada、Hopper、Blackwell — <code>cc</code> $\ge 7.0$）：</strong> NVIDIA 引入了<strong>独立线程调度（<em>ITS</em>, <em>Independent Thread Scheduling</em>）</strong>。硬件为全部 $32$ 个 <em>lanes</em> 分别维护<strong>每线程 <em>PC</em> 与每线程调用栈/状态</strong>。<ul><li><em>warp</em> 调度器可以在子 <em>warp</em> 指令粒度上交错执行已分化的子组（保证 <em>warp</em> 内锁/互斥量的向前推进）。</li><li>正因线程可能会偏离锁步状态，在 <code>cc</code> $\ge 7.0$ 上<strong>隐式 <em>warp</em> 同步编程</strong>（不加屏障就假定线程 $0..31$ 始终处于同一 <em>PC</em>）是非法的。诸如 <code>__shfl_sync(mask, ...)</code> 和 <code>__ballot_sync(mask, ...)</code> 等原语必须传入显式 <code>mask</code>，并通过 <code>ptxas</code> 生成的**汇聚屏障指令（<code>BSSY</code> / <code>BSYNC</code>）**完成硬件重汇聚。</li></ul></li></ul>
+<h3><em>Predication</em> vs. 分化串行化惩罚</h3>
+<p>CUDA 编译器（<code>nvcc</code> / <code>ptxas</code>）在面对分化分支时会在两种代码生成策略之间抉择：</p>
+<ol><li><strong>谓词执行（<em>Predicated Execution</em>，无分支掩码）：</strong> 对于简短的分支体（通常 $\le 4$–$8$ 条指令，且不含嵌套循环或内存屏障），<code>ptxas</code> 完全避免跳转指令。它为每个线程计算一个 1 位的<strong>谓词寄存器</strong>（<code>P0</code>），并用 <code>@P0</code> 或 <code>@!P0</code> 标记指令：</li></ol>
+<pre><code class="language-text">   ISETP.GT.AND P0, PT, R2, 0, PT   ; P0 = 每个 lane 的 (R2 &gt; 0)
+   @P0  FFMA R4, R2, R3, R4         ; 由整个 warp 执行；!P0 的 lanes 抑制寄存器写回
+   @!P0 FADD R4, R2, 1.0            ; 由整个 warp 执行；P0 的 lanes 抑制寄存器写回</code></pre>
+<ul><li><strong>代价：</strong> 总周期数 = $|\text{if}| + |\text{else}|$ 条指令，零分支/重汇聚开销，不扰乱指令缓存。即使 $100\%$ 的 <em>lanes</em> 都走 <code>P0</code>，<code>!P0</code> 指令依然会占用一个发射槽位。</li></ul>
+<ol><li><strong>分化分支与串行化：</strong> 对于庞大的分支体或各 <em>lane</em> 迭代次数不同的循环，编译器生成条件分支指令（<code>@P0 BRA</code>）。硬件先执行路径 A 的激活子组（<code>mask = 0x0000FFFF</code>），此时路径 B 的 <em>lanes</em> 被屏蔽；随后切换至路径 B（<code>mask = 0xFFFF0000</code>），此时路径 A 的 <em>lanes</em> 被屏蔽。<ul><li><strong>最坏情况串行化惩罚：</strong> 在 32 路 <code>switch (threadIdx.x % 32)</code> 中，若每个 <em>lane</em> 执行长度为 $L$ 的不同代码路径，<em>warp</em> 必须发射 $32 \times L$ 个指令周期，而执行通道的利用率仅有 $1/32 = 3.125\%$——<strong>吞吐量直接暴跌 $32\times$</strong>。</li><li><strong>LLM 推理中的循环次数分化：</strong> 假设一个 <em>warp</em> 在稀疏/不规则 <em>kernel</em> 中处理 $32$ 个 <em>tokens</em>，其中 $31$ 个 <em>tokens</em> 在 $10$ 次迭代后完成，而 $1$ 个 <em>token</em> 迭代了 $1000$ 次。全部 $32$ 个 <em>lane</em> 槽位都将被迫在 <em>SM</em> 上占据整整 $1000$ 次迭代，效率跌至 $1/32$！</li></ul></li></ol>
+<h3>LLM <em>Kernels</em> 中的实用缓解手段</h3>
+<ul><li><strong>统一 <em>Warp</em> 控制流：</strong> 确保分支条件仅依赖于 <code>warp_id</code> 或 <code>blockIdx</code> 而非 <code>lane_id</code>（例如以<strong>分块粒度</strong>进行因果注意力掩码——在 FlashAttention 中直接跳过对角线上方整块 $64 \times 64$ 的 key/value 分块，而非逐线程做分支判断）。</li><li><strong><em>Warp</em> 级原语：</strong> 用 <code>__shfl_down_sync(0xffffffff, val, offset)</code> 或 <code>__reduce_add_sync</code>（<code>cc 8.0+</code>）替代 <em>warp</em> 内部的共享内存归约，使全部 $32$ 个线程遵循完全一致的控制流。</li></ul>
+<hr />
+<h2>4. 零开销上下文切换与 <em>Warp</em> 调度</h2>
+<p>在 CPU 上，从 Thread A 切换到 Thread B 代价高昂：操作系统必须陷入内核态，将数十个寄存器保存到主存（RAM），再加载 Thread B 的状态——耗时数百至数千纳秒。为了在不切换线程的情况下隐藏内存延迟，CPU 依赖数 MB 乃至数百 MB 的巨型缓存。</p>
+<p>GPU 采取了相反的路径：它们使用极小的缓存，转而在<strong>每个 <em>SM</em> 上同时驻留数十个 <em>warps</em></strong>，并在<strong>每一个时钟周期执行零开销的 <em>warp</em> 上下文切换</strong>。每当 Warp 0 因等待来自 HBM（约 ~400 周期之外）的数据而停顿时，<em>SM</em> 在紧接着的下一个时钟节拍立即发射 Warp 1 的指令，让算术单元在 Warp 0 的内存请求穿越芯片期间保持忙碌。</p>
+<h3>为何上下文切换耗费零周期</h3>
+<p><em>SM</em> 的寄存器文件（<strong>256 KB = 每 <em>SM</em> 65,536 个 32 位寄存器</strong>）在 <em>CTA</em> 发射时即被<strong>静态切分</strong>给所有驻留 <em>warps</em>。你可以将其想象为给每个驻留 <em>warp</em> 预先分配好一张永久接好线的专属办公桌，而不是共用一张桌子并在每次换人时打包/拆包。由于每个驻留 <em>warp</em> 的寄存器、谓词与 <em>PCs</em> 在整个 <em>CTA</em> 生命周期内都物理接线驻留在 <em>SM</em> 硅片中：</p>
+<ul><li>从 Warp $3$ 切换到 Warp $17$ 需要<strong>零内存拷贝</strong>和<strong>零寄存器保存</strong>。</li><li><em>warp</em> 调度器只需在紧接着的下一个时钟沿驱动一个多路复用器，选中 Warp $17$ 的 <em>PC</em> 与寄存器组基址偏移即可。</li></ul>
+<h3><em>SM Sub-Partition</em> 内部剖析（Ampere / Hopper / Blackwell）</h3>
+<p>每个 <em>SM</em> 被划分为 <strong>4 个相同的 <em>SM Sub-Partitions</em></strong>（处理块）。每个子分区包含：</p>
+<ul><li><strong>1 个 <em>Warp Scheduler</em></strong> + <strong>1 个 <em>Dispatch Unit</em></strong>（每个时钟周期可从某个就绪 <em>warp</em> 发射 $1$ 条指令——在 Turing/Ampere 等双发射架构下在窄条件下可发射 $2$ 条独立指令，不过 Hopper/Ampere 的主吞吐为每子分区每周期 $1$ 条 <em>warp</em> 指令 = 每 <em>SM</em> 每周期 $4$ 条 <em>warp</em> 指令）。</li><li>最多 $16$ 个驻留 <em>warps</em> 的池（因为 $64\text{ warps/SM} \div 4\text{ sub-partitions} = 16\text{ warps/sub-partition}$）。</li><li>专用执行单元：32 个 FP32 <em>CUDA cores</em>（Hopper 上）、16 个 INT32 核心、1 个 <em>Tensor Core</em>，以及 <em>Load/Store/SFU</em> 访问端口。</li></ul>
+<p>在每一个时钟周期，每个 <em>Warp Scheduler</em> 分两步评估其分配到的 $\le 16$ 个 <em>warps</em>：</p>
+<ol><li><strong>停顿过滤（<em>Active</em> $\to$ <em>Eligible</em>）：</strong> 只要属于驻留 <em>CTA</em>，<em>warp</em> 即为 <em>Active</em>。只有当它的下一条指令所有源操作数均已就绪、没有挂起屏障且目标执行流水线未拥塞时，它才变为 <em>Eligible</em>（合格/就绪）。</li><li><strong>调度策略（<em>Eligible</em> $\to$ <em>Issued</em>）：</strong> 从 <em>Eligible</em> <em>warps</em> 池中，调度器使用硬件优先级启发式策略选出一个 <em>warp</em>——通常是 **<em>GTO</em>（<em>Greedy Then Oldest</em>）**或 <strong><em>LRR</em>（<em>Loose Round Robin</em>）</strong>：<ul><li><strong><em>GTO</em>：</strong> 持续从<em>同一个</em> <em>warp</em> 发射指令直到它停顿（最大化指令级并行与 L1 缓存局部性），然后再切换到等待时间最久（最老）的就绪 <em>warp</em>。</li></ul></li></ol>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant WS as "Warp Scheduler (Sub-Partition 0)"
+    participant W0 as "Warp 0 (Active Mask 0xFFFFFFFF)"
+    participant W1 as "Warp 1 (Active Mask 0xFFFFFFFF)"
+    participant Pipe as "ALU / 内存流水线"
+
+    Note over WS,Pipe: 周期 0-1: 内存停顿时的零开销上下文切换
+    WS-&gt;&gt;W0: 选择 Warp 0 (GTO 策略)，发射 LDG.E.128 R4, [addr]
+    W0-&gt;&gt;Pipe: 分派全局 HBM 读取 (~400 周期延迟)
+    Note over W0: Warp 0 标记为 STALLED (stall_long_scoreboard)
+    WS-&gt;&gt;W1: 周期 1: 零周期切换至就绪的 Warp 1
+    WS-&gt;&gt;W1: 发射 FFMA R8, R2, R3, R8
+    W1-&gt;&gt;Pipe: 在 FP32 流水线上执行
+
+    Note over WS,Pipe: 周期 2-5: Warp 1 内部的分化分支与串行化
+    WS-&gt;&gt;W1: 发射 ISETP + 分化 BRA (16 lanes 为 True, 16 lanes 为 False)
+    W1-&gt;&gt;Pipe: 执行路径 A (Mask 0x0000FFFF, 50% lanes 空闲)
+    WS-&gt;&gt;W1: 在 Warp 1 内部切换 PC 子组 (ITS)
+    W1-&gt;&gt;Pipe: 执行路径 B (Mask 0xFFFF0000, 50% lanes 空闲)
+    WS-&gt;&gt;W1: 执行 BSYNC 汇聚屏障 (Mask 恢复为 0xFFFFFFFF)
+
+    Note over WS,Pipe: 周期 400+: 数据从 HBM3 抵达
+    Pipe--&gt;&gt;W0: LDG 写入 R4，scoreboard 清除
+    Note over W0: Warp 0 从 STALLED 转为 ELIGIBLE
+    WS-&gt;&gt;W0: 立即恢复执行 Warp 0，零恢复开销
+</div>
+<hr />
+<h2>5. 硬件 <em>Warp</em> 停顿原因（<em>Nsight Compute</em> 分类法）</h2>
+<p>当一个 <em>Warp Scheduler</em> 因为名下<strong>零个</strong> <em>warps</em> 处于 <em>eligible</em> 状态而无法发射指令时，<em>SM</em> 就会产生一个<strong>未被掩盖的停顿周期（<em>unhidden stall cycle</em>）</strong>，直接拉低实测 <em>FLOP/s</em> 或显存带宽。性能剖析工具（<code>ncu</code> / <em>Nsight Compute</em>）会精确统计每个周期每条 <em>warp</em> 未被发射的原因：</p>
+<table><thead><tr><th>停顿原因（<code>ncu</code> 计数器）</th><th>底层硬件条件</th><th>LLM 推理中的典型成因与修复手段</th></tr></thead><tbody><tr><td><strong><code>stall_long_scoreboard</code></strong></td><td>等待来自<strong>全局/局部内存</strong>（L1 未命中 $\to$ L2/HBM3）或纹理流水线的读取返回。</td><td><strong><em>Decode</em> 阶段的主导停顿。</strong> 修复：提高 <em>occupancy</em>/<em>ILP</em>、向量化加载（<code>float4</code>）、使用 <code>cp.async</code> / Hopper <em>TMA</em> 预取，或量化权重（FP8/FP4）以削减读取字节数。</td></tr><tr><td><strong><code>stall_short_scoreboard</code></strong></td><td>等待 <strong>Shared Memory（<em>SRAM</em>）</strong>、特殊函数单元（<code>SFU</code>，如 <code>exp2</code>/<code>rsqrt</code>）或 <strong>Tensor Core</strong> / <em>MIO</em> 队列返回。</td><td><em>SMEM</em> <em>bank conflicts</em>，或未融合 <em>Softmax</em> 中冗长的 <code>exp2f</code> 链。修复：对 <em>SMEM</em> 分块进行 <em>padding</em>/<em>swizzle</em>，将 <code>SFU</code> 与 <code>FFMA</code> 或 <code>MMA</code> 重叠。</td></tr><tr><td><strong><code>stall_wait</code>（执行依赖）</strong></td><td>等待固定延迟流水线冒险（例如 FP32 <code>FFMA</code> 约 ~4 周期的 RAW 依赖）。</td><td>内层循环 <em>ILP</em> 过低。修复：展开循环（<code>#pragma unroll</code>）并在每个线程中维护 2–4 个独立累加器。</td></tr><tr><td><strong><code>stall_barrier</code></strong></td><td><em>Warp</em> 抵达 <code>__syncthreads()</code>（<code>bar.sync</code>）或 <code>mbarrier</code>，正在等待同一 <em>CTA</em> 中较慢的 <em>warps</em>。</td><td>跨 <em>warps</em> 负载不均（例如只有 Warp 0 加载数据或分支长度不规则）。修复：使用异步生产者-消费者 <code>mbarrier</code>（<em>warp specialization</em>）替代粗粒度全 <em>CTA</em> 屏障。</td></tr><tr><td><strong><code>stall_math_pipe_throttle</code></strong></td><td><em>Warp</em> 已就绪，但目标数学单元（FP32、<em>Tensor Core</em>、<em>SFU</em>）的输入队列已满。</td><td>当 <em>Tensor Cores</em> 饱和时为<strong>健康指标</strong>（<em>compute-bound Prefill</em>）。若发生在 <code>SFU</code> 上，减少超越函数调用（如使用快速近似）。</td></tr><tr><td><strong><code>stall_mio_throttle</code></strong></td><td>馈送 <em>Shared Memory</em> / 常量 / 纹理 / <em>SFU</em> 的内存输入/输出（<code>MIO</code>）FIFO 队列已满。</td><td>连续发射了过多窄 32 位 <em>SMEM</em> 加载/存储。修复：加宽为 128 位 <code>LDS.128</code> / <code>STS.128</code> 或 <code>ldmatrix</code>。</td></tr><tr><td><strong><code>stall_drain</code></strong></td><td><em>Warp</em> 执行了 <code>EXIT</code>，正在等待未完成的全局存储或异步 <em>TMA</em>/<em>WMMA</em> 写入完成。</td><td><em>Kernel</em> 结束尾部阶段；除非 <em>kernels</em> 极小，否则通常无害。</td></tr><tr><td><strong><code>stall_no_instruction</code></strong></td><td>指令缓存（<code>I-cache</code>）未命中；正在从 L2/HBM 获取 <em>SASS</em> 操作码。</td><td>循环过度展开导致 <em>SASS</em> 二进制体积超出 L1 <em>I-cache</em>（~12–32 KB/SM）。修复：控制 <code>#pragma unroll</code> 展开因子。</td></tr><tr><td><strong><code>stall_not_selected</code></strong></td><td><em>Warp</em> <strong>已处于 <em>Eligible</em> 状态</strong>，但调度器本周期选择了另一个就绪 <em>warp</em>。</td><td><strong>理想状态！</strong> 证明存在充足的并发度，足以完全掩盖硬件延迟。</td></tr></tbody></table>
+<h3>解读停顿比例</h3>
+<p>如果一个 <em>kernel</em> 显示 <strong>60% <code>stall_not_selected</code></strong> 和 <strong>30% <code>stall_math_pipe_throttle</code></strong>，说明该 <em>SM</em> 子分区正以接近 100% 的 <em>IPC</em> 发射指令且计算流水线已饱和。相反，如果 <strong>75% 的周期是 <code>stall_long_scoreboard</code></strong> 且 <strong><code>stall_not_selected</code> 为 0%</strong>，则子分区内的每一个 <em>warp</em> 都在同时阻塞等待 HBM——这意味着你必须要么通过更高的 <em>ILP</em>/<em>occupancy</em>/预取来隐藏该延迟，要么减少每 <em>FLOP</em> 传输的字节数。</p>
+<hr />
+<p><a href="README.html">关卡 2 目录</a> | <a href="../../syllabus.html">完整教学大纲</a> | 下一篇：<a href="02-gpu-memory-hierarchy.html">02 — GPU 显存层级</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

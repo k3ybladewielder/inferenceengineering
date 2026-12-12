@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Análise de Fronteira de Pareto — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-4/stage-12/04-pareto-frontier-analysis.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-12/04-pareto-frontier-analysis.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-12/04-pareto-frontier-analysis.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-12/04-pareto-frontier-analysis.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04 — Análise de Fronteira de <em>Pareto</em></h1>
+<p><a href="03-scientific-benchmarking-methodology.html">← Metodologia Científica de <em>Benchmarking</em></a> · <a href="README.html">Visão Geral do Estágio 12</a> · <a href="../../README.html">Docs Principais</a> · <a href="../../syllabus.html">Syllabus</a> · <a href="05-engineering-technical-communication.html">Próximo: Comunicação Técnica de Engenharia →</a></p>
+<hr />
+<p>No <em>serving</em> de <em>LLMs</em> em produção, otimizar para um único número — como <em>tokens</em> por segundo brutos ou menor latência — sempre quebra outro requisito crítico como custo ou responsividade ao usuário. Este guia mostra como avaliar configurações concorrentes de hardware e software em conjunto usando restrições de <em>Service Level Agreement</em> (<em>SLA</em>) e análise de <em>Pareto</em> multi-objetivo.</p>
+<h2>Conceitos e Terminologia Fundamentais</h2>
+<p>Cada termo técnico, conceito de otimização e acrônimo de hardware usado neste documento é definido abaixo em ordem de dependência:</p>
+<ul><li><strong>Métricas de Latência (<code>TTFT</code>, <code>ITL</code>, <code>TPOT</code>) e <em>Throughput</em> ($\Theta_{\text{GPU}}$):</strong> <strong><em>TTFT</em> (<em>Time to First Token</em>)</strong> é a espera antes de o primeiro <em>token</em> de saída aparecer; <strong><em>ITL</em> (<em>Inter-Token Latency</em>)</strong> é a lacuna entre cada <em>token</em> consecutivo; <strong><em>TPOT</em> (<em>Time Per Output Token</em>)</strong> é o tempo médio de <em>decode</em> por <em>token</em>; e <strong><em>Throughput</em> por GPU ($\Theta_{\text{GPU}}$)</strong> é o total de <em>tokens</em> de saída gerados por segundo dividido pelo número de GPUs. <em><strong>P99</strong></em> significa que 99% das requisições são mais rápidas que aquele limiar.</li><li><strong><em>Batch Size</em> ($B$), Taxa de Chegada ($\lambda$) e <em>MFU</em>:</strong> <strong><em>Batch size</em> ($B$)</strong> é o número de requisições processadas juntas por passo; <strong>taxa de chegada ($\lambda$)</strong> é o número médio de requisições entrantes por segundo em uma carga de trabalho <em>open-loop Poisson</em>. <strong><em>Model FLOPs Utilization</em> (<em>MFU</em>)</strong> é a fração da velocidade matemática teórica de pico de uma GPU efetivamente alcançada.</li><li><strong><em>SLA</em>, Máscara de Viabilidade ($\Omega_{\text{SLA}}$) e <em>Goodput</em> ($\Theta_{\text{good}}$):</strong> Um <strong><em>Service Level Agreement</em> (<em>SLA</em>)</strong> define limites superiores rígidos sobre latência de cauda aceitável e taxas de erro (ex.: $\text{P99 TTFT} \le 500\text{ ms}$, $\text{P99 TPOT} \le 50\text{ ms}$, $0\%$ erros). <strong>Mascaramento de <em>SLA</em> ($\Omega_{\text{SLA}}$)</strong> descarta qualquer configuração que viole esses limites como inviável. <strong><em>Goodput</em> ($\Theta_{\text{good}}$)</strong> é o <em>throughput</em> máximo sustentado alcançado <em>estritamente dentro</em> da máscara <em>SLA</em>.</li><li><strong>Utilização ($\rho$), Lei de Little ($L = \lambda W$) e Fila <em>M/G/1</em>:</strong> <strong>Utilização ($\rho = \lambda / \mu$)</strong> é a razão da taxa de chegada $\lambda$ pela capacidade máxima do servidor $\mu$. A <strong>Lei de Little</strong> afirma que requisições médias no sistema ($L$) igualam a taxa de chegada ($\lambda$) vezes o tempo médio de espera ($W$). Sob fila <em><strong>M/G/1</strong></em> (chegadas <em>Poisson</em>, tempos gerais de serviço), a latência cresce hiperbolicamente ($\propto \frac{1}{1-\rho}$) conforme $\rho \rightarrow 1$.</li><li><strong>Otimização Multi-Objetivo, Dominância de <em>Pareto</em> ($A \succ B$) e Fronteira de <em>Pareto</em> ($\mathcal{P}^*$):</strong> Ao otimizar múltiplos objetivos conflitantes simultaneamente (custo, <em>TTFT</em>, <em>TPOT</em>, <em>goodput</em>), a configuração $A$ <strong>domina estritamente</strong> $B$ ($A \succ B$) se $A$ é pelo menos tão boa em toda métrica e estritamente melhor em pelo menos uma. A <strong>Fronteira de <em>Pareto</em> ($\mathcal{P}^*$)</strong> é o conjunto de todas as configurações não dominadas — aquelas em que você não consegue melhorar uma métrica sem piorar outra.</li><li><strong>Joelho de <em>Pareto</em>, Escalonamento <em>Min-Max</em> e Ponto Utopia:</strong> O <strong>Joelho de <em>Pareto</em></strong> (<em>Pareto Knee</em>) é o "ponto doce" na fronteira onde empurrar <em>throughput</em> ou custo um pouco mais além causa um pico acentuado na latência de cauda. Ele é encontrado usando <strong>escalonamento <em>min-max</em></strong> (normalizando cada métrica para $[0, 1]$) e escolhendo o ponto mais próximo do inatingível <strong>Ponto Utopia</strong> $\mathbf{0} = (0, \dots, 0)$ (zero custo, zero latência, máximo <em>goodput</em>).</li><li><strong>Topologias de Paralelismo ($TP$, $DP$, $P/D$ Desagregado) e <em>NVLink</em> <code>AllReduce</code>:</strong> <strong><em>Tensor Parallelism</em> ($TP$)</strong> divide cada camada do modelo entre múltiplas GPUs, acelerando a latência de requisição única via largura de banda combinada da <em>HBM</em>, mas exige sincronização rápida <strong><em>NVLink</em> <code>AllReduce</code></strong> entre GPUs duas vezes por camada. <strong><em>Data Parallelism</em> ($DP$)</strong> executa cópias completas independentes (réplicas) do modelo. <strong><em>Prefill</em>/<em>Decode</em> Desagregado ($P/D$)</strong> separa o <em>prefill</em> do <em>prompt</em> e o <em>decode</em> de <em>tokens</em> em <em>pools</em> dedicados de GPUs para que rajadas de <em>prefill</em> nunca travem a latência de <em>decode</em>.</li><li><strong>Controles do Escalonador (<code>max_num_seqs</code>, <code>max_num_batched_tokens</code>), <em>Prefix Caching</em> (<code>Radix/APC</code>) e <em>Kernels</em> de Atenção (<code>FlashInfer</code>, <code>FlashAttention-3</code>, <code>CUDA Graph</code>):</strong> <strong><code>max_num_seqs</code></strong> limita sequências ativas concorrentes; <strong><code>max_num_batched_tokens</code></strong> limita o total de <em>tokens</em> processados por passo do escalonador (ajustando a interferência <em>prefill-decode</em>). <strong><code>Radix</code>/<code>APC</code></strong> reutiliza <em>KV Cache</em> para prefixos compartilhados de <em>prompt</em>, <strong><em>FlashInfer</em> / <em>FlashAttention-3</em></strong> são <em>kernels</em> otimizados de atenção em GPU e <em><strong>CUDA Graphs</strong></em> reproduzem sequências pré-gravadas de <em>kernels</em> de GPU para remover o <em>overhead</em> de lançamento pela CPU.</li><li><strong>Precisões de Quantização (<code>BF16</code>, <code>FP8 (E4M3)</code>, <code>W4A16</code>, <code>NVFP4</code>) e Portões de Acurácia (<code>MMLU</code>, <code>HumanEval</code>):</strong> <em><strong>BF16</strong></em> é <em>Brain Floating Point</em> de 16 bits; <em><strong>FP8 (E4M3)</strong></em> é ponto flutuante de 8 bits; <strong><em>W4A16</em> (<em>AWQ</em>/<em>GPTQ</em>)</strong> armazena pesos de 4 bits desempacotados para ativações de 16 bits; <em><strong>NVFP4</strong></em> é o formato de ponto flutuante de 4 bits da NVIDIA. <em><strong>MMLU</strong></em> (conhecimento geral) e <em><strong>HumanEval</strong></em> (código) são <em>benchmarks</em> padrão de acurácia usados como portões de qualidade para garantir que a quantização não degrade a inteligência do modelo.</li><li><strong><em>SKUs</em> de GPU (<code>L40S</code>, <code>A100</code>, <code>H100-SXM</code>, <code>B200</code>), <em>TCO</em> e Utilização Diurna ($U_{\text{prod}}$):</strong> Modelos específicos de GPU NVIDIA com diferentes tipos de memória (<em><strong>GDDR6</strong></em> na L40S vs. <strong><em>HBM2e</em>/<em>HBM3</em></strong> na A100/H100) e gerações de <em>Tensor Cores</em>. <strong><em>TCO</em> (<em>Total Cost of Ownership</em>)</strong> combina compra de hardware (<em><strong>CapEx</strong></em>) e custos operacionais de energia/datacenter (<em><strong>OpEx</strong></em>). <strong>Utilização diurna ($U_{\text{prod}}$)</strong> contabiliza vales reais de tráfego dia/noite (tipicamente $0,65\text{–}0,80$).</li><li><strong>Razão Canônica I:O, <em>SUT</em> e <em>JSONL</em>:</strong> A <strong>razão canônica <em>Input:Output</em> (I:O)</strong> (ex.: <code>3:1</code> <em>chat</em> ou <code>10:1</code> <em>RAG</em>) padroniza comparações de custo entre cargas pesadas em <em>prompt</em> e pesadas em geração. <em><strong>SUT</strong></em> significa <em><strong>System Under Test</strong></em> (a <em>serving engine</em> sendo testada), e <em><strong>JSONL</strong></em> (<em>JSON Lines</em>) é o formato bruto de <em>log</em> de telemetria por requisição.</li></ul>
+<hr />
+<h2>1. Otimização Multi-Objetivo na Inferência de <em>LLMs</em></h2>
+<p>Na engenharia de inferência em produção, <strong>não existe uma única métrica escalar</strong> que defina a "melhor" configuração de <em>serving</em>. Toda decisão arquitetural troca simultaneamente pelo menos quatro objetivos concorrentes (além da qualidade do modelo quando a quantização varia):</p>
+<ol><li><strong>Custo por 1M de <em>Tokens</em> ($\text{USD} / 10^6\text{ tok}$):</strong> Minimizar o custo unitário de computação.</li><li><strong><em>Time to First Token</em> ($\text{TTFT}_{\text{P99}}$):</strong> Minimizar a latência inicial de responsividade.</li><li><strong><em>Inter-Token Latency</em> / Cadência de <em>Decode</em> ($\text{ITL}_{\text{P99}}, \text{TPOT}_{\text{P99}}$):</strong> Minimizar engasgos na geração e maximizar a velocidade de leitura por usuário.</li><li><strong><em>Throughput</em> Total por GPU ($\Theta_{\text{GPU}}$, tok/s/GPU):</strong> Maximizar a densidade de hardware e a eficiência de capital.</li></ol>
+<p><strong>Por que a Otimização por Métrica Única Falha:</strong></p>
+<ul><li>Minimizar <strong><em>TTFT</em> / <em>TPOT</em></strong> sozinho empurra <em>batch size</em> $B \rightarrow 1$ e <em>Tensor Parallelism</em> $TP \rightarrow 8$: uma única requisição obtém $3\text{ ms}$ de <em>TPOT</em>, mas a <em>MFU</em> da GPU fica em $1\%$ e o custo por 1M de <em>tokens</em> explode $10\text{–}30\times$.</li><li>Maximizar <strong><em>Throughput</em> Bruto</strong> sozinho empurra <em>batch size</em> $B \rightarrow B_{\max}$ e taxa de chegada $\lambda \rightarrow \lambda_{\text{sat}}$: a GPU satura a $95\%$ de largura de banda/computação, <strong>mas o atraso de fila empurra o <em>P99 TTFT</em> para $8\text{–}30\text{ segundos}$ e a contenção de <em>decode</em> empurra o <em>TPOT</em> além de $120\text{ ms}$</strong>, destruindo a experiência interativa do usuário.</li></ul>
+<hr />
+<h2>2. <em>Goodput</em> vs. <em>Throughput</em> Bruto e Mascaramento Rígido de <em>SLA</em></h2>
+<p>Para evitar números ilusórios de <em>throughput</em>, a avaliação em produção substitui o <em>throughput</em> bruto pelo <strong><em>Goodput</em> Restrito por <em>SLA</em></strong>.</p>
+<h3>2.1 Definindo a Máscara de Viabilidade ($\Omega_{\text{SLA}}$)</h3>
+<p>Antes de comparar <em>engines</em> ou <em>SKUs</em> de hardware, defina um <strong>vetor explícito de restrições de <em>Service Level Agreement</em> (<em>SLA</em>)</strong> ajustado à camada da aplicação:</p>
+<table><thead><tr><th>Camada de Carga de Trabalho</th><th>Limite de $\text{P99 TTFT}$</th><th>Limite de $\text{P99 TPOT}$</th><th>Limite de $\text{P99 ITL}$</th><th>Taxa de Erro / <em>Timeout</em></th></tr></thead><tbody><tr><td><strong><em>Chat</em> Interativo / Copiloto de <em>IDE</em></strong></td><td>$\le 500\text{ ms}$</td><td>$\le 50\text{ ms}$ ($\ge 20\text{ tok/s}$)</td><td>$\le 100\text{ ms}$</td><td>$= 0,0\%$</td></tr><tr><td><strong>Voz / Agente em Tempo Real</strong></td><td>$\le 250\text{ ms}$</td><td>$\le 30\text{ ms}$ ($\ge 33\text{ tok/s}$)</td><td>$\le 60\text{ ms}$</td><td>$= 0,0\%$</td></tr><tr><td><strong><em>Batch</em> Assíncrono / Avaliação <em>Offline</em></strong></td><td>$\le 30.000\text{ ms}$</td><td>$\le 200\text{ ms}$ ($\ge 5\text{ tok/s}$)</td><td>$\le 500\text{ ms}$</td><td>$&lt; 0,1\%$</td></tr></tbody></table>
+<p><strong><em>Goodput</em> ($\Theta_{\text{good}}$)</strong> é definido como a <strong>taxa máxima sustentada de <em>tokens</em> de saída (ou totais) por GPU alcançada estritamente dentro de $\Omega_{\text{SLA}}$</strong>:</p>
+<div class="math-block">$$\Theta_{\text{good}}(c) = \begin{cases} \Theta_{\text{total}}(c) / N_{\text{GPU}}(c) &amp; \text{se } \text{P99\_TTFT}(c) \le \tau_{\text{TTFT}} \;\land\; \text{P99\_TPOT}(c) \le \tau_{\text{TPOT}} \;\land\; \text{Err}(c) = 0 \\ \text{INVIÁVEL (podada)} &amp; \text{caso contrário} \end{cases}$$</div>
+<p>Qualquer configuração $c$ cujos percentis de latência violem o limiar de <em>SLA</em> é <strong>mascarada como inviável</strong>, independentemente de quão alto seu <code>tok/s</code> bruto pareça. Em termos de filas, a Lei de Little ($L = \lambda W$) e curvas de tempo de resposta <em>M/G/1</em> ditam que a latência explode hiperbolicamente ($\propto \frac{1}{1 - \rho}$) conforme a utilização $\rho = \lambda / \mu \rightarrow 1$. O <em>goodput</em> tipicamente atinge seu pico logo antes da parede de inflexão ($\rho \approx 0,70\text{–}0,85$).</p>
+<hr />
+<h2>3. Formulação Matemática da Fronteira de <em>Pareto</em> e do Joelho</h2>
+<p>Considere o espaço de configurações viáveis $\mathcal{C}_{\text{feas}} \subseteq \mathcal{C}$ que passa em $\Omega_{\text{SLA}}$. Em otimização multi-objetivo (familiar de varreduras de hiperparâmetros no <code>scikit-learn</code> ou <code>Optuna</code>), não podemos simplesmente maximizar <em>tokens</em>/s sem checar latência: cada configuração mapeia para um vetor de objetivos a minimizar:</p>
+<div class="math-block">$$\mathbf{f}(c) = \big(\text{Cost\_per\_1M}(c),\; \text{P99\_TTFT}(c),\; \text{P99\_TPOT}(c),\; -\Theta_{\text{good}}(c)\big)$$</div>
+<p><em>(Equivalentemente, maximize $\Theta_{\text{good}}$ enquanto minimiza Custo, TTFT e TPOT; note que para um SKU de GPU fixo e $N_{\text{GPU}}$ fixo, $\text{Cost\_per\_1M}$ é inversamente proporcional a $\Theta_{\text{good}}$, reduzindo 4D para 3D — enquanto entre SKUs heterogêneos como L40S vs. H100 vs. B200, Custo e $\Theta_{\text{good}}$ permanecem eixos independentes!)</em></p>
+<h3>3.1 Dominância de <em>Pareto</em> e Filtragem Não Dominada</h3>
+<p>A configuração $A$ <strong>domina estritamente</strong> $B$ ($A \succ B$) se e somente se:</p>
+<div class="math-block">$$\forall m \in \{1 \dots M\},\quad f_m(A) \le f_m(B) \quad \text{e} \quad \exists k \in \{1 \dots M\},\quad f_k(A) &lt; f_k(B)$$</div>
+<p>A <strong>Fronteira de <em>Pareto</em></strong> $\mathcal{P}^*$ é o subconjunto de todas as configurações viáveis não dominadas por nenhum outro ponto viável:</p>
+<div class="math-block">$$\mathcal{P}^* = \{ c \in \mathcal{C}_{\text{feas}} \mid \nexists\, c' \in \mathcal{C}_{\text{feas}} \text{ tal que } c' \succ c \}$$</div>
+<pre><code class="language-python">import numpy as np
+
+def extract_pareto_frontier(points: np.ndarray) -&gt; np.ndarray:
+    """
+    points: shape (N, M) onde TODOS os M objetivos estão formatados para MINIMIZAÇÃO
+            ex.: [cost_per_1m, p99_ttft_ms, p99_tpot_ms, -goodput_tok_s]
+    Retorna máscara booleana dos pontos Pareto-ótimos não dominados.
+    """
+    n = points.shape[0]
+    is_pareto = np.ones(n, dtype=bool)
+    for i in range(n):
+        if not is_pareto[i]:
+            continue
+        # Ponto j domina i se todos os objetivos &lt;= e pelo menos um estritamente &lt;
+        dominates_i = np.all(points &lt;= points[i], axis=1) &amp; np.any(points &lt; points[i], axis=1)
+        if np.any(dominates_i):
+            is_pareto[i] = False
+    return is_pareto</code></pre>
+<h3>3.2 Identificando o Joelho <em>Pareto</em>-Ótimo</h3>
+<p>Ao longo de $\mathcal{P}^*$, engenheiros buscam o <strong>Joelho de <em>Pareto</em></strong> — o ponto de curvatura marginal máxima de <em>trade-off</em> onde empurrar o <em>throughput</em>/custo um pouco além incorre em um pico desproporcional na latência de cauda:</p>
+<ul><li><strong>Método do Ponto Utopia Normalizado:</strong> Normalize cada objetivo $m$ ao longo de $\mathcal{P}^*$ para $[0, 1]$ via escalonamento <em>min-max</em>:</li></ul>
+<div class="math-block">$$\tilde{f}_m(c) = \frac{f_m(c) - f_m^{\min}}{f_m^{\max} - f_m^{\min}}$$</div>
+<p>O joelho é o ponto que minimiza a distância euclidiana até o inatingível <strong>Ponto Utopia</strong> $\mathbf{0} = (0, 0, \dots, 0)$:</p>
+<div class="math-block">$$c_{\text{knee}} = \arg\min_{c \in \mathcal{P}^*} \sqrt{\sum_{m=1}^{M} w_m \, \tilde{f}_m(c)^2}$$</div>
+<ul><li><strong>Método Discreto de Curvatura / Ângulo (2D):</strong> Ordene $\mathcal{P}^*$ por Custo (ou <em>Goodput</em>) e escolha o ponto interior que maximiza o ângulo reflexo agudo (ou a distância perpendicular até a reta secante que conecta os dois pontos extremos de $\mathcal{P}^*$).</li></ul>
+<hr />
+<h2>4. Varrendo o Espaço de Design da Inferência</h2>
+<p>Construir uma fronteira verdadeira exige varrer sistematicamente cinco botões de controle ortogonais usando o <em><strong>harness open-loop Poisson</strong></em> do <a href="03-scientific-benchmarking-methodology.html">Tópico 03</a>:</p>
+<table><thead><tr><th>Dimensão de Controle</th><th>Grade Típica de Varredura</th><th>Impacto Físico Primário</th></tr></thead><tbody><tr><td><strong>Taxa de Chegada ($\lambda$)</strong></td><td>$\lambda \in [2, 4, 8, 12, 16, 20, \dots]\text{ req/s}$</td><td>Traça o joelho de utilização ($\rho \rightarrow 1$) e encontra o $\lambda_{\max}$ exato dentro de $\Omega_{\text{SLA}}$.</td></tr><tr><td><strong>Escalonador / <em>Batching</em></strong></td><td><code>max_num_seqs</code> $\in \{32, 64, 128, 256\}$, <code>max_num_batched_tokens</code> $\in \{512, 2048, 8192\}$</td><td>Ajusta interferência <em>prefill-decode</em>: <code>max_num_batched_tokens</code> menor protege <em>P99 ITL</em> ao custo de <em>TTFT</em> de <em>prefill</em>.</td></tr><tr><td><strong>Topologia de Paralelismo</strong></td><td>$TP \in \{1, 2, 4, 8\}$, $DP \in \{1, 2, 4\}$, <em>P/D</em> Desagregado</td><td>$TP$ maior corta <em>TTFT</em> e <em>TPOT</em> de requisição única via banda <em>HBM</em> agregada, mas adiciona <em>overhead</em> de <em>NVLink</em> <code>AllReduce</code> e reduz eficiência tok/s/GPU.</td></tr><tr><td><strong>Precisão de Quantização</strong></td><td><code>BF16</code>, <code>FP8 (E4M3)</code>, <code>W4A16 (AWQ/GPTQ)</code>, <code>NVFP4</code></td><td>Reduzir bytes de peso pela metade desloca toda a fronteira para baixo e para a direita ($2\times$ eficiência de banda + $2\times$ capacidade de <em>KV Cache</em>), sujeito a um portão de acurácia (ex.: queda $\le 1\%$ em <em>MMLU</em>/<em>HumanEval</em>).</td></tr><tr><td><em><strong>Serving Engine</strong></em></td><td><code>vLLM</code>, <code>SGLang</code>, <code>TensorRT-LLM</code></td><td>Expõe <em>overhead</em> do escalonador, eficiência de <em>Radix</em>/<em>APC</em>, <em>kernels FlashInfer</em> vs. <em>FlashAttention-3</em> e cobertura de <em>CUDA Graph</em>.</td></tr></tbody></table>
+<h3>Exemplo Concreto: Por que $TP=2$ Vence $TP=4$ em Custo, Enquanto $TP=4$ Vence em Latência Estrita</h3>
+<p>Considere <strong>Llama-3.1-70B <em>FP8</em></strong> ($70\text{ GB}$ de pesos) executando em $8 \times \text{H100-SXM}$ ($80\text{ GB}$ cada, $\$3,00/\text{GPU-h}$):</p>
+<ul><li><strong>$TP = 1$:</strong> Inviável ($70\text{ GB}$ de pesos deixam apenas $10\text{ GB}$ para <em>KV</em> + ativações, quebrando sob concorrência).</li><li><strong>$TP = 2$ ($2 \times \text{H100}$):</strong> $35\text{ GB}$ de pesos/GPU $\rightarrow$ $45\text{ GB}$ de <em>KV Cache</em>/GPU! <em>Overhead</em> mínimo de <code>AllReduce</code> ($1$ salto <em>NVLink</em>). Alcança <strong>$1.850\text{ tok/s}$ por GPU</strong> ($3.700\text{ tok/s}$ total) em $\lambda_{\max}$ com $\text{P99 TTFT} = 440\text{ ms}$, $\text{P99 TPOT} = 38\text{ ms}$. <strong>Custo = $\$0,45 / 1\text{M tokens}$</strong> (<em>Pareto</em>-ótimo para custo!).</li><li><strong>$TP = 4$ ($4 \times \text{H100}$):</strong> $17,5\text{ GB}$ de pesos/GPU. A largura de banda agregada dobra ($13,4\text{ TB/s}$), cortando <strong><em>P99 TTFT</em> para $210\text{ ms}$ e <em>P99 TPOT</em> para $21\text{ ms}$</strong>, mas <code>AllReduce</code> via <em>NVLink</em> ocorre duas vezes por camada entre 4 GPUs, entregando <strong>$1.420\text{ tok/s}$ por GPU</strong> ($5.680\text{ tok/s}$ total). <strong>Custo = $\$0,59 / 1\text{M tokens}$</strong> (<em>Pareto</em>-ótimo para <em>SLAs</em> estritos de baixa latência!).</li><li><strong>$TP = 8$ ($8 \times \text{H100}$):</strong> Latência de <code>AllReduce</code> + <em>tiles GEMM</em> por GPU menores derrubam o <em>throughput</em> por GPU para <strong>$980\text{ tok/s}$ por GPU</strong> ($\text{Custo} = \$0,85/1\text{M}$) melhorando minimamente o <em>TPOT</em> ($18\text{ ms}$). Se o <em>SLA</em> exige $\text{TPOT} \le 25\text{ ms}$, $TP=8$ é viável mas <strong>caro</strong>; se uma configuração alcança pior latência <em>e</em> custo maior que $TP=4$, ela é <strong>estritamente dominada</strong> e excluída de $\mathcal{P}^*$.</li></ul>
+<hr />
+<h2>5. Normalizando o Custo por 1M de <em>Tokens</em> Entre <em>SKUs</em> de GPU</h2>
+<p>Comparar <code>tok/s</code> brutos entre uma L40S, uma A100, uma H100 e uma B200 não faz sentido sem normalizar pelo preço horário da GPU e pela utilização efetiva de produção.</p>
+<h3>5.1 Fórmula de Normalização de <em>Unit Economics</em></h3>
+<p>Seja $N_{\text{GPU}}$ a contagem de GPUs <em>tensor</em>/<em>pipeline-parallel</em> por réplica, $C_{\text{hourly}}$ o custo horário padronizado por GPU (usando uma fonte transparente de preços: ex., preço de tabela <em>on-demand</em> na nuvem ou <em>TCO</em> amortizado de 3 anos <em>CapEx</em>+<em>OpEx</em>), $\Theta_{\text{good}}$ o <strong><em>goodput</em> agregado da réplica</strong> em conformidade com o <em>SLA</em> (<em>tokens</em>/s) e $U_{\text{prod}} \in (0, 1]$ o fator de utilização diurna sustentada realista (tipicamente $0,65\text{–}0,80$ após contabilizar folga de <em>autoscaling</em> e vales fora de pico; $U_{\text{prod}} = 1,0$ para normalização de <em>benchmark</em> de capacidade de pico):</p>
+<div class="math-block">$$\text{Cost per 1M Tokens} = \frac{N_{\text{GPU}} \cdot C_{\text{hourly}}}{3{,}600 \cdot U_{\text{prod}} \cdot \Theta_{\text{good}}} \times 10^6$$</div>
+<p><strong>Exemplo de Normalização Entre <em>SKUs</em> (Llama-3.1-8B, <em>SLA</em> Interativo <code>P99 TTFT &lt;= 500ms, P99 TPOT &lt;= 50ms</code>, $U_{\text{prod}} = 1,0$):</strong></p>
+<table><thead><tr><th><em>SKU</em> de GPU</th><th>Taxa Horária ($C_{\text{hourly}}$)</th><th>Precisão</th><th><em>Goodput</em> Conforme <em>SLA</em> ($\Theta_{\text{good}}$)</th><th>Custo / 1M <em>Tokens</em> de Saída</th><th>Status de <em>Pareto</em></th></tr></thead><tbody><tr><td><strong>1x L40S (48 GB GDDR6)</strong></td><td>$\$1,14 / \text{h}$</td><td><em>FP8</em></td><td>$1.350\text{ tok/s}$</td><td>$\$0,235 / 1\text{M}$</td><td>Dominada em latência e custo pela H100 <em>FP8</em></td></tr><tr><td><strong>1x A100-80GB SXM</strong></td><td>$\$1,80 / \text{h}$</td><td><em>BF16</em> (sem <em>TC FP8</em>)</td><td>$1.600\text{ tok/s}$</td><td>$\$0,313 / 1\text{M}$</td><td><strong>Estritamente Dominada</strong> (mais lenta e mais cara)</td></tr><tr><td><strong>1x H100-80GB SXM</strong></td><td>$\$3,00 / \text{h}$</td><td><em>FP8</em></td><td>$5.400\text{ tok/s}$</td><td><strong>$\$0,154 / 1\text{M}$</strong></td><td><strong><em>Pareto</em>-Ótima</strong> (mais barata e mais rápida!)</td></tr></tbody></table>
+<p>Mesmo que uma H100 custe <strong>$2,63\times$ mais por hora</strong> para alugar do que uma L40S, seus $3,35\text{ TB/s}$ de <em>HBM3</em> (vs. $864\text{ GB/s}$ <em>GDDR6</em>) e $1.979\text{ TFLOPS}$ de <em>Tensor Cores FP8</em> entregam <strong><em>goodput</em> em conformidade com o <em>SLA</em> $4,0\times$ maior</strong>, tornando a H100 <strong>$34\%$ mais barata por milhão de <em>tokens</em></strong>!</p>
+<h3>5.2 Atribuição de Custo de <em>Tokens</em> de Entrada vs. Saída</h3>
+<p>Em um <em>benchmark</em> de réplica compartilhada com comprimento de <em>prompt</em> $N_{\text{in}}$ e comprimento de saída $N_{\text{out}}$, faturar puramente sobre <em>tokens</em> totais ($\Theta_{\text{in}} + \Theta_{\text{out}}$) esconde a massiva assimetria computacional entre <em>prefill</em> e <em>decode</em>:</p>
+<ul><li><em><strong>Prefill</strong></em> executa limitado por computação em alta <em>MFU</em> ($\sim 60\text{–}75\%$); <em><strong>Decode</strong></em> executa limitado por largura de banda em baixa <em>MFU</em> efetiva ($\sim 5\text{–}20\%$ dependendo do <em>batch size</em>).</li><li>Para comparação rigorosa entre cargas de trabalho, faça um dos seguintes:<ol><li>Reporte o custo em uma <strong>razão canônica I:O</strong> explícita (ex.: <code>3:1</code> <em>chat</em> ou <code>10:1</code> <em>RAG</em>), OU</li><li>Atribua GPU-segundos separadamente para <em>prefill</em> vs. <em>decode</em> (naturalmente exato em <em>clusters</em> de <strong><em>Prefill</em>/<em>Decode</em> Desagregado</strong>, onde $N_{\text{prefill\_GPUs}}$ precifica <em>tokens</em> de entrada e $N_{\text{decode\_GPUs}}$ precifica <em>tokens</em> de saída independentemente — tipicamente resultando em um custo unitário $3\times\text{–}8\times$ menor para <em>tokens</em> de entrada do que para <em>tokens</em> de saída).</li></ol></li></ul>
+<hr />
+<h2>6. <em>Pipeline</em> de Varredura de Parâmetros e Filtragem de <em>Pareto</em></h2>
+<div class="mermaid">
+flowchart TD
+    Grid["Matriz de Design (Engine x Precisão x TP x Orçamento Batch x Lambda)"] --&gt; Bench["Harness de Benchmark Open-Loop Poisson"]
+    Bench --&gt; Raw["Telemetria JSONL Bruta (TTFT, ITL, TPOT, Tok/s)"]
+    Raw --&gt; Mask{"Checar Portão SLA (P99 TTFT &lt;= 500ms, P99 TPOT &lt;= 50ms, Err = 0)"}
+    Mask --&gt;|"Viola SLA"| Prune["Descartar como Inviável (Não-Goodput)"]
+    Mask --&gt;|"Passa no SLA"| Norm["Normalizar $/1M Tokens entre SKUs de GPU e Utilização"]
+    Norm --&gt; Pareto["Ordenação Não Dominada (Extrair Fronteira de Pareto P*)"]
+    Pareto --&gt; Knee["Calcular Distância Utopia Normalizada -&gt; Identificar Joelho de Pareto"]
+</div>
+<hr />
+<h2>7. Varredura de Concorrência e Visualização da Curva de <em>Pareto</em></h2>
+<div class="mermaid">
+sequenceDiagram
+    participant Sweep as "Controlador de Varredura"
+    participant Harness as "Driver Open-Loop Poisson"
+    participant Engine as "SUT (vLLM / SGLang / TRT-LLM)"
+    participant Filter as "Analisador de SLA e Pareto"
+
+    loop Para cada config (Engine, TP, Precisão)
+        loop Varrer Lambda = 4, 8, 12, 16, 20... req/s
+            Sweep-&gt;&gt;Harness: "Executar 1000 requisições ShareGPT em Lambda"
+            Harness-&gt;&gt;Engine: "Transmitir requisições open-loop"
+            Engine--&gt;&gt;Harness: "Retornar chunks SSE + timestamps"
+            Harness--&gt;&gt;Filter: "Emitir métricas JSONL (P99 TTFT, P99 TPOT, Tok/s)"
+            alt P99 TTFT &lt;= 500ms E P99 TPOT &lt;= 50ms
+                Filter-&gt;&gt;Filter: "Registrar Goodput viável + $/1M"
+            else SLA Violado
+                Filter-&gt;&gt;Sweep: "Parar de aumentar Lambda para esta config (saturação atingida)"
+            end
+        end
+    end
+    Filter-&gt;&gt;Filter: "Executar Filtro Não Dominado -&gt; Emitir P* e Joelho de Pareto"
+</div>
+<p>Abaixo está uma comparação ilustrativa de <strong>Custo por 1M de <em>Tokens</em> de Saída vs. <em>Goodput</em></strong> ao longo de taxas de chegada varridas para duas <em>serving engines</em> em <code>4x H100 FP8</code> (<code>vLLM</code> curva superior vs. <code>TensorRT-LLM</code> curva inferior):</p>
+<div class="mermaid">
+xychart-beta
+    title "Custo por 1M Tokens de Saída vs. Goodput Conforme SLA (4x H100 FP8)"
+    x-axis "Goodput por GPU (tok/s)" [400, 800, 1200, 1600, 2000, 2400]
+    y-axis "Custo ($ / 1M Tokens de Saída)" 0.2 --&gt; 2.2
+    line [2.08, 1.04, 0.69, 0.52, 0.58, 1.45]
+    line [1.85, 0.92, 0.61, 0.46, 0.39, 0.44]
+</div>
+<p><em>Lendo a curva:</em> Conforme o <em>goodput</em> sobe de $400 \rightarrow 1.600\text{ tok/s/GPU}$, a amortização por <em>batch</em> derruba o custo unitário hiperbolicamente ($1/x$). Além de <strong>$1.600\text{ tok/s/GPU}$</strong> na <em>engine</em> superior (<code>vLLM</code>) e <strong>$2.000\text{ tok/s/GPU}$</strong> na <em>engine</em> inferior (<code>TensorRT-LLM</code>), enfileiramento e interferência de <em>prefill</em> disparam a latência além do portão de <em>SLA</em> — exigindo réplicas extras ou <em>throttling</em> — dobrando o custo bruscamente para cima (<code>Pareto Knee</code> em $1.600$ e $2.000\text{ tok/s/GPU}$, respectivamente). Pontos à direita do joelho são <strong>estritamente dominados</strong> (latência maior <em>e</em> custo efetivo maior).</p>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Anterior:</strong> <a href="03-scientific-benchmarking-methodology.html">← 03 — Metodologia Científica de <em>Benchmarking</em></a></li><li><strong>Subir:</strong> <a href="README.html">Visão Geral do Estágio 12</a> · <a href="../../README.html">Docs Principais</a> · <a href="../../syllabus.html">Syllabus</a></li><li><strong>Próximo:</strong> <a href="05-engineering-technical-communication.html">05 — Comunicação Técnica de Engenharia →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

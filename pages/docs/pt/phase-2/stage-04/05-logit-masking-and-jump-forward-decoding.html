@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — Logit Masking e Jump-Forward Decoding — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-2/stage-04/05-logit-masking-and-jump-forward-decoding.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-04/05-logit-masking-and-jump-forward-decoding.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-04/05-logit-masking-and-jump-forward-decoding.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-04/05-logit-masking-and-jump-forward-decoding.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05 — <em>Logit Masking</em> e <em>Jump-Forward Decoding</em></h1>
+<p><a href="04-constrained-decoding-structured-outputs.html">Anterior: 04 — <em>Constrained Decoding</em> e Saídas Estruturadas</a> | <a href="README.html">Visão Geral do Estágio 4</a></p>
+<hr />
+<p>Uma vez que o reconhecedor gramatical sabe quais <em>tokens</em> são válidos no passo atual, a GPU precisa impor essa regra sem travar em transferências CPU-GPU nem desperdiçar <em>forward passes</em> em sintaxe previsível. Este módulo explica como <em>bitmasks</em> são aplicados na memória da GPU, como a ordem de amostragem previne falhas fatais e como o <em>boilerplate</em> determinístico de esquema é pulado via <em>Jump-Forward Decoding</em>.</p>
+<h2>Conceitos e Terminologia</h2>
+<p>Todos os conceitos de matemática, <em>kernel</em> de GPU e decodificação usados neste módulo são definidos abaixo em ordem de dependência:</p>
+<ul><li><strong>Vocabulário ($V$, $|V|$), <code>LM Head</code> e <em>Logits</em> ($\mathbf{z}$):</strong> O <strong>vocabulário</strong> é o conjunto completo de $|V|$ <em>tokens</em> que um modelo pode gerar (ex.: $128{,}256$ no Llama-3). A <strong><code>LM Head</code></strong> é a camada linear final que produz pontuações brutas e não normalizadas chamadas <em><strong>logits</strong></em> ($\mathbf{z} \in \mathbb{R}^{|V|}$).</li><li><strong><em>Grammar Engine</em>, Estado do <em>Parser</em> ($q$) e <em>Validity Mask</em> ($\mathbf{m}$):</strong> O reconhecedor gramatical (<em>DFA</em>/<em>PDA</em> do Módulo 04) acompanha o estado sintático atual $q$ e gera uma <strong>máscara de validade</strong> binária $\mathbf{m} \in \{0, 1\}^{|V|}$ (<code>1</code> = permitido, <code>0</code> = proibido).</li><li><strong><em>Temperature</em> ($T$), <em>Softmax</em>, <em>Greedy</em> <code>argmax</code> e <em>Multinomial Sampling</em> (<code>torch.multinomial</code>):</strong> <em><strong>Softmax</strong></em> converte <em>logits</em> em probabilidades que somam $1.0$. <strong><em>Temperature</em> ($T &gt; 0$)</strong> escala os <em>logits</em> antes do <em>Softmax</em> para controlar a aleatoriedade. <strong><em>Greedy</em> <code>argmax</code></strong> escolhe o único <em>token</em> de maior probabilidade, enquanto o <em><strong>multinomial sampling</strong></em> sorteia um <em>token</em> aleatório ponderado por essas probabilidades.</li><li><strong><em>IEEE-754</em> <code>-INFINITY</code>, <em>FP16</em>/<em>BF16</em> e <em>Dead State</em> com <code>NaN</code>:</strong> <strong><code>-INFINITY</code></strong> é o infinito negativo padrão <em>IEEE-754</em> ($\exp(-\infty) = 0$). <strong><em>FP16</em>/<em>BF16</em></strong> são pontos flutuantes de 16 bits (o mínimo finito do <em>FP16</em> é $-65{,}504$). Se todos os <em>tokens</em> forem mascarados ($\sum m_j = 0$, um <em><strong>dead state</strong></em>), o <em>Softmax</em> produz <strong><code>NaN</code></strong> (<em>Not a Number</em>), derrubando a amostragem na GPU.</li><li><strong><em>Bit-Packed</em> <code>uint32</code> <em>Bitmask</em> vs. Máscara Densa:</strong> Um <em><strong>bitmask</strong></em> empacota 32 <em>flags</em> de validade de <em>tokens</em> (1 bit cada) em um único inteiro sem sinal de 32 bits (<code>uint32</code>), tornando-o $32\times$ menor que uma máscara densa <code>float32</code>.</li><li><strong><em>HBM</em>, <em>PCIe</em>, <em>Pinned Host Memory</em> (<code>cudaHostAlloc</code>), <code>cudaMemcpyAsync</code> e <code>cudaStreamSynchronize()</code>:</strong> <em><strong>HBM</strong></em> é a memória da GPU; <em><strong>PCIe</strong></em> é o barramento CPU-GPU; <em><strong>pinned memory</strong></em> é RAM da CPU travada em página permitindo transferências <em><strong>H2D</strong></em> (<em>Host-to-Device</em>) não bloqueantes via <strong><code>cudaMemcpyAsync</code></strong>. <strong><code>cudaStreamSynchronize()</code></strong> força a CPU a parar até que a GPU termine, destruindo a sobreposição e inflando o <em><strong>ITL</strong></em> (<em>Inter-Token Latency</em>).</li><li><strong><em>CUDA Kernel</em>, <em>Grid</em>, <em>Block</em>, <em>Thread</em> e <code>__restrict__</code>:</strong> Um <em><strong>CUDA kernel</strong></em> lança um <em><strong>grid</strong></em> de <em><strong>thread blocks</strong></em>; cada <em><strong>thread</strong></em> processa uma palavra <code>uint32</code> (32 <em>tokens</em>) diretamente na <em>HBM</em> (<code>__restrict__</code> promete que os ponteiros não se sobrepõem).</li><li><strong><em>Sampling Pipeline</em> (Penalidades, <em>Top-$k$</em>, <em>Top-$p$</em> / <em>Nucleus</em>, Não Comutatividade):</strong> <strong>Penalidades de presença/frequência/repetição</strong> reduzem o peso de <em>tokens</em> já gerados; <em><strong>Top-$k$</strong></em> mantém apenas os $k$ <em>tokens</em> mais prováveis; <em><strong>Top-$p$ (nucleus)</strong></em> mantém o menor prefixo de topo cujas probabilidades somam $\ge p$. Como essas etapas são <strong>não comutativas</strong> (a ordem importa), o mascaramento gramatical precisa rodar <em>antes</em> de <em>Top-$k$</em>/<em>Top-$p$</em>.</li><li><strong>Entropia ($H = 0$) e <em>Jump-Forward Decoding</em> (<em>Singular-Transition Compression</em>):</strong> <strong>Entropia ($H$)</strong> mede a incerteza; $H = 0$ significa que existe apenas uma próxima <em>string</em> válida (ex.: <code>&quot;, &quot;currency&quot;: &quot;</code>). <em><strong>Jump-Forward Decoding</strong></em> comprime cadeias de estados de <em>DFA</em>/<em>CFG</em> com <strong>grau de saída = 1</strong> (sem ramificação, sem <code>&lt;EOS&gt;</code> antecipado) em uma única <em>string</em> determinística $S_{\text{det}}$ emitida sem amostragem.</li><li><strong><em>KV Cache</em>, <code>RoPE</code>, <code>BlockManager</code> e <em>Mini-Prefill</em> (<em>GEMM</em>):</strong> Mesmo ao pular a amostragem, <em>tokens</em> posteriores precisam prestar atenção a $S_{\text{det}}$ com posições <strong><code>RoPE</code></strong> (<em>Rotary Position Embedding</em>) precisas. Um <em><strong>mini-prefill</strong></em> aloca blocos <em>KV</em> no <strong><code>BlockManager</code></strong> e processa todos os $k$ <em>tokens</em> pulados em <strong>1 <em>forward pass</em> <em>GEMM</em> paralelo</strong> (1 leitura de pesos da <em>HBM</em>) em vez de $k$ passos sequenciais de <em>decode</em>.</li><li><strong><em>BPE Retokenization</em>, <em>Token Healing</em>, <code>logprobs</code> e <em>Ragged Attention</em> (<code>FlashInfer</code>/<code>FlashAttention varlen</code>):</strong> Como o <em><strong>BPE</strong></em> (<em>Byte-Pair Encoding</em>) não é homomórfico ($\text{encode}(A) + \text{encode}(B) \neq \text{encode}(A+B)$), <strong><em>suffix retokenization</em> / <em>token healing</em></strong> refunde <em>tokens</em> através da fronteira do salto (fazendo <em>rollback</em> de 1–2 <em>tokens</em> <em>KV</em> se necessário) para evitar divisões fora da distribuição. <strong><code>logprobs</code></strong> são as probabilidades logarítmicas por <em>token</em>, e <em><strong>ragged attention</strong></em> mistura um <em>mini-prefill</em> de $k$ <em>tokens</em> com <em>decodes</em> de 1 <em>token</em> no mesmo <em>continuous batch</em>.</li></ul>
+<hr />
+<h2>1. Matemática do <em>Logit Masking</em> Pré-<em>Softmax</em></h2>
+<p>Assim que o <em>grammar engine</em> determina a máscara binária de validade $\mathbf{m} \in \{0, 1\}^{|V|}$ para o estado atual $q$ do <em>parser</em>, o amostrador impõe a restrição diretamente sobre o vetor bruto e não normalizado de <em>logits</em> $\mathbf{z} \in \mathbb{R}^{|V|}$ produzido pela <code>LM Head</code>:</p>
+<div class="math-block">$$\tilde{z}_i = \begin{cases} z_i &amp; \text{se } m_i = 1 \\ -\infty &amp; \text{se } m_i = 0 \end{cases}$$</div>
+<p>Passando $\tilde{\mathbf{z}}$ pelo <em>Softmax</em> escalado por temperatura ($T &gt; 0$):</p>
+<div class="math-block">$$p_i = \frac{\exp(\tilde{z}_i / T)}{\sum_{j=1}^{|V|} \exp(\tilde{z}_j / T)} = \frac{m_i \cdot \exp(z_i / T)}{\sum_{j : m_j = 1} \exp(z_j / T)}$$</div>
+<p>Como $\exp(-\infty) = 0$, todo <em>token</em> inválido recebe <strong>probabilidade exata $0$</strong> e nunca pode ser sorteado por <em>multinomial sampling</em> ou <em>greedy</em> <code>argmax</code>. Crucialmente, para quaisquer dois <em>tokens</em> <em>válidos</em> $a, b$ ($m_a = m_b = 1$), sua razão de probabilidade relativa é preservada intacta:</p>
+<div class="math-block">$$\frac{p_a}{p_b} = \exp\left(\frac{z_a - z_b}{T}\right)$$</div>
+<h3>Casos Extremos Numéricos e Riscos de Precisão</h3>
+<ol><li><strong>Por que $-\infty$ em vez de <code>-1e4</code> ou <code>-1e9</code>?</strong><ul><li>Usar <code>-1e4</code> em <em>FP16</em>/<em>BF16</em> deixa $\exp(-10000) = 0$ <em>a menos que</em> os <em>logits</em> válidos sejam incomumente negativos ou a temperatura $T$ seja muito alta (ex.: $T = 10 \implies -1000$). Pior ainda: em <em>FP16</em>, o menor número finito negativo é $-65{,}504$, portanto <code>-1e9</code> sofre <em>overflow</em> para <code>-inf</code> de qualquer jeito (ou gera avisos de <em>overflow</em> em alguns <em>kernels</em>). Atribua sempre o <code>-INFINITY</code> exato do padrão <em>IEEE-754</em> (<code>-math.inf</code> / <code>-INFINITY</code> em CUDA).</li></ul></li><li><strong><em>Dead State</em> Totalmente Mascarado (Falha <code>NaN</code>):</strong><ul><li>Se $\sum_{j} m_j = 0$ (todos os <em>tokens</em> mascarados para $-\infty$, causado por uma <em>regex</em> malformada, um estado de aceitação inalcançável ou ao atingir <code>max_tokens</code> no meio de uma regra), o <em>Softmax</em> numericamente estável (<code>logits - logits.max()</code>) computa $\max_j \tilde{z}_j = -\infty$, depois $\exp(-\infty - (-\infty)) = \exp(\text{NaN}) = \text{NaN}$, derrubando <code>torch.multinomial</code> com um <em>device-side assert</em> no CUDA! Amostradores de produção verificam explicitamente <code>assert bitmask.any()</code> ou recorrem a forçar <code>&lt;EOS&gt;</code> caso um <em>dead state</em> seja detectado.</li></ul></li></ol>
+<hr />
+<h2>2. Representação do <em>Bitmask</em> e <em>Overhead</em> de Aplicação (<em>Kernel</em> CPU vs. GPU)</h2>
+<p>Aplicar uma máscara de vocabulário em um <em>continuous batch</em> de tamanho $B$ com $|V| = 128{,}256$ (Llama-3) ou $|V| = 151{,}936$ (Qwen-2.5) introduz consumo não trivial de memória e largura de banda <em>PCIe</em> se implementado de maneira ingênua.</p>
+<h3>2.1 Máscaras Densas <em>Float</em>/<em>Bool</em> vs. <em>Bitmasks</em> <code>uint32</code> Empacotados em Bits</h3>
+<table><thead><tr><th>Representação (`B = 64,</th><th>V</th><th>= 128,256`)</th><th>Bytes por Sequência</th><th>Carga Total do <em>Batch</em> por Passo</th><th>Tempo de Transferência <em>PCIe Gen4</em> (25 GB/s)</th></tr></thead><tbody><tr><td>Máscara aditiva densa <code>float32</code> (<code>0.0</code> / <code>-inf</code>)</td><td>$513.0\text{ KB}$</td><td>$32.83\text{ MB}$</td><td>$\sim 1.31\text{ ms}$ + alocação enorme na CPU</td><td></td><td></td></tr><tr><td>Máscara densa <code>bool</code> (<code>1 byte/token</code>)</td><td>$128.3\text{ KB}$</td><td>$8.21\text{ MB}$</td><td>$\sim 0.33\text{ ms}$</td><td></td><td></td></tr><tr><td><strong><em>Bitmask</em> <code>int32</code>/<code>uint32</code> empacotado em bits</strong> (<code>1 bit/token</code>)</td><td><strong>$16.03\text{ KB}$</strong></td><td><strong>$1.03\text{ MB}$</strong></td><td><strong>$\sim 41\,\mu\text{s}$</strong> ($32\times$ menor!)</td><td></td><td></td></tr></tbody></table>
+<h3>2.2 Antipadrão de Mascaramento na CPU vs. <em>Kernel</em> de <em>Bitmask</em> na GPU</h3>
+<p><strong>A Armadilha do Mascaramento na CPU:</strong> Se um <em>engine</em> copia <em>logits</em> da GPU $\to$ CPU (ex.: <code>logits.cpu()</code> no PyTorch), mascara-os em Python/NumPy e os copia de volta CPU $\to$ GPU, ele força uma parada imediata <strong><code>cudaStreamSynchronize()</code></strong> — paralisando a CPU até que todo <em>kernel</em> enfileirado na GPU termine — transfere $B \times |V| \times 4\text{ bytes}$ (~$33\text{ MB}$ com $B=64$) duas vezes pelo <em>PCIe</em> e bloqueia toda sobreposição assíncrona CPU-GPU, frequentemente adicionando $3\text{–}10\text{ ms}$ por passo de <em>decode</em> (dobrando o <em>ITL</em>!).</p>
+<p><strong>A Solução de Produção — <em>Kernel</em> Fusionado de <em>Bitmask</em> na GPU (<em>XGrammar</em> / <em>FlashInfer</em> / vLLM):</strong></p>
+<ol><li>Em vez de armazenar 1 <code>bool</code> (1 byte) ou 1 <code>float32</code> (4 bytes) por <em>token</em>, o <em>grammar engine</em> na CPU empacota 32 <em>flags</em> booleanas nos 32 bits de um único inteiro <code>uint32</code> — encolhendo uma máscara de 128.256 <em>tokens</em> de $513\text{ KB}$ (<code>float32</code>) para <strong>$16.03\text{ KB}$</strong>. Ele escreve esse <em>array</em> compacto <code>[batch_size, ceil(|V| / 32)]</code> em <em><strong>pinned host memory</strong></em> (<code>cudaHostAlloc</code>) e então emite uma única chamada não bloqueante <code>cudaMemcpyAsync</code> H2D (~$1\text{ MB}$ para $B=64$).</li><li>Um <em>kernel</em> CUDA leve é lançado com <code>grid = (batch_size, ceil(|V| / (32 * BLOCK_THREADS)))</code>, onde cada <em>thread</em> CUDA desempacota 1 bit (ou 1 palavra <code>uint32</code> = 32 <em>tokens</em> por <em>thread</em>) diretamente na <em>HBM</em>:</li></ol>
+<pre><code class="language-cpp">// Kernel Fusionado de Aplicação de Bitmask na GPU (1 thread processa 32 logits do vocab via 1 palavra uint32)
+__global__ void apply_token_bitmask_kernel(
+    float* __restrict__ logits,          // [batch_size, vocab_size]
+    const uint32_t* __restrict__ bitmask, // [batch_size, ceil_div(vocab_size, 32)]
+    const int vocab_size,
+    const int bitmask_stride)
+{
+    const int seq_idx = blockIdx.x;
+    const int word_idx = blockIdx.y * blockDim.x + threadIdx.x;
+    const int base_token = word_idx * 32;
+    if (base_token &gt;= vocab_size) return;
+
+    const uint32_t mask_word = bitmask[seq_idx * bitmask_stride + word_idx];
+    // Caminho rápido: se todos os 32 tokens são válidos (0xFFFFFFFF), pula escritas na HBM completamente!
+    if (mask_word == 0xFFFFFFFFu) return;
+
+    float* row_logits = logits + seq_idx * vocab_size;
+    #pragma unroll
+    for (int b = 0; b &lt; 32; ++b) {
+        const int tok = base_token + b;
+        if (tok &lt; vocab_size &amp;&amp; !((mask_word &gt;&gt; b) &amp; 1u)) {
+            row_logits[tok] = -INFINITY;
+        }
+    }
+}</code></pre>
+<p>Em uma H100 ($3.35\text{ TB/s}$ <em>HBM3</em>), ler/escrever <em>logits</em> <code>float32</code> <code>[64, 128256]</code> ($32.8\text{ MB}$) leva:</p>
+<div class="math-block">$$T_{\text{mask\_kernel}} \approx \frac{32.8\text{ MB}}{3.35\text{ TB/s}} \approx 9.8\,\mu\text{s}$$</div>
+<p>Com $0\text{ ms}$ de penalidade de sincronização GPU-CPU! (E <code>if (mask_word == 0xFFFFFFFFu) return;</code> pula completamente a escrita para sequências sem restrições no mesmo <em>batch</em> misto.)</p>
+<hr />
+<h2>3. Interação com Parâmetros de Amostragem (<em>Temperature</em>, <em>Top-$k$</em>, <em>Top-$p$</em>, Penalidades)</h2>
+<p>A <strong>ordem das operações</strong> dentro do <em>pipeline</em> do <code>Sampler</code> é matematicamente não comutativa. Colocar o <em>bitmask</em> gramatical depois de <em>Top-$k$</em> ou <em>Top-$p$</em> causa degradação silenciosa de qualidade e falhas fatais.</p>
+<h3>3.1 Prova de Por que o <em>Grammar Masking</em> Precisa Preceder <em>Top-$k$</em> e <em>Top-$p$</em></h3>
+<p>Suponha que a gramática esteja em um estado esperando uma chave de abertura JSON <code>{</code> (logo <code>m[&#x27;{&#x27;] = 1</code> e todos os <em>tokens</em> conversacionais têm <code>m = 0</code>), e os <em>top-5 logits</em> não mascarados do modelo sejam: <code>[(&quot;Sure&quot;: 12.1), (&quot;Here&quot;: 11.8), (&quot;\n&quot;: 10.4), (&quot;</code>`<code>&quot;: 9.9), (&quot;The&quot;: 9.1), ..., (&quot;{&quot;: 4.2)]</code>.</p>
+<ul><li><strong>Ordem Incorreta (<code>Top-k=5</code> $\to$ <code>Grammar Mask</code>):</strong><ol><li><code>Top-k=5</code> mantém apenas <code>{&quot;Sure&quot;, &quot;Here&quot;, &quot;\n&quot;, &quot;</code>`<code>&quot;, &quot;The&quot;}</code> e define <code>&quot;{&quot;: 4.2</code> como $-\infty$.</li><li><code>Grammar Mask</code> então define todos os 5 <em>tokens</em> restantes como $-\infty$.</li><li><strong>Resultado:</strong> Todo <em>token</em> em $V$ agora é $-\infty$ $\implies$ <strong>falha <code>NaN</code>!</strong></li></ol></li><li><strong>Ordem Incorreta (<code>Top-p=0.9</code> $\to$ <code>Grammar Mask</code>):</strong><ol><li>Probabilidades não mascaradas dão a <code>&quot;{&quot;: 4.2</code> uma probabilidade de $0.0003$, fora do núcleo de probabilidade cumulativa $0.90$.</li><li><code>Top-p</code> poda <code>&quot;{&quot;</code> para $-\infty$.</li><li><code>Grammar Mask</code> poda todo o resto $\implies$ <strong>falha <code>NaN</code>!</strong></li></ol></li></ul>
+<h3>3.2 Ordem Canônica Correta do <em>Pipeline</em> de Amostragem</h3>
+<ol><li><strong>Penalidades de Presença / Frequência / Repetição:</strong> Aplicadas primeiro aos <em>logits</em> brutos $z_i$ (para que <em>tokens</em> válidos repetidos sejam penalizados proporcionalmente antes das restrições rígidas).</li><li><strong><em>Bitmasking</em> Gramatical / <em>FSM</em>:</strong> Define $\tilde{z}_i = -\infty$ para todo $m_i = 0$.</li><li><strong>Escalonamento por <em>Temperature</em>:</strong> $\tilde{z}_i \leftarrow \tilde{z}_i / T$ para $T &gt; 0$ (invariante sobre $-\infty$, já que $-\infty / T = -\infty$). Se $T = 0$, toma imediatamente <code>argmax</code> sobre $\tilde{\mathbf{z}}$ e encerra.</li><li><strong><em>Softmax</em>:</strong> Calcula a distribuição de probabilidade válida normalizada $\mathbf{p}$ estritamente sobre $m_i = 1$.</li><li><strong>Filtragem <em>Top-$k$</em>:</strong> Retém apenas os $k$ <em>tokens</em> <strong>válidos</strong> de maior probabilidade (automaticamente limitado por $\min(k, |V_{\text{valid}}|)$, logo se apenas 2 <em>tokens</em> válidos existirem, ambos sobrevivem).</li><li><strong>Filtragem <em>Top-$p$</em> (<em>Nucleus</em>):</strong> Ordena os <em>tokens</em> válidos restantes de forma decrescente, mantém o menor prefixo cuja probabilidade cumulativa é $\ge p$ (sempre mantendo pelo menos o <em>token</em> válido top-1 para que o conjunto nunca fique vazio!) e renormaliza.</li><li><strong>Sorteio Multinomial:</strong> Amostra $t^* \sim \mathbf{p}_{\text{filtered}}$.</li></ol>
+<hr />
+<h2>4. <em>Jump-Forward Decoding</em> (Avanço Rápido Determinístico)</h2>
+<h3>4.1 O <em>Overhead</em> de Gerar <em>Boilerplate</em> Previsível</h3>
+<p>Considere gerar um objeto JSON compatível com um esquema fixo:</p>
+<pre><code class="language-json">{"transaction_id": "tx_98412", "currency": "USD", "status": "approved"}</code></pre>
+<p>Observe atentamente o fluxo de caracteres/<em>tokens</em>:</p>
+<ul><li><code>{&quot;transaction_id&quot;: &quot;</code> $\to$ <strong>100% determinístico</strong> apenas pelo esquema (entropia $H = 0$!).</li><li><code>tx_98412</code> $\to$ conteúdo estocástico (o modelo precisa realmente computar).</li><li><code>&quot;, &quot;currency&quot;: &quot;</code> $\to$ <strong>100% determinístico</strong>!</li><li><code>USD</code> $\to$ escolha estocástica de <em>enum</em>.</li><li><code>&quot;, &quot;status&quot;: &quot;</code> $\to$ <strong>100% determinístico</strong>!</li><li><code>approved</code> $\to$ escolha estocástica de <em>enum</em>.</li><li><code>&quot;}</code> $\to$ <strong>100% determinístico</strong>!</li></ul>
+<p>No <em>constrained decoding</em> padrão <em>token-by-token</em>, <strong>cada único <em>token</em> estrutural</strong> — <code>{&quot;</code>, <code>transaction</code>, <code>_id</code>, <code>&quot;:</code>, <code> &quot;</code>, <code>&quot;,</code>, <code> currency</code>, <code>&quot;:</code>, <code> &quot;</code>, ... — dispara um <strong><em>forward pass</em> de <em>decode</em> separado <em>memory-bandwidth-bound</em> na GPU</strong>, lendo todos os $W$ gigabytes de pesos do modelo da <em>HBM</em> apenas para amostrar um <em>token</em> cuja probabilidade após o mascaramento é $p = 1.0$! Frequentemente <strong>40% a 60%</strong> de todos os passos de <em>decode</em> na geração estruturada de JSON têm entropia zero sob a gramática.</p>
+<h3>4.2 Mecanismo de Avanço Rápido por <em>FSM</em> Comprimida</h3>
+<p>O <em><strong>Jump-Forward Decoding</strong></em> (pioneiro no SGLang e Guidance) colapsa cadeias determinísticas dentro do <em>DFA</em>/<em>CFG</em> em saltos com zero amostragem:</p>
+<ol><li><strong>Compressão de Transição Singular (<em>Offline</em> / Em Tempo de Compilação):</strong> No <em>DFA</em> em nível de <em>byte</em> $M = (Q, \Sigma, \delta, q_0, F)$, identifique qualquer cadeia maximal de estados $q_0 \xrightarrow{c_1} q_1 \xrightarrow{c_2} \dots \xrightarrow{c_k} q_k$ em que todo estado intermediário $q_0, \dots, q_{k-1}$ tem <strong>grau de saída exatamente 1</strong> (apenas um próximo <em>byte</em> válido, e nenhum de $q_0 \dots q_{k-1}$ é um estado de aceitação que permita <code>&lt;EOS&gt;</code> antecipado). Substitua toda a cadeia por uma única <strong>aresta de salto comprimida</strong>:</li></ol>
+<div class="math-block">$$q_0 \xrightarrow{S_{\text{det}} = c_1 c_2 \dots c_k} q_k$$</div>
+<ol><li><strong>Avanço Rápido em Tempo de Execução:</strong> No instante em que o <em>parser</em> entra em $q_0$:<ul><li>Ele emite $S_{\text{det}}$ diretamente no <em>buffer</em> de saída da requisição <strong>sem rodar um passo de <em>decode</em> ou amostragem</strong>!</li><li>O estado do <em>parser</em> salta imediatamente para $q_k$ (o próximo ponto de ramificação onde o modelo realmente tem $\ge 2$ escolhas válidas).</li></ul></li><li><strong>Impacto de Aceleração:</strong> Se uma resposta requer 40 <em>tokens</em> de carga útil (<em>payload</em>) e 35 <em>tokens</em> estruturais determinísticos ao longo de 5 campos:<ul><li><em>Constrained decoding</em> padrão: <strong>75 <em>forward passes</em> na GPU</strong> (lendo os pesos do modelo 75 vezes).</li><li><em>Jump-forward decoding</em>: <strong>~40 <em>forward passes</em> na GPU</strong> ($\approx 1.88\times$ menos passos de <em>decode</em> e quase $2\times$ menor latência ponta a ponta para registros estruturados!).</li></ul></li></ol>
+<hr />
+<h2>5. Consistência do <em>KV Cache</em> e Riscos de Retokenização Durante Saltos</h2>
+<p>Pular <em>forward passes</em> para $S_{\text{det}}$ cria um requisito matemático crítico: <strong>camadas de Atenção subsequentes ainda precisam dos vetores exatos de <em>Key</em> e <em>Value</em> para cada <em>token</em> pulado $t_1, \dots, t_k$ dentro do <em>KV Cache</em>!</strong></p>
+<p>Se você omitir $S_{\text{det}}$ do <em>KV Cache</em>, o modelo perde a consciência posicional (as posições <code>RoPE</code> deslocam-se) e não consegue prestar atenção ao nome do campo <code>&quot;currency&quot;: &quot;</code> ao gerar <code>&quot;USD&quot;</code>.</p>
+<h3>5.1 Resolvendo a Consistência de <em>KV</em>: <em>Mini-Prefill</em> em <em>Batch</em> vs. <em>Decode</em> Sequencial</h3>
+<p>Em vez de pular completamente a computação do <em>Transformer</em> (o que omitiria os vetores <em>Key</em>/<em>Value</em> de <code>&quot;, &quot;currency&quot;: &quot;</code> do <em>KV Cache</em> e quebraria a atenção para <em>tokens</em> posteriores), o <em>Jump-Forward Decoding</em> transforma <strong>$k$ passos sequenciais de <em>decode</em> <em>memory-bound</em></strong> em <strong>1 passo paralelo de <em>mini-prefill</em></strong>:</p>
+<ol><li>Tokenize $S_{\text{det}}$ em $k$ IDs de <em>tokens</em> $[t_1, t_2, \dots, t_k]$.</li><li>Aloque <em>slots</em> <em>KV</em> para todos os $k$ <em>tokens</em> de uma vez no <code>BlockManager</code>.</li><li>Escalone todos os $k$ <em>tokens</em> juntos na <strong>próxima iteração única</strong> (<code>num_scheduled_tokens = k</code>, junto com outras requisições de <em>decode</em>/<em>chunked-prefill</em> no <em>continuous batch</em>!).</li><li>A GPU lê os pesos do modelo da <em>HBM</em> <strong>uma única vez</strong> (computando <em>QKV</em>, <em>RoPE</em>, Atenção e <em>MLP</em> para todos os $k$ <em>tokens</em> pulados em paralelo via <em>GEMM</em>, preenchendo seus vetores <em>K</em>/<em>V</em> exatos no <em>pool</em> <em>KV</em> paginado e retornando <em>logits</em> apenas para o <em>token</em> final $t_k$ para amostrar $t_{k+1}$!).</li></ol>
+<div class="math-block">$$\text{Custo de Decode: } k \times T_{\text{weight\_read}} \quad \Longrightarrow \quad \text{Mini-Prefill Jump-Forward: } 1 \times T_{\text{weight\_read}}$$</div>
+<h3>5.2 O Risco de Retokenização <em>BPE</em> ("<em>Token Healing</em>")</h3>
+<p>Há um caso extremo sutil ao saltar a <em>string</em> $S_{\text{det}}$ através de fronteiras de <em>tokens</em> <em>BPE</em>: <strong>a codificação <em>BPE</em> não é homomórfica</strong>:</p>
+<div class="math-block">$$\text{encode}(A) + \text{encode}(B) \neq \text{encode}(A + B)$$</div>
+<p><strong>Exemplo Concreto de Falha:</strong></p>
+<ul><li>Suponha que o modelo acabou de gerar <code>{&quot;user</code> e saltou <code>&quot;: &quot;</code>.</li><li>Se você tokenizar ingenuamente <code>S_det = &#x27;&quot;: &quot;&#x27;</code> isoladamente, o <em>BPE</em> produz <code>[token(&#x27;&quot;:&#x27;), token(&#x27; &quot;&#x27;)]</code>.</li><li>Espere — e se a fusão canônica <em>BPE</em> do modelo sobre a <em>string</em> completa <code>&#x27;{&quot;user&quot;: &quot;Alice&#x27;</code> fundir <code>&#x27;&quot;: &quot;&#x27;</code> em um único <em>token</em> <code>token(&#x27;&quot;: &quot;&#x27;)</code> ou fundir <code>&#x27; &quot;&#x27; + &#x27;Alice&#x27;</code> em <code>token(&#x27; &quot;Alice&#x27;)</code>?</li><li>Alimentar <code>[token(&#x27;&quot;:&#x27;), token(&#x27; &quot;&#x27;)]</code> coloca <strong><em>tokens</em> divididos <em>BPE</em> artificiais e fora da distribuição</strong> no <em>KV Cache</em>, alterando levemente as ativações de atenção e prejudicando a qualidade da geração subsequente!</li></ul>
+<p><strong>Como <em>Engines</em> de Produção Corrigem Isso:</strong></p>
+<ol><li><strong><em>Suffix Retokenization</em> (SGLang):</strong> Anexe $S_{\text{det}}$ à <em>string</em> acumulada, reexecute o <em>tokenizer</em> <em>BPE</em> sobre a fronteira recente do sufixo (fazendo <em>rollback</em> de 1–2 <em>tokens</em> finais no <em>KV Cache</em> caso tenha ocorrido uma fusão entre fronteiras) e escalone esses <em>tokens</em> refundidos canônicos como o <em>chunk</em> de <em>mini-prefill</em>.</li><li><strong>Espera por Fusão / Fronteira Segura de Prefixo:</strong> Salte apenas até uma fronteira de espaço/pontuação garantida de não se fundir ao próximo <em>token</em> desconhecido de carga útil, OU permita que o próprio modelo amostre o <em>token</em> de fronteira via máscaras de <em>Token Healing</em>.</li></ol>
+<h3>5.3 Ressalva: <code>logprobs</code> e Sincronização de <em>Batch</em></h3>
+<ul><li>Se o chamador solicitar <code>logprobs=True</code> para todo <em>token</em> de saída, um <em>mini-prefill</em> computa as <em>log-probabilities</em> exatas de todos os $k$ <em>tokens</em> pulados simultaneamente a partir do deslocamento causal de prefixo — zero informação é perdida!</li><li>Em um <em>continuous batch</em> heterogêneo, misturar uma requisição saltando $k=8$ <em>tokens</em> com 63 requisições decodificando 1 <em>token</em> requer <strong><em>kernels</em> de <em>Chunked Prefill</em> / <em>ragged attention</em></strong> (<code>FlashInfer</code> / <code>FlashAttention varlen</code>) capazes de processar <code>q_len = 8</code> para a Req A e <code>q_len = 1</code> para as Reqs B..Z no mesmo <em>forward pass</em>.</li></ul>
+<hr />
+<h2>6. Fluxo de Controle de <em>Logit Masking</em> e <em>Jump-Forward</em></h2>
+<h3>6.1 Fluxograma de Lógica de Decisão</h3>
+<div class="mermaid">
+flowchart TD
+    StepStart["Entra no Passo t para Requisição i\nEstado Gramatical Atual q"] --&gt; CheckJump{"O Estado q Possui\nCadeia Out-Degree == 1?"}
+
+    CheckJump --&gt;|"Sim (Trecho Determinístico S_det)"| Jump["Emite S_det Diretamente\nAvança Estado Gramatical q -&gt; q_k"]
+    Jump --&gt; Retok["Retokenização BPE Canônica\n(Rollback na fronteira se fundiu)"]
+    Retok --&gt; MiniPrefill["Escalona k Tokens Pulados\ncomo Mini-Prefill de 1 Passo\n(Popula KV Cache em 1 Leitura de Pesos)"]
+    MiniPrefill --&gt; SampleNext
+
+    CheckJump --&gt;|"Não (&gt;= 2 Ramos Válidos)"| FetchMask["Busca Bitmask uint32 de 16 KB[q]\n(XGrammar / Outlines / llguidance)"]
+    FetchMask --&gt; H2D["Cópia H2D Assíncrona para Buffer GPU Pinned"]
+    H2D --&gt; Forward["Executa Forward Pass na GPU\n-&gt; Logits Brutos z[|V|]"]
+    Forward --&gt; Kernel["Kernel de Bitmask na GPU:\nDefine z_i Inválidos = -INF"]
+    Kernel --&gt; SampleNext["Temperature -&gt; Softmax -&gt;\nTop-k -&gt; Top-p -&gt; Amostra t*"]
+    SampleNext --&gt; Advance["Avança Estado do Parser q' = delta(q, t*)"]
+</div>
+<h3>6.2 Linha do Tempo: <em>Constrained Decoding</em> Padrão vs. <em>Jump-Forward</em></h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Sched as Escalonador do Engine
+    participant FSM as Grammar / Jump Engine
+    participant GPU as Worker GPU
+
+    Note over Sched,GPU: Constrained Decoding Padrão Token-por-Token (7 Passos para prefixo de chave JSON)
+    loop 7 Passos Separados de Decode (Lê Pesos do Modelo 7 Vezes)
+        FSM-&gt;&gt;GPU: Passo s - Copia bitmask[q_s] de 16 KB
+        GPU-&gt;&gt;GPU: Lê W GB de pesos + Mascara logits + Amostra 1 token determinístico
+        GPU--&gt;&gt;FSM: Retorna token determinístico (chave, aspa, nome, dois-pontos, aspa)
+    end
+
+    Note over Sched,GPU: Jump-Forward Decoding (1 Passo de Mini-Prefill para prefixo de chave JSON)
+    Sched-&gt;&gt;FSM: Consulta estado q0
+    FSM--&gt;&gt;Sched: Cadeia singular detectada -&gt; Salta S_det -&gt; Avança para q_val
+    Sched-&gt;&gt;Sched: Tokeniza S_det -&gt; [t1, t2, t3] (k=3 tokens)
+    Sched-&gt;&gt;GPU: Escalona 1 Mini-Prefill [t1, t2, t3] + bitmask[q_val]
+    GPU-&gt;&gt;GPU: Lê W GB de pesos UMA VEZ -&gt; Popula KV Cache -&gt; Mascara logits em q_val -&gt; Amostra token de valor
+    GPU--&gt;&gt;FSM: Retorna primeiro token de conteúdo (ex.: Alice)
+</div>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Anterior:</strong> <a href="04-constrained-decoding-structured-outputs.html">04 — <em>Constrained Decoding</em> e Saídas Estruturadas</a></li><li><a href="README.html">Visão Geral do Estágio 4</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>
