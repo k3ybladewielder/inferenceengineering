@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02. Matemática do KV Cache — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-1/stage-03/02-kv-cache-mathematics.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-03/02-kv-cache-mathematics.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-03/02-kv-cache-mathematics.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-03/02-kv-cache-mathematics.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02. Matemática do <em>KV Cache</em></h1>
+<p><a href="01-inference-phase-anatomy-prefill-vs-decode.html">← 01. Anatomia das Fases de Inferência</a> | <a href="README.html">Visão Geral do Estágio 3</a> | <a href="03-attention-memory-and-long-contexts.html">Próximo: 03. Memória de Atenção e Contextos Longos →</a></p>
+<p>À medida que um modelo de linguagem gera uma resposta longa, ele precisa se lembrar de cada palavra anterior sem reler toda a conversa do zero a cada passo. Este documento deriva as fórmulas exatas de memória por trás desse <em>buffer</em> de memória e compara os designs de atenção usados por modelos modernos para evitar que ele esgote a memória da GPU.</p>
+<hr />
+<h2>Conceitos e Terminologia Central</h2>
+<p>Cada conceito abaixo é ordenado de modo que definições posteriores dependam apenas das anteriores:</p>
+<ul><li><strong><em>Token</em> e Comprimento de Contexto ($S$):</strong> Um <em>token</em> é a unidade básica de texto (palavra ou subpalavra) processada por um modelo; <strong>comprimento de contexto ($S$)</strong> é o número total de <em>tokens</em> em uma sequência ($S_{\text{prompt}} + S_{\text{generated}}$).</li><li><strong>Transformer e Camadas ($n_{\text{layers}}$):</strong> Uma rede neural construída a partir de $n_{\text{layers}}$ blocos empilhados, cada um contendo uma subcamada de <em>Self-Attention</em> e uma <em>Feed-Forward Network</em>.</li><li><strong>Estado Oculto ($x_t$) e Dimensão do Modelo ($d_{\text{model}}$):</strong> O vetor de comprimento $d_{\text{model}}$ que representa o <em>token</em> $t$ à medida que ele flui de uma camada para a seguinte.</li><li><strong><em>Query</em> ($Q$), <em>Key</em> ($K$), <em>Value</em> ($V$) e Dimensão da Cabeça ($d_{\text{head}}$):</strong> Dentro da <em>Self-Attention</em>, $x_t$ é multiplicado por matrizes de pesos aprendidas ($W_Q, W_K, W_V$) para criar vetores <em><strong>Query</strong></em> (o que o <em>token</em> $t$ procura), <em><strong>Key</strong></em> (o que cada <em>token</em> anuncia) e <em><strong>Value</strong></em> (qual conteúdo cada <em>token</em> repassa), divididos entre <strong>cabeças (<em>heads</em>)</strong> paralelas de atenção de largura $d_{\text{head}}$.</li><li><strong><em>Causal Self-Attention</em> e <em>Softmax</em>:</strong> A atenção compara uma <em>Query</em> $q_t$ contra todas as <em>Keys</em> passadas e atuais $K_{1:t}$, divide por $\sqrt{d_{\text{head}}}$, aplica <em>softmax</em> (transformando pontuações brutas em pesos positivos que somam $1$) e faz uma soma ponderada dos <em>Values</em> $V_{1:t}$. O <strong>mascaramento causal</strong> impede o <em>token</em> $i$ de atender a <em>tokens</em> futuros $&gt; i$.</li><li><strong><em>Prefill</em> vs. <em>Decode</em>:</strong> <em>Prefill</em> processa todos os <em>tokens</em> do <em>prompt</em> em paralelo em uma passagem; <em>Decode</em> gera um novo <em>token</em> por passo, alimentando cada novo <em>token</em> de volta como entrada.</li><li><strong>HBM (<em>High Bandwidth Memory</em>, ex.: HBM3) e VRAM:</strong> A memória principal fora do chip da GPU (frequentemente chamada de VRAM; ex.: 80 GB em uma NVIDIA H100) que armazena pesos do modelo, ativações e tensores em cache.</li><li><strong><em>KV (Key-Value) Cache</em>:</strong> Vetores <em>Key</em> e <em>Value</em> armazenados $(k_i, v_i)$ salvos na HBM da GPU para todos os <em>tokens</em> processados anteriormente, de modo que o <em>Decode</em> projete apenas o único <em>token</em> mais recente em vez de recomputar $K_{1:t}, V_{1:t}$ do zero (o que transformaria o trabalho total $O(S^2)$ em $O(S^3)$).</li><li><strong>Precisão Numérica ($b$ bytes/param: FP32, BF16, FP16, FP8, INT8):</strong> Tamanho de armazenamento por número: <strong>FP32</strong> (4 bytes), <strong>BF16 / FP16</strong> (2 bytes), <strong>FP8</strong> (1 byte; E4M3 e E5M2 são <em>layouts</em> de bits de ponto flutuante de 8 bits) e <strong>INT8</strong> (inteiro de 1 byte).</li><li><strong>Unidades Binárias vs. Decimais (KiB/MiB/GiB vs. KB/MB/GB) e ECC:</strong> Unidades binárias usam potências de $2$ ($1\text{ KiB} = 1.024\text{ B}$, $1\text{ MiB} = 2^{20}\text{ B}$, $1\text{ GiB} = 2^{30}\text{ B}$); unidades decimais usam potências de $10$ ($1\text{ GB} = 10^9\text{ B}$). <strong>ECC (<em>Error-Correcting Code</em>)</strong> reserva uma pequena porção da VRAM para detectar e reparar erros de bits de memória em hardware.</li><li><strong>MHA, MQA e GQA (Variantes de Compartilhamento de Cabeças de Atenção):</strong><ul><li><strong>MHA (<em>Multi-Head Attention</em>):</strong> Cada cabeça <em>Query</em> tem sua própria cabeça <em>Key</em> e <em>Value</em> dedicada ($n_{\text{kv\_heads}} = n_{\text{q\_heads}}$).</li><li><strong>MQA (<em>Multi-Query Attention</em>):</strong> Todas as cabeças <em>Query</em> compartilham uma única cabeça <em>Key</em> e uma única cabeça <em>Value</em> ($n_{\text{kv\_heads}} = 1$).</li><li><strong>GQA (<em>Grouped-Query Attention</em>):</strong> Cabeças <em>Query</em> são divididas em $n_{\text{kv\_heads}}$ grupos, onde cada grupo de $G = n_{\text{q\_heads}} / n_{\text{kv\_heads}}$ cabeças <em>Query</em> compartilha uma cabeça <em>Key</em> e <em>Value</em>.</li></ul></li><li><strong><em>Tensor Parallelism</em> (TP) e <em>TP Ranks</em>:</strong> Dividir camadas do modelo entre múltiplas GPUs (chamadas <em>ranks</em>); se $\text{TP} &gt; n_{\text{kv\_heads}}$, as cabeças KV precisam ser duplicadas entre os <em>ranks</em> em vez de particionadas de forma limpa.</li><li><strong>Projeção de Baixo Posto (<em>Low-Rank Projection</em>) e Vetor Latente ($c_t^{KV}$):</strong> Comprimir um vetor de alta dimensão em um vetor intermediário compacto ("latente") de tamanho $d_c \ll n_h d_h$ através de uma matriz de subprojeção (<em>down-projection</em>), depois expandindo de volta quando necessário.</li><li><strong>RoPE (<em>Rotary Position Embedding</em>):</strong> Uma codificação que injeta a posição $t$ do <em>token</em> multiplicando vetores <em>Query</em> e <em>Key</em> por uma matriz de rotação 2D dependente da posição $R_t$.</li><li><strong>MLA (<em>Multi-Head Latent Attention</em>) e Absorção Matricial (<em>Matrix Absorption</em>):</strong> Mecanismo de atenção do DeepSeek que comprime conjuntamente $K$ e $V$ em um vetor latente $c_t^{KV}$ mais uma pequena <strong>chave RoPE desacoplada (<em>decoupled RoPE key</em>)</strong> $k_t^R$. Durante o <em>Decode</em>, a <strong>absorção matricial</strong> usa associatividade matricial para dobrar as matrizes de superprojeção ($W^{UK}, W^{UV}$) dentro de $W_Q$ e $W_O$ para que tensores completos $K^C, V^C$ nunca precisem ser materializados na HBM.</li><li><strong>Contexto CUDA e <em>Workspace</em> de Ativações:</strong> Memória base da GPU reservada pelo <em>driver</em>/<em>runtime</em> NVIDIA CUDA e <em>buffers</em> temporários de rascunho usados durante a execução da camada.</li></ul>
+<hr />
+<h2>1. Por que o <em>KV Cache</em> Existe: Trocando Memória por Computação Quadrática</h2>
+<p>Na <em>causal self-attention</em>, uma sequência de comprimento $t$ exige que cada vetor <em>query</em> $q_t$ atenda sobre todas as <em>keys</em> passadas e atuais $k_1, \dots, k_t$ e <em>values</em> $v_1, \dots, v_t$:</p>
+<div class="math-block">$$\text{Attention}(q_t, K_{1:t}, V_{1:t}) = \text{softmax}\!\left(\frac{q_t K_{1:t}^T}{\sqrt{d_{\text{head}}}}\right) V_{1:t}$$</div>
+<p>Pense no que acontece em um <em>loop</em> de geração PyTorch ingênuo sem <em>caching</em>: a cada passo $t$, você concatena o novo <em>token</em> na sequência <code>tokens = torch.cat([tokens, next_token], dim=1)</code> e chama <code>model(tokens)</code> sobre todo o histórico <code>1..t</code>. Isso força o modelo a reexecutar as projeções lineares $K_{1:t} = X_{1:t} W_K$ e $V_{1:t} = X_{1:t} W_V$ através de todos os $t$ <em>tokens</em> precedentes em cada único passo — transformando um processo de geração total $O(S^2)$ em computação $O(S^3)$.</p>
+<p>Como o mascaramento causal garante que o estado oculto $x_i$ (para $i &lt; t$) nunca depende de <em>tokens</em> futuros $x_{i+1}, \dots, x_t$, seu vetor <em>Key</em> projetado $k_i$ e seu vetor <em>Value</em> $v_i$ são <strong>matematicamente imutáveis</strong> uma vez computados durante o <em>Prefill</em> ou um passo anterior de <em>Decode</em>. Ao salvar $(k_i, v_i)$ em um tensor persistente na HBM da GPU — o <em><strong>KV Cache</strong></em> — e anexar apenas a fatia do novo <em>token</em> <code>(k_t, v_t)</code> a cada passo, o <em>Decode</em> projeta apenas 1 <em>token</em> (<code>[B, 1, d_model] @ [d_model, d_kv]</code>) em vez de $t$ <em>tokens</em>. Isso reduz o trabalho de projeção por passo de $O(t)$ para $O(1)$, trocando <strong>capacidade de VRAM e largura de banda de leitura na HBM</strong> por economias massivas de FLOPs.</p>
+<hr />
+<h2>2. Equação Exata de Memória do <em>KV Cache</em></h2>
+<p>No PyTorch, o <em>KV Cache</em> para uma única camada Transformer é um par de tensores <code>(K_cache, V_cache)</code>, cada um com forma <code>[B, n_kv_heads, S, d_head]</code>. Para um Transformer <em>decoder-only</em> padrão com $n_{\text{layers}}$ blocos, $n_{\text{kv\_heads}}$ cabeças de atenção <em>Key-Value</em> por camada, dimensão de cabeça $d_{\text{head}}$ e precisão numérica de $b$ bytes por parâmetro ($\text{bytes\_per\_param}$), a memória exata de <em>KV Cache</em> necessária por <em>token</em> é:</p>
+<div class="math-block">$$\text{Bytes por Token} = 2 \times n_{\text{layers}} \times n_{\text{kv\_heads}} \times d_{\text{head}} \times \text{bytes\_per\_param}$$</div>
+<p>Cada fator tem um significado físico exato:</p>
+<ul><li><strong>$2$</strong>: Armazena dois tensores distintos por <em>token</em> por camada — um tensor <strong><em>Key</em> ($K$)</strong> e um tensor <strong><em>Value</em> ($V$)</strong>.</li><li><strong>$n_{\text{layers}}$</strong>: Cada camada Transformer mantém suas próprias matrizes independentes de projeção de atenção ($W_K^{(l)}, W_V^{(l)}$) e portanto seu próprio estado KV.</li><li><strong>$n_{\text{kv\_heads}} \times d_{\text{head}}$</strong>: Largura oculta total da projeção $K$ (ou $V$) por <em>token</em> por camada. Crucialmente, isso depende de $n_{\text{kv\_heads}}$, <strong>não</strong> de $n_{\text{q\_heads}}$ ou $d_{\text{model}}$.</li><li><strong>$\text{bytes\_per\_param}$ ($b$)</strong>: $2$ bytes para BF16/FP16, $1$ byte para FP8 (E4M3/E5M2) ou INT8 (ignorando pequenos fatores de escala por cabeça/por <em>token</em>), ou $4$ bytes para FP32.</li></ul>
+<p>Para um <em>batch</em> de $B$ sequências ativas, cada uma com comprimento total de contexto $S = S_{\text{prompt}} + S_{\text{generated}}$, a alocação total do <em>KV Cache</em> é:</p>
+<div class="math-block">$$\text{Total de Bytes do KV Cache} = B \times S \times 2 \times n_{\text{layers}} \times n_{\text{kv\_heads}} \times d_{\text{head}} \times \text{bytes\_per\_param}$$</div>
+<p><em>(Nota de engenharia sobre unidades: Capacidades de memória em hardware como "H100 de 80 GB" são comercializadas em GB decimais ($10^9$ B) ou equivalem na verdade a $80\text{ GiB}$ na SXM5 ($80 \times 2^{30} \approx 85{,}9\text{ GB}$, embora ~79,1–79,6 GiB sejam utilizáveis após reserva de ECC/driver). Como comprimentos de tokens são potências de dois ($8\text{k} = 8.192$, $32\text{k} = 32.768$, $128\text{k} = 131.072$), relatamos tanto <strong>GiB</strong> binário exato ($2^{30}$ B) quanto <strong>GB</strong> decimal ($10^9$ B) nos exemplos trabalhados.)</em></p>
+<hr />
+<h2>3. Evolução Arquitetural: MHA, MQA, GQA e MLA</h2>
+<p>Como o tamanho do <em>KV Cache</em> escala linearmente com $n_{\text{kv\_heads}} \times d_{\text{head}}$, arquiteturas modernas de <em>LLM</em> comprimem agressivamente a dimensão KV mantendo rica a dimensão <em>Query</em>.</p>
+<h3>3.1 <em>Multi-Head Attention</em> (MHA)</h3>
+<ul><li><strong>Design:</strong> Usado no GPT-3, Llama-1 e Llama-2 7B/13B. Toda cabeça <em>Query</em> tem sua própria cabeça <em>Key</em> e <em>Value</em> dedicada:</li></ul>
+<div class="math-block">$$n_{\text{kv\_heads}} = n_{\text{q\_heads}}, \quad d_{\text{kv}} = n_{\text{q\_heads}} \cdot d_{\text{head}} = d_{\text{model}}$$</div>
+<ul><li><strong>Impacto:</strong> Máxima flexibilidade representacional, mas <em>KV Cache</em> catastroficamente grande por <em>token</em>. Para um modelo da classe 70B ($n_{\text{layers}}=80, n_h=64, d_h=128$), MHA consome <strong>$2{,}5\text{ MiB}$ por <em>token</em></strong>, limitando a concorrência a apenas algumas requisições por GPU.</li></ul>
+<h3>3.2 <em>Multi-Query Attention</em> (MQA)</h3>
+<ul><li><strong>Design:</strong> Introduzido por Shazeer (2019) e usado no Falcon-40B/180B e PaLM. Todas as $n_{\text{q\_heads}}$ cabeças <em>Query</em> compartilham uma <strong>única</strong> cabeça <em>Key</em> e uma <strong>única</strong> cabeça <em>Value</em>:</li></ul>
+<div class="math-block">$$n_{\text{kv\_heads}} = 1$$</div>
+<ul><li><strong>Impacto:</strong> Encolhe o tamanho do <em>KV Cache</em> e a largura de banda HBM da atenção no <em>decode</em> por um fator de $n_{\text{q\_heads}}$ (ex.: <strong>redução de 32x a 64x</strong>).</li><li><strong><em>Trade-off</em>:</strong> Pode exibir leve degradação de qualidade ou instabilidade de treinamento em escala de fronteira em comparação ao MHA, e restringe o <em>Tensor Parallelism</em> (se $\text{TP} &gt; n_{\text{kv\_heads}}$, a única cabeça KV precisa ser replicada entre os <em>ranks</em> TP em vez de dividida em <em>shards</em>).</li></ul>
+<h3>3.3 <em>Grouped-Query Attention</em> (GQA)</h3>
+<ul><li><strong>Design:</strong> Introduzido por Ainslie et al. (2023) e adotado no Llama-2 70B, Llama-3 (8B/70B/405B), Mistral e Qwen2.5. Cabeças <em>Query</em> são particionadas em $n_{\text{kv\_heads}}$ grupos, onde cada cabeça KV atende um grupo de $G = n_{\text{q\_heads}} / n_{\text{kv\_heads}}$ cabeças <em>Query</em>:</li></ul>
+<div class="math-block">$$1 &lt; n_{\text{kv\_heads}} &lt; n_{\text{q\_heads}}, \quad \text{Fator de Compressão} = G = \frac{n_{\text{q\_heads}}}{n_{\text{kv\_heads}}}$$</div>
+<p>Em termos de PyTorch, o <em>KV Cache</em> armazena apenas <code>n_kv_heads</code> fatias na HBM, e o <em>kernel</em> de atenção transmite (<em>broadcast</em>) cada cabeça <em>Key/Value</em> para suas $G$ cabeças <em>Query</em> pareadas em tempo real dentro da SRAM rápida <em>on-chip</em> — nunca materializando um tensor duplicado <code>n_q_heads</code> na HBM.</p>
+<ul><li><strong>Impacto:</strong> Alcança qualidade de modelo próxima ao MHA enquanto encolhe o <em>KV Cache</em> em $4\times$ a $8\times$ (ex.: $n_{\text{kv\_heads}} = 8$ permite <em>sharding</em> limpo em até $8$ GPUs sob <em><strong>Tensor Parallelism</strong></em> ($\text{TP}=8$), onde cada GPU possui $1$ cabeça KV e $n_q/8$ cabeças <em>Query</em> sem replicar <em>KV caches</em> entre GPUs).</li></ul>
+<h3>3.4 <em>Multi-Head Latent Attention</em> (MLA — DeepSeek-V2 / V3 / R1)</h3>
+<ul><li><strong>Design:</strong> Introduzido no DeepSeek-V2 e escalado no DeepSeek-V3/R1 (671B MoE). Em vez de projetar tensores $K$ e $V$ separados por cabeça e armazená-los em cache, o MLA realiza <strong>compressão conjunta de baixo posto (<em>low-rank</em>) de KV</strong> em um único vetor latente compacto $c_t^{KV} \in \mathbb{R}^{d_c}$ (onde $d_c \ll n_h d_h$, ex.: $d_c = 512$ vs. $128 \times 128 = 16.384$):</li></ul>
+<div class="math-block">$$c_t^{KV} = x_t W^{DKV}, \quad K_t^C = c_t^{KV} W^{UK}, \quad V_t^C = c_t^{KV} W^{UV}$$</div>
+<p>Aqui $W^{DKV}$ é uma matriz de subprojeção que comprime $x_t$ no vetor latente de $512$ elementos, e $W^{UK}, W^{UV}$ são matrizes de superprojeção que o expandem de volta em <em>Keys</em> e <em>Values</em> completos por cabeça.</p>
+<ul><li><strong>RoPE Desacoplado (<em>Decoupled RoPE</em>):</strong> <em>Rotary Position Embeddings</em> (RoPE) injetam uma matriz de rotação dependente da posição $R_t$ entre $q_t$ e $k_t$ ($q_t R_t K_j^T$). Se RoPE fosse aplicado diretamente a $K_t^C = c_t^{KV} W^{UK}$, a rotação dependente da posição $R_t$ ficaria <em>entre</em> $W^{UK}$ e $W_Q$, impedindo que mesclássemos $W^{UK}$ em $W_Q$ antecipadamente. O MLA resolve isso dividindo tanto <em>Queries</em> quanto <em>Keys</em> em uma parte de <strong>conteúdo</strong> livre de posição ($C$) e uma pequena chave <strong>RoPE desacoplada</strong> compartilhada $k_t^R = \text{RoPE}(x_t W^{KR}) \in \mathbb{R}^{d_h^R}$ (ex.: $d_h^R = 64$, transmitida a todas as cabeças <em>query</em>), e concatenando-as:</li></ul>
+<div class="math-block">$$q_t = [q_t^C;\; q_t^R], \quad k_t = [K_t^C;\; k_t^R]$$</div>
+<ul><li><strong>Bytes Exatos por <em>Token</em> do <em>KV Cache</em> MLA:</strong> Durante a inferência, armazenamos em cache <strong>apenas</strong> o vetor latente comprimido $c_t^{KV}$ e a chave RoPE desacoplada $k_t^R$ (nunca os descomprimidos $K_t^C, V_t^C$!):</li></ul>
+<div class="math-block">$$\text{Bytes por Token}_{\text{MLA}} = n_{\text{layers}} \times (d_c + d_h^R) \times \text{bytes\_per\_param}$$</div>
+<p><em>(Note que <strong>não há fator de 2</strong> porque $c_t^{KV}$ gera conjuntamente tanto $K^C$ quanto $V^C$!)</em></p>
+<ul><li><strong>Truque de Absorção Matricial na Inferência:</strong> Durante o <em>Decode</em>, o MLA evita materializar $K^C = c^{KV} W^{UK}$ e $V^C = c^{KV} W^{UV}$ na HBM explorando a propriedade associativa da multiplicação de matrizes — $(AB)C = A(BC)$:</li></ul>
+<div class="math-block">$$(q_t^C) (c_j^{KV} W^{UK})^T = \underbrace{(q_t^C (W^{UK})^T)}_{\text{absorvido na Query}} (c_j^{KV})^T$$</div>
+<p>Como $q_t^C$ é um único vetor de <em>decode</em>, multiplicá-lo por $(W^{UK})^T$ uma vez antes do <em>loop</em> de atenção permite que o <em>kernel</em> faça o produto escalar diretamente contra as entradas comprimidas $c_j^{KV}$ na HBM. Da mesma forma, $W^{UV}$ é absorvido na projeção de saída $W^O$. Consequentemente, o <em>kernel</em> de atenção do <em>decode</em> lê <strong>apenas $d_c + d_h^R = 576$ escalares por <em>token</em> por camada</strong> da HBM — alcançando uma pegada de <em>KV Cache</em> menor que GQA enquanto iguala ou supera a qualidade do MHA completo de 128 cabeças.</p>
+<div class="mermaid">
+flowchart LR
+    X["Estado Oculto de Entrada x_t (1 x d_model)"] --&gt; MHA["MHA: K, V cada (n_q x d_head) -&gt; Cache 2 * n_q * d_head"]
+    X --&gt; GQA["GQA: K, V cada (n_kv x d_head), G = n_q/n_kv -&gt; Cache 2 * n_kv * d_head"]
+    X --&gt; MQA["MQA: K, V cada (1 x d_head) -&gt; Cache 2 * d_head"]
+    X --&gt; MLA["MLA: Latente Conjunto c_KV (d_c) + Chave RoPE k_R (d_h_R) -&gt; Cache d_c + d_h_R"]
+</div>
+<hr />
+<h2>4. Mecânica de Leitura/Anexação Autorregressiva do <em>KV Cache</em></h2>
+<p>Durante o passo de <em>Decode</em> $t$ (quando a sequência já tem $S = S_p + t - 1$ <em>tokens</em> em cache), toda camada Transformer executa um ciclo de vida estrito <strong>anexar-então-ler (<em>append-then-read</em>)</strong> em seu <em>buffer</em> de <em>KV Cache</em>:</p>
+<div class="mermaid">
+sequenceDiagram
+    participant Tok as "Token de Decode x_t"
+    participant Proj as "Camadas Lineares QKV"
+    participant HBM as "KV Cache na HBM3"
+    participant Attn as "Kernel de Atenção"
+
+    Tok-&gt;&gt;Proj: Projetar token único (1 x d_model)
+    Proj--&gt;&gt;Attn: Saída q_t (n_q x d_head)
+    Proj-&gt;&gt;HBM: Escrever k_t, v_t no slot de índice S (Anexar 1 token)
+    HBM-&gt;&gt;Attn: Transmitir todos K_0..S e V_0..S da HBM (Ler S + 1 tokens)
+    Attn-&gt;&gt;Attn: Computar pontuações q_t * K_0..S^T / sqrt(d_h) e softmax
+    Attn-&gt;&gt;Attn: Acumular soma ponderada sobre V_0..S
+    Attn--&gt;&gt;Tok: Vetor de contexto de saída (n_q x d_head) -&gt; O_proj
+</div>
+<p>Observe a assimetria: no passo $t$, apenas <strong>1 <em>token</em></strong> é escrito no <em>KV Cache</em>, enquanto <strong>$S + 1$ <em>tokens</em></strong> precisam ser lidos da HBM através de cada camada. Quando $S$ atinge $32\text{k}\text{--}128\text{k}$, transmitir o <em>KV Cache</em> domina a largura de banda HBM.</p>
+<hr />
+<h2>5. Comparações Numéricas Trabalhadas (Contextos de 8k, 32k, 128k)</h2>
+<p>Vamos computar as pegadas exatas de <em>KV Cache</em> em BF16 ($b = 2$ bytes) em quatro configurações de referência:</p>
+<ol><li><strong>Llama-3 8B (GQA):</strong> $n_{\text{layers}}=32,\; n_{\text{q}}=32,\; n_{\text{kv}}=8,\; d_{\text{head}}=128$, pesos estáticos BF16 $\approx 16{,}06\text{ GB}$ ($14{,}96\text{ GiB}$).</li><li><strong>Llama-3 8B (MHA Hipotético):</strong> Mesma arquitetura com $n_{\text{kv}}=32$ (para comparação).</li><li><strong>Llama-3 70B (GQA):</strong> $n_{\text{layers}}=80,\; n_{\text{q}}=64,\; n_{\text{kv}}=8,\; d_{\text{head}}=128$, pesos estáticos BF16 $\approx 141{,}1\text{ GB}$ ($131{,}4\text{ GiB}$).</li><li><strong>Llama-3 70B (MHA Hipotético):</strong> Mesma arquitetura com $n_{\text{kv}}=64$ (para comparação).</li><li><strong>DeepSeek-V3 / R1 (MLA):</strong> $n_{\text{layers}}=61,\; n_{\text{q}}=128,\; d_c=512,\; d_h^R=64$, pesos totais $671\text{B}$ ($\sim 1.342\text{ GB}$ BF16 / $671\text{ GB}$ FP8).</li></ol>
+<h3>5.1 Bytes Exatos por <em>Token</em> (BF16, $b = 2$)</h3>
+<ul><li><strong>Llama-3 8B (MHA Hipotético):</strong></li></ul>
+<div class="math-block">$$2 \times 32 \times 32 \times 128 \times 2 = 524.288\text{ B/tok} = 512{,}0\text{ KiB/tok} = 0{,}524\text{ MB/tok}$$</div>
+<ul><li><strong>Llama-3 8B (GQA Real, $G=4$):</strong></li></ul>
+<div class="math-block">$$2 \times 32 \times 8 \times 128 \times 2 = 131.072\text{ B/tok} = 128{,}0\text{ KiB/tok} = 0{,}131\text{ MB/tok}$$</div>
+<ul><li><strong>Llama-3 70B (MHA Hipotético):</strong></li></ul>
+<div class="math-block">$$2 \times 80 \times 64 \times 128 \times 2 = 2.621.440\text{ B/tok} = 2.560{,}0\text{ KiB/tok} = 2{,}50\text{ MiB/tok}\; (2{,}621\text{ MB/tok})$$</div>
+<ul><li><strong>Llama-3 70B (GQA Real, $G=8$):</strong></li></ul>
+<div class="math-block">$$2 \times 80 \times 8 \times 128 \times 2 = 327.680\text{ B/tok} = 320{,}0\text{ KiB/tok} = 0{,}328\text{ MB/tok}$$</div>
+<ul><li><strong>DeepSeek-V3 (MLA):</strong></li></ul>
+<div class="math-block">$$61 \times (512 + 64) \times 2 = 70.272\text{ B/tok} = 68{,}625\text{ KiB/tok} = 0{,}0703\text{ MB/tok}$$</div>
+<p><em>(Compare o MLA do DeepSeek-V3 contra um modelo MHA equivalente de 61 camadas e 128 cabeças com $d_h=128$: $2 \times 61 \times 128 \times 128 \times 2 = 3.997.696\text{ B/tok} \approx 3{,}81\text{ MiB/tok}$. O MLA reduz o KV Cache em <strong>56,9x</strong> — ou <strong>98,2%</strong> — em relação ao MHA de 128 cabeças!)</em></p>
+<h3>5.2 Pegada Entre Comprimentos de Contexto ($B = 1$)</h3>
+<table><thead><tr><th>Modelo e Tipo de Atenção</th><th>Bytes / <em>Token</em> (BF16)</th><th>8k ($8.192$)</th><th>32k ($32.768$)</th><th>128k ($131.072$)</th></tr></thead><tbody><tr><td><strong>Llama-3 8B (MHA)</strong></td><td>$512{,}0\text{ KiB}$</td><td>$4{,}00\text{ GiB}$ ($4{,}29\text{ GB}$)</td><td>$16{,}00\text{ GiB}$ ($17{,}18\text{ GB}$)</td><td>$64{,}00\text{ GiB}$ ($68{,}72\text{ GB}$)</td></tr><tr><td><strong>Llama-3 8B (GQA-8)</strong></td><td>$128{,}0\text{ KiB}$</td><td>$1{,}00\text{ GiB}$ ($1{,}07\text{ GB}$)</td><td>$4{,}00\text{ GiB}$ ($4{,}29\text{ GB}$)</td><td>$16{,}00\text{ GiB}$ ($17{,}18\text{ GB}$)</td></tr><tr><td><strong>Llama-3 70B (MHA)</strong></td><td>$2.560{,}0\text{ KiB}$</td><td>$20{,}00\text{ GiB}$ ($21{,}47\text{ GB}$)</td><td>$80{,}00\text{ GiB}$ ($85{,}90\text{ GB}$)</td><td>$320{,}00\text{ GiB}$ ($343{,}60\text{ GB}$)</td></tr><tr><td><strong>Llama-3 70B (GQA-8)</strong></td><td>$320{,}0\text{ KiB}$</td><td>$2{,}50\text{ GiB}$ ($2{,}68\text{ GB}$)</td><td>$10{,}00\text{ GiB}$ ($10{,}74\text{ GB}$)</td><td>$40{,}00\text{ GiB}$ ($42{,}95\text{ GB}$)</td></tr><tr><td><strong>DeepSeek-V3 (MLA)</strong></td><td>$68{,}625\text{ KiB}$</td><td>$0{,}536\text{ GiB}$ ($0{,}58\text{ GB}$)</td><td>$2{,}145\text{ GiB}$ ($2{,}30\text{ GB}$)</td><td>$8{,}578\text{ GiB}$ ($9{,}21\text{ GB}$)</td></tr></tbody></table>
+<h3>5.3 Escalonamento Multi-<em>Batch</em> ($B = 1, 8, 32, 64$)</h3>
+<p>Multiplicar pelo <em>batch size</em> $B$ expõe por que <strong>a capacidade do <em>KV Cache</em> — não os pesos do modelo — dita o dimensionamento de <em>clusters</em></strong> para cargas de trabalho de contexto longo:</p>
+<table><thead><tr><th>Modelo (KV BF16)</th><th>Contexto $S$</th><th>$B = 1$</th><th>$B = 8$</th><th>$B = 32$</th><th>$B = 64$</th></tr></thead><tbody><tr><td><strong>Llama-3 8B (GQA)</strong></td><td><strong>8k</strong></td><td>$1{,}00\text{ GiB}$ ($1{,}07\text{ GB}$)</td><td>$8{,}00\text{ GiB}$ ($8{,}59\text{ GB}$)</td><td>$32{,}00\text{ GiB}$ ($34{,}36\text{ GB}$)</td><td>$64{,}00\text{ GiB}$ ($68{,}72\text{ GB}$)</td></tr><tr><td><strong>Llama-3 8B (GQA)</strong></td><td><strong>32k</strong></td><td>$4{,}00\text{ GiB}$ ($4{,}29\text{ GB}$)</td><td>$32{,}00\text{ GiB}$ ($34{,}36\text{ GB}$)</td><td>$128{,}00\text{ GiB}$ ($137{,}44\text{ GB}$)</td><td>$256{,}00\text{ GiB}$ ($274{,}88\text{ GB}$)</td></tr><tr><td><strong>Llama-3 8B (GQA)</strong></td><td><strong>128k</strong></td><td>$16{,}00\text{ GiB}$ ($17{,}18\text{ GB}$)</td><td>$128{,}00\text{ GiB}$ ($137{,}44\text{ GB}$)</td><td>$512{,}00\text{ GiB}$ ($549{,}76\text{ GB}$)</td><td>$1.024{,}0\text{ GiB}$ ($1{,}10\text{ TB}$)</td></tr><tr><td><strong>Llama-3 70B (GQA)</strong></td><td><strong>8k</strong></td><td>$2{,}50\text{ GiB}$ ($2{,}68\text{ GB}$)</td><td>$20{,}00\text{ GiB}$ ($21{,}47\text{ GB}$)</td><td>$80{,}00\text{ GiB}$ ($85{,}90\text{ GB}$)</td><td>$160{,}00\text{ GiB}$ ($171{,}80\text{ GB}$)</td></tr><tr><td><strong>Llama-3 70B (GQA)</strong></td><td><strong>32k</strong></td><td>$10{,}00\text{ GiB}$ ($10{,}74\text{ GB}$)</td><td>$80{,}00\text{ GiB}$ ($85{,}90\text{ GB}$)</td><td>$320{,}00\text{ GiB}$ ($343{,}60\text{ GB}$)</td><td>$640{,}00\text{ GiB}$ ($687{,}19\text{ GB}$)</td></tr><tr><td><strong>Llama-3 70B (GQA)</strong></td><td><strong>128k</strong></td><td>$40{,}00\text{ GiB}$ ($42{,}95\text{ GB}$)</td><td>$320{,}00\text{ GiB}$ ($343{,}60\text{ GB}$)</td><td>$1.280{,}0\text{ GiB}$ ($1{,}37\text{ TB}$)</td><td>$2.560{,}0\text{ GiB}$ ($2{,}75\text{ TB}$)</td></tr><tr><td><strong>DeepSeek-V3 (MLA)</strong></td><td><strong>32k</strong></td><td>$2{,}15\text{ GiB}$ ($2{,}30\text{ GB}$)</td><td>$17{,}16\text{ GiB}$ ($18{,}42\text{ GB}$)</td><td>$68{,}63\text{ GiB}$ ($73{,}69\text{ GB}$)</td><td>$137{,}25\text{ GiB}$ ($147{,}37\text{ GB}$)</td></tr><tr><td><strong>DeepSeek-V3 (MLA)</strong></td><td><strong>128k</strong></td><td>$8{,}58\text{ GiB}$ ($9{,}21\text{ GB}$)</td><td>$68{,}63\text{ GiB}$ ($73{,}69\text{ GB}$)</td><td>$274{,}50\text{ GiB}$ ($294{,}74\text{ GB}$)</td><td>$549{,}00\text{ GiB}$ ($589{,}48\text{ GB}$)</td></tr></tbody></table>
+<h3>5.4 Consequência Prática de Capacidade em uma H100 de 80 GB</h3>
+<p>Suponha que implantemos <strong>Llama-3 8B (BF16)</strong> em uma única GPU <strong>H100 80 GB</strong> ($\approx 79{,}2\text{ GiB}$ utilizáveis):</p>
+<ul><li>Pesos estáticos do modelo ocupam $\approx 14{,}96\text{ GiB}$, e contexto CUDA + <em>workspace</em> de ativações consomem $\approx 4{,}24\text{ GiB}$, deixando <strong>$\mathbf{60{,}0\text{ GiB}}$</strong> para o <em>pool</em> do <em>KV Cache</em>.</li><li><strong>Máximo de Requisições Concorrentes ($B_{\max}$):</strong><ul><li>Em $S = 8\text{k}$ ($1{,}0\text{ GiB/req}$): $B_{\max} = \mathbf{60\text{ requisições}}$.</li><li>Em $S = 32\text{k}$ ($4{,}0\text{ GiB/req}$): $B_{\max} = \mathbf{15\text{ requisições}}$.</li><li>Em $S = 128\text{k}$ ($16{,}0\text{ GiB/req}$): $B_{\max} = \mathbf{3\text{ requisições}}$!</li></ul></li><li>Sem GQA (se o Llama-3 8B usasse MHA a $16{,}0\text{ GiB}$ por requisição de $32\text{k}$), uma única H100 de 80 GB conseguiria segurar apenas <strong>3 requisições em 32k</strong> e <strong>zero requisições de 128k</strong> ($64\text{ GiB} &gt; 60\text{ GiB}$).</li></ul>
+<hr />
+<p><strong>Navegação:</strong> <a href="01-inference-phase-anatomy-prefill-vs-decode.html">← 01. Anatomia das Fases de Inferência</a> | <a href="README.html">Visão Geral do Estágio 3</a> | <a href="03-attention-memory-and-long-contexts.html">Próximo: 03. Memória de Atenção e Contextos Longos →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

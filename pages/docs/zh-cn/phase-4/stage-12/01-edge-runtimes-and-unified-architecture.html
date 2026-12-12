@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — Edge Runtimes 与统一内存架构 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-4/stage-12/01-edge-runtimes-and-unified-architecture.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-12/01-edge-runtimes-and-unified-architecture.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-12/01-edge-runtimes-and-unified-architecture.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-12/01-edge-runtimes-and-unified-architecture.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01 — <em>Edge Runtimes</em> 与统一内存架构</h1>
+<p><a href="README.html">← 关卡 12 概览</a> · <a href="../../README.html">主文档</a> · <a href="../../syllabus.html">教学大纲</a> · <a href="02-hybrid-cloud-edge-architectures.html">下一篇：云边协同架构 →</a></p>
+<hr />
+<p>直接在笔记本电脑、台式机和 Web 浏览器上运行大语言模型——而非在远程数据中心——需要适配小得多的内存池、更慢的数据总线以及更严格的操作系统限制。本指南解析三大主流本地执行引擎背后的硬件约束与软件架构：<code>llama.cpp</code>、Apple Silicon <em>MLX</em> 与浏览器端 <em>WebGPU</em>。</p>
+<h2>核心概念与基础术语</h2>
+<p>在深入硬件数学与运行时内部机制之前，下文按依赖顺序定义了本文中使用的每一个技术术语、缩写与硬件机制：</p>
+<ul><li><strong><em>Token</em> 与自回归 LLM 推理：</strong> <em><strong>token</strong></em> 是大语言模型（<em><strong>LLM</strong></em>，基于 <em><strong>Transformer</strong></em> 架构的神经网络）读取和输出的基本文本单元（大约相当于四分之三个英文单词）。**自回归推理（<em>Autoregressive inference</em>）**指每次生成一个 <em>token</em>，并将每个新生成的 <em>token</em> 反馈回模型以预测下一个 <em>token</em>。</li><li><strong>模型权重（Weights）、<em>Logits</em> 与困惑度（<em>Perplexity</em>）：</strong> <strong>权重</strong>（参数）是存储在神经网络内部的学习得到的数值。<em><strong>Logits</strong></em> 是模型在选出下一个 <em>token</em> 之前针对词表中每个 <em>token</em> 输出的未经归一化的原始预测分数。<strong>困惑度</strong>衡量语言模型预测文本的准确程度（越低越好；困惑度上升意味着质量退化）。</li><li><strong><em>Batch Size</em>（$B$）、<em>Prefill</em> 与 <em>Decode</em>：</strong> **<em>Batch size</em>（$B$）**是单次前向传播中共同处理的用户请求数（典型单用户本地会话为 $B = 1$）。推理分为两个阶段：<em><strong>Prefill</strong></em> 并行处理整个输入 <em>prompt</em> 以产出第一个 <em>token</em>（受限于原始计算速度，即 <em><strong>compute-bound</strong></em>），而 <em><strong>Decode</strong></em> 逐个生成后续 <em>tokens</em>（受限于从内存读取权重的速度，即 <em><strong>memory-bandwidth-bound</strong></em>）。</li><li><strong><em>TTFT</em> 与 <em>TPOT</em>：</strong> **<em>Time to First Token</em>（<em>TTFT</em>）**是用户从提交 <em>prompt</em> 到第一个输出 <em>token</em> 出现的等待时间。**<em>Time Per Output Token</em>（<em>TPOT</em>）**是 <em>decode</em> 期间相邻输出 <em>tokens</em> 之间的平均时间间隔（其倒数 $1/\text{TPOT}$ 即为每秒生成 <em>tokens</em> 数 $\text{tok/s}$）。</li><li><strong><em>KV Cache</em>（<em>Key-Value Cache</em>）：</strong> 存储所有先前已处理 <em>tokens</em> 的中间注意力“Key”与“Value”张量的内存缓冲区，使其无需在每个 <em>decode</em> 步重新计算。</li><li><strong><em>RAM</em>、<em>DDR5</em>、<em>LPDDR5/5X</em>、<em>VRAM</em>、<em>GDDR6X</em> 与 <em>HBM3/3e</em>：</strong> <em><strong>RAM</strong></em>（或 <em><strong>DRAM</strong></em>）是 CPU 使用的主系统内存；<em><strong>DDR5</strong></em> 是标准台式机/笔记本内存，而 <em><strong>LPDDR5 / LPDDR5X</strong></em> 是焊接在移动处理器或 Apple Silicon 旁的低功耗内存。<em><strong>VRAM</strong></em> 是显卡（GPU）上的专用显存：消费级独立 GPU 使用 <em><strong>GDDR6X</strong></em>，而数据中心 GPU（如 NVIDIA H100/B200）使用堆叠 <strong><em>HBM3 / HBM3e</em>（高带宽显存）</strong>。</li><li><strong>内存带宽（$\text{BW}_{\text{effective}}$）：</strong> 数据从 RAM 或 <em>VRAM</em> 传输至处理器计算单元的速率（单位为 GB/s 或 TB/s）。</li><li><strong>独立 GPU（<em>Discrete GPU</em>）、集成显卡（<em>iGPU</em>）与 <em>PCIe</em>：</strong> <strong>独立 GPU</strong> 是自带 <em>VRAM</em> 的独立显卡，通过 <strong><em>PCIe</em>（<em>Peripheral Component Interconnect Express</em>）</strong>——一种比板载 <em>VRAM</em> 慢得多的物理扩展总线（例如 PCIe 4.0 x16）——连接到 CPU。**集成显卡（<em>iGPU</em>）**则与 CPU 位于同一芯片封装上并共享主系统 RAM。</li><li><strong><em>Tensor Cores</em>、<em>FLOPs</em> 与 <em>MFU</em>：</strong> <em><strong>Tensor Cores</strong></em> 是现代 GPU 上专用的硬件矩阵乘法单元。<em><strong>FLOPs</strong></em> 统计浮点数学运算次数，而 **<em>Model FLOPs Utilization</em>（<em>MFU</em>）**是芯片理论峰值计算速度在执行期间实际达到的比例。</li><li><strong><em>FP16</em> 与量化（<code>bpw</code>）：</strong> **<em>FP16</em>（16 位浮点）**用 2 字节存储每个数值。<strong>量化</strong>将权重压缩为更小的格式（如 4 位或 2 位整数），以缩小内存占用并加速 <em>memory-bound decode</em>。**<em>Bits per weight</em>（<code>bpw</code>）**是计入压缩元数据后每个权重的平均存储位数。</li><li><strong>分块量化（<em>Block Quantization</em>）、反量化（<em>Dequantization</em>）与 <code>vec_dot</code>：</strong> 将权重按固定大小的小组（块，例如 32 个权重）存储并共享一个缩放因子（<code>d</code>）。在执行**向量点积（<code>vec_dot</code>）**之前的一瞬间，权重会在处理器寄存器内部被解包（<strong>反量化</strong>）回 16 位数字。</li><li><strong><em>K-Quants</em>（<code>Q4_0</code>、<code>Q4_K_M</code>、<code>Q5_K_M</code>、<code>Q6_K</code>）：</strong> <code>Q4_0</code> 是一种传统 4 位分块格式，每 32 个权重共享一个缩放因子。<em><strong>K-quants</strong></em> 采用两级层级结构：256 个权重组成“超级块（<em>super-blocks</em>）”，划分为 8 个各含 32 个权重的子块，每个子块拥有独立的缩放因子与最小值偏移（<code>dmin</code>），防止个别离群权重毁掉整个块的精度。后缀 <code>_S</code>、<code>_M</code>、<code>_L</code> 应用混合精度（将敏感层提升为 <code>Q5_K</code> 或 <code>Q6_K</code>）。</li><li><strong><em>IQ-Quants</em>（<code>IQ4_NL</code>、<code>IQ4_XS</code>、<code>IQ2_XXS</code>、<code>IQ3_XXS</code>）与 <code>imatrix</code>：</strong> 超低比特量化，使用非线性查找表（<em><strong>LUTs</strong></em>）或多维向量码本（E8 晶格网格）替代均匀整数步长。它们依赖<strong>重要性矩阵（<code>imatrix</code>）</strong>——一种预先计算的校准遍历，测量哪些权重通道对激活值最为关键，从而在重要通道上最小化量化误差。</li><li><strong><em>SIMD</em>（<code>AVX2</code>、<code>AVX-512</code>、<code>AMX</code>、<code>NEON</code>、<code>i8mm</code>、<code>SME</code>）：</strong> **单指令多数据（<em>SIMD</em>）**使 CPU 能用一条数学指令同时处理多个数字。x86 CPU 使用 <code>AVX2</code>、<code>AVX-512</code> 与矩阵扩展（<code>AMX</code>）；ARM/Apple CPU 使用 <code>NEON</code>、<code>i8mm</code> 与 <code>SME</code>。</li><li><strong>缓存行（<em>Cache Line</em>）与对齐（<em>Alignment</em>）：</strong> CPU 以称为<strong>缓存行</strong>的固定大小分块（通常为 64 字节）从 RAM 取数。<strong>对齐</strong>确保张量起始字节偏移量是 32 或 64 字节的倍数，使 <em>SIMD</em> 加载不会跨越边界而触发<strong>跨行拆分加载惩罚（<em>split-load penalties</em>）</strong>。</li><li><strong>虚拟内存、<em>Page Cache</em>、缺页中断（<em>Page Fault</em>）、<code>mmap()</code> 与直接 I/O：</strong> 操作系统为程序提供映射到物理 RAM 页的<strong>虚拟内存</strong>地址，并将最近读取的磁盘块缓存在 <em><strong>page cache</strong></em> 中。<strong><code>mmap()</code></strong>（POSIX）与 <strong><code>MapViewOfFile</code></strong>（Windows）将 <em><strong>NVMe SSD</strong></em> 上的文件直接映射进虚拟内存（“零拷贝”加载），无需 <code>malloc</code> + <code>read</code> 拷贝；<strong>缺页中断</strong>在首次访问时惰性加载每个 4 KB 页面，而 <strong><code>madvise(MADV_WILLNEED)</code></strong> 则提示操作系统异步预取页面。</li><li><strong><code>llama.cpp</code>、<code>ggml</code> 与 <em>GGUF</em>（v3）：</strong> <strong><code>llama.cpp</code></strong> 是基于 <strong><code>ggml</code></strong> 张量库构建的 C/C++ 边缘推理运行时，支持 CPU <em>SIMD</em> 与 GPU 后端（NVIDIA <em><strong>CUDA</strong></em>、Apple <em><strong>Metal</strong></em>、<em><strong>Vulkan</strong></em> 与 <em><strong>SYCL</strong></em>）。**<em>GGUF</em>（<em>GGML Universal File</em>, v3）**是其单文件二进制格式，存储文件头、模型元数据、分词器 <em>tokens</em> 与对齐的张量数据。</li><li><strong>混合层卸载（<code>-ngl</code>、<code>-ot</code>）、<code>cudaMemcpyAsync</code>、Amdahl 定律与 <em>MoE</em>：</strong> **<code>-ngl</code>（<code>--n-gpu-layers</code>）**告诉 <code>llama.cpp</code> 的调度器（<code>ggml_backend_sched</code>）将多少个 <em>Transformer</em> 层放在 GPU 上运行而将剩余层留在 CPU 上，并通过 <strong><code>cudaMemcpyAsync</code></strong> 经由 <em>PCIe</em> 传输中间激活值。<strong>Amdahl 定律</strong>指出整体加速比受限于未加速的最慢部分（CPU RAM 带宽）。**<em>MoE</em>（<em>Mixture of Experts</em>）<strong>模型每个 <em>token</em> 仅激活少量“专家”子网络；</strong><code>-ot</code>（张量覆盖）**可将稠密注意力保留在 GPU 上，同时从 CPU RAM 流式读取稀疏专家。</li><li><strong>Apple Silicon <em>SoC</em>、<em>ANE</em>、统一内存架构（<em>UMA</em>）、<code>MTLBuffer</code> 与 <code>iogpu.wired_limit_mb</code>：</strong> Apple **<em>SoC</em>（片上系统）**将 CPU、GPU 与 <strong><em>ANE</em>（Apple 神经网络引擎）<strong>集成于同一封装内，共享单一的</strong>统一内存架构（<em>UMA</em>）</strong> <em>LPDDR5/5X</em> 内存池。由于 CPU 与 GPU 共享相同的物理地址（Apple <em><strong>Metal</strong></em> 框架中的 <code>MTLResourceStorageModeShared</code> <strong><code>MTLBuffer</code></strong>），两者间拷贝字节数为零。**联动内存（<em>Wired memory</em>）**是被锁定不可换出到磁盘的 RAM；macOS 通过 <strong><code>iogpu.wired_limit_mb</code></strong> 限制 GPU 联动内存上限。</li><li><strong><em>MLX</em>、惰性求值（<em>Lazy Evaluation</em>）、计算 <em>DAG</em>、<em>Kernel Fusion</em>、<em>JIT</em> 与缓冲区别名（<em>Buffer Aliasing</em>）：</strong> <em><strong>MLX</strong></em> 是 Apple 面向 <em>UMA</em> 的数组框架。与即时执行不同，<strong>惰性求值</strong>将算子记录成一张<strong>有向无环图（<em>DAG</em>）</strong>，仅在调用 <code>mx.eval()</code>（或 <code>mx.async_eval()</code>）时才编译并运行。<em><strong>Kernel fusion</strong></em> 通过 **<em>JIT</em>（即时编译）**将相邻算子（如 <em><strong>RoPE</strong></em> 位置编码、<em><strong>RMSNorm</strong></em> 与 <em><strong>SwiGLU</strong></em> 激活）合并为单个 GPU 程序（<em><strong>compute shader</strong></em>），而 <strong>缓冲区别名</strong>则原地复用已死亡的中间缓冲区。</li><li><strong>Metal <code>threadgroup</code> <em>SRAM</em>、<code>simdgroup</code>、<em>FlashAttention</em>、<code>qmv</code> / <code>qmm</code>：</strong> 每个 Apple GPU 核心拥有高速片上 <strong><code>threadgroup</code> <em>SRAM</em></strong>（$32\text{–}64\text{ KB}$），用于分块计算注意力（<em><strong>FlashAttention</strong></em>）。一个 <strong><code>simdgroup</code></strong> 是 32 个锁步执行的 GPU 线程组（类似于 <em>CUDA warp</em>），具备快速寄存器归约（<code>simd_sum()</code>）与矩阵指令（<code>simdgroup_multiply_accumulate</code>）。<strong><code>qmv</code></strong>（量化矩阵-向量乘）处理 $B=1$ <em>decode</em>，而 <strong><code>qmm</code></strong> 处理多 <em>token prefill</em>。</li><li><strong><em>WebGPU</em>、<em>WGSL</em>、<em>Dawn</em>/<em>Tint</em>、<em>wgpu</em>/<em>Naga</em> 与原生着色器 IR（<em>MSL</em>、<em>SPIR-V</em>、<em>DXIL</em>）：</strong> <em><strong>WebGPU</strong></em> 是用于沙盒化 GPU 计算的浏览器 API。着色器使用 **<em>WGSL</em>（WebGPU 着色语言）**编写，由 <em><strong>Tint</strong></em>（Chromium 的 <em><strong>Dawn</strong></em> 中）或 <em><strong>Naga</strong></em>（Firefox 的 <em><strong>wgpu</strong></em> 中）校验，并编译为 <em><strong>MSL</strong></em>（macOS）、<em><strong>SPIR-V</strong></em>（Linux/Android Vulkan）或 <em><strong>DXIL</strong></em>（Windows）。</li><li><strong><em>Web Worker</em>、<em>WebAssembly</em>（<code>wasm32</code>、<code>SIMD128</code>）、<em>FSM</em>、<code>maxBufferSize</code> 与 <em>OPFS</em>：</strong> <em><strong>Web Worker</strong></em> 在后台线程运行任务，避免冻结浏览器主 UI（<em><strong>DOM</strong></em>）。**<em>WebAssembly</em>（<code>wasm32</code>）**通过 128 位 <em>SIMD</em>（<code>SIMD128</code>）运行编译后的 C/C++/Rust 代码，但使用 32 位指针，将堆上限限制在 4 GB（在浏览器 <em><strong>OOM</strong></em> 强杀标签页前的实际可用上限约为 ~2 GB）。<strong><em>FSM</em>（有限状态机）<strong>强制执行 JSON 等结构化输出。</strong><code>maxBufferSize</code></strong> 与 <strong><code>maxStorageBufferBindingSize</code></strong> 限制单个 <code>GPUBuffer</code> 的分配大小，需要从 **<em>OPFS</em>（源私有文件系统）**或 <em><strong>Cache API</strong></em> 分块流式加载权重。</li></ul>
+<hr />
+<h2>1. 端侧 LLM 推理的物理规律</h2>
+<p>将自回归 LLM 推理从数据中心加速器（拥有 $3.35\text{–}8.0\text{ TB/s}$ <em>HBM3/3e</em> 与 $80\text{–}192\text{ GB}$ <em>VRAM</em> 的 H100/B200）迁移到消费级笔记本电脑、工作站与浏览器标签页上，会同时改变每一项硬件约束：</p>
+<ol><li><strong><em>Decode</em> 依然严格受限于内存带宽：</strong> 在 <em>batch size</em> $B = 1$（典型的单用户交互式边缘会话）下，生成一个 <em>token</em> 需要将全部量化模型权重 $M_{\text{weights}}$ 外加活跃 <em>KV Cache</em> $M_{\text{KV}}$ 从内存流式传输进计算单元：</li></ol>
+<div class="math-block">$$\text{TPOT}_{\text{ideal}} = \frac{M_{\text{weights}} + M_{\text{KV}}}{\text{BW}_{\text{effective}}}$$</div>
+<p>在消费级硬件上，内存带宽跨越两个数量级：</p>
+<ul><li><strong>宿主机 <em>DDR5-5600</em> 双通道 CPU：</strong> 理论 $\sim 89.6\text{ GB/s}$（持续实测 $\sim 65\text{ GB/s}$）。一个 4-bit 8B 模型（$M_{\text{weights}} \approx 4.8\text{ GB}$）产出速率 $\le 13.5\text{ tok/s}$。</li><li><strong>Apple Silicon 统一内存（<em>LPDDR5/5X</em>）：</strong> $100\text{–}120\text{ GB/s}$（M2/M3 基础版）、$400\text{ GB/s}$（M3 Max）、$546\text{ GB/s}$（M4 Max）、$800\text{ GB/s}$（M2 Ultra）。在 M4 Max（持续 $\sim 440\text{ GB/s}$）上，同一个 4.8 GB 模型可达到 $\sim 90\text{ tok/s}$。</li><li><strong>消费级独立 GPU（例如 RTX 4090 <em>GDDR6X</em>）：</strong> $1{,}008\text{ GB/s}$ <em>VRAM</em>，但容量受限于 $24\text{ GB}$，且通过 <em><strong>PCIe 4.0 x16</strong></em>（单向有效速率 $\sim 25\text{ GB/s}$）桥接至宿主机 RAM。</li></ul>
+<ol><li><strong><em>Prefill</em> 计算不对称性：</strong> 笔记本 <em>iGPU</em> 与浏览器 <em>WebGPU</em> 缺乏可与服务器 GPU 匹敌的 <em>Tensor Core</em> 密度，导致长上下文 <em>prefill</em>（$4\text{K–}16\text{K}$ <em>tokens</em>）主导首 <em>Token</em> 时间（<em>TTFT</em>）。</li><li><strong>激进量化与零拷贝加载：</strong> 由于边缘 RAM/<em>VRAM</em> 十分稀缺（$8\text{–}32\text{ GB}$ 且需与 OS 和浏览器共享），亚 5-bit 分块量化格式（<code>Q4_K_M</code>、<code>IQ4_XS</code>、<em>MLX</em> 4-bit）与内存映射（<code>mmap</code>）零拷贝加载成为必选项而非可选项。</li></ol>
+<hr />
+<h2>2. <code>llama.cpp</code> 与 <em>GGUF</em> 二进制格式</h2>
+<p><code>llama.cpp</code>（构建于 <code>ggml</code> 张量库之上）是经典的 C/C++ 边缘推理运行时，专为跨异构 CPU <em>SIMD</em>（<code>AVX2</code>、<code>AVX-512</code>、<code>AMX</code>、<code>ARM NEON</code>/<code>i8mm</code>/<code>SME</code>）与 GPU 后端（<code>CUDA</code>、<code>Metal</code>、<code>Vulkan</code>、<code>SYCL</code>）执行量化 <em>Transformers</em> 而设计。与将整个模型放入专用 <em>HBM</em> 的服务器 GPU 不同，消费级笔记本与浏览器要么必须在 CPU RAM 与独立 GPU <em>VRAM</em> 之间切分模型层，要么在 Apple Silicon 上共享单一统一内存池：</p>
+<h3>2.1 <em>GGUF</em> 二进制布局与零拷贝 <code>mmap()</code> 机制</h3>
+<p>早期格式（<em>GGML</em> v1–v3、PyTorch <code>.pt</code> <em>pickles</em>）存在未对齐偏移、架构元数据缺失或任意代码执行漏洞等问题。**<em>GGUF</em>（<em>GGML Universal File</em>，当前为 v3）**强制采用专为 POSIX <code>mmap()</code> 与 Windows <code>MapViewOfFile</code> 设计的自包含、单文件、对齐感知二进制布局：</p>
+<pre><code class="language-text">+-----------------------------------------------------------------------+
+| 1. Header (24 bytes)                                                  |
+|    magic: "GGUF" (0x46554747) | version: uint32 (3)                   |
+|    tensor_count: uint64       | metadata_kv_count: uint64             |
++-----------------------------------------------------------------------+
+| 2. Metadata Key-Value Store (可变长度)                                 |
+|    general.architecture ("llama"), general.alignment (默认: 32 B)      |
+|    llama.context_length, llama.rope.freq_base, tokenizer.ggml.tokens  |
++-----------------------------------------------------------------------+
+| 3. Tensor Info Array (tensor_count 个条目)                             |
+|    name (string), n_dims (uint32), dims[n_dims] (uint64),             |
+|    type (ggml_type 枚举: F16, Q4_K, IQ4_XS, ...), offset (uint64)      |
++-----------------------------------------------------------------------+
+| 4. Alignment Padding (零字节填充至 general.alignment 的整数倍)           |
++-----------------------------------------------------------------------+
+| 5. Contiguous Tensor Data Section (连续张量数据区)                      |
+|    每个张量起始于 (data_base + offset)，按 alignment 对齐               |
+|    (例如针对 AVX-256 为 32 字节 / 针对 AVX-512 缓存行为 64 字节)         |
++-----------------------------------------------------------------------+</code></pre>
+<p><strong>为何 <code>general.alignment</code> 对推理性能至关重要：</strong></p>
+<ul><li>当 <code>llama.cpp</code> 通过 <code>mmap(..., PROT_READ, MAP_SHARED, fd, 0)</code> 打开 <code>.gguf</code> 文件时，操作系统将文件的 <em>page-cache</em> 页面直接映射进虚拟内存，而无需将字节拷贝进堆缓冲区（<code>malloc</code> + <code>read</code>）。</li><li>确保每个张量的字节偏移至少按 <code>32</code> 字节对齐（或按 <em>AVX-512</em> 缓存行 64 字节对齐，或按页对齐直接 I/O 的 4096 字节对齐），可保证 <em>SIMD</em> 向量加载指令（<code>_mm256_load_si256</code> / <code>_mm512_load_si512</code> / <code>vld1q_u8</code>）绝不会跨越对齐边界或触发跨行拆分加载微架构惩罚。</li><li><em>Cold-start</em> 延迟从数秒的磁盘到 RAM 反序列化降至亚毫秒级虚拟映射；物理页面在首次遍历模型层时惰性缺页加载（或通过 <code>madvise(MADV_WILLNEED)</code> 异步预取）。</li></ul>
+<h3>2.2 分块量化：传统格式 vs. <em>K-Quants</em> vs. <em>IQ-Quants</em></h3>
+<p>每一种 <code>llama.cpp</code> 量化格式都将权重打包进固定大小的块中，以便在乘加指令（<code>vec_dot</code>）之前立即在寄存器内完成反量化。</p>
+<h4>传统量化（<code>Q4_0</code>、<code>Q8_0</code>）</h4>
+<ul><li><strong><code>Q4_0</code>：</strong> 分组大小 $g = 32$ 个权重。存储 $1 \times \text{FP16}$ 缩放因子 $d$（$2\text{ B}$）+ $32$ 个有符号 4 位半字节（$16\text{ B}$）= 每 $32$ 个权重占 $18\text{ B}$ = <strong>$4.50\text{ bits/weight (bpw)}$</strong>。</li><li>重建公式：$w_i = d \cdot (q_i - 8)$，其中 $q_i \in \{0, \dots, 15\}$。由于缺乏非对称最小值偏移且在 32 个权重上共用较粗的动态范围，单个权重中的离群值就会压垮整个块的精度。</li></ul>
+<h4><em>K-Quants</em>（<code>Q4_K_M</code>、<code>Q5_K_M</code>、<code>Q6_K</code>）—— 超级块与双缩放因子</h4>
+<p>为消除离群值敏感性同时避免缩放开销爆炸，<em><strong>K-quants</strong></em> 将权重组织为<strong>包含 256 个权重的超级块（<em>super-blocks</em>）</strong>，再细分为 <strong>8 个各含 32 个权重的子块</strong>（两级分层量化）：</p>
+<ul><li><strong><code>Q4_K</code> 块结构体（每 256 个权重占 144 字节 = 4.50 bpw）：</strong><ol><li><code>d</code>（<code>ggml_fp16_t</code>，$2\text{ B}$）：子块缩放因子的超级块总缩放。</li><li><code>dmin</code>（<code>ggml_fp16_t</code>，$2\text{ B}$）：子块最小值的超级块总缩放。</li><li><code>scales[12]</code>（$12\text{ B} = 96\text{ bits}$）：位打包的 6 位量化缩放因子 $s_b \in [0, 63]$ 与 6 位量化最小值 $m_b \in [0, 63]$，覆盖全部 $8$ 个子块（$8 \times 6 + 8 \times 6 = 96\text{ bits}$ —— 零比特浪费！）。</li><li><code>qs[128]</code>（$128\text{ B}$）：256 个打包的 4 位无符号量化权重 $q_i \in [0, 15]$。</li></ol><ul><li><strong>精确反量化公式：</strong> 对于子块 $b = \lfloor i / 32 \rfloor$ 内的权重 $i$：</li></ul></li></ul>
+<div class="math-block">$$w_i = (d \cdot s_b) \cdot q_i - (d_{\min} \cdot m_b)$$</div>
+<ul><li>注意其精妙之处：尽管占用<strong>与 <code>Q4_0</code> 完全相同的 $4.50\text{ bpw}$</strong> 内存，但 <code>Q4_K</code> 在每 32 个权重上实现了非对称 <code>[min, max]</code> 拟合，同时将 <em>FP16</em> 文件头摊销到 256 个权重上！</li></ul>
+<ul><li><strong><code>Q5_K</code> 块结构体（每 256 个权重占 176 字节 = 5.50 bpw）：</strong> 相同的文件头（<code>d</code>、<code>dmin</code>、<code>scales[12]</code>）外加 <code>qh[32]</code>（$32\text{ B}$，存放每个权重的第 5 个高位比特）以及 <code>qs[128]</code>（$128\text{ B}$）。</li><li><strong>混合精度配方（<code>_S</code>、<code>_M</code>、<code>_L</code>）：</strong> 如 <code>Q4_K_M</code> 这样的 <em>GGUF</em> 量化后缀并<em>不会</em>把每个张量都变成 <code>Q4_K</code>。相反，<code>llama-quantize</code> 会应用敏感度感知的混合精度：<ul><li><strong>高敏感度张量</strong>（<code>token_embd</code>、<code>output.weight</code>、关键层的 <code>attn_v</code>、首尾层以及半数中间层的 <code>ffn_down</code>）被提升至 <strong><code>Q6_K</code></strong>（$6.5625\text{ bpw}$，每 256 权重占 210 B）或 <strong><code>Q5_K</code></strong>。</li><li><strong>其余张量</strong>（<code>attn_q</code>、<code>attn_k</code>、<code>ffn_gate</code>、<code>ffn_up</code>）保留 <strong><code>Q4_K</code></strong>。</li><li>结果：<strong><code>Q4_K_M</code> 平均约为 $\sim 4.85\text{ bpw}$</strong>，而在 7B–70B 模型上保持了与 <em>FP16</em> 几乎无法区分的困惑度；<strong><code>Q5_K_M</code> 平均约为 $\sim 5.68\text{ bpw}$</strong>。</li></ul></li></ul>
+<h4><em>IQ-Quants</em>（<code>IQ2_XXS</code>、<code>IQ3_S</code>、<code>IQ4_XS</code>、<code>IQ4_NL</code>）—— 晶格与重要性矩阵量化</h4>
+<p>在低于 4 bits per weight 时，标量均匀网格会急剧退化。<em><strong>IQ-quants</strong></em> 结合了两项技术：</p>
+<ol><li><strong>重要性矩阵（<code>imatrix</code>）：</strong> 事先通过 <em>FP16</em> 模型跑一遍简短的校准语料并记录每个输入通道 $j$ 的激活平方幅值 $I_j = \sum_t x_{t,j}^2$（从概念上讲，就是衡量在 <code>y = x @ W.T</code> 中 <code>x</code> 的哪些列承载了最大的信号能量）。量化过程最小化加权重建误差 $\sum_j I_j (W_{ij} - \hat{W}_{ij})^2$，从而重点保护显著的权重通道。</li><li><strong>非线性与向量晶格码本：</strong><ul><li><strong><code>IQ4_NL</code> / <code>IQ4_XS</code>（$\sim 4.25\text{ bpw}$）：</strong> 用固定的 16 项非线性高斯最优查找表（<code>kvalues_iq4nl = [-127, -104, ..., 113]</code>）取代均匀 4 位整数，由 4 位半字节索引，以寄存器/共享内存中微不足道的 <em>LUT</em> 延迟换取更低的量化均方误差。</li><li><strong><code>IQ2_XXS</code>（$\sim 2.06\text{ bpw}$） / <code>IQ3_XXS</code>（$\sim 3.06\text{ bpw}$）：</strong> 使用<strong>基于 E8 晶格灵感码本的向量量化</strong>。每组 8 个权重被联合编码为一个索引，指向紧凑的预计算归一化 8D 向量网格，外加打包符号位与超级块 <em>FP16</em> 缩放因子——使 70B 模型（$\sim 19\text{ GB}$）能够装入单张 $24\text{ GB}$ 消费级 GPU！</li></ul></li></ol>
+<table><thead><tr><th>格式</th><th>块 / 超级块大小</th><th>有效比特/权重</th><th>8B 模型大小</th><th>缩放结构</th><th>主要硬件目标</th></tr></thead><tbody><tr><td><code>Q4_0</code></td><td>32</td><td>$4.50\text{ bpw}$</td><td>$\sim 4.5\text{ GB}$</td><td>1 个 <em>FP16</em> 缩放，对称</td><td>传统 CPU/GPU</td></tr><tr><td><code>Q4_K_M</code></td><td>256</td><td>$\sim 4.85\text{ bpw}$</td><td>$\sim 4.9\text{ GB}$</td><td>2 个 <em>FP16</em> + 6-bit 子缩放/最小值（混入 <code>Q6_K</code>）</td><td>通用 CPU/Metal/CUDA 默认首选</td></tr><tr><td><code>Q5_K_M</code></td><td>256</td><td>$\sim 5.68\text{ bpw}$</td><td>$\sim 5.7\text{ GB}$</td><td>2 个 <em>FP16</em> + 6-bit 子缩放/最小值 + 第 5 位</td><td>质量优先的边缘部署</td></tr><tr><td><code>IQ4_XS</code></td><td>256</td><td>$\sim 4.25\text{ bpw}$</td><td>$\sim 4.3\text{ GB}$</td><td>非线性 16 项 LUT + <code>imatrix</code></td><td>显存容量受限的 <em>VRAM</em></td></tr><tr><td><code>IQ2_XXS</code></td><td>256</td><td>$\sim 2.06\text{ bpw}$</td><td>$\sim 2.1\text{ GB}$</td><td>8D 向量网格 + 符号位 + <code>imatrix</code></td><td>极限压缩（24 GB 跑 70B）</td></tr></tbody></table>
+<h3>2.3 混合 CPU/GPU 层卸载（<code>-ngl</code>）</h3>
+<p>当模型超过独立 GPU <em>VRAM</em>（例如在 $24\text{ GB}$ RTX 4090 + $64\text{ GB}$ DDR5 宿主机 RAM 上运行 $40\text{ GB}$ 的 <code>Q4_K_M</code> 70B 模型）时，<code>llama.cpp</code> 的 <code>ggml_backend_sched</code> 通过 <code>--n-gpu-layers</code>（<code>-ngl</code>）将 <em>Transformer</em> 层 $[0, L-1]$ 切分：</p>
+<ul><li><strong>计算图分区：</strong> 层 $[0, K-1]$（或依据调度器分配的顶层）及其对应的 <em>KV Cache</em> 切片驻留在 GPU 后端（<code>CUDA</code>/<code>Vulkan</code>）；层 $[K, L-1]$、嵌入层或 <code>output</code> 头（若 <em>VRAM</em> 耗尽）则在 CPU 上执行（<code>ggml_backend_cpu</code>）。</li><li><strong><em>PCIe</em> 同步惩罚：</strong> 每次前向传播都会在 CPU↔GPU 切分点跨越 <em>PCIe</em> 传输隐藏状态激活张量 $X \in \mathbb{R}^{B \times d_{\text{model}}}$（<code>cudaMemcpyAsync</code> + 流同步）。虽然在 $B=1$ 时 $X$ 本身极小（$8192 \times 2\text{ B} = 16\text{ KB}$，仅耗时 $\sim 5\text{–}15\ \mu\text{s}$），但<strong>内存带宽瓶颈</strong>在跨层间严格服从 Amdahl 定律！</li><li><strong>带宽崩塌数学：</strong> 考虑一个 40 GB 模型在 RTX 4090（$1{,}008\text{ GB/s}$）与 DDR5-5600 CPU（持续 $65\text{ GB/s}$）之间 50/50 切分：</li></ul>
+<div class="math-block">$$T_{\text{token}} = \frac{20\text{ GB}}{1{,}008\text{ GB/s}} + \frac{20\text{ GB}}{65\text{ GB/s}} \approx 19.8\text{ ms} + 307.7\text{ ms} = 327.5\text{ ms} \implies 3.05\text{ tok/s}$$</div>
+<p>相比全 GPU 执行（$25.2\text{ tok/s}$），<strong>哪怕只将 50% 的权重卸载到 CPU，吞吐量也会暴跌 $\sim 88\%$</strong>，因为 CPU <em>DRAM</em> 每字节速度比 <em>GDDR6X</em> 慢 $15\times$。因此，混合卸载是一种<strong>容量求生机制</strong>，而非线性加速手段。（注：像 Mixtral 或 DeepSeek 这样的 <em>MoE</em> 模型能从 <code>-ot</code> 张量覆盖卸载中获得非对称收益：将稠密注意力 + <em>KV</em> + 路由器固定在 GPU 上，而从 CPU RAM 流式读取稀疏激活的 <em>FFN</em> 专家矩阵）。</p>
+<hr />
+<h2>3. Apple Silicon 上的 <em>MLX</em>：统一内存与惰性 Metal 计算图</h2>
+<p>与被狭窄 <em>PCIe</em> 总线分隔的 x86 + 独立 GPU 系统不同，Apple Silicon <em>SoC</em>（M1–M4 系列）将 CPU 核心、GPU 核心与 Apple 神经网络引擎（<em>ANE</em>）物理集成在同一芯片/中介层上，连接至一个统一且硬件一致性的 <strong><em>LPDDR5/LPDDR5X</em> 内存池</strong>。</p>
+<h3>3.1 统一内存架构（<em>UMA</em>）与零拷贝共享</h3>
+<p>在 Apple Silicon <em>UMA</em> 中，CPU 与 GPU 共享完全相同的物理 <em>DRAM</em> 地址：</p>
+<ul><li><strong>分配原语：</strong> 当 <em>MLX</em> 分配一个 <code>mlx::core::array</code> 时，其 Metal 后端调用 <code>MTLDevice::newBufferWithLength:options:MTLResourceStorageModeShared</code>。CPU 指针（<code>buffer.contents</code>）与 GPU 设备句柄指向<strong>完全相同的物理内存页</strong>。</li><li><strong>零拷贝生命周期：</strong> CPU 端分词、通过 <code>mmap</code>/磁盘加载权重、GPU 端写入 <em>KV Cache</em> 以及 CPU 端采样/<em>logits</em> 检查，<strong>跨总线需要零字节 <code>memcpy</code></strong>。同步纯粹是一个执行屏障（<code>MTLCommandBuffer</code> 完成信号 / 栅栏），而非物理字节搬运。</li><li><strong>macOS 联动内存上限（<code>iogpu.wired_limit_mb</code>）：</strong> 由于 macOS 需与操作系统内核及其他应用共享 RAM，Metal 驱动会强制设定一个默认的 GPU 联动内存上限（通常约为物理 RAM 的 $\sim 66\%\text{–}75\%$，例如 $128\text{ GB}$ Mac Studio 上约为 $\sim 85\text{ GB}$）。超过该上限会导致 Metal 分配失败或引发换页震荡。生产级 Apple Silicon 部署会通过 <code>sudo sysctl iogpu.wired_limit_mb=...</code> 显式提高此上限，同时为 macOS 内核页表留出 $8\text{–}16\text{ GB}$ 余量。</li></ul>
+<h3>3.2 惰性求值图与动态 <em>Kernel Fusion</em></h3>
+<p>与为每个 Python 算子（<code>x + y</code>、<code>* scale</code>、<code>silu</code>）单独派发 GPU <em>kernel</em> 的 PyTorch 即时执行模式不同，<em>MLX</em> 采用<strong>惰性求值（<em>lazy evaluation</em>）</strong>（<code>mlx::core::eval</code>）：</p>
+<pre><code class="language-python">import mlx.core as mx
+
+# 此时尚未在 Metal 上执行任何操作；MLX 仅记录一张计算 DAG：
+q = mx.fast.rope(q_proj(x), dims=64, traditional=False, base=500000.0, scale=1.0, offset=pos)
+k = mx.fast.rope(k_proj(x), dims=64, traditional=False, base=500000.0, scale=1.0, offset=pos)
+scores = (q @ k.transpose(0, 1, 3, 2)) * scale  # 仍然是惰性 DAG 节点！
+probs = mx.softmax(scores, axis=-1)
+
+# 物化边界触发编译、算子融合与 Metal 命令编码：
+mx.eval(probs)</code></pre>
+<p><strong>在 <code>mx.eval()</code> 处发生了什么：</strong></p>
+<ol><li><strong>拓扑图遍历与死代码消除：</strong> 未被引用的中间分支被直接剪除。</li><li><strong>逐元素与广播 <em>Kernel Fusion</em>：</strong> 相邻逐元素算子（例如残差相加 + <em>RMSNorm</em>，或 <em>SwiGLU</em> <code>silu(gate) * up</code>）通过 <em>MLX</em> 的 <em>JIT</em> Metal 代码生成器动态融合为单个 Metal 计算着色器，消除中间 <em>DRAM</em> 往返。</li><li><strong>缓冲区别名与生命周期复用：</strong> 由于调度器能看到直至 <code>eval()</code> 边界的整张计算图，已死亡的中间 <code>MTLBuffer</code> 会被原地复用于下游激活值，无需归还给 Metal 分配器。</li><li><strong>异步流水线化：</strong> 调用 <code>mx.async_eval(next_token)</code> 允许 CPU 在 GPU 执行第 $t+1$ 步 Metal 命令缓冲区的同时，并发准备第 $t+1$ 步的图并采样第 $t$ 个 <em>token</em>。</li></ol>
+<h3>3.3 Metal 计算着色器与 <code>simdgroup</code> 量化 <em>Kernels</em></h3>
+<p>在 Metal 后端内部，<em>MLX</em> 会派发针对 Apple GPU 微架构优化的自定义 <code>.metal</code> 计算 <em>kernels</em>：</p>
+<ul><li><strong><code>threadgroup</code> <em>SRAM</em>：</strong> 每个 Apple GPU 核心暴露 $32\text{ KB}$（较新代际为 $64\text{ KB}$）高速 <code>threadgroup</code> 内存，用于分块存放 $Q, K, V$ 块（<em>FlashAttention</em> 风格的 <code>mx.fast.scaled_dot_product_attention</code>）。</li><li><strong><em>SIMD-Group</em> 矩阵数学：</strong> 对于 <em>compute-bound prefill</em>，Metal 提供 <code>simdgroup_half8x8</code> / <code>simdgroup_float8x8</code> 原语（<code>simdgroup_multiply_accumulate</code>），类似于 <em>warp</em> 级的 <em>Tensor Core MMA</em> 指令。</li><li><strong>用于 <em>Decode</em> 的融合量化矩阵-向量乘（<code>qmv</code>）：</strong> 在 $B=1$ <em>decode</em> 期间，<em>MLX</em> 将 4 位权重打包存放在 <code>uint32_t</code> 字中（每 32 位字含 8 个权重），并配以按组（<code>group_size=64</code> 或 <code>128</code>）的 <em>FP16</em> 缩放因子与偏置。每个 Metal <em>threadgroup</em> 将激活向量的切片加载进 <code>threadgroup</code> 内存，直接从 <em>UMA LPDDR5</em> 合并读取 <code>uint32_t</code> 打包权重，通过位移/掩码提取半字节（<code>(w &gt;&gt; 4) &amp; 0xF</code>），在 <em>FP16</em> 寄存器内反缩放，并用 <code>simd_sum()</code> 跨 32 线程 <code>simdgroup</code> 归约。这能跑满 Apple Silicon 原始 <em>LPDDR5</em> 带宽的 $&gt;85\%$。</li></ul>
+<hr />
+<h2>4. <em>WebGPU</em>：浏览器内沙盒化 GPU 推理</h2>
+<p><em><strong>WebGPU</strong></em>（已随 Chromium、Safari 与 Firefox Nightly 发布）无需原生二进制文件即可在浏览器标签页内暴露现代计算着色器，驱动着 <strong>WebLLM（MLC-LLM）</strong>、**Transformers.js（ONNX Runtime Web）**与 <strong>wllama</strong> 等引擎。</p>
+<h3>4.1 浏览器执行栈</h3>
+<pre><code class="language-text">[JS / Web Worker 线程]
+   |-- 在 WebAssembly (WASM + SIMD128) 中完成分词与 JSON/语法 FSM
+   |-- 调度前向传播 -&gt; 调用 navigator.gpu API
+   v
+[浏览器 GPU 进程 (通过 Chromium Dawn / Firefox wgpu 进行沙盒化 IPC)]
+   |-- 校验 WGSL 着色器，对缓冲区绑定执行边界检查 (Tint / Naga)
+   |-- 编译 WGSL -&gt; Metal MSL (macOS) / Vulkan SPIR-V (Linux/Android) / DXIL (Windows)
+   v
+[OS 图形驱动与物理 GPU]</code></pre>
+<p>在生产环境中必须运行于 <em><strong>Web Worker</strong></em> 内部：浏览器主 UI 线程上的同步 JS 循环或 <em>WASM</em> 分词会把 <em>DOM</em> 渲染冻死在 0 FPS。</p>
+<h3>4.2 <em>WGSL</em> 计算着色器与硬件限制</h3>
+<p><em>WebGPU</em> 着色器使用 **<em>WGSL</em>（<em>WebGPU Shading Language</em>）**编写。与 <em>CUDA</em> 或 Metal 不同，<em>WGSL</em> 强制实施严格的内存安全（对缓冲区访问进行边界钳位），并暴露更为保守的硬件抽象：</p>
+<pre><code class="language-wgsl">struct Params { M: u32, K: u32, group_size: u32 };
+@group(0) @binding(0) var&lt;uniform&gt; params: Params;
+@group(0) @binding(1) var&lt;storage, read&gt; x: array&lt;f16&gt;;
+@group(0) @binding(2) var&lt;storage, read&gt; w_packed: array&lt;u32&gt;; // 8 个 4-bit 权重
+@group(0) @binding(3) var&lt;storage, read&gt; scales: array&lt;f16&gt;;
+@group(0) @binding(4) var&lt;storage, read_write&gt; out: array&lt;f16&gt;;
+
+var&lt;workgroup&gt; smem_acc: array&lt;f32, 256&gt;;
+
+@compute @workgroup_size(256, 1, 1)
+fn q4_matvec(@builtin(workgroup_id) wg: vec3&lt;u32&gt;,
+             @builtin(local_invocation_id) lid: vec3&lt;u32&gt;) {
+    // 合并读取 u32 打包权重 -&gt; 位解包 -&gt; f16 FMA -&gt; workgroup 树形归约
+}</code></pre>
+<p>与 <em>CUDA</em>/Metal 相比，<em>WebGPU</em> 的关键架构限制包括：</p>
+<ol><li><strong>无直接 <em>Tensor Core</em> 内联指令：</strong> 标准 <em>WGSL</em> 1.0 没有可移植的 <code>wmma</code>/<code>mma</code> 矩阵指令，将 <em>prefill MFU</em> 限制在向量 <em>ALU</em>/<em>FMA</em> 吞吐量（不过在受支持 GPU 上启用 <code>enable f16;</code> 可使寄存器容量与 <em>ALU</em> 吞吐翻倍，而 <code>enable subgroups;</code> 可启用 <code>subgroupAdd</code> 硬件归约而无需共享内存树形屏障）。</li><li><strong>硬性 <code>GPUBuffer</code> 与绑定大小上限：</strong> <code>GPUAdapter.limits</code> 限制单个缓冲区分配：<ul><li><code>maxBufferSize</code>：规范默认最低为 <strong>$256\text{ MB}$</strong>；在 <code>requestDevice({ requiredLimits })</code> 中显式申请时，桌面适配器通常授予 <strong>$1\text{–}4\text{ GB}$</strong>。</li><li><code>maxStorageBufferBindingSize</code>：默认为 <strong>$128\text{ MB}$</strong>（通常封顶在 $1\text{–}2\text{ GB}$）。如果模型的嵌入矩阵或拼接权重缓冲区超出此上限，运行时<strong>必须跨多个 <code>GPUBuffer</code> 对象切分张量</strong>，并将它们绑定到不同的 <code>@binding</code> 槽位，或执行多轮派发分块 <em>GEMM</em>。</li><li><code>maxComputeWorkgroupStorageSize</code>：通常为 <strong>$16\text{ KB–}32\text{ KB}$</strong>，限制了 <em>FlashAttention</em> 的分块（<em>tile</em>）大小。</li></ul></li><li><strong><em>WASM</em> 4 GB 上限与标签页 <em>OOM</em>：</strong> <em>WebAssembly</em>（<code>wasm32</code>）使用 32 位指针，给 JS/<em>WASM</em> 堆设下了 <strong>$4\text{ GB}$</strong> 的硬性架构上限（在 Chromium 的 V8/PartitionAlloc <em>OOM killer</em> 杀掉标签页前，实际可用上限约 <strong>$\sim 2\text{ GB}$</strong>）。因此，模型权重必须以小分块（$32\text{–}128\text{ MB}$ 分片）从 **<em>Cache API</em> / <em>OPFS</em>（源私有文件系统）**流式写入 <code>GPUBuffer</code>（通过 <code>device.queue.writeBuffer</code>），并立即从 JS/<em>WASM</em> 堆释放，以免 CPU RAM 镜像占满 GPU <em>VRAM</em>。</li><li><strong>着色器编译抖动：</strong> 首次加载时通过 Tint/Naga 将几十条 <em>WGSL</em> 计算管线转换为 <em>SPIR-V</em>/<em>MSL</em>/<em>DXIL</em> 可能使启动卡顿 $1\text{–}5\text{ 秒}$，除非在模型下载期间异步预编译管线。</li></ol>
+<hr />
+<h2>5. 架构对比：独立 <em>PCIe</em> vs. Apple <em>UMA</em> vs. <em>WebGPU</em></h2>
+<div class="mermaid">
+flowchart TD
+    subgraph PCIe["独立 GPU + CPU (llama.cpp 混合 -ngl)"]
+        C1["宿主机 CPU + DDR5 RAM (65 GB/s)"] &lt;--&gt;|"PCIe Gen4 x16 (~25 GB/s 拷贝)"| G1["独立 GPU VRAM (1008 GB/s, 24 GB)"]
+        C1 --&gt;|"mmap .gguf (K-Quant/IQ)"| D1["NVMe SSD"]
+        G1 --&gt; K1["CUDA / Vulkan Kernels"]
+    end
+
+    subgraph UMA["Apple Silicon 统一内存 (MLX)"]
+        U1["共享 LPDDR5X 池 (400-800 GB/s, 最高 192 GB)"]
+        U1 &lt;--&gt;|"零拷贝 MTLBuffer"| CPU2["Apple CPU + AMX"]
+        U1 &lt;--&gt;|"零拷贝 MTLBuffer"| GPU2["Metal GPU + simdgroup"]
+        K2["惰性 DAG -&gt; 融合 Metal 着色器"] --&gt; GPU2
+    end
+
+    subgraph Web["浏览器沙盒标签页 (WebGPU / WebLLM)"]
+        OPFS["OPFS / Cache API 分片"] --&gt;|"分块流式加载 (&lt;2 GB WASM 堆)"| WASM["Web Worker + WASM 分词器"]
+        WASM --&gt;|"WebGPU IPC (maxStorageBufferBindingSize)"| Tint["Dawn/Tint 或 wgpu/Naga 校验器"]
+        Tint --&gt;|"WGSL -&gt; MSL / SPIR-V / DXIL"| GPUBuf["浏览器 GPUBuffer 池"]
+    end
+</div>
+<hr />
+<h2>6. 执行时序：<code>llama.cpp</code> 混合卸载 vs. <em>MLX</em> 零拷贝 Metal</h2>
+<div class="mermaid">
+sequenceDiagram
+    participant App as "客户端应用"
+    participant CPU as "宿主机 CPU / WASM"
+    participant Bus as "PCIe 总线 / 统一总线"
+    participant GPU as "GPU 后端 (CUDA 或 Metal)"
+
+    Note over App,GPU: 路径 A - llama.cpp 混合 CPU/GPU (-ngl 部分卸载)
+    App-&gt;&gt;CPU: "1. 分词 prompt 并启动层循环"
+    CPU-&gt;&gt;Bus: "2. H2D cudaMemcpyAsync(X_hidden, 16 KB)"
+    Bus-&gt;&gt;GPU: "3. 在 VRAM 中执行第 0..K-1 层 (1008 GB/s)"
+    GPU-&gt;&gt;Bus: "4. D2H cudaMemcpyAsync(X_mid) + 流同步"
+    Bus-&gt;&gt;CPU: "5. 在 DDR5 CPU 上执行第 K..L-1 层 (65 GB/s 瓶颈)"
+    CPU-&gt;&gt;App: "6. 在 CPU 上采样 logits (延迟由第 5 步主导)"
+
+    Note over App,GPU: 路径 B - Apple Silicon MLX (零拷贝 UMA)
+    App-&gt;&gt;CPU: "1. 构建惰性计算 DAG (无 Metal 派发)"
+    CPU-&gt;&gt;CPU: "2. mx.eval() 融合算子 + 绑定共享 MTLBuffer"
+    CPU-&gt;&gt;GPU: "3. 提交 MTLCommandBuffer (总线拷贝 0 字节)"
+    GPU-&gt;&gt;GPU: "4. Metal qmv/qmm kernels 直接读取 LPDDR5X (546 GB/s)"
+    GPU--&gt;&gt;CPU: "5. 栅栏完成 -&gt; CPU 原地读取采样出的 token ID"
+    CPU-&gt;&gt;App: "6. 流式输出 token 同时 async_eval 准备第 t+1 步"
+</div>
+<hr />
+<h2>导航</h2>
+<ul><li><strong>上级：</strong> <a href="README.html">关卡 12 概览</a> · <a href="../../README.html">主文档</a> · <a href="../../syllabus.html">教学大纲</a></li><li><strong>下一篇：</strong> <a href="02-hybrid-cloud-edge-architectures.html">02 — 云边协同架构 →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

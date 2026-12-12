@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — Otimização de Memória em Kernel — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-3/stage-08/02-kernel-memory-optimization.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-08/02-kernel-memory-optimization.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-08/02-kernel-memory-optimization.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-08/02-kernel-memory-optimization.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02 — Otimização de Memória em <em>Kernel</em></h1>
+<p><a href="01-triton-programming-model.html">Anterior: Modelo de Programação <em>Triton</em></a> | <a href="README.html">Índice do Estágio 8</a> | <a href="03-operator-fusion-and-cuda-graphs.html">Próximo: <em>Operator Fusion</em> e <em>CUDA Graphs</em></a></p>
+<hr />
+<p>Este guia explica como os dados se movem entre a memória <em>off-chip</em> de uma GPU e suas unidades de computação, e como escolhas de <em>layout</em> de memória determinam a velocidade da inferência de <em>Large Language Models</em> (<em>LLMs</em>). Cada unidade de hardware, camada de memória, instrução e termo de otimização usado abaixo é definido em ordem de dependência antes de seu primeiro uso.</p>
+<h2>Conceitos e Terminologia Principais</h2>
+<h3>1. Fundamentos de Computação e Execução em GPU</h3>
+<ul><li><strong>GPU e <em>SM</em> (<em>Streaming Multiprocessor</em>):</strong> Uma GPU contém muitos motores de computação independentes chamados <strong><em>Streaming Multiprocessors</em> (<em>SMs</em>)</strong> (ex.: 132 <em>SMs</em> em uma NVIDIA H100). Cada <em>SM</em> possui unidades aritméticas, <em>warp schedulers</em>, registradores e memória <em>on-chip</em>.</li><li><strong><em>Thread</em>, <em>Warp</em>, <em>SIMT</em> e <em>CTA</em> (<em>Thread Block</em>):</strong> Uma <em><strong>thread</strong></em> é um único fluxo sequencial de instruções. Um <em><strong>warp</strong></em> são 32 <em>threads</em> executando a mesma instrução em passo travado (<strong><em>SIMT</em> — <em>Single Instruction, Multiple Threads</em></strong>). Múltiplos <em>warps</em> formam um <strong><em>Thread Block</em> / <em>CTA</em> (<em>Cooperative Thread Array</em>)</strong> escalonado em um <em>SM</em>.</li><li><strong><em>Tensor Cores</em> e <em>MMA</em> (<code>mma.sync</code>, <code>FMA</code>, <code>ldmatrix</code>):</strong> <em><strong>Tensor Cores</strong></em> são unidades de hardware especializadas do <em>SM</em> que realizam operações rápidas de <em>Matrix Multiply-Accumulate</em> (<em><strong>MMA</strong></em>, <code>mma.sync</code>), enquanto núcleos <em>CUDA</em> padrão realizam <em>Fused Multiply-Add</em> (<em><strong>FMA</strong></em>) escalar. <code>ldmatrix</code> é uma instrução em nível de <em>warp</em> que carrega <em>tiles</em> de matriz da memória <em>on-chip</em> para registradores dos <em>Tensor Cores</em>.</li><li><strong>Formatos de Precisão (<code>FP32</code>, <code>FP16</code>, <code>BF16</code>, <code>FP8</code>, <code>INT8</code>, <code>uint4</code>):</strong> <code>FP32</code> (4 bytes) é ponto flutuante de precisão simples padrão; <code>FP16</code> e <code>BF16</code> (2 bytes) são pontos flutuantes de meia precisão (<code>BF16</code> preserva a ampla faixa do <em>FP32</em>); <code>FP8</code> e <code>INT8</code> (1 byte) são formatos compactos de 8 bits. Em <em>CUDA C++</em>, <code>uint4</code> é um tipo vetor de 16 bytes (128 bits), e <code>__nv_bfloat162</code> / <code>float2</code> empacotam dois valores juntos.</li></ul>
+<h3>2. Hierarquia de Memória da GPU e Física de Largura de Banda</h3>
+<ul><li><strong><em>HBM</em> (<em>High Bandwidth Memory</em>, ex.: <em>HBM3</em>):</strong> A grande memória principal <em>off-chip</em> da GPU (ex.: 80 GB, ~3.35 TB/s de largura de banda na H100), que possui uma longa latência de ida e volta de ~400–800 ciclos de <em>clock</em>.</li><li><strong><em>L2 Cache</em> e <em>L1 Cache</em>:</strong> <em>Caches</em> gerenciados por hardware que armazenam dados da <em>HBM</em> acessados recentemente. <em><strong>L2</strong></em> é compartilhado entre todos os <em>SMs</em>; <em><strong>L1</strong></em> é pequeno e privado para cada <em>SM</em>.</li><li><strong><em>SRAM</em> (<em>Static Random-Access Memory</em>) / <em>Shared Memory</em> (<code>smem</code>):</strong> Memória <em>on-chip</em> rápida e gerenciada pelo programador (~20–30 ciclos de latência, até 228 KB/<em>SM</em> na H100) fisicamente unificada com o <em>L1 cache</em>. Acessada via instruções <code>LDS</code> (<em>Load Shared</em>) e <code>STS</code> (<em>Store Shared</em>).</li><li><strong><em>Register File</em>, <em>Occupancy</em> e <em>Register Spilling</em> (<code>Local Memory</code>, <code>LDL</code>, <code>STL</code>, <code>lmem</code>):</strong> <strong>Registradores</strong> são armazenamento <em>on-chip</em> de 0 ciclo privado para cada <em>thread</em> (65.536 registradores de 32 bits por <em>SM</em>, máx. 255/<em>thread</em>). <em><strong>Occupancy</strong></em> é a razão de <em>warps</em> ativos em um <em>SM</em> em relação ao seu máximo de hardware. Se um <em>kernel</em> exceder o limite de registradores por <em>thread</em> (ou limites definidos por <code>__launch_bounds__</code> / <code>-maxrregcount</code>), o compilador <strong><code>ptxas</code></strong> faz <em><strong>spill</strong></em> de variáveis para <strong><em>Local Memory</em> (<code>lmem</code>)</strong> via instruções <code>LDL</code>/<code>STL</code> — que vivem fisicamente na lenta <em>HBM</em> <em>off-chip</em>.</li><li><strong><em>GEMM</em>, Intensidade Aritmética e <em>Ridge Point</em>:</strong> <em><strong>GEMM</strong></em> é Multiplicação Geral de Matrizes ($C = A \times B$). <strong>Intensidade Aritmética</strong> são <em>FLOPs</em> (operações de ponto flutuante) realizados por byte transferido da memória. O <em><strong>Ridge Point</strong></em> ($\text{Compute de Pico} / \text{Bandwidth de Pico}$, ~295 <em>FLOPs</em>/Byte para <em>BF16</em> na H100) é o limiar que separa <em>kernels</em> <em>memory-bandwidth-bound</em> de <em>kernels</em> <em>compute-bound</em>.</li><li><strong><em>Decode</em> Autorregressivo, <em>KV Cache</em>, <em>PagedAttention</em>, <em>FlashDecoding</em> e <em>ITL</em> / <em>TPOT</em>:</strong> Durante a geração de texto de <em>LLM</em> (<em><strong>decode</strong></em>), o modelo gera um <em>token</em> por vez, lendo pesos do modelo e vetores <em>Key</em>/<em>Value</em> em <em>cache</em> (<em><strong>KV Cache</strong></em>) de <em>tokens</em> passados. <strong><em>ITL</em> (<em>Inter-Token Latency</em>)</strong> / <strong><em>TPOT</em> (<em>Time Per Output Token</em>)</strong> mede o tempo por <em>token</em> gerado. <em><strong>PagedAttention</strong></em> armazena o <em>KV cache</em> em blocos de tamanho fixo; <em><strong>FlashDecoding</strong></em> divide a atenção sobre esses blocos entre <em>SMs</em>.</li></ul>
+<h3>3. Transações de Memória, <em>Coalescing</em> e <em>Bank Conflicts</em></h3>
+<ul><li><strong><em>Cache Line</em> de 128B, Setor de Memória de 32B, <em>Stride</em> e <em>Coalescing</em>:</strong> Controladores de memória buscam a <em>HBM</em> em <strong>setores de 32 bytes</strong> e <strong><em>cache lines</em> de 128 bytes</strong>. <em><strong>Stride</strong></em> é o passo em elementos entre acessos consecutivos. Quando a <strong><em>Load/Store Unit</em> (<em>LSU</em>)</strong> de um <em>warp</em> executa uma carga global (<code>LDG</code>) ou armazenamento (<code>STG</code>), o <em><strong>coalescing</strong></em> mescla endereços de <em>threads</em> adjacentes no número mínimo de setores de 32B / linhas de 128B.</li><li><strong>Cargas Vetorizadas (<code>ld.global.v4.b32</code> / <code>LDG.E.128</code>), <em>MLP</em> e Fila <em>MIO</em>:</strong> Uma <strong>carga vetorizada de 128 bits</strong> busca 16 bytes por <em>thread</em> em uma instrução, aumentando o <strong><em>Memory-Level Parallelism</em> (<em>MLP</em>)</strong> (bytes em voo) enquanto consome menos <em>slots</em> na fila <strong><em>Memory Input/Output</em> (<em>MIO</em>)</strong> da <em>LSU</em>. Ela exige alinhamento de endereço de 16 bytes (<code>addr % 16 == 0</code>), caso contrário o hardware lança <code>CUDA_ERROR_MISALIGNED_ADDRESS</code>.</li><li><strong><em>Tiling</em> 2D em <em>SRAM</em>:</strong> Carregar pequenas submatrizes retangulares ($B_M \times B_K$, $B_K \times B_N$) da <em>HBM</em> para a <em>SRAM</em> uma única vez e reutilizá-las em muitas operações <em>MMA</em> para amplificar a intensidade aritmética.</li><li><strong><em>Bank Conflicts</em> de <em>Shared Memory</em> (32 Bancos) e <em>XOR Swizzling</em>:</strong> A <em>SRAM</em> é dividida em <strong>32 bancos independentes de 4 bytes</strong>. Ler exatamente a mesma palavra faz <em>broadcast</em> limpo (<em><strong>multicast</strong></em>), e ler 32 bancos distintos leva 1 ciclo. Se $k$ <em>threads</em> lerem palavras <em>diferentes</em> no <em>mesmo</em> banco, o hardware as serializa em $k$ passagens (<em><strong>$k$-way bank conflict</strong></em>). <em><strong>XOR swizzling</strong></em> permuta coordenadas de coluna com um XOR bit a bit do índice de linha para eliminar conflitos mantendo alinhamento de 16 bytes.</li></ul>
+<h3>4. Movimentação Assíncrona de Dados e <em>Pipelining</em></h3>
+<ul><li><strong><em>DMA</em> (<em>Direct Memory Access</em>), <code>cp.async</code>, <code>commit_group</code> e <code>wait_group</code>:</strong> <code>cp.async</code> é uma instrução de cópia em hardware Ampere+ que transfere dados diretamente da <em>HBM</em>/<em>L2</em> para a <em>SRAM</em> (como um motor <em><strong>DMA</strong></em>), contornando os registradores. <em>Batches</em> são rastreados com <code>cp.async.commit_group</code> e sincronizados com <code>cp.async.wait_group N</code>.</li><li><strong><em>TMA</em> (<em>Tensor Memory Accelerator</em>) e <code>mbarrier</code>:</strong> Unidade de hardware dedicada do <em>Hopper</em> (<code>cp.async.bulk.tensor</code>) onde uma única <em>thread</em> transfere um <em>tile</em> multidimensional inteiro entre <em>HBM</em> e <em>SRAM</em> com checagem automática de fronteiras e <em>swizzling</em>, sinalizando conclusão via um objeto de hardware <strong><code>mbarrier</code></strong>.</li><li><strong><em>Software Pipelining</em> (<code>num_stages = S</code>):</strong> Alocar um <em>ring buffer</em> circular de $S$ <em>slots</em> de <em>tile</em> na <em>SRAM</em> para que <code>cp.async</code>/<em>TMA</em> faça <em>prefetch</em> de <em>tiles</em> futuros da <em>HBM</em> concorrentemente enquanto os <em>Tensor Cores</em> computam no <em>tile</em> atual.</li></ul>
+<hr />
+<h2>1. O Gargalo Físico de Memória da GPU na Inferência de <em>LLMs</em></h2>
+<p>Em uma NVIDIA H100 SXM5, os <em>Tensor Cores</em> entregam <strong>989 TFLOP/s</strong> em <em>BF16</em>/<em>FP16</em>, enquanto a <em>HBM3</em> entrega <strong>3.35 TB/s</strong> (~$3.35 \times 10^{12}$ bytes/s). Dividir esses dois números produz um <em><strong>ridge point</strong></em> de $\sim 295\text{ FLOPs/Byte}$. Ainda assim, durante o <em>decode</em> autorregressivo de <em>LLMs</em> (<code>batch_size=1..16</code>), carregar pesos do modelo e tensores de <em>KV-cache</em> executa aproximadamente <strong>1 a 16 <em>FLOPs</em> por byte movido</strong> — duas ordens de grandeza abaixo do teto de computação.</p>
+<p>Como o <em>decode</em> é fundamentalmente governado pelos bytes movidos pela interface <em>HBM</em>–<em>L2</em>–<em>SM</em>, mesmo uma pequena falha de <em>layout</em> de memória dentro de um <em>kernel</em> — um <em>stride</em> não coalescido, um <em>bank conflict</em> de 16 vias na <em>shared memory</em>, cargas escalares de 16 bits ou <em>register spilling</em> silencioso — traduz-se imediatamente em inflação linear da latência (<em>ITL</em> / <em>TPOT</em> mais alto) e gasto desperdiçado da frota de GPUs.</p>
+<hr />
+<h2>2. Leituras e Escritas Coalescidas em <em>HBM</em> (<em>Cache Lines</em> de 128B e Setores de 32B)</h2>
+<p>Controladores de memória de GPU não buscam palavras individuais de 2 bytes (<code>bf16</code>) ou 4 bytes (<code>fp32</code>) da <em>HBM</em>. O hardware executa transações de memória em unidades espaciais fixas:</p>
+<ul><li><strong><em>L1 Cache Line</em>:</strong> <strong>128 bytes</strong>, alinhada a fronteiras de endereço virtual de 128 bytes (<code>addr &amp; ~127</code>).</li><li><strong>Setor de Memória <em>L2</em> / <em>HBM</em>:</strong> <strong>32 bytes</strong> (4 setores por <em>cache line</em> de 128B). Em arquiteturas NVIDIA modernas (Volta até Blackwell), <em>misses</em> de L1 encaminham apenas os <strong>setores de 32 bytes</strong> tocados para L2/<em>HBM</em>, enquanto um acerto em <em>cache</em> L1 serve a linha completa de 128 bytes.</li></ul>
+<p>Quando um <em><strong>Warp</strong></em> (32 <em>threads</em> executando em <em>SIMT</em> travado) executa uma carga global (<code>LDG</code>) ou armazenamento (<code>STG</code>), a <em>Load/Store Unit</em> (<em>LSU</em>) inspeciona os 32 endereços virtuais gerados através de <code>lane_id = 0..31</code> e <strong>coalesce</strong> endereços que caem nos mesmos setores de 32B / <em>cache lines</em> de 128B no número mínimo de transações de memória. Em termos de PyTorch, iterar ao longo da dimensão mais interna contígua (<code>x[i, :]</code>, <em>stride</em> <code>1</code>) permite que o <em>warp</em> empacote 32 elementos adjacentes em uma única requisição de <em>cache-line</em>, enquanto indexar uma fatia de coluna com <em>stride</em> (<code>x[:, j]</code>, <em>stride</em> <code>4096</code>) força o controlador de memória a buscar 32 <em>cache lines</em> separadas e descartar 90%+ dos bytes transferidos.</p>
+<h3>Comparação Quantitativa: Acesso <em>Coalesced</em> vs. <em>Strided</em></h3>
+<p>Assuma que um <em>warp</em> carrega um valor <strong><em>FP32</em> (4 bytes)</strong> por <em>thread</em> (128 bytes de dados úteis no total):</p>
+<ol><li><strong>Acesso <em>Coalesced</em> Ótimo (<code>stride = 1</code>):</strong><ul><li><em>Thread</em> $t \in [0, 31]$ lê <code>base + t * 4</code> (alinhado em 128B).</li><li>Todos os 32 endereços caem dentro de <strong>1 única <em>cache line</em> de 128 bytes</strong> (4 setores contíguos de 32B).</li><li>Total transferido = $128\text{ B}$. <strong>Utilização do barramento = $128 / 128 = 100\%$</strong>.</li></ul></li><li><strong>Acesso <em>Coalesced</em> Desalinhado (deslocado em +4 bytes):</strong><ul><li><em>Thread</em> 0 lê <code>base + 4</code>, <em>Thread</em> 31 lê <code>base + 128</code>.</li><li>Abrange 2 <em>cache lines</em> (5 setores de 32B = $160\text{ B}$).</li><li><strong>Utilização do barramento = $128 / 160 = 80\%$</strong>.</li></ul></li><li><strong>Acesso <em>Strided</em> (Leitura <em>Column-Major</em> de Matriz <em>Row-Major</em>, <code>stride = 4096</code>):</strong><ul><li><em>Thread</em> $t$ lê <code>base + t * 4096 * 4</code>.</li><li>Cada <em>thread</em> individual atinge uma <strong><em>cache line</em> de 128B distinta</strong> e um <strong>setor de 32B distinto</strong>.</li><li>O hardware emite <strong>32 transações separadas de setor de 32B</strong> = $32 \times 32\text{ B} = 1,024\text{ B}$ transferidos da <em>HBM</em> (ou $32 \times 128\text{ B} = 4,096\text{ B}$ se L1 alocar linhas completas!).</li><li>Dados úteis = $128\text{ B}$. <strong>A largura de banda efetiva da <em>HBM</em> colapsa para $128 / 1,024 = 12.5\%$</strong> (e para leituras <em>BF16</em> de 2 bytes, $64 / 1,024 = \mathbf{6.25\%}$ — uma <strong>desaceleração de 16x</strong>!).</li></ul></li></ol>
+<h3>Modo de Falha na Inferência de <em>LLM</em>: <em>Layout</em> Transposto de <em>KV Cache</em></h3>
+<p>Em <em>kernels</em> <em>PagedAttention</em> ou <em>FlashDecoding</em> customizados, se o <em>KV cache</em> for armazenado como <code>[num_blocks, block_size, num_kv_heads, head_dim]</code> vs. <code>[num_blocks, num_kv_heads, head_dim, block_size]</code>, escolher qual eixo tem <code>stride == 1</code> dita o <em>coalescing</em>. Durante a atenção $Q K^T$, os <em>warps</em> fazem produto escalar de um vetor de <em>query</em> com múltiplas <em>keys</em> de <em>tokens</em> através de <code>head_dim</code>. Se <code>head_dim</code> for a mais interna (<code>stride = 1</code>), 32 faixas leem elementos contíguos do vetor $K$ de um único <em>token</em> -&gt; 100% <em>coalesced</em>. Inversamente, se <code>block_size</code> for a mais interna e um <em>warp</em> ler ao longo de <code>head_dim</code> sem estagiar pela <em>SRAM</em>, os acessos tornam-se <em>strided</em> e a largura de banda cai em 8x–16x.</p>
+<hr />
+<h2>3. <em>Tiling</em> Explícito em <em>SRAM</em> (<em>Shared Memory</em>)</h2>
+<p>Cada <em>Streaming Multiprocessor</em> (<em>SM</em>) da GPU contém uma <strong><em>SRAM</em> <em>on-chip</em> rápida e gerenciada pelo programador</strong> (<em>Shared Memory</em>, fisicamente unificada com o <em>L1 data cache</em>):</p>
+<ul><li><strong>NVIDIA A100:</strong> 192 KB de L1/<em>SMEM</em> unificada por <em>SM</em> (até 164 KB configurável como <em>SMEM</em>).</li><li><strong>NVIDIA H100:</strong> 256 KB de L1/<em>SMEM</em> unificada por <em>SM</em> (até <strong>228 KB</strong> configurável como <em>SMEM</em>).</li><li><strong>Latência e Largura de Banda:</strong> A <em>SRAM</em> entrega ~20–30 ciclos de latência e uma largura de banda agregada <em>on-chip</em> excedendo <strong>19–33 TB/s</strong> através da GPU — aproximadamente <strong>6x–10x mais rápida</strong> que a <em>HBM3</em> (3.35 TB/s, ~400–800 ciclos de latência).</li></ul>
+<h3>Física do <em>Tiling</em>: Amplificando a Intensidade Aritmética</h3>
+<p>Suponha que computamos uma <em>GEMM</em> $C = A \times B$ onde $A \in \mathbb{R}^{M \times K}$, $B \in \mathbb{R}^{K \times N}$ em <em>BF16</em> (2 bytes/elemento). Sem <em>tiling</em> em <em>SRAM</em>, computar cada elemento $C_{i,j}$ lê $K$ elementos de $A$ e $K$ elementos de $B$ diretamente da <em>HBM</em>:</p>
+<div class="math-block">$$\text{Total de leituras HBM} \approx M N (2K) \cdot 2\text{ B} \implies I_{\text{naive}} = \frac{2MNK}{4MNK} = 0.5\text{ FLOPs/Byte}$$</div>
+<p>Com <em><strong>2D SRAM Tiling</strong></em>, um <em>Thread Block</em> (<em>CTA</em>) explora o fato de que todo elemento em <code>A[i, k]</code> é reutilizado através das <code>N</code> colunas de <code>B</code> e todo elemento em <code>B[k, j]</code> é reutilizado através das <code>M</code> linhas de <code>A</code>. Em vez de transmitir <code>A</code> e <code>B</code> repetidamente da lenta <em>HBM</em>, o <em>CTA</em> carrega um pequeno <em>tile</em> $A_{\text{tile}} \in \mathbb{R}^{B_M \times B_K}$ e $B_{\text{tile}} \in \mathbb{R}^{B_K \times B_N}$ na rápida <em>Shared Memory</em> <em>on-chip</em> uma única vez, realiza todas as operações <em>MMA</em> de produto externo em registradores/<em>Tensor Cores</em> e acumula em $C_{\text{tile}} \in \mathbb{R}^{B_M \times B_N}$ residente em registradores:</p>
+<ul><li><strong><em>FLOPs</em> por passo $K$:</strong> $2 \cdot B_M \cdot B_N \cdot B_K$</li><li><strong>Bytes <em>HBM</em> carregados por passo $K$:</strong> $(B_M B_K + B_K B_N) \cdot 2\text{ B}$</li><li><strong>Intensidade Aritmética do <em>Tile</em>:</strong></li></ul>
+<div class="math-block">$$I_{\text{tiled}} = \frac{2 B_M B_N B_K}{2 B_K (B_M + B_N)} = \frac{B_M B_N}{B_M + B_N}\text{ FLOPs/Byte}$$</div>
+<p>Para $B_M = 128, B_N = 128$, $I_{\text{tiled}} = \frac{16384}{256} = 64\text{ FLOPs/Byte}$ (amplificação de 128x sobre a execução ingênua), e para $B_M = 256, B_N = 256$ (ou operandos <em>FP8</em> de 1 byte), $I_{\text{tiled}}$ excede <strong>256–512 <em>FLOPs</em>/Byte</strong>, cruzando o <em>ridge point</em> dos <em>Tensor Cores</em> da H100!</p>
+<hr />
+<h2>4. <em>Bank Conflicts</em> de <em>Shared Memory</em> e <em>Layouts</em> com <em>XOR Swizzling</em></h2>
+<p>Embora a <em>SRAM</em> seja ordens de grandeza mais rápida que a <em>HBM</em>, padrões de acesso mal estruturados dentro de um <em>warp</em> disparam <em><strong>Shared Memory Bank Conflicts</strong></em>, degradando silenciosamente o <em>throughput</em> em até 32x.</p>
+<h3>Arquitetura de Bancos em Hardware</h3>
+<p>A <em>Shared Memory</em> da NVIDIA é fisicamente organizada em <strong>32 bancos de memória independentes</strong>, cada um com <strong>4 bytes (32 bits) de largura</strong> — correspondendo às 32 <em>threads</em> de um <em>warp</em> para que, como um pedágio de 32 pistas, todas as 32 <em>threads</em> possam ler 32 valores separados de 4 bytes simultaneamente em um único ciclo de <em>clock</em>. Palavras sucessivas de 4 bytes são mapeadas em <em>round-robin</em> pelos bancos:</p>
+<div class="math-block">$$\text{bank\_id} = \left\lfloor \frac{\text{byte\_offset}}{4} \right\rfloor \bmod 32$$</div>
+<p>Em um único ciclo, cada um dos 32 bancos pode atender <strong>uma leitura ou escrita de 32 bits</strong>:</p>
+<ul><li><strong>Conflito 0-way (1 ciclo):</strong> Todas as 32 <em>threads</em> em um <em>warp</em> acessam 32 bancos <em>distintos</em>, OU múltiplas <em>threads</em> leem a <strong>exata mesma palavra de 32 bits</strong> (<em><strong>multicast/broadcast</strong></em> em hardware).</li><li><strong><em>$k$-way bank conflict</em> ($k$ ciclos):</strong> $k$ <em>threads</em> no mesmo <em>warp</em> acessam palavras de 32 bits <em>diferentes</em> que por acaso caem no <em>mesmo</em> banco. O hardware serializa a instrução <code>LDS</code> / <code>STS</code> do <em>warp</em> em $k$ passagens sequenciais de <em>replay</em>!</li></ul>
+<p><em>(Nota: Para <code>LDS.64</code> de 64 bits ou <code>LDS.128</code> / <code>ldmatrix</code> de 128 bits, o <em>warp</em> executa ao longo de 2 ou 4 fases de 16 ou 8 <em>threads</em>; conflitos são avaliados dentro de cada fase de transação de hardware.)</em></p>
+<h3>Modo de Falha Clássico: Conflito de Transposição com <em>Stride</em> 32</h3>
+<p>Suponha que um <em>CTA</em> armazene um <em>tile</em> <code>float32</code> de $32 \times 32$ <code>smem[32][32]</code> na <em>SRAM</em> (conceitualmente um <em>array</em> 2D NumPy/PyTorch na memória rápida <em>on-chip</em>):</p>
+<ul><li>Acesso por linha <code>smem[row][lane_id]</code>: a <em>thread</em> <code>lane_id</code> acessa o banco <code>(row * 32 + lane_id) % 32 = lane_id</code> -&gt; <strong>32 bancos distintos -&gt; 0 conflitos</strong>, portanto todas as 32 <em>threads</em> terminam em 1 ciclo de <em>clock</em>.</li><li>Acesso por coluna <code>smem[lane_id][col]</code>: a <em>thread</em> <code>lane_id</code> acessa o banco <code>(lane_id * 32 + col) % 32 = col</code> -&gt; <strong>TODAS as 32 <em>threads</em> atingem o banco <code>col</code> -&gt; <em>bank conflict</em> de 32 vias (desaceleração de 32x!)</strong>, porque o hardware tem que enfileirar e atender as 32 requisições uma após a outra.</li></ul>
+<h3>Correção 1 (Ingênua): <em>Row Padding</em> (<code>smem[32][33]</code>)</h3>
+<p>Adicionar 1 <em>float</em> de <em>padding</em> por linha desloca o banco de <code>col</code> em <code>+1</code> por linha, tornando as colunas livres de conflito. <strong>Por que <em>kernels</em> de <em>LLM</em> em produção (<em>CUTLASS</em>, <em>FlashAttention</em>, <em>Triton</em>) evitam <em>padding</em>:</strong></p>
+<ol><li>Desperdiça capacidade de <em>SRAM</em> (reduzindo <code>num_stages</code> ou <em>occupancy</em>).</li><li><strong>Quebra o alinhamento de 16 bytes (128 bits)</strong> em linhas ímpares (<code>33 * 4 = 132</code> bytes não é divisível por 16!), impedindo instruções vetorizadas <code>cp.async.cg.shared.global.L2::128B</code> (que exigem alinhamento de 16 bytes) e <code>ldmatrix</code> de <em>Tensor Core</em>!</li></ol>
+<h3>Correção 2 (Produção): <em>Layouts</em> com <em>XOR Swizzling</em></h3>
+<p>O <em><strong>XOR Swizzling</strong></em> permuta a coordenada da coluna dentro de cada linha usando um XOR bit a bit com o índice da linha, preservando <strong>100% de alinhamento vetorial de 16 bytes</strong> e <strong>zero bytes desperdiçados de <em>SRAM</em></strong>, enquanto garante <strong>0-way <em>bank conflicts</em></strong> tanto para leituras por linha (<code>cp.async</code> / <code>STS.128</code>) quanto por coluna / fragmentos matriciais (<code>ldmatrix</code>).</p>
+<p>Considere um <em>tile</em> $8 \times 8$ de <strong><em>chunks</em> de 16 bytes (128 bits)</strong> (onde cada <em>chunk</em> abrange 4 bancos consecutivos de 4 bytes, ex.: $8 \text{ elementos BF16} = 16\text{ B} = 4\text{ bancos}$, logo 8 <em>chunks</em> ao longo de uma linha = $64\text{ elementos BF16} = 128\text{ B} = 32\text{ bancos}$):</p>
+<div class="math-block">$$\text{phys\_chunk\_col} = \text{logical\_chunk\_col} \oplus (\text{row} \bmod 8)$$</div>
+<p>Observe o que acontece nas linhas <code>0..7</code> para <code>logical_chunk_col = 0</code>:</p>
+<ul><li>Linha 0: <em>chunk</em> físico <code>0 ^ 0 = 0</code> -&gt; Bancos <code>0..3</code></li><li>Linha 1: <em>chunk</em> físico <code>0 ^ 1 = 1</code> -&gt; Bancos <code>4..7</code></li><li>Linha 2: <em>chunk</em> físico <code>0 ^ 2 = 2</code> -&gt; Bancos <code>8..11</code></li><li>...</li><li>Linha 7: <em>chunk</em> físico <code>0 ^ 7 = 7</code> -&gt; Bancos <code>28..31</code></li></ul>
+<p>Como $\oplus$ é uma <strong>bijeção</strong> em $\{0..7\}$ (uma permutação um-para-um reversível com zero memória extra ou divisão):</p>
+<ol><li><strong><code>cp.async</code> por linha (escrita de 16 bytes ao longo de <code>logical_chunk_col = 0..7</code> para uma <code>row</code> fixa):</strong> Todo <code>logical_chunk_col</code> mapeia para um <code>phys_chunk_col</code> distinto, abrangendo todos os 32 bancos de forma limpa -&gt; <strong>0 <em>bank conflicts</em></strong>, alinhado em 16 bytes!</li><li><strong>Leitura por coluna / <code>ldmatrix</code> (8 <em>threads</em> lendo <code>row = 0..7</code> em <code>logical_chunk_col</code> fixo):</strong> Cada linha mapeia para um <em>chunk</em> físico distinto (4 bancos cada) -&gt; <strong>0 <em>bank conflicts</em></strong>!</li></ol>
+<div class="mermaid">
+flowchart TD
+    subgraph HBM_Access["Acesso à Memória Global HBM (1 Warp = 32 Threads)"]
+        C1["Coalesced: Thread i lê base + i*4B"] --&gt; C2["1x Cache Line de 128B (4x Setores de 32B)"]
+        C2 --&gt; C3["100% Eficiência do Barramento HBM"]
+        S1["Strided: Thread i lê base + i*4096*4B"] --&gt; S2["32x Setores de 32B Distintos (1.024B Movidos)"]
+        S2 --&gt; S3["12.5% de Eficiência (Colapso de 8x na Largura de Banda)"]
+    end
+
+    subgraph SRAM_Swizzle["XOR Swizzling de 32 Bancos SRAM (Chunks de 16B em 8 Linhas)"]
+        U1["Leitura de Coluna Sem Swizzle (row=0..7, chunk=0)"] --&gt; U2["Todas as Linhas Mapeiam para Chunk 0 (Bancos 0..3)"]
+        U2 --&gt; U3["Bank Conflict 8-Way (Serializado 8x)"]
+        X1["Com XOR Swizzle: phys_chunk = chunk XOR row"] --&gt; X2["Linhas 0..7 Mapeiam para Chunks 0..7 (Bancos 0..31)"]
+        X2 --&gt; X3["Conflito 0-Way + Alinhado 16B para ldmatrix / cp.async"]
+    end
+</div>
+<hr />
+<h2>5. Cargas Vetorizadas (<code>ld.global.v4.b32</code> / Cargas de 128 Bits)</h2>
+<p>Mesmo quando 32 <em>threads</em> leem memória contígua, emitir cargas escalares estreitas (<code>LDG.E.U16</code> para <em>BF16</em> ou <code>LDG.E.32</code> para <em>FP32</em>) limita o <em>throughput</em> por duas razões de hardware:</p>
+<ol><li><strong>Emissão de Instruções e Saturação da Fila <em>LSU</em>:</strong> Um <em>warp scheduler</em> de <em>SM</em> só consegue emitir 1–2 instruções por ciclo, e a <em>Load/Store Unit</em> tem uma profundidade finita na fila <em>Memory Input/Output</em> (<em>MIO</em>). Carregar 4096 elementos <em>BF16</em> por <em>CTA</em> via cargas escalares de 16 bits exige 8x mais instruções e 8x mais <em>slots</em> de rastreamento no <em>scoreboard</em> do que cargas de 128 bits!</li><li><strong><em>Memory-Level Parallelism</em> (<em>MLP</em>):</strong> Uma única <strong>carga vetorizada de 128 bits</strong> (<code>ld.global.v4.b32</code>, ou <code>LDG.E.128</code> em <em>SASS</em>) carrega <strong>16 bytes por <em>thread</em></strong> — isto é, <strong>4 elementos <em>FP32</em></strong>, <strong>8 elementos <em>BF16</em>/<em>FP16</em></strong> ou <strong>16 elementos <em>FP8</em>/<em>INT8</em></strong> — em uma única instrução. Ao longo de um <em>warp</em> de 32 <em>threads</em>, um <code>LDG.E.128</code> requisita $32 \times 16 = 512\text{ bytes}$ (4 <em>cache lines</em> completas de 128B) em voo simultaneamente.</li></ol>
+<h3>Padrão de Carga Vetorizada em <em>CUDA C++</em> e Regra de Alinhamento</h3>
+<pre><code class="language-cpp">// Exige: reinterpret_cast&lt;uintptr_t&gt;(x) % 16 == 0 e N % 8 == 0
+__global__ void scale_bf16_vec128(const __nv_bfloat16* __restrict__ x,
+                                  __nv_bfloat16* __restrict__ y,
+                                  float scale, int N) {
+    int idx = (blockIdx.x * blockDim.x + threadIdx.x) * 8;
+    if (idx + 7 &lt; N) {
+        // Compila diretamente para LDG.E.128 (PTX: ld.global.v4.b32)
+        uint4 vec = *reinterpret_cast&lt;const uint4*&gt;(x + idx);
+        __nv_bfloat162* bf2 = reinterpret_cast&lt;__nv_bfloat162*&gt;(&amp;vec);
+        #pragma unroll
+        for (int i = 0; i &lt; 4; ++i) {
+            float2 f = __bfloat1622float2(bf2[i]);
+            f.x *= scale;
+            f.y *= scale;
+            bf2[i] = __float22bfloat162_rn(f);
+        }
+        // Compila diretamente para STG.E.128 (PTX: st.global.v4.b32)
+        *reinterpret_cast&lt;uint4*&gt;(y + idx) = vec;
+    }
+}</code></pre>
+<p><strong>Restrição Estrita de Alinhamento:</strong> <code>ld.global.v4.b32</code> dispara uma exceção de hardware <code>CUDA_ERROR_MISALIGNED_ADDRESS</code> se o ponteiro não estiver alinhado em 16 bytes (<code>addr % 16 != 0</code>). Ao lidar com deslocamentos arbitrários de tensores (ex.: linhas fatiadas de <em>batch</em> onde <code>N</code> é ímpar), <em>kernels</em> de produção usam um prólogo escalar até a primeira fronteira de 16 bytes, um laço principal <code>uint4</code> e um epílogo escalar/predicado — ou contam com o compilador do <em>Triton</em>, que emite automaticamente <code>LDG.E.128</code> quando <code>BLOCK_N</code> e ponteiros base satisfazem o alinhamento, recuando para <code>LDG.E.64</code> / <code>LDG.E.32</code> quando necessário.</p>
+<hr />
+<h2>6. Pressão de Registradores e <em>Spilling</em> para <em>Local Memory</em></h2>
+<p>Registradores são a camada de armazenamento mais rápida de uma GPU (<strong>0 ciclo de latência de acesso</strong> via codificação direta do operando na instrução, ~80+ TB/s de largura de banda agregada por GPU). No <em>Ampere</em> (A100) e <em>Hopper</em> (H100), cada <em>SM</em> abriga um <strong><em>Register File</em> de 256 KB</strong> consistindo de <strong>65.536 registradores de 32 bits</strong>, compartilhados dinamicamente entre todos os <em>warps</em> ativos residentes naquele <em>SM</em>, com um teto arquitetural rígido de <strong>255 registradores por <em>thread</em></strong>.</p>
+<h3>Matemática de <em>Occupancy</em> a partir da Pressão de Registradores</h3>
+<p>Suponha que um <em>kernel</em> compile para $R_{\text{thread}}$ registradores de 32 bits por <em>thread</em>, e cada <em>CTA</em> lance $W_{\text{CTA}}$ <em>warps</em> ($32 \cdot W_{\text{CTA}}$ <em>threads</em>). O hardware aloca registradores por <em>warp</em> (arredondado para cima até a granularidade de alocação, ex.: 256 registradores/<em>warp</em> no <em>Hopper</em>):</p>
+<div class="math-block">$$\text{Máximo de Warps Ativos por SM} = \left\lfloor \frac{65,536}{R_{\text{thread}} \times 32} \right\rfloor$$</div>
+<ul><li>$R_{\text{thread}} = 32 \implies 65536 / 1024 = 64$ <em>warps</em>/<em>SM</em> (<strong>100% de <em>occupancy</em> teórico</strong> na H100).</li><li>$R_{\text{thread}} = 64 \implies 65536 / 2048 = 32$ <em>warps</em>/<em>SM</em> (<strong>50% de <em>occupancy</em></strong>).</li><li>$R_{\text{thread}} = 128 \implies 65536 / 4096 = 16$ <em>warps</em>/<em>SM</em> (<strong>25% de <em>occupancy</em></strong>).</li><li>$R_{\text{thread}} = 255 \implies 65536 / 8192 = 8$ <em>warps</em>/<em>SM</em> (<strong>12.5% de <em>occupancy</em></strong>, máx. 1 <em>CTA</em> de 8 <em>warps</em>/<em>SM</em>).</li></ul>
+<h3>Assassino Silencioso de Desempenho: <em>Register Spilling</em> para <em>Local Memory</em></h3>
+<p>O que acontece quando um <em>kernel</em> agressivamente desenrolado (<em>unrolled</em>) (ex.: um <em>tile</em> acumulador superdimensionado de <em>FlashAttention</em> <code>BLOCK_M=128, BLOCK_N=128</code> em <em>FP32</em>, que armazena 16.384 <em>floats</em> distribuídos entre as <em>threads</em> do <em>CTA</em>) requer <strong>mais de 255 registradores por <em>thread</em></strong> (ou excede o limite forçado por <code>__launch_bounds__</code> / <code>-maxrregcount</code>)? O <em>register file</em> privado de cada <em>thread</em> é fisicamente limitado a 255 <em>slots</em> de 32 bits, então qualquer variável intermediária viva que não caiba precisa ser despejada.</p>
+<p>O compilador <code>ptxas</code> faz <em><strong>spill</strong></em> das variáveis vivas excedentes para <strong><em>CUDA Local Memory</em> (instruções <code>LDL</code> / <code>STL</code>)</strong>. Apesar do nome tranquilizador <em>"Local"</em>, a <strong><em>Local Memory</em> reside fisicamente na <em>HBM</em> <em>off-chip</em></strong> (em <em>cache</em> L1/L2, com endereçamento intercalado por <em>thread</em>)!</p>
+<p><strong>Por que o <em>spilling</em> destrói a latência de inferência:</strong></p>
+<ol><li>Toda leitura/escrita de registrador que sofreu <em>spill</em> converte um operando de 0 ciclo em uma instrução de memória <code>LDL</code>/<code>STL</code>.</li><li>Se o conjunto de trabalho exceder o minúsculo <em>cache</em> L1/L2 ou disparar despejos, os <em>spills</em> geram <strong>tráfego extra de leitura/escrita na <em>HBM</em></strong>, roubando largura de banda diretamente dos pesos do modelo e do <em>KV cache</em>!</li><li>Você pode detectar <em>spilling</em> imediatamente em tempo de compilação via <code>nvcc --ptxas-options=-v</code> (<code>spill stores</code>, <code>spill loads</code> &gt; 0 bytes) ou no <em>Triton</em> via <code>kernel.asm[&quot;ptx&quot;]</code> / <em>Nsight Compute</em> (tráfego <code>lmem</code>).</li></ol>
+<hr />
+<h2>7. <em>Prefetching</em> Assíncrono <em>Global-to-Shared</em> (<code>cp.async</code> e <em>Pipelining</em> Multiestágio)</h2>
+<p>Antes do <em>Ampere</em> (SM80), mover um <em>tile</em> da <em>HBM</em> para a <em>Shared Memory</em> exigia dois passos separados através do <em><strong>Register File</strong></em>:</p>
+<ol><li><code>LDG</code> (<em>HBM</em> -&gt; Registradores) — consome registradores e trava o <em>warp</em> até a <em>HBM</em> responder.</li><li><code>STS</code> (Registradores -&gt; <em>SRAM</em>) — queima ciclos extras de emissão.</li></ol>
+<h3><em>Bypass</em> de Hardware <code>cp.async</code> do <em>Ampere</em> e <em>TMA</em> do <em>Hopper</em></h3>
+<p>O <em>Ampere</em> introduziu <code>cp.async</code> (<code>cp.async.ca.shared.global</code> / <code>cp.async.cg.shared.global</code>), permitindo que um <em>warp</em> dispare uma <strong>cópia assíncrona direta estilo <em>DMA</em> <code>HBM -&gt; L2 -&gt; SRAM</code></strong>, contornando completamente o <em>Register File</em> do <em>SM</em>!</p>
+<ul><li><strong>Zero pegada de registradores</strong> para transferências de <em>tiles</em> em voo.</li><li><strong>Execução não bloqueante:</strong> O <em>warp</em> emite <code>cp.async</code> para o <em>tile</em> $k+1$, marca o <em>batch</em> com <code>cp.async.commit_group</code> e continua imediatamente executando matemática (<code>mma.sync</code> / <code>FMA</code>) no <em>tile</em> $k$ que já está na <em>SRAM</em>.</li><li><strong>Espera seletiva:</strong> <code>cp.async.wait_group N</code> pausa o <em>warp</em> apenas se mais de $N$ grupos assíncronos submetidos permanecerem inacabados (<code>wait_group 0</code> espera todos; <code>wait_group 1</code> espera até que todos exceto o 1 grupo mais recente tenham terminado).</li></ul>
+<p>No <strong><em>Hopper</em> (SM90)</strong>, o <strong><em>Tensor Memory Accelerator</em> (<em>TMA</em>)</strong> (<code>cp.async.bulk.tensor</code>) leva isso além: uma <strong>única <em>thread</em></strong> em um <em>warpgroup</em> emite uma instrução de descritor <em>TMA</em> para transferir um <em>tile</em> multidimensional inteiro (até dezenas de KB) com limitação de fronteiras computada em hardware, <em>XOR swizzling</em> automático e sinalização de conclusão por <code>mbarrier</code> — liberando todas as outras <em>threads</em> para computar.</p>
+<h3>Matemática de <em>Software Pipelining</em> Multiestágio (<code>num_stages = S</code>)</h3>
+<p>Para ocultar completamente a latência de ida e volta da <em>HBM</em> $L_{\text{HBM}}$ (em ciclos) atrás da duração da computação do <em>tile</em> $T_{\text{compute}}$ (ciclos por <em>K-tile</em>), alocamos um <em>ring buffer</em> circular de $S$ estágios na <em>Shared Memory</em>:</p>
+<div class="math-block">$$S \ge 1 + \left\lceil \frac{L_{\text{HBM}}}{T_{\text{compute}}} \right\rceil$$</div>
+<ul><li><strong>Prólogo:</strong> Emita <code>cp.async</code> para os estágios $0, 1, \dots, S-2$ à frente do laço principal.</li><li><strong>Iteração em estado estacionário $k$:</strong><ol><li><code>cp.async.wait_group (S - 2)</code> -&gt; garante que o <em>tile</em> $k$ chegou no <em>buffer</em> de <em>SRAM</em> <code>k % S</code>.</li><li><code>__syncthreads()</code> -&gt; garante que todos os <em>warps</em> vejam o <em>tile</em> $k$ antes de ler.</li><li>Compute <em>Tensor Core MMA</em> no estágio <code>k % S</code> da <em>SRAM</em> <strong>concorrentemente</strong> enquanto o <em>DMA</em> de hardware transmite o <em>tile</em> $k + S - 1$ para o estágio <code>(k + S - 1) % S</code> da <em>SRAM</em>!</li></ol></li></ul>
+<h3>Linha do Tempo de <em>Software Pipelining</em> <em>Double-Buffered</em> (<code>S = 2</code>) e Multiestágio</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Warp as "Warp / Tensor Cores"
+    participant SRAM as "SRAM Ring Buffer (Estágio 0, Estágio 1)"
+    participant DMA as "Motor cp.async / TMA"
+    participant HBM as "Memória Global HBM3"
+
+    Note over Warp,HBM: "Prólogo: Prefetch do Tile 0 para o Estágio 0"
+    Warp-&gt;&gt;DMA: "cp.async(Tile 0 -&gt; Estágio 0) + commit_group"
+    DMA-&gt;&gt;HBM: "Ler Tile 0 (DMA Assíncrono, contorna registradores)"
+    Warp-&gt;&gt;DMA: "cp.async.wait_group 0 + bar.sync"
+    HBM--&gt;&gt;SRAM: "Tile 0 chega no Estágio 0"
+
+    Note over Warp,HBM: "Estado Estacionário: Sobrepor Load(k+1) com Compute(k)"
+    Warp-&gt;&gt;DMA: "cp.async(Tile 1 -&gt; Estágio 1) + commit_group"
+    par "Execução Concorrente em Hardware"
+        DMA-&gt;&gt;HBM: "Ler Tile 1 da HBM para o Estágio 1 da SRAM"
+    and
+        Warp-&gt;&gt;SRAM: "Carregar fragmentos do Tile 0 (ldmatrix) -&gt; Executar MMA(Tile 0)"
+    end
+    Warp-&gt;&gt;DMA: "cp.async.wait_group 0 + bar.sync"
+    HBM--&gt;&gt;SRAM: "Tile 1 pronto no Estágio 1"
+
+    Warp-&gt;&gt;DMA: "cp.async(Tile 2 -&gt; Estágio 0) + commit_group"
+    par "Execução Concorrente em Hardware"
+        DMA-&gt;&gt;HBM: "Ler Tile 2 da HBM para o Estágio 0 da SRAM"
+    and
+        Warp-&gt;&gt;SRAM: "Carregar fragmentos do Tile 1 -&gt; Executar MMA(Tile 1)"
+    end
+</div>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Anterior:</strong> <a href="01-triton-programming-model.html">01 — Modelo de Programação <em>Triton</em></a></li><li><strong>Índice:</strong> <a href="README.html">Visão Geral do Estágio 8</a></li><li><strong>Próximo:</strong> <a href="03-operator-fusion-and-cuda-graphs.html">03 — <em>Operator Fusion</em> e <em>CUDA Graphs</em></a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

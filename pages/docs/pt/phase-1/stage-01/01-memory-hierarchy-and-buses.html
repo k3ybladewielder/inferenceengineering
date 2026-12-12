@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — Hierarquia de Memória e Barramentos — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-1/stage-01/01-memory-hierarchy-and-buses.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-01/01-memory-hierarchy-and-buses.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-01/01-memory-hierarchy-and-buses.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-01/01-memory-hierarchy-and-buses.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01 — Hierarquia de Memória e Barramentos</h1>
+<p><a href="README.html">Índice do Estágio 1</a> | <a href="02-hardware-execution-models.html">Próximo: 02 — Modelos de Execução de Hardware</a></p>
+<hr />
+<p>Este documento explica por que mover dados — e não realizar contas matemáticas — é o gargalo primário em servidores modernos, e traça o caminho físico exato que os dados percorrem do armazenamento de longo prazo até as unidades matemáticas do processador. Antes de mergulhar nos números do hardware, a seção abaixo define cada termo de hardware, sistema operacional e inferência de IA utilizado ao longo deste guia.</p>
+<h2>Conceitos e Terminologia Central</h2>
+<h3>1. Blocos Básicos de Computação e Silício</h3>
+<ul><li><strong><em>Silicon Die</em> e Transistores:</strong> Chips de computador modernos são gravados em minúsculos quadrados planos de silício chamados <em>dies</em>. Cada <em>die</em> contém bilhões de interruptores eletrônicos microscópicos chamados <strong>transistores</strong>. A <strong>Lei de Moore</strong> observou que a contagem de transistores dobra aproximadamente a cada dois anos, enquanto a <strong>escala de Dennard</strong> (<em>Dennard scaling</em>) historicamente significava que esses transistores menores também consumiam proporcionalmente menos energia (uma tendência que praticamente acabou, tornando a energia por operação crítica).</li><li><strong>Ciclo de <em>Clock</em> e Frequência de <em>Clock</em> (GHz):</strong> Processadores marcham ao ritmo de um metrônomo eletrônico interno. Um pulso desse metrônomo é um <strong>ciclo de <em>clock</em></strong> (<em>clock cycle</em>). Um processador de 4,0 GHz pulsa 4 bilhões de vezes por segundo, o que significa que cada ciclo de <em>clock</em> dura <strong>0,25 nanossegundos (ns)</strong> (1 ns = um bilionésimo de segundo; 1 <strong>$\mu$s</strong> = um microssegundo = 1.000 ns). A energia é medida em <strong>picojoules (pJ)</strong> ($10^{-12}$ J) e <strong>microjoules ($\mu$J)</strong> ($10^{-6}$ J).</li><li><strong><em>Package Pins</em>, <em>PCB</em> e Integridade de Sinal:</strong> Para se comunicar com a memória externa ou outros chips, sinais elétricos devem sair do <em>silicon die</em> através de pinos metálicos do encapsulamento (<em>package pins</em>) e viajar por trilhas de cobre na <strong>Placa de Circuito Impresso (<em>PCB</em>)</strong> — tipicamente feita de material <strong>dielétrico FR-4</strong> de fibra de vidro. Enviar sinais para fora do chip é fisicamente limitado por <strong>capacitância</strong> elétrica, <strong>integridade de sinal</strong> (ruído/distorção em altas velocidades), contagem de pinos e a velocidade da eletricidade no cobre (~15 cm por nanossegundo).</li><li><strong>CPU (<em>Central Processing Unit</em>) e <em>Cores</em>:</strong> O cérebro de propósito geral de um servidor, construído para executar sistemas operacionais e lógicas de controle complexas rapidamente. Uma CPU de servidor moderna contém dezenas de unidades de processamento independentes chamadas <em>cores</em>, alojadas dentro de um <em>socket</em> físico do chip (frequentemente subdividido internamente em <em>chiplets</em> menores chamados <em>CCDs</em>, ou <em>Core Complex Dies</em>).</li><li><strong>ALU (<em>Arithmetic Logic Unit</em>):</strong> O circuito eletrônico dentro de um <em>core</em> do processador que efetivamente executa operações matemáticas (adição, multiplicação) e lógicas.</li><li><strong>MAC (<em>Multiply-Accumulate</em>):</strong> Uma única operação matemática combinada ($a \times b + c$) que constitui o bloco fundamental das redes neurais.</li><li><strong>GPU (<em>Graphics Processing Unit</em>) e <em>Tensor Cores</em>:</strong> Um chip acelerador especializado contendo milhares de <em>cores</em> matemáticos simples projetados para matemática massivamente paralela. GPUs de IA modernas também incluem <em>Tensor Cores</em>, que são unidades de hardware dedicadas que multiplicam matrizes pequenas inteiras em um único ciclo de <em>clock</em>.</li><li><strong>Formatos Numéricos (FP32, FP16, BF16):</strong> Computadores armazenam números decimais em formatos binários de ponto flutuante. <strong>FP32</strong> (Precisão Simples de 32 bits) usa 4 bytes por número. <strong>FP16</strong> (Meia Precisão de 16 bits) e <strong>BF16</strong> (<em>Brain Float 16</em>, que troca precisão decimal por uma faixa de expoente mais ampla) usam 2 bytes por número, reduzindo pela metade o tráfego de memória e dobrando o <em>throughput</em> matemático para cargas de trabalho de IA.</li></ul>
+<h3>2. Memória do Processador e Mecânica de Cache</h3>
+<ul><li><strong>Hierarquia de Memória:</strong> Como memória rápida é cara e fisicamente minúscula, computadores empilham múltiplos níveis (<em>tiers</em>) de memória — desde armazenamento minúsculo e ultrarrápido logo ao lado das ALUs até armazenamento enorme e mais lento mais distante.</li><li><strong>Registradores (<em>GPRs</em>, <em>PRF</em>, <em>AVX-512 ZMM</em>):</strong> O nível de armazenamento mais rápido e menor dentro de um <em>core</em> de CPU, guardando os números imediatos em que uma ALU está trabalhando naquele momento. <strong>Registradores Arquiteturais</strong> (como 16–32 <em>General-Purpose Registers</em> / <em>GPRs</em> e registradores vetoriais largos de 512 bits <em>AVX-512 ZMM</em>) são os nomes visíveis ao software, enquanto o hardware os mapeia de forma transparente para um conjunto maior de entradas do <em>Physical Register File</em> (<em>PRF</em>) via <em>hardware register renaming</em>.</li><li><strong>SRAM vs. DRAM:</strong> <strong>SRAM</strong> (<em>Static Random-Access Memory</em>) usa 6 transistores por bit; é extremamente rápida e vive diretamente no <em>silicon die</em> da CPU/GPU, mas ocupa muita área do chip. <strong>DRAM</strong> (<em>Dynamic Random-Access Memory</em>) usa 1 transistor + 1 minúsculo capacitor por bit; é muito mais densa e barata, por isso serve como RAM principal do sistema em pentes externos (<em>DIMMs</em>), ao custo de um tempo de acesso muito maior.</li><li><strong>Cache (L1i, L1d, L2, L3 / LLC):</strong> Pequenos reservatórios de SRAM <em>on-die</em> que mantêm automaticamente cópias de dados recentemente usados da DRAM para que a CPU não precise esperar por leituras lentas fora do chip. A <strong>Cache L1</strong> é dividida em <strong>L1i</strong> (instruções) e <strong>L1d</strong> (dados) por <em>core</em>. A <strong>Cache L2</strong> é uma cache privada maior por <em>core</em>. A <strong>Cache L3</strong> (também chamada de <strong>LLC</strong>, <em>Last-Level Cache</em>) é um grande reservatório compartilhado entre múltiplos <em>cores</em> (às vezes empilhada verticalmente usando <em>3D V-Cache</em>).</li><li><strong>Localidade Temporal e Espacial:</strong> Caches funcionam porque programas exibem <strong>localidade temporal</strong> (se você lê um byte agora, provavelmente o lerá novamente em breve) e <strong>localidade espacial</strong> (se você lê um byte no endereço $X$, provavelmente lerá os endereços vizinhos $X+1, X+2$ em breve).</li><li><strong><em>Cache Line</em> (Bloco Alinhado de 64 Bytes):</strong> Caches não rastreiam bytes individuais. Em vez disso, o hardware busca e armazena dados em blocos fixos de <strong>64 bytes</strong> chamados <em>cache lines</em>.</li><li><strong>Cache <em>Set-Associative</em>, <em>Tag</em>, <em>Set Index</em> e <em>Byte Offset</em>:</strong> Uma cache organiza suas <em>lines</em> de 64 bytes em conjuntos (<em>sets</em>) (por exemplo, uma cache <em>8-way set-associative</em> comporta 8 <em>lines</em> por conjunto). Para buscar um endereço de memória, o hardware divide o endereço em três partes: o <em>Byte Offset</em> (qual dos 64 bytes dentro da <em>line</em> é desejado), o <em>Set Index</em> (qual conjunto verificar) e a <em>Tag</em> (os bits superiores do endereço usados para verificar uma correspondência).</li><li><strong>Memória Virtual, Páginas, TLB e VIPT:</strong> Sistemas operacionais fornecem a cada programa um espaço isolado de <strong>endereços virtuais</strong>, dividido em blocos de tamanho fixo chamados <strong>páginas</strong> (tipicamente 4 KB ou 2 MB), e os traduzem para <strong>endereços físicos</strong> reais no hardware. Uma <strong>TLB</strong> (<em>Translation Lookaside Buffer</em>) é uma minúscula cache de hardware de traduções recentes de virtual para físico. <strong>VIPT</strong> (<em>Virtually Indexed, Physically Tagged</em>) é um truque em que a L1d usa os bits do endereço virtual para escolher o conjunto da cache <em>ao mesmo tempo</em> em que a TLB consulta a <em>tag</em> física, ocultando o atraso de tradução.</li><li><strong><em>Line Fill Buffer</em> (<em>LFB</em> / <em>MSHR</em>):</strong> Uma pequena fila de hardware dentro de um <em>core</em> de CPU que rastreia <em>cache misses</em> pendentes aguardando a chegada de dados dos níveis inferiores de memória.</li><li><strong><em>Hardware Prefetcher</em> e <em>Pointer Chasing</em>:</strong> Um <em>hardware prefetcher</em> observa padrões de acesso à memória (como fluxos sequenciais ou saltos fixos) e busca especulativamente futuras <em>cache lines</em> antes de a CPU pedi-las. <em>Pointer chasing</em> (seguir endereços de memória espalhados aleatoriamente pela RAM, como em listas encadeadas ou grafos de objetos Python) é imprevisível e derrota os <em>prefetchers</em>.</li><li><strong>Coerência de Cache (MESI / MOESI), RFO e <em>False Sharing</em>:</strong> Como cada <em>core</em> tem sua própria cache L1/L2 privada, o hardware executa um <strong>protocolo de coerência</strong> (como <strong>MESI</strong> ou <strong>MOESI</strong>) para garantir que todos os <em>cores</em> vejam uma visão consistente da memória. Antes que o Core 0 possa modificar um único byte, ele precisa reivindicar a posse exclusiva de toda a <em>cache line</em> de 64 bytes via <strong>RFO</strong> (<em>Read-For-Ownership</em>), invalidando cópias em outros <em>cores</em>. <em>False sharing</em> ocorre quando dois <em>cores</em> modificam variáveis <em>diferentes</em> que por acaso residem dentro da <em>mesma</em> <em>cache line</em> de 64 bytes, forçando a <em>line</em> a quicar de um lado para o outro entre os <em>cores</em>.</li><li><strong><em>Non-Temporal Stores</em> e <em>Write-Combining (WC) Buffers</em>:</strong> Escritas normais na memória primeiro carregam a <em>cache line</em> alvo para L1/L2, despejando dados úteis. Instruções de <em>non-temporal store</em> (<code>MOVNTDQ</code> / <code>VMOVNTDQ</code>) contornam as caches completamente, acumulando escritas em um <em>Write-Combining (WC) buffer</em> e descarregando <em>lines</em> inteiras de 64 bytes direto para a RAM.</li></ul>
+<h3>3. Memória Principal do Sistema (DDR5) e Servidores Multi-Socket</h3>
+<ul><li><strong>DDR5 (<em>Double Data Rate 5</em>) e MT/s:</strong> O padrão atual de servidores para RAM principal do sistema. <em>Double Data Rate</em> transfere dados tanto na borda de subida quanto na de descida de um sinal de <em>clock</em>, então <strong>DDR5-4800</strong> roda um <em>clock</em> de 2.400 MHz para atingir 4.800 <strong>MT/s</strong> (<em>Megatransfers per second</em>). Módulos de servidor incluem bits de <strong>ECC</strong> (<em>Error-Correcting Code</em>) para detectar e corrigir inversões de bits (<em>bit flips</em>).</li><li><strong>Controlador de Memória Integrado (<em>IMC</em>) e <em>STREAM Triad</em>:</strong> O <em>IMC</em> (<em>Integrated Memory Controller</em>) é o circuito no <em>die</em> da CPU que conversa com os <em>DIMMs</em> DDR5. <em>STREAM Triad</em> é um <em>benchmark</em> padrão usado para medir a largura de banda de memória <em>real sustentada</em> (em oposição ao pico teórico).</li><li><strong>Organização Interna da DRAM (<em>Channel</em>, <em>Rank</em>, <em>Bank Group</em>, <em>Bank</em>, <em>Row</em>, <em>Column</em>):</strong> Um subsistema DDR5 é dividido em canais (<em>channels</em>) paralelos (e subcanais de 32 bits). Dentro de cada chip, a memória é organizada em <em>ranks</em>, <em>bank groups</em> e <em>banks</em>, onde cada <em>bank</em> é uma grade 2D de linhas (<em>rows</em>, também chamadas de páginas DRAM, com 8–16 KB de largura) e colunas (<em>columns</em>). Ler uma linha a copia para amplificadores de detecção (<em>sense amplifiers</em>, o <em>row buffer</em>). Um <em>row-buffer hit</em> lê diretamente da linha aberta (<strong><code>CAS</code> / <code>tCL</code></strong>); um <em>row-buffer miss</em> precisa fechar a linha antiga (<strong><code>PRECHARGE</code> / <code>tRP</code></strong>) e abrir a nova (<strong><code>ACTIVATE</code> / <code>tRCD</code></strong>) antes de ler, atravessando o <em>PHY</em> físico e a lógica <em>uncore</em> (lógica do chip fora dos <em>cores</em>).</li><li><strong>NUMA (<em>Non-Uniform Memory Access</em>) e UPI / xGMI:</strong> Em servidores <em>dual-socket</em> (duas CPUs físicas em uma placa-mãe), cada CPU tem sua própria RAM DDR5 conectada diretamente (<strong>NUMA Local</strong>). Acessar RAM conectada à <em>outra</em> CPU (<strong>NUMA Remoto</strong>) exige atravessar uma interconexão entre <em>sockets</em> — chamada <strong>UPI</strong> (<em>Ultra Path Interconnect</em>) na Intel ou <strong>xGMI</strong> (<em>Infinity Fabric</em>) na AMD — dobrando a latência e cortando drasticamente a largura de banda.</li><li><strong>HBM / HBM3e (<em>High Bandwidth Memory</em>):</strong> Um tipo especializado de DRAM empilhada verticalmente em camadas 3D logo ao lado de um <em>die</em> de GPU, oferecendo barramentos massivamente paralelos (3–5+ TB/s) em comparação à DDR5 (~400 GB/s).</li></ul>
+<h3>4. Barramentos, PCIe, DMA e Armazenamento NVMe</h3>
+<ul><li><strong>PCIe (<em>Peripheral Component Interconnect Express</em>):</strong> O barramento de expansão serial de alta velocidade que conecta o <em>Root Complex (RC)</em> da CPU a dispositivos acoplados como GPUs, <em>NICs</em> (<em>Network Interface Cards</em>) e SSDs. Cada enlace consiste em pares de fios bidirecionais chamados <em>lanes</em> (por exemplo, <strong>x4</strong> = 4 <em>lanes</em>, <strong>x16</strong> = 16 <em>lanes</em>). As gerações (<strong>Gen3, Gen4, Gen5, Gen6</strong>) dobram a velocidade por <em>lane</em> a cada salto, medida em <strong>GT/s</strong> (<em>Gigatransfers per second</em>).</li><li><strong>Codificação de Linha (<code>8b/10b</code>, <code>128b/130b</code>, PAM4/FLIT):</strong> Fios físicos precisam de transições frequentes de voltagem para manter os <em>clocks</em> do transmissor e do receptor sincronizados. Gen3–Gen5 usam codificação <strong><code>128b/130b</code></strong> (2 bits de sincronização adicionados a cada 128 bits de dados). A Gen6 muda para <strong>PAM4</strong> (sinalização de voltagem em 4 níveis) e quadros <strong>FLIT</strong> fixos protegidos por <strong>CRC</strong> (detecção de erros) e <strong>FEC</strong> (<em>Forward Error Correction</em>).</li><li><strong>TLP, DLLP, MPS e MRRS:</strong> No PCIe, dados trafegam dentro de pacotes: <em>TLPs</em> (<em>Transaction Layer Packets</em>) carregam o <em>payload</em> além de cabeçalhos, números de sequência e <em>checksums</em> <strong>LCRC</strong>; <em>DLLPs</em> (<em>Data Link Layer Packets</em>) lidam com confirmações de enlace (<strong>ACKs</strong>) e controle de fluxo. <strong>MPS</strong> (<em>Max Payload Size</em>) limita quantos bytes de <em>payload</em> cabem em um único TLP, enquanto <strong>MRRS</strong> (<em>Max Read Request Size</em>) limita quantos dados uma única requisição de leitura pode pedir. Cada 4 bytes de cabeçalho é chamado de <strong>DWORD</strong>.</li><li><strong>MMIO, DMA e H2D / D2H:</strong> <strong>MMIO</strong> (<em>Memory-Mapped I/O</em>) permite à CPU enviar pequenos comandos de controle a um dispositivo escrevendo em endereços físicos especiais (medido em <strong>RTT</strong>, <em>Round-Trip Time</em>). Para grandes volumes de dados, <strong>DMA</strong> (<em>Direct Memory Access</em>) permite que a <em>Copy Engine</em> de uma GPU ou o controlador de armazenamento mova gigabytes diretamente entre a RAM e o dispositivo sem a CPU copiar cada byte. Mover dados da RAM da CPU para a memória da GPU é <strong>H2D</strong> (<em>Host-to-Device</em>); mover de volta é <strong>D2H</strong> (<em>Device-to-Host</em>). <em>Pinned memory</em> é RAM do <em>host</em> travada no lugar para que o hardware de DMA possa ler/escrever com segurança diretamente nela, habilitando transferências assíncronas (<code>cudaMemcpyAsync</code>) em vez do <code>cudaMemcpy</code> não <em>pinned</em> mais lento.</li><li><strong>SSD NVMe e <em>NAND Flash</em>:</strong> <strong>NVMe</strong> (<em>Non-Volatile Memory Express</em>) é um protocolo de armazenamento rápido construído diretamente sobre PCIe, substituindo interfaces de disco antigas <strong>SATA/AHCI</strong>. Um <strong>SSD</strong> (<em>Solid-State Drive</em>) armazena dados em células de <em>NAND flash</em> — <strong>SLC</strong> rápida (1 bit/célula, frequentemente usada como cache de escrita), <strong>TLC</strong> padrão (3 bits/célula) ou <strong>QLC</strong> densa (4 bits/célula) — protegidas por <strong>LDPC ECC</strong>. Dados são endereçados em <strong>LBAs</strong> (<em>Logical Block Addresses</em>) de 4 KB usando <em>Submission Queue Entries</em> (<em>SQEs</em>), <em>Completion Queue Entries</em> (<em>CQEs</em>) e interrupções <strong>MSI-X</strong>. <em>Queue Depth</em> (<em>QD</em>) é quantas requisições de E/S estão em voo ao mesmo tempo, e <strong>IOPS</strong> é operações de E/S por segundo. <strong>RAID-0</strong> distribui os dados em faixas (<em>stripes</em>) entre múltiplos SSDs para multiplicar a largura de banda.</li><li><strong><em>Linux Page Cache</em>:</strong> RAM DDR5 não utilizada do <em>host</em> que o <em>kernel</em> do Linux usa automaticamente para armazenar em cache blocos de arquivos recentemente lidos do SSD.</li></ul>
+<h3>5. Leis de Desempenho e Termos de Inferência de LLMs</h3>
+<ul><li><strong>Latência vs. <em>Throughput</em>/Largura de Banda e Lei de Little:</strong> <strong>Latência ($L$)</strong> é quanto tempo uma operação leva; <strong>largura de banda ($B$)</strong> é quantos bytes por segundo fluem por um duto. A <strong>Lei de Little</strong> ($\text{Concorrência} = B \times L$) prova quantos bytes precisam estar simultaneamente "em voo" para manter um duto de alta largura de banda 100% cheio.</li><li><strong>LLM (<em>Large Language Model</em>), <em>Tokens</em>, Pesos e <em>Logits</em>:</strong> Um <em>LLM</em> gera texto um <em>token</em> (pedaço de palavra) por vez usando bilhões de parâmetros numéricos aprendidos chamados <strong>pesos</strong> (<em>weights</em>). A cada passo, o modelo produz <em>logits</em> (pontuações brutas de probabilidade não normalizadas sobre todo o vocabulário de <em>tokens</em>). A decodificação restrita por gramática (<em>grammar-constrained decoding</em>) aplica uma <em>vocabulary bitmask</em> para zerar <em>tokens</em> inválidos (por exemplo, para impor JSON válido).</li><li><strong><em>Prefill</em>, <em>Decode</em> e <em>TTFT</em>:</strong> Processar o <em>prompt</em> de entrada do usuário em paralelo é <em>Prefill</em>; gerar <em>tokens</em> de saída um a um é <em>Decode</em>. <em>TTFT</em> (<em>Time To First Token</em>) é quanto tempo o usuário espera antes de ver o primeiro <em>token</em> gerado, uma métrica chave de <strong>SLA</strong> (<em>Service-Level Agreement</em>).</li><li><strong><em>KV Cache</em>, <em>GQA</em> e <code>head_dim</code>:</strong> Durante a geração, <em>LLMs</em> armazenam em cache tensores intermediários de atenção <em>Key</em> e <em>Value</em> (<em>KV</em>) de <em>tokens</em> passados para que não precisem ser recomputados. <em>GQA</em> (<em>Grouped-Query Attention</em>) reduz o tamanho do <em>KV Cache</em> compartilhando cabeças KV entre cabeças de <em>query</em> (cada uma de dimensão <code>head_dim</code>).</li><li><strong><em>MoE</em> (<em>Mixture of Experts</em>):</strong> Uma arquitetura de <em>LLM</em> onde cada <em>token</em> ativa apenas um pequeno subconjunto de sub-redes especializadas ("especialistas" / <em>experts</em>) em vez de todos os pesos do modelo.</li><li><strong>KEDA e Ray Serve:</strong> Ferramentas de <em>autoscaling</em> distribuído/Kubernetes que sobem novos <em>pods</em> de inferência em GPU sob demanda — onde a velocidade de <em>cold-start</em> é governada pelo tempo de carregamento de pesos do SSD e do PCIe.</li></ul>
+<hr />
+<h2>1. Primeiros Princípios: Por que a Memória Domina a Computação</h2>
+<p>No PyTorch, escrever <code>y = x @ W</code> ou chamar <code>model.to(&quot;cuda&quot;)</code> parece uma única operação uniforme. Por baixo dos panos, entretanto, o hardware moderno de servidores é radicalmente assimétrico: <strong>realizar aritmética é extraordinariamente barato e rápido, enquanto mover números até as unidades aritméticas é lento e consome muita energia</strong>.</p>
+<p>Unidades Lógicas Aritméticas (ALUs) e <em>Tensor Cores</em> de GPU vivem diretamente dentro do <em>silicon die</em> e escalam com a densidade de transistores (Lei de Moore). Em contraste, mover sinais elétricos <em>para fora</em> do <em>silicon die</em> — através de <em>package pins</em> microscópicos, ao longo de trilhas de cobre em uma <em>Printed Circuit Board</em> (<em>PCB</em>) de fibra de vidro e através de conectores de borda PCIe — é restringido por capacitância elétrica, integridade de sinal (ruído de alta frequência), contagem limitada de pinos e a velocidade física da eletricidade no cobre (~$15\text{ cm/ns}$ em dielétrico FR-4 de <em>PCB</em>).</p>
+<p>Consequentemente, <strong>o movimento de dados custa ordens de grandeza mais tempo e energia do que a aritmética</strong>:</p>
+<ul><li>Um único <em>Multiply-Accumulate</em> em FP16 (MAC, $a \times b + c$) em silício de 5nm–7nm consome <strong>~0,2–0,9 pJ</strong> e completa em <strong>1 ciclo de <em>clock</em></strong> (~0,25–0,5 ns).</li><li>Ler esse operando da DRAM DDR5 fora do chip (RAM do sistema) consome <strong>~300–600 pJ</strong> e leva <strong>70–100 ns</strong> (equivalente a ~300–400 ciclos de <em>clock</em> de CPU nos quais a unidade matemática ficaria ociosa).</li><li>Buscá-lo de um SSD NVMe consome <strong>microjoules</strong> (milhões de picojoules) e leva <strong>10–80 $\mu$s</strong> (~50.000–300.000 ciclos de <em>clock</em> de CPU).</li></ul>
+<p>Para preencher essa lacuna de 5 ordens de grandeza entre a velocidade de computação e a latência de armazenamento, arquiteturas de computadores implementam uma rigorosa <strong>hierarquia de memória</strong>: uma pirâmide de níveis de memória progressivamente maiores e mais lentos. Essa hierarquia só funciona porque programas reais exibem <strong>localidade temporal</strong> (se seu código lê um elemento de tensor ou contador de <em>loop</em> agora, provavelmente o lerá novamente em breve) e <strong>localidade espacial</strong> (se seu código lê <code>tensor[i]</code>, provavelmente lerá <code>tensor[i+1]</code> em seguida). O hardware explora ambos os padrões automaticamente mantendo dados usados recentemente e seus vizinhos em minúsculas e ultrarrápidas <strong>caches SRAM</strong> <em>on-chip</em> logo ao lado das ALUs.</p>
+<hr />
+<h2>2. Anatomia Quantitativa da Hierarquia de Memória</h2>
+<p>A tabela abaixo apresenta métricas concretas de hardware representativas de plataformas modernas de servidores (por exemplo, servidores <em>dual-socket</em> AMD EPYC Genoa/Turin ou Intel Xeon Emerald/Granite Rapids pareados com GPUs e unidades NVMe PCIe Gen4/Gen5). Ao ler de cima para baixo, observe o <em>trade-off</em> fundamental: <strong>a capacidade cresce em 9+ ordens de grandeza (de kilobytes para terabytes), enquanto a latência piora em 5 ordens de grandeza (de sub-nanossegundo para dezenas de microssegundos) e a largura de banda encolhe</strong>.</p>
+<p>Observe também a coluna mais à direita, <strong>Gerenciamento / Unidade de Transferência</strong>. Em Python ou PyTorch, você pensa em termos de um único <code>float32</code> (4 bytes) ou uma fatia arbitrária de tensor. O hardware nunca move 4 bytes por vez através de barramentos fora do chip — ele move blocos de tamanho fixo (<em>cache lines</em> de 64 bytes, páginas do SO de 4 KB ou rajadas de 128 KB de SSD) para amortizar o <em>overhead</em> de controle.</p>
+<table><thead><tr><th>Nível (<em>Tier</em>)</th><th>Capacidade Típica</th><th>Latência de Acesso (Ciclos / Tempo Real)</th><th>Largura de Banda Sustentada</th><th>Gerenciamento / Unidade de Transferência</th></tr></thead><tbody><tr><td><strong>Registradores Arquiteturais da CPU</strong></td><td>~1–4 KB (16–32 GPRs + 32 AVX-512 ZMMs = ~2,2 KB; apoiados por ~200–300+ entradas físicas de PRF)</td><td>0–1 ciclo (~0,2–0,3 ns @ 3,5–4,5 GHz)</td><td>&gt;20–50 TB/s agregados entre <em>cores</em></td><td>Compilador / <em>Hardware Register Renaming</em>; 4–64 bytes</td></tr><tr><td><strong>Cache L1 (L1i + L1d)</strong></td><td>32–64 KB por <em>core</em> (I/D separados)</td><td>3–5 ciclos (~0,8–1,4 ns)</td><td>~200–400 GB/s por <em>core</em></td><td>Hardware; <strong><em>cache line</em> de 64 bytes</strong></td></tr><tr><td><strong>Cache L2</strong></td><td>512 KB – 2 MB por <em>core</em> (privada)</td><td>12–16 ciclos (~3,5–5 ns)</td><td>~100–200 GB/s por <em>core</em></td><td>Hardware; <em>cache line</em> de 64 bytes</td></tr><tr><td><strong>Cache L3 (LLC)</strong></td><td>32 MB – 384+ MB (compartilhada por CCD/<em>socket</em>; até &gt;1 GB com <em>3D V-Cache</em>)</td><td>40–80 ciclos (~12–25 ns)</td><td>~400–1.200+ GB/s agregados</td><td>Hardware (interconexão <em>ring</em>/<em>mesh</em>); <em>cache line</em> de 64 bytes</td></tr><tr><td><strong>RAM do Sistema DDR5 (NUMA Local)</strong></td><td>128 GB – 4+ TB por <em>socket</em></td><td>~250–350 ciclos (<strong>70–100 ns</strong>; ~14–20 ns <em>row-hit</em>, ~100+ ns <em>row-miss</em>)</td><td><strong>~300–460 GB/s</strong> (8–12 canais DDR5-4800/5600)</td><td>Controlador de Memória de Hardware + Páginas do SO (4 KB / 2 MB)</td></tr><tr><td><strong>RAM do Sistema DDR5 (NUMA Remoto)</strong></td><td>Capacidade do <em>socket</em> remoto</td><td>~450–750 ciclos (<strong>140–220 ns</strong>)</td><td><strong>~64–128 GB/s</strong> (limitada por UPI / xGMI)</td><td>Interconexão entre <em>sockets</em></td></tr><tr><td><strong>Barramento PCIe Gen4 x16</strong></td><td>Interconexão (<em>Root Complex</em> da CPU $\leftrightarrow$ GPU/NIC)</td><td>~0,8–1,5 $\mu$s RTT (descritor MMIO/DMA)</td><td><strong>31,51 GB/s</strong> teórico (~25–28 GB/s DMA sustentado)</td><td>Pacotes TLP (MPS de 128B–512B)</td></tr><tr><td><strong>Barramento PCIe Gen5 x16</strong></td><td>Interconexão (<em>Root Complex</em> da CPU $\leftrightarrow$ GPU/NIC)</td><td>~0,7–1,2 $\mu$s RTT</td><td><strong>63,02 GB/s</strong> teórico (~50–56 GB/s DMA sustentado)</td><td>Pacotes TLP (MPS de 128B–512B)</td></tr><tr><td><strong>SSD NVMe (PCIe Gen4 / Gen5 x4)</strong></td><td>1 TB – 61+ TB por unidade</td><td><strong>10–80 $\mu$s</strong> (cache SLC ~10 $\mu$s; leitura TLC NAND ~25–75 $\mu$s)</td><td><strong>~7 GB/s</strong> (Gen4 x4) / <strong>~14 GB/s</strong> (Gen5 x4)</td><td>Blocos lógicos (LBA) de 4 KB, rajadas sequenciais de 128 KB–1 MB</td></tr></tbody></table>
+<div class="mermaid">
+flowchart TD
+    CPU["Unidades de Execução do Core da CPU (clock de 0,25 ns)"]
+    REG["Registradores Arquiteturais e Físicos (~2 KB, 0-1 ciclo, &gt;20 TB/s)"]
+    L1["Cache L1d / L1i (32-64 KB/core, ~1 ns, ~300 GB/s/core)"]
+    L2["Cache Privada L2 (1-2 MB/core, ~4 ns, ~150 GB/s/core)"]
+    L3["Last-Level Cache Compartilhada L3 (32-384 MB, ~15 ns, ~800 GB/s)"]
+    MC["Integrated Memory Controller (IMC)"]
+    DDR5["RAM Local DDR5 (8-12 ch, 70-100 ns, 300-460 GB/s)"]
+    NUMA["DDR5 do Socket Remoto via UPI / xGMI (140-220 ns, 64-128 GB/s)"]
+    RC["PCIe Root Complex (Gen4/Gen5)"]
+    NVME["SSD NVMe x4 (10-80 us, 7-14 GB/s)"]
+    GPU["GPU via PCIe x16 (Gen4 ~26 GB/s, Gen5 ~54 GB/s) -&gt; HBM3e (3-5 TB/s)"]
+
+    CPU --&gt; REG
+    REG --&gt; L1
+    L1 --&gt; L2
+    L2 --&gt; L3
+    L3 --&gt; MC
+    MC --&gt; DDR5
+    MC -.-&gt;|"Salto Entre Sockets"| NUMA
+    L3 --&gt; RC
+    RC --&gt; NVME
+    RC --&gt; GPU
+</div>
+<hr />
+<h2>3. Caches da CPU e Mecânica de <em>Cache Lines</em> de 64 Bytes</h2>
+<p>Quando seu código lê um único <code>float32</code> de 4 bytes de um <em>array</em> NumPy ou tensor PyTorch na CPU, a CPU <strong>não</strong> busca 4 bytes da RAM. Rastrear bytes individuais em caches de hardware exigiria mais memória para metadados de endereço (<em>tags</em>) do que para os números em si. Em vez disso, CPUs x86-64 e ARM64 de servidor gerenciam a memória cache em blocos fixos de <strong>64 bytes</strong> chamados <em>cache lines</em> (nota: a série Apple Silicon M usa <em>cache lines</em> de 128 bytes). Uma <em>cache line</em> de 64 bytes comporta 16 valores <code>float32</code> ou 32 valores <code>bf16</code> de uma vez — motivo pelo qual iterar de forma contígua ao longo da última dimensão de um tensor <em>row-major</em> (<code>x[i, :]</code>) é drasticamente mais rápido do que saltar por uma coluna (<code>x[:, j]</code>).</p>
+<h3>3.1 Decomposição de Endereço Físico</h3>
+<p>Para descobrir se um endereço de memória solicitado já está na cache L1d sem varrer cada compartimento um a um, o hardware divide todo endereço físico de 64 bits em três campos de bits. Para uma <em>cache line</em> de 64 bytes, os 6 bits mais baixos especificam o deslocamento de byte (<em>byte offset</em>) dentro da linha ($2^6 = 64$):</p>
+<div class="math-block">$$\text{Endereço Físico} = [\underbrace{\text{Tag}}_{\text{bits superiores restantes}} \mid \underbrace{\text{Set Index}}_{\log_2(\text{Conjuntos})\text{ bits}} \mid \underbrace{\text{Byte Offset}}_{6\text{ bits}}]$$</div>
+<p>Considere uma clássica <strong>cache L1d de 32 KB, <em>8-way set-associative</em></strong> com <em>lines</em> de 64 bytes (o que significa que a cache é dividida em conjuntos, e cada conjunto comporta 8 <em>cache lines</em> candidatas):</p>
+<ul><li>Total de <em>lines</em>: $\frac{32.768}{64} = 512$ <em>lines</em>.</li><li>Número de conjuntos: $\frac{512}{8\text{-way}} = 64$ conjuntos $\implies 6$ bits para o <em>Set Index</em> (bits 6–11).</li><li>Bits de <em>offset</em>: 6 bits (bits 0–5).</li><li>Observe que os bits 0–11 ($6 + 6 = 12$ bits = 4 KB) cabem inteiramente dentro de uma <strong>página de memória virtual de 4 KB</strong>! Como a tradução de endereço virtual para físico só altera os bits superiores do número da página (bits 12 em diante) e deixa os bits <code>[11:0]</code> intactos, a L1d pode ser <strong>VIPT (<em>Virtually Indexed, Physically Tagged</em>)</strong>: o hardware indexa os conjuntos da L1 usando os bits de endereço virtual <code>[11:6]</code> <em>em paralelo</em> com a consulta à TLB para a <em>tag</em> física <code>[47:12]</code>, ocultando o atraso de tradução em um <em>L1 hit</em>.</li></ul>
+<h3>3.2 O que Acontece em um <em>Cache Miss</em></h3>
+<p>Quando a <em>tag</em> do endereço solicitado não é encontrada em L1d, L2 ou L3, ocorre um <em>cache miss</em> e o hardware aciona uma sequência de recuperação em múltiplos passos:</p>
+<ol><li><strong>Preenchimento <em>Coalesced</em> (<em>Critical-Word-First</em>):</strong> Se um <em>core</em> lê 4 bytes no <em>offset</em> 24 e falha em L1/L2/L3, o controlador de memória busca o <strong>bloco inteiro alinhado de 64 bytes</strong> (<code>addr &amp; ~0x3F</code>). A DDR5 transfere em rajada 64 bytes por transação (na DDR5, cada subcanal tem 32 bits + 8 bits de ECC de largura com um comprimento de rajada de 16, resultando em $32\text{ bits} \times 16 / 8 = 64\text{ bytes}$ por subcanal independente!). A palavra de 8 bytes solicitada é encaminhada imediatamente para o <em>core</em> (<em>critical word first</em>) para que a instrução parada possa continuar, enquanto os 56 bytes restantes populam o <em>Line Fill Buffer</em> (LFB).</li><li><strong>Penalidade de Utilização Espacial:</strong> Como todo <em>miss</em> transfere 64 bytes independentemente de quantos bytes você usa, o <em>layout</em> de memória dita a largura de banda efetiva. Se um <em>scheduler</em> mal estruturado varre um <em>array</em> de <em>structs</em> de 128 bytes lendo apenas uma única <em>flag</em> <code>status</code> de 4 bytes por <em>struct</em>, <strong>96,875% da largura de banda de DRAM buscada é desperdiçada</strong> ($4 / 64$ bytes usados, ou $4 / 128$ se espaçado). Essa é a razão de hardware pela qual <em>layouts</em> <strong>Structure-of-Arrays (SoA)</strong> — armazenar cada campo em seu próprio <em>array</em> contíguo, exatamente como <em>DataFrames</em> colunares ou tensores PyTorch — superam <em>layouts</em> <strong>Array-of-Structures (AoS)</strong>.</li><li><strong><em>Hardware Prefetchers</em>:</strong> <em>Prefetchers</em> de fluxo (<em>stream</em>) e salto (<em>stride</em>) dentro de cada <em>core</em> observam <em>misses</em> consecutivos em L1/L2 (por exemplo, <code>addr</code>, <code>addr+64</code>, <code>addr+128</code>) e emitem leituras de DRAM especulativamente <em>adiante</em> da execução do programa, ocultando a latência de 80 ns. Em contraste, <em>pointer chasing</em> — seguir endereços de memória espalhados pelo <em>heap</em>, como percorrer uma <code>list</code> de <code>dict</code>s em Python, uma lista encadeada ou uma árvore desbalanceada — é imprevisível e derrota os <em>hardware prefetchers</em>, expondo a latência completa de ~80–100 ns da DRAM a cada salto.</li><li><strong>Protocolo de Coerência (MESI / MOESI):</strong> As caches privadas L1/L2 de cada <em>core</em> mantêm uma única visão consistente da memória entre todos os <em>cores</em> em <strong>granularidade de 64 bytes</strong>. Uma escrita em um único byte no Core 0 requer invalidar toda aquela <em>line</em> de 64 bytes nos Cores 1–63 via <strong>RFO (<em>Read-For-Ownership</em>)</strong>, causando picos severos de latência se <em>threads</em> compartilharem variáveis adjacentes (<em>false sharing</em>, detalhado em <a href="04-c-cpp-and-rust-on-the-hot-path.html">04 — C/C++ e Rust no Hot Path</a>).</li><li><strong><em>Non-Temporal Stores</em>:</strong> Ao copiar gigabytes de pesos de modelo ou zerar grandes <em>buffers</em> que a CPU não lerá novamente em breve, escritas normais poluem as caches L1/L2/L3 (um RFO primeiro puxa a antiga <em>line</em> de 64B da RAM para a cache só para sobrescrevê-la, despejando dados quentes). Instruções <em>non-temporal</em> (<code>MOVNTDQ</code> / <code>VMOVNTDQ</code>) contornam completamente as caches, armazenando escritas em <em>Write-Combining (WC) buffers</em> e descarregando <em>lines</em> cheias de 64B direto para a RAM.</li></ol>
+<hr />
+<h2>4. Física da RAM DDR5 e Cálculos de Largura de Banda</h2>
+<p>A DDR5 (<em>Double Data Rate 5</em>) transfere dados tanto na borda de subida quanto na de descida do <em>clock</em>. A velocidade anunciada — por exemplo, <strong>DDR5-4800</strong> ou <strong>DDR5-6400</strong> — é medida em <strong>MT/s (<em>Megatransfers per second</em>)</strong>, não em MHz (o <em>clock</em> de E/S real é a metade: 2400 MHz ou 3200 MHz).</p>
+<h3>4.1 Fórmula da Largura de Banda de Pico Teórica</h3>
+<p>Cada canal DIMM DDR5 apresenta um <strong>barramento de dados de 64 bits (8 bytes)</strong> (internamente dividido em dois subcanais independentes de 32 bits, melhorando a concorrência para requisições de <em>cache lines</em> de 64 bytes):</p>
+<div class="math-block">$$\text{Largura de Banda de Pico} = \text{Taxa de Transferência (MT/s)} \times 8\text{ bytes/canal} \times N_{\text{canais}}$$</div>
+<p>Configurações concretas de servidor:</p>
+<ul><li><strong>Canal único DDR5-4800:</strong> $4{,}8 \times 10^9 \times 8\text{ B} = \mathbf{38{,}4\text{ GB/s}}$.</li><li><strong>Intel Xeon de 8 canais (DDR5-5600):</strong> $5{,}6 \times 10^9 \times 8 \times 8 = \mathbf{358{,}4\text{ GB/s}}$ teóricos (~270–300 GB/s sustentados no <em>STREAM Triad</em>).</li><li><strong>AMD EPYC Genoa de 12 canais (DDR5-4800):</strong> $4{,}8 \times 10^9 \times 8 \times 12 = \mathbf{460{,}8\text{ GB/s}}$ teóricos (~360–390 GB/s sustentados).</li></ul>
+<h3>4.2 Mecânica de <em>Row-Buffer</em> da DRAM (Por que o Acesso Aleatório é Lento)</h3>
+<p>Diferente da SRAM (que age como uma tabela de consulta plana), a DRAM armazena cada bit em um capacitor microscópico que descarrega ligeiramente ao ser lido. Para ler uma única <em>cache line</em> de 64 bytes, o controlador de memória precisa primeiro copiar uma <strong>linha inteira de 8–16 KB</strong> para uma fileira de <em>sense amplifiers</em> (chamada de <em>row buffer</em>), que amplifica as minúsculas voltagens dos capacitores em 0s e 1s limpos.</p>
+<p>Um chip de DRAM é portanto organizado hierarquicamente em <strong>Canais $\rightarrow$ <em>Ranks</em> $\rightarrow$ <em>Bank Groups</em> $\rightarrow$ <em>Banks</em> $\rightarrow$ Linhas 2D (<em>Pages</em>, tipicamente 8–16 KB) $\times$ Colunas</strong>. Dependendo de a linha alvo já estar aberta nos <em>sense amplifiers</em>, uma leitura toma dois caminhos muito diferentes:</p>
+<ol><li><strong><em>Row-Buffer Hit</em>:</strong> A linha alvo já está aberta nos <em>sense amplifiers</em> do <em>bank</em> (típico durante varreduras sequenciais de tensores). Apenas <code>CAS</code> (<em>Column Address Strobe</em>, <code>tCL</code>) é necessário para selecionar a coluna: <strong>~14–20 ns</strong>.</li><li><strong><em>Row-Buffer Miss</em> (Fechada/Conflito):</strong> Uma linha diferente está aberta no momento. O controlador de memória precisa primeiro escrever a linha antiga de volta para seus capacitores (<code>PRECHARGE</code>, <code>tRP</code>), abrir a nova linha para dentro dos <em>sense amplifiers</em> (<code>ACTIVATE</code>, <code>tRCD</code>) e então ler a coluna (<code>tCL</code>): <strong>~45–60 ns</strong> internos da DRAM + enfileiramento no controlador de memória + travessia de <em>PHY</em>/<em>uncore</em> = <strong>70–100 ns</strong> observados por um <em>core</em> de CPU.</li></ol>
+<hr />
+<h2>5. Largura de Banda PCIe Gen4 / Gen5 e <em>Overhead</em> de Protocolo</h2>
+<p>Quando você chama <code>tensor.to(&quot;cuda&quot;)</code> no PyTorch, o tensor viaja da RAM DDR5 do sistema, através do <em>Root Complex (RC)</em> da CPU, atravessa o <em>slot</em> <strong>PCIe (<em>Peripheral Component Interconnect Express</em>)</strong> na placa-mãe e entra na memória da GPU. O PCIe é uma <strong>interconexão serial ponto a ponto <em>full-duplex</em></strong>: em vez de enviar 64 bits lado a lado em paralelo (o que sofre com desvios de temporização entre fios em altas velocidades), o PCIe envia bits serialmente a velocidades multi-gigahertz sobre $N$ pares de fios bidirecionais independentes chamados <em>lanes</em> (x1, x4, x8, x16).</p>
+<h3>5.1 GT/s, <em>Overhead</em> de Codificação (<code>128b/130b</code>) e Largura de Banda Bruta do Enlace</h3>
+<p>A velocidade bruta de sinalização é expressa em <strong>GT/s (<em>Gigatransfers per second</em>)</strong> — o número de bits brutos transmitidos por <em>lane</em> por segundo, <em>incluindo</em> o <em>overhead</em> de codificação de linha da camada física. Como o PCIe não envia um fio de <em>clock</em> separado junto aos fios de dados, o receptor precisa extrair a temporização do <em>clock</em> diretamente das transições de voltagem no próprio fluxo de dados; longas sequências de <code>0</code>s ou <code>1</code>s idênticos fariam o <em>clock</em> do receptor derivar. A codificação de linha garante transições frequentes:</p>
+<ul><li><strong>PCIe Gen1 / Gen2</strong> usavam codificação <code>8b/10b</code> (20% de <em>overhead</em>: 10 bits enviados para 8 bits de <em>payload</em>).</li><li><strong>PCIe Gen3, Gen4 e Gen5</strong> usam codificação <strong><code>128b/130b</code></strong>: cada 128 bits de <em>payload</em> recebem um cabeçalho de sincronização de 2 bits (<code>01</code> para Bloco de Dados, <code>10</code> para <em>Ordered Set</em>) para garantir recuperação de <em>clock</em> e balanço DC.</li></ul>
+<div class="math-block">$$\text{Eficiência da Codificação de Linha} = \frac{128}{130} \approx \mathbf{98{,}46\%} \quad (\text{1,538\% de overhead})$$</div>
+<ul><li><em>(Nota: o PCIe Gen6 muda para sinalização PAM4 a 64 GT/s com FLITs fixos de 256 bytes carregando 242B de payload + 6B de TLP/DLP + 8B de CRC/FEC, ~94,5% de eficiência de FLIT, rendendo ~121 GB/s unidirecional em x16.)</em></li></ul>
+<p>Largura de banda bruta exata de <em>payload</em> unidirecional por <em>lane</em> e por <em>slot</em> x16:</p>
+<table><thead><tr><th>Geração PCIe</th><th>Taxa de Sinalização</th><th>Codificação</th><th>Unidirecional / <em>Lane</em></th><th>Unidirecional x16 Teórico</th><th><em>Payload</em> DMA Sustentado Típico em x16</th></tr></thead><tbody><tr><td><strong>PCIe Gen3</strong></td><td>8,0 GT/s</td><td>128b/130b</td><td>$0{,}985\text{ GB/s}$</td><td>$15{,}75\text{ GB/s}$</td><td>~12–13 GB/s</td></tr><tr><td><strong>PCIe Gen4</strong></td><td>16,0 GT/s</td><td>128b/130b</td><td>$1{,}969\text{ GB/s}$</td><td><strong>$31{,}51\text{ GB/s}$</strong></td><td><strong>~25–28 GB/s</strong></td></tr><tr><td><strong>PCIe Gen5</strong></td><td>32,0 GT/s</td><td>128b/130b</td><td>$3{,}938\text{ GB/s}$</td><td><strong>$63{,}02\text{ GB/s}$</strong></td><td><strong>~50–56 GB/s</strong></td></tr></tbody></table>
+<p>Verificação do cálculo para PCIe Gen5 x16:</p>
+<div class="math-block">$$\text{BW}_{\text{Gen5 x16}} = 16\text{ lanes} \times \frac{32 \times 10^9\text{ bits/s}}{8\text{ bits/byte}} \times \frac{128}{130} = 64 \times 0{,}984615 = \mathbf{63{,}015\text{ GB/s}}$$</div>
+<h3>5.2 Por que a Largura de Banda Real de DMA é ~85–88% da Teórica</h3>
+<p>Mesmo após a codificação <code>128b/130b</code>, o PCIe transmite dados encapsulados em <em>TLPs</em> (<em>Transaction Layer Packets</em>) e <em>DLLPs</em> (<em>Data Link Layer Packets</em>):</p>
+<ul><li>Cada TLP adiciona <strong>12–16 bytes de cabeçalho TLP</strong> (3–4 DWORDs para endereçamento de 32/64 bits) + <strong>2 bytes de Número de Sequência</strong> + <strong>4 bytes de LCRC</strong> + <strong>2 bytes de enquadramento (<em>framing</em>)</strong> = <strong>20–24 bytes de <em>overhead</em> de pacote</strong>.</li><li><strong><em>Max Payload Size</em> (MPS):</strong> Negociado durante a enumeração da BIOS/SO entre <em>Root Complex</em> e GPU/NVMe (comumente <strong>256 bytes</strong> ou <strong>512 bytes</strong>, às vezes limitado a 128B em plataformas mal configuradas!).<ul><li>Com <code>MPS = 256B</code> e 24B de <em>overhead</em> de pacote: $\frac{256}{256 + 24} = 91{,}4\%$. Combinado com <code>128b/130b</code> ($0{,}9846$), a eficiência de pico no fio é $0{,}914 \times 0{,}9846 = 90{,}0\% \implies 64 \times 0{,}90 = 57{,}6\text{ GB/s}$, e DLLPs de ACK de controle de fluxo + tempo de retorno do <em>root complex</em> reduzem o <em>throughput</em> sustentado para <strong>~50–56 GB/s</strong>.</li><li>Com <code>MPS = 128B</code> (uma má configuração oculta comum de BIOS): $\frac{128}{128 + 24} = 84{,}2\%$ antes de DLLPs/retorno, cortando silenciosamente a largura de banda H2D real para ~45 GB/s na Gen5 ou ~21 GB/s na Gen4.</li></ul></li><li><strong>Topologia de <em>PCIe Switch</em> / <em>Root Complex</em>:</strong> Se duas GPUs ou uma unidade NVMe e uma GPU compartilham a mesma porta <em>upstream</em> de um <em>PCIe switch</em> ou enlace do <em>Root Complex</em>, o tráfego concorrente disputa as mesmas <em>lanes</em>. Você pode inspecionar a velocidade negociada do enlace, a largura e o MPS via:</li></ul>
+<pre><code class="language-bash">  sudo lspci -vvv -s 0000:c1:00.0 | grep -E "LnkCap:|LnkSta:|MaxPayload|MaxReadReq"</code></pre>
+<hr />
+<h2>6. Física do Armazenamento NVMe</h2>
+<p>O NVMe (<em>Non-Volatile Memory Express</em>) acopla-se diretamente às <em>lanes</em> PCIe (tipicamente <strong>PCIe x4</strong>, ocasionalmente x8 em placas <em>add-in</em> corporativas), substituindo a fila única de 32 comandos do legado SATA/AHCI por até <strong>64.000 filas de submissão/conclusão</strong>, cada uma suportando <strong>64.000 comandos</strong> em <em>ring buffers</em> livres de travas (<em>lock-free</em>) mapeados diretamente aos <em>cores</em> da CPU.</p>
+<ul><li><strong>Teto de Largura de Banda:</strong><ul><li>PCIe Gen4 x4 NVMe: Teórico de $7{,}88\text{ GB/s}$, leitura sequencial real de <strong>~7,0–7,4 GB/s</strong>.</li><li>PCIe Gen5 x4 NVMe: Teórico de $15{,}75\text{ GB/s}$, leitura sequencial real de <strong>~13,8–14,5 GB/s</strong>.</li></ul></li><li><strong>Perfil de Latência:</strong><ul><li>A leitura de célula <em>NAND flash</em> + decodificação ECC (LDPC) leva <strong>~25–75 $\mu$s</strong> para TLC NAND (e &gt;100 $\mu$s para QLC); <em>buffers</em> de escrita SLC do controlador retornam escritas em <strong>~10–15 $\mu$s</strong>.</li><li><strong>Sensibilidade à <em>Queue Depth</em> (QD):</strong> Em QD=1 com leituras aleatórias de 4 KB, uma unidade de 50 $\mu$s entrega apenas $\frac{1}{50\times 10^{-6}} = 20.000\text{ IOPS} \approx \mathbf{80\text{ MB/s}}$ — menos de 1% de sua especificação de 14 GB/s! Atingir o pico de largura de banda sequencial exige tamanhos de E/S grandes (128 KB–1 MB) e filas assíncronas profundas.</li></ul></li></ul>
+<hr />
+<h2>7. Latência de Acesso vs. <em>Throughput</em> e Lei de Little</h2>
+<p>Engenheiros frequentemente confundem <strong>latência</strong> (tempo para uma operação completar, $L$) e <strong><em>throughput</em>/largura de banda</strong> (taxa de bytes transferidos por segundo, $B$). Um sistema pode ter latência terrível e largura de banda massiva simultaneamente: um caminhão de carga cheio de unidades NVMe descendo a rodovia tem uma latência de 10 horas, mas entrega petabytes por dia.</p>
+<p>A <strong>Lei de Little</strong> fornece a ponte matemática exata ligando largura de banda, latência e a <strong>concorrência (bytes em voo)</strong> necessária para saturar qualquer enlace de hardware:</p>
+<div class="math-block">$$\text{Concorrência (Bytes em Voo)} = \text{Largura de Banda (Bytes/s)} \times \text{Latência (s)}$$</div>
+<p>Para atingir 100% da largura de banda de um barramento ou nível de memória, o requisitante precisa manter pelo menos $B \times L$ bytes simultaneamente pendentes (<em>pipelined</em>) nas filas de hardware. Se seu código emite uma leitura, espera ela terminar e só então emite a próxima leitura (execução síncrona), a largura de banda colapsa para $\frac{\text{Tamanho da Requisição}}{L}$ independentemente da largura do barramento — a mesma razão pela qual <code>DataLoader(num_workers=0)</code> no PyTorch deixa a GPU faminta enquanto <code>num_workers=8</code> com <code>pin_memory=True</code> mantém o <em>pipeline</em> cheio.</p>
+<h3>Cálculos Concretos da Lei de Little</h3>
+<ol><li><strong>Por que 1 <em>Core</em> de CPU Não Consegue Saturar a DDR5:</strong><ul><li>Suponha que uma DDR5 de 12 canais entregue $B = 400\text{ GB/s}$ a $L = 90\text{ ns}$:</li></ul></li></ol>
+<div class="math-block">$$\text{Bytes em Voo} = 400 \times 10^9\text{ B/s} \times 90 \times 10^{-9}\text{ s} = \mathbf{36.000\text{ bytes}} = \mathbf{562{,}5\text{ cache lines (64B)}}$$</div>
+<ul><li>Um único <em>core</em> x86 moderno possui tipicamente apenas <strong>10 a 16 <em>Line Fill Buffers</em> (LFBs / MSHRs)</strong> rastreando <em>cache misses</em> pendentes. Mesmo que todos os 16 LFBs estejam saturados simultaneamente, a largura de banda máxima de DDR5 de um <em>core</em> é limitada por:</li></ul>
+<div class="math-block">$$B_{\text{1 core}} \le \frac{16 \times 64\text{ bytes}}{90\text{ ns}} = \frac{1024\text{ B}}{90 \times 10^{-9}\text{ s}} \approx \mathbf{11{,}4\text{ GB/s}}$$</div>
+<ul><li><strong>Conclusão:</strong> Você precisa de <strong>~35+ <em>cores</em> ativos</strong> (ou <em>hardware prefetchers</em> + fluxos não bloqueantes entre <em>cores</em>) para saturar um subsistema DDR5 de 400 GB/s!</li></ul>
+<ol><li><strong>Saturando NVMe PCIe Gen5 x4:</strong><ul><li>$B = 14\text{ GB/s}$, $L = 60\text{ }\mu\text{s}$:</li></ul></li></ol>
+<div class="math-block">$$\text{Bytes em Voo} = 14 \times 10^9 \times 60 \times 10^{-6} = \mathbf{840\text{ KB}}$$</div>
+<ul><li>Com leituras de 4 KB, você precisa de uma <em>Queue Depth</em> de $\frac{840\text{ KB}}{4\text{ KB}} = \mathbf{210\text{ E/Ss concorrentes}}$. Com leituras sequenciais de 128 KB, você precisa de apenas $\text{QD} \ge \mathbf{7}$.</li></ul>
+<ol><li><strong>Saturando DMA de GPU PCIe Gen5 x16:</strong><ul><li>$B = 55\text{ GB/s}$, $L = 1{,}2\text{ }\mu\text{s}$:</li></ul></li></ol>
+<div class="math-block">$$\text{Bytes em Voo} = 55 \times 10^9 \times 1{,}2 \times 10^{-6} = \mathbf{66\text{ KB}}$$</div>
+<ul><li>Pequenas transferências por <em>token</em> (por exemplo, enviar um ID de <em>token</em> de 4 bytes ou uma fatia de ativação de 4 KB via <code>cudaMemcpy</code> síncrono) nunca preenchem o <em>pipeline</em> de 66 KB — elas são <strong>100% limitadas por latência</strong> (<em>latency-bound</em>, ~1–5 $\mu$s por chamada independentemente de Gen4 vs. Gen5). Transferências em bloco (&gt;1–4 MB) são <strong>limitadas por largura de banda</strong> (<em>bandwidth-bound</em>).</li></ul>
+<hr />
+<h2>8. Linha do Tempo de Execução: <em>Cache Hit</em> vs. <em>DDR5 Miss</em> vs. Transferência NVMe-para-GPU</h2>
+<p>O diagrama de sequência abaixo contrasta as interações exatas de hardware em três regimes: um <em>hit</em> em L1d (~1 ns), um <em>miss</em> para a DDR5 local (~85 ns) e um carregamento frio (<em>cold load</em>) de pesos do NVMe para a GPU (~100 $\mu$s+ por bloco).</p>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Core as "Core da CPU"
+    participant L1 as "Cache L1d (VIPT)"
+    participant L3 as "Cache Compartilhada L3"
+    participant IMC as "Controlador de Memória DDR5"
+    participant RC as "PCIe Root Complex"
+    participant NVMe as "SSD NVMe"
+    participant GPU as "GPU Copy Engine"
+
+    Note over Core,L1: Caso 1 - Hit na Cache L1d (~1 ns)
+    Core-&gt;&gt;L1: Ler 8B (índice VIPT + checagem de tag TLB)
+    L1--&gt;&gt;Core: Retorna palavra em 4 ciclos (~1 ns)
+
+    Note over Core,IMC: Caso 2 - Miss em L1/L2/L3 para DDR5 (~85 ns)
+    Core-&gt;&gt;L1: Ler 8B (Miss, aloca entrada no LFB)
+    L1-&gt;&gt;L3: Buscar cache line de 64B (Miss, ~15 ns)
+    L3-&gt;&gt;IMC: Emitir requisição de leitura de 64B
+    IMC-&gt;&gt;IMC: PRECHARGE + ACTIVATE + CAS (~55 ns)
+    IMC--&gt;&gt;L1: Transmitir line de 64B (critical word first)
+    L1--&gt;&gt;Core: Desbloquear instrução parada (~85 ns no total)
+
+    Note over Core,GPU: Caso 3 - Cold Load de Pesos do NVMe para VRAM da GPU
+    Core-&gt;&gt;RC: Submeter SQE de leitura NVMe via MMIO doorbell
+    RC-&gt;&gt;NVMe: Requisição de leitura PCIe TLP
+    NVMe-&gt;&gt;NVMe: Ler NAND flash + LDPC ECC (25-75 us)
+    NVMe-&gt;&gt;RC: Escrita DMA de blocos de 128 KB na Page Cache DDR5 do Host
+    RC--&gt;&gt;Core: Interrupção de conclusão MSI-X / Poll CQE
+    Core-&gt;&gt;GPU: Enfileirar descritor DMA H2D cudaMemcpyAsync
+    GPU-&gt;&gt;RC: Emitir TLPs de leitura de memória PCIe (MRRS=512B-4KB)
+    RC-&gt;&gt;IMC: Buscar linhas da RAM Pinned do Host
+    IMC--&gt;&gt;GPU: Transmitir conclusões TLP a ~26-54 GB/s para a HBM
+</div>
+<hr />
+<h2>9. Implicações Diretas na Inferência de LLMs</h2>
+<h3>9.1 Carregamento de Pesos do Modelo e <em>Cold Starts</em> de <em>Autoscaling</em></h3>
+<p>Considere implantar um modelo <strong>Llama-3 70B</strong> em BF16 (<strong>140 GB</strong> de pesos):</p>
+<ul><li><strong>De um Único NVMe PCIe Gen4 x4 (7,0 GB/s):</strong> Piso físico mínimo = $\frac{140\text{ GB}}{7{,}0\text{ GB/s}} = \mathbf{20{,}0\text{ segundos}}$ apenas para leituras de disco (antes da desserialização de tensores ou cópias H2D!).</li><li><strong>De RAID-0 4x Gen5 NVMe (~50 GB/s) ou <em>Linux Page Cache</em> Quente:</strong> A leitura de disco cai para <strong>0–2,8 segundos</strong>.</li><li><strong>Via PCIe Gen4 x16 para a GPU (~26 GB/s) vs. Gen5 x16 (~54 GB/s):</strong> A transferência H2D leva <strong>5,4 segundos</strong> na Gen4 contra <strong>2,6 segundos</strong> na Gen5 — assumindo que <em>pinned memory</em> seja usada (<code>cudaMemcpy</code> não <em>pinned</em> estagna em torno de ~10–14 GB/s, inflando o H2D para <strong>10–14 segundos</strong>).</li><li>Para <em>pods</em> de GPU <em>serverless</em>/com <em>autoscaling</em> (KEDA / Ray Serve), a geração do PCIe, o <em>striping</em> de NVMe e o cache quente no <em>host</em> ditam diretamente se o SLA de <em>cold-start</em> será de 5 segundos ou 45 segundos.</li></ul>
+<h3>9.2 Transferências H2D / D2H no <em>KV-Cache Offloading</em> e <em>MoE</em></h3>
+<p>Suponha que um motor de serviço de contexto longo faça <em>offload</em> de blocos do <em>KV Cache</em> para um modelo 70B com GQA (8 cabeças KV, 80 camadas, <code>head_dim=128</code>, BF16 $\implies$ <strong>327,68 KB por <em>token</em></strong>):</p>
+<ul><li>Fazer <em>offload</em> ou restaurar um <strong>contexto de 32.768 <em>tokens</em></strong> move $32.768 \times 327{,}68\text{ KB} = \mathbf{10{,}74\text{ GB}}$.</li><li>Via <strong>PCIe Gen4 x16 (~26 GB/s)</strong>: leva <strong>413 ms</strong> (quase meio segundo de TTFT!).</li><li>Via <strong>PCIe Gen5 x16 (~54 GB/s)</strong>: leva <strong>199 ms</strong>.</li><li>Se o motor usar acidentalmente <em>buffers</em> não <em>pinned</em> no <em>host</em> ou sofrer saltos entre nós NUMA (<em>cross-NUMA</em>), a largura de banda efetiva cai para <strong>~10 GB/s</strong>, transformando essa restauração em <strong>1,07 segundos</strong> e parando o <em>loop</em> de <em>decode</em> da GPU se não houver sobreposição em uma <em>stream</em> de cópia assíncrona CUDA.</li><li>Da mesma forma, <strong><em>MoE</em> com <em>CPU-offloading</em></strong> (transmitindo especialistas ativos da DDR5 para a GPU a cada <em>token</em>) é estritamente limitado pela largura de banda do PCIe: transmitir apenas 10 GB de pesos de especialistas ativos por <em>token</em> via PCIe Gen5 x16 limita a velocidade de <em>decode</em> a <strong>&lt;5,4 <em>tokens</em>/s</strong> ($\sim 185\text{ ms/token}$), completamente independente de quão rápidos sejam os <em>Tensor Cores</em> da GPU.</li></ul>
+<h3>9.3 <em>Hot Paths</em> no Lado da CPU (<em>Tokenization</em>, <em>Scheduling</em>, Processamento de <em>Logits</em>)</h3>
+<p>O <em>loop</em> de controle em Python/C++/Rust de um motor de inferência roda continuamente entre iterações da GPU:</p>
+<ul><li>O mascaramento de vocabulário (por exemplo, <em>bitmask</em>/<em>logits</em> de um vocabulário de 128.256 <em>tokens</em> em FP32 = <strong>512 KB</strong> por requisição) cabe confortavelmente dentro da <strong>cache L2/L3</strong> de um único <em>core</em> (512 KB–32 MB) se armazenado de forma contígua.</li><li>Contudo, um decodificador restrito por gramática mal projetado que persegue árvores de ponteiros espalhadas por &gt;50 MB de objetos no <em>heap</em> cai fora da L3 em <strong><em>misses</em> de DDR5 de 80–100 ns</strong>, multiplicando a latência da CPU por passo em 10x–50x e criando bolhas na linha do tempo da GPU.</li></ul>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Subir:</strong> <a href="README.html">Índice do Estágio 1</a></li><li><strong>Próximo:</strong> <a href="02-hardware-execution-models.html">02 — Modelos de Execução de Hardware</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01. 基于推理指标的 Autoscaling — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-4/stage-10/01-inference-metric-driven-autoscaling.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-10/01-inference-metric-driven-autoscaling.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-10/01-inference-metric-driven-autoscaling.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-10/01-inference-metric-driven-autoscaling.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01. 基于推理指标的 <em>Autoscaling</em></h1>
+<p><strong>导航：</strong> <a href="README.html">← 关卡 10 概览</a> | <strong>主题 01 / 05</strong> | <a href="02-cold-start-mitigation.html">下一篇：<em>Cold Start</em> 缓解 →</a></p>
+<hr />
+<p><em>Autoscaling</em> 会随着用户需求的上升与下降自动增减计算服务器，从而在保证应用快速响应的同时避免资金浪费。传统的 Web 服务器扩缩容规则对大语言模型（LLM）完全失效，因为 AI 服务器会在传统 CPU 与内存监控器无法察觉的维度上发生过载——这就要求我们采用专门的 AI 感知信号与精密的时序控制。</p>
+<h2>核心概念与基础术语</h2>
+<p>下文按依赖顺序定义了本文中使用的每一个技术术语、指标与系统组件，使每个概念均仅建立在通俗解释或前序已定义术语之上：</p>
+<h3>A. LLM 推理与 GPU 硬件基础</h3>
+<ul><li><strong><em>Token</em>：</strong> LLM 处理文本的基本单位（在英文中大约对应 3–4 个字符或 0.75 个单词）。文本在送入模型前会先转换为数字 <em>token ID</em>（<em><strong>tokenization</strong></em>），处理完成后再转换回可读文本（<em><strong>detokenization</strong></em>）。</li><li><strong>权重（Weights，$P$ 个参数）：</strong> 构成已训练 AI 模型的学习得到的数值。一个“70B”模型拥有 700 亿个参数。</li><li><strong><em>FP16</em> 与 <em>FP8</em>（16 位 / 8 位浮点数）：</strong> 用于存储权重并执行数学运算的紧凑数值格式。<em>FP16</em> 每个数值占用 2 字节；<em>FP8</em> 每个数值占用 1 字节，可将显存占用减半并将计算速度翻倍。</li><li><strong><em>GPU</em>（图形处理器）、<em>SM</em>（<em>Streaming Multiprocessor</em>）与 <em>Tensor Core</em>：</strong> 专为大规模并行数学运算而构建的专用处理器。<em>SM</em> 是 GPU 内部的单个计算块（一颗 H100 拥有 132 个 <em>SM</em>），而 <em><strong>Tensor Cores</strong></em> 则是每个 <em>SM</em> 内部以极高速度执行矩阵乘法的专用硬件电路。</li><li><strong><em>FLOP</em> / <em>GFLOPs</em> / <em>TFLOPS</em>：</strong> **浮点运算（<em>Floating-Point Operation</em>）**指一次算术步骤（例如两个小数相乘或相加）。<em>GFLOPs</em> = 十亿（$10^9$）次运算；<em>TFLOPS</em> = 每秒万亿（$10^{12}$）次运算。</li><li><strong><em>CUDA</em> 与 <em>CUDA Kernel</em>：</strong> NVIDIA 面向 GPU 的编程平台。<em><strong>CUDA kernel</strong></em> 是在 GPU <em>SM</em> 上执行的单个并行函数。**<em>CUDA Graph</em> 捕获（<em>capture</em>）**会在启动时记录一段固定顺序的 <em>kernel</em> 启动序列，使 CPU 能够通过单次调用以极低开销重放它们。</li><li><strong><em>VRAM</em> 与 <em>HBM</em> / <em>HBM3</em>（高带宽显存）：</strong> <em><strong>VRAM</strong></em>（Video RAM）是焊接在 GPU 封装上的专用高速显存。<em><strong>HBM3</strong></em> 是 <em>VRAM</em> 的一种高带宽堆叠变体（例如 H100 SXM 上为 80 GB 容量、3.35 TB/s 带宽）。</li><li><strong><em>PCIe</em>（<em>Peripheral Component Interconnect Express</em>）：</strong> 连接宿主机 CPU、系统 RAM 与 GPU、存储驱动器及网卡的高速扩展总线。</li><li><strong><em>Prefill</em> vs. <em>Decode</em>：</strong> LLM 的生成过程分为两个截然不同的阶段：<ul><li><strong><em>Prefill</em>：</strong> 并行处理整个用户输入 <em>prompt</em> 以产生第一个输出 <em>token</em>。该阶段属于 <em><strong>compute-bound</strong></em>（受限于 <em>Tensor Core</em> 的 <em>FLOPs</em>）。</li><li><strong><em>Decode</em>：</strong> 逐个按顺序生成后续输出 <em>token</em>。每一步都要从 <em>HBM</em> 中读取全部模型权重，使 <em>decode</em> 成为 <em><strong>memory-bandwidth-bound</strong></em>（受限于 <em>HBM</em> 传输速度而非算力速度）。</li></ul></li><li><strong><em>Batch Size</em>（$B$）与 <em>GEMV</em>：</strong> <em><strong>Batch size</strong></em> 指在单个 GPU 计算步中共同处理的用户请求数。在 <code>batch = 1</code> 时，<em>decode</em> 执行的是 <strong><em>GEMV</em>（通用矩阵-向量乘法）</strong>，仅为了生成一个 <em>token</em> 就必须从 <em>HBM</em> 读取整个模型。</li><li><strong><em>MFU</em>（<em>Model FLOPs Utilization</em>）与 <em>MBU</em>（<em>Model Bandwidth Utilization</em>）：</strong> <em><strong>MFU</strong></em> 是 GPU 理论峰值算力（<em>TFLOPS</em>）实际被利用的百分比；<em><strong>MBU</strong></em> 是 GPU 峰值 <em>HBM</em> 显存带宽（TB/s）实际被利用的百分比。</li><li><strong><em>KV Cache</em>（<em>Key-Value Cache</em>）：</strong> <em>VRAM</em> 中的一段内存缓冲区，用于存储先前 <em>token</em> 的中间注意力数据，使模型无需在每个 <em>decode</em> 步骤重新计算整段对话历史。</li><li><strong><em>LLM Serving Engine</em>（vLLM、SGLang、TensorRT-LLM）：</strong> 在 GPU 上运行 LLM 的专用服务器软件。<em><strong>Continuous Batching</strong></em> 是这些引擎内部的调度技术，能够在每一个 <em>token</em> 步动态加入新请求并移除已完成请求，而无需等待整个 <em>batch</em> 全部结束。</li><li><strong><em>PagedAttention</em>、<em>RadixAttention</em> 与 <em>Automatic Prefix Caching</em>（<em>APC</em>）：</strong> <em>serving engines</em> 内部的显存管理技术。<em><strong>PagedAttention</strong></em>（vLLM）将 <em>KV Cache</em> 划分为固定大小的小块（例如 16 tokens/block）以消除 <em>VRAM</em> 碎片浪费。<em><strong>RadixAttention</strong></em>（SGLang）与 <em><strong>APC</strong></em> 将共享的 <em>prompt</em> 前缀（例如长系统指令）存储在可复用的块树中，避免重复前缀被重新计算。</li><li><strong><em>Preemption</em>（抢占）、<em>Recomputation</em>（重计算）与 <em>Swapping</em>（换出）：</strong> 当引擎在生成中途耗尽空闲 <em>KV Cache</em> 块时，<em><strong>preemption</strong></em> 会暂停活跃请求并释放其显存块——要么丢弃 <em>KV</em> 数据以便后续<em><strong>重计算</strong></em>，要么通过 <em>PCIe</em> 将其<em><strong>换出</strong></em>（拷贝）到较慢的宿主机 RAM 中。</li></ul>
+<h3>B. GPU 遥测与朴素指标为何误导</h3>
+<ul><li><strong><em>NVML</em>（<code>nvidia-smi</code>）与 <em>DCGM</em>（<em>Data Center GPU Manager</em>）：</strong> 用于报告 GPU 健康状况与硬件计数器的 NVIDIA 工具。<ul><li><strong><code>GPU-Util</code>（<code>DCGM_FI_DEV_GPU_UTIL</code>）：</strong> 仅衡量<em>至少有一个 CUDA kernel 正在运行的时间百分比</em>——而非 <em>Tensor Cores</em> 的忙碌程度。一个因显存带宽阻塞的 <em>kernel</em> 仍会报告约 100%。</li><li><strong><code>DCGM_FI_DEV_SM_ACTIVE</code> 与 <code>DCGM_FI_DEV_PIPE_TENSOR_ACTIVE</code>：</strong> 更深层的硬件计数器，分别衡量处于活跃状态的 <em>SM</em> 比例以及 <em>Tensor Core</em> 流水线的活跃度。</li><li><strong><code>DCGM_FI_DEV_FB_USED</code>：</strong> GPU 上已分配的 <em>VRAM</em> 帧缓冲总显存。由于 <em>serving engines</em> 在启动时会为 <em>KV Cache</em> 预分配一块静态的 <code>gpu_memory_utilization</code> 内存池（例如 90% 的 <em>VRAM</em>），无论服务器是空闲还是过载，<code>FB_USED</code> 都会始终平直地停留在 90%。</li></ul></li><li><strong><em>ZMQ</em> / <em>Ray IPC</em>：</strong> Python/C++ <em>serving engines</em> 用于在 HTTP 服务器与 GPU <em>worker</em> 进程之间传递消息的进程间通信（<em>Inter-Process Communication</em>）库。</li></ul>
+<h3>C. 推理延迟、吞吐与 <em>SLO</em> 指标</h3>
+<ul><li><strong><em>TTFT</em>（<em>Time to First Token</em>）：</strong> 从请求到达至第一个输出 <em>token</em> 生成的总耗时。</li><li><strong><em>ITL</em>（<em>Inter-Token Latency</em>）/ <em>TPOT</em>（<em>Time Per Output Token</em>）：</strong> 流式输出期间相邻两个连续输出 <em>token</em> 之间的时间间隔。</li><li><strong><em>SSE</em>（<em>Server-Sent Events</em>）：</strong> 一种 HTTP 流式传输协议，用于在 <em>token</em> 生成时将其逐个推送给客户端。</li><li><strong><em>QPS</em> 与 <em>P99</em>：</strong> <em><strong>QPS</strong></em>（<em>Queries Per Second</em>）是请求到达速率；<em><strong>P99</strong></em> 是第 99 百分位延迟（99% 的请求低于该阈值完成）。</li><li><strong><em>SLA</em> / <em>SLO</em>、错误预算（<em>Error Budget</em>）与燃烧率（<em>Burn Rate</em>）：</strong> <em><strong>SLA</strong></em>（服务等级协议）或 <em><strong>SLO</strong></em>（服务等级目标）是一项可靠性目标（例如“99% 的请求满足 $\text{TTFT} \le 500\text{ ms}$”）。<strong>错误预算</strong>是允许的失败率（$1 - 0.99 = 1\%$）。<em><strong>Burn rate</strong></em> 衡量该预算相对于目标的消耗速度（燃烧率为 <code>6.0</code> 表示错误发生速度是允许上限的 6 倍）。</li><li><strong>引擎 <code>/metrics</code> 信号：</strong> 由 vLLM/SGLang 暴露的应用层计数器：<ul><li><strong><code>num_requests_waiting</code>（<code>vllm:num_requests_waiting</code> / <code>sglang:num_queue_reqs</code>）：</strong> 已排队等待 <em>KV Cache</em> 块或 <em>prefill</em> 预算（<code>max_num_batched_tokens</code>）而尚未被调度的请求数。</li><li><strong><code>num_requests_running</code>：</strong> 当前在 <em>decode batch</em> 中处于活跃状态的请求数。</li><li><strong><code>gpu_cache_usage_perc</code>：</strong> 当前已被占用的逻辑 <em>PagedAttention</em> <em>KV</em> 块比例（与静态 <code>FB_USED</code> 不同，它反映真实的显存压力）。</li></ul></li></ul>
+<h3>D. Kubernetes、监控与 <em>Autoscaling</em> 控制理论</h3>
+<ul><li><strong>无状态微服务（<em>Stateless Microservices</em>，REST API、gRPC）：</strong> 不在请求间保留状态内存、能够随 CPU 或 RAM 干净扩展的传统 Web 服务。</li><li><strong>Kubernetes 原语：</strong><ul><li><strong><em>Pod</em>、<em>Deployment</em> 与 <em>ReplicaSet</em>：</strong> <em><strong>Pod</strong></em> 是 Kubernetes 中最小的可部署单元（包含一个或多个容器）；<em><strong>ReplicaSet</strong></em> 维持目标数量的相同 <em>Pod</em>；<em><strong>Deployment</strong></em> 管理 <em>ReplicaSet</em> 的更新。</li><li><strong><code>kubelet</code>、<code>kube-scheduler</code> 与 <code>cAdvisor</code>：</strong> <code>kubelet</code> 是运行 <em>Pod</em> 的节点代理；<code>kube-scheduler</code> 将待调度 <em>Pod</em> 分配至节点；<code>cAdvisor</code> 采集容器 CPU/RAM 使用量（<code>cpu_usage_seconds_total / cpu_quota</code>、<code>container_memory_working_set_bytes</code>）。</li><li><strong><em>CRD</em>（<em>Custom Resource Definition</em>）：</strong> 向 Kubernetes API 添加新对象类型的扩展机制。</li><li><strong><em>Karpenter</em> / <em>Cluster Autoscaler</em> 与 <code>nvidia.com/gpu</code> <em>Device Plugin</em>：</strong> 节点级自动扩缩器，每当 <em>Pod</em> 因等待由 NVIDIA <em>device plugin</em> 注册的 GPU 而卡在 <code>Pending</code> 状态时，即供应新的云端 GPU 虚拟机（例如 AWS <code>g6e</code> 或 <code>p5</code>）。</li><li><strong><em>AI Gateway</em> / Envoy 负载均衡器：</strong> 使用 <strong>least-queue</strong>（最少队列）或 <strong>prefix-aware</strong>（前缀感知）策略将入站请求路由至健康 <em>Pod</em> 的智能反向代理。</li></ul></li><li><strong>Prometheus、VictoriaMetrics、<em>PromQL</em> 与 <em>Recording Rules</em>：</strong> 以固定 <code>scrape_interval</code>（例如 5 秒）<strong>抓取（<em>scrape</em>）</strong> <code>/metrics</code> 端点的时序监控数据库。<em><strong>PromQL</strong></em> 是用于聚合这些指标的查询语言，而 <em><strong>recording rules</strong></em> 则用于预计算复杂的 <em>PromQL</em> 表达式。</li><li><strong>Kubernetes <em>HPA</em>（<em>Horizontal Pod Autoscaler</em>）：</strong> 原生控制器，使用基础 CPU/RAM（<code>metrics.k8s.io</code>）或外部指标（<code>external.metrics.k8s.io</code>）对 <em>Pod</em> 数量进行扩缩容。</li><li><strong><em>KEDA</em>（<em>Kubernetes Event-Driven Autoscaling</em>）：</strong> 一个附加组件（<code>keda-operator</code> + <code>keda-metrics-apiserver</code>），通过 <code>ScaledObject</code> <em>CRD</em> 配置，将 <em>PromQL</em> 查询结果送入 <em>HPA</em>，并增加**缩容至零（<em>scale-to-zero</em>）**能力（<code>0 &lt;-&gt; 1</code> 副本，可选由 <em><strong>KEDA HTTP Add-on</strong></em> 触发）。</li><li><strong>控制论保护机制：</strong><ul><li><strong>稀释陷阱（<em>Dilution Trap</em>）：</strong> 当新启动的 <em>Pod</em> 以 <code>0%</code> 负载加入集群时，跨 <em>Pod</em> 的 <code>avg()</code> 指标会突然下跌，误导 <em>HPA</em> 以为负载已消退并过早缩容。</li><li><strong>稳定窗口（<code>stabilizationWindowSeconds</code>）与滞后控制（<em>Hysteresis</em> / 施密特触发器 <em>Schmitt Trigger</em>）：</strong> 结合等待周期与非对称阈值设计（快速扩容、缓慢缩容）并设置<strong>死区（<em>deadband</em> / 保持区间）</strong>，防止频繁上下抖动（<em><strong>flapping</strong></em>）以及 <em>KV Cache</em> 震荡（<em>thrashing</em>）。</li><li><strong><code>pod-deletion-cost</code> 与 <code>preStop</code>：</strong> 一个 Kubernetes 注解（<code>controller.kubernetes.io/pod-deletion-cost</code>），指示 <em>ReplicaSet</em> 在缩容时优先删除哪个 <em>Pod</em>（成本最低者优先），配合 <strong><code>preStop</code></strong> 生命周期钩子实现活跃流的优雅排空。</li></ul></li></ul>
+<hr />
+<h2>1. 为何传统基础设施指标对 LLM 完全失效</h2>
+<p>在传统的无状态微服务（REST API、gRPC <em>workers</em>）中，Kubernetes <em>Horizontal Pod Autoscaler</em>（<em>HPA</em>）依赖宿主机/容器的 <strong>CPU 利用率</strong>（<code>cpu_usage_seconds_total / cpu_quota</code>）或<strong>内存工作集</strong>（<code>container_memory_working_set_bytes</code>）来推断饱和度。将这些信号——或是来自 <code>nvidia-smi</code> / <em>DCGM</em> 的朴素 GPU 遥测——套用到 LLM <em>serving engines</em>（vLLM、SGLang、TensorRT-LLM）上会导致灾难性的误扩缩容：<em>Pod</em> 要么在微不足道的流量下永久保持最大扩容，要么在请求于队列中大量超时时却拒绝扩容。对于习惯在 PyTorch 训练期间看到 <code>nvidia-smi</code> 显示 <code>100%</code> 利用率并以为 GPU 正在满负荷计算的<em>data scientist</em> 而言，推理的行为模式截然不同，因为单序列生成受限于显存带宽而非算术吞吐量。</p>
+<h3>1.1 <code>GPU-Util</code> 的幻觉（<code>NVML utilization.gpu</code>）</h3>
+<p>NVIDIA 管理库（<em>NVML</em>）指标 <code>GPU-Util</code>（由 <em>DCGM</em> 导出为 <code>DCGM_FI_DEV_GPU_UTIL</code>）<strong>并不</strong>衡量计算饱和度、<em>Tensor Core</em> 占用率或 <em>FLOP</em> 效率。它仅衡量一个二值采样结果：<em>在过去一个采样窗口（通常为 166 ms 至 1 s）内，至少有一个 CUDA kernel 在至少一个 Streaming Multiprocessor（SM）上执行的时间百分比</em>。</p>
+<p>以一颗 <strong>NVIDIA H100 SXM</strong>（989 TFLOPS <em>FP16</em> / 1,979 TFLOPS <em>FP8</em>，3.35 TB/s <em>HBM3</em> 带宽）在 <strong><code>batch = 1</code></strong> <em>decode</em> 下服务 <strong>70B <em>FP8</em></strong> 模型（70 GB 权重）为例：</p>
+<ul><li><strong>每 <em>token</em> 浮点运算量：</strong> $\approx 2 \times P = 140\text{ GFLOPs}$。</li><li><strong>每 <em>token</em> <em>HBM</em> 流量：</strong> 以约 75% <em>MBU</em> 从 3.35 TB/s 读取 70 GB 权重（外加少量 <em>KV Cache</em>）耗时：</li></ul>
+<div class="math-block">$$t_{\text{step}} \approx \frac{70\text{ GB}}{3.35\text{ TB/s} \times 0.75} \approx 27.9\text{ ms}$$</div>
+<ul><li><strong>实际有效计算利用率（<em>MFU</em>）：</strong></li></ul>
+<div class="math-block">$$\text{MFU} = \frac{140\text{ GFLOPs} / 0.0279\text{ s}}{1,979,000\text{ GFLOP/s}} = \frac{5.02\text{ TFLOP/s}}{1,979\text{ TFLOP/s}} \approx 0.25\%$$</div>
+<ul><li><strong>上报的 <code>GPU-Util</code>：</strong> 由于矩阵-向量乘法（<code>GEMV</code>）<em>kernels</em> 在每个 <em>token</em> 迭代的整整 27.9 ms 内持续停顿等待 <em>HBM</em> 显存事务，GPU 上有 <strong>98–100% 的时间都处于有 <em>kernel</em> 活跃的状态</strong>。</li></ul>
+<p>因此，<strong>单个 <code>batch=1</code> 的流就会把 <code>GPU-Util</code> 钉死在 ~100%，而此时 99.75% 的 <em>Tensor Core</em> <em>FLOP</em> 算力正处于闲置状态</strong>。反过来，在 <code>batch=64</code> <em>decode</em> 时，<code>GPU-Util</code> 读数依然是 ~100%，但吞吐量却提升了近 60 倍！如果 <em>HPA</em> 配置为 <code>GPU-Util &gt; 70%</code> 时扩容，只要有一个用户发来一条 <em>prompt</em>，集群就会立刻扩容至 <code>maxReplicas</code>，在几乎没有实际负载的情况下烧掉巨额 GPU 预算。</p>
+<pre><code class="language-text">Batch = 1  Decode:  [Tensor Cores: 0.25% busy] [HBM Bus: 75% busy]  ---&gt;  NVML GPU-Util = 99%
+Batch = 64 Decode:  [Tensor Cores:  16% busy]  [HBM Bus: 85% busy]  ---&gt;  NVML GPU-Util = 100%
+Prefill (4K tok):   [Tensor Cores:  55% busy]  [HBM Bus: 30% busy]  ---&gt;  NVML GPU-Util = 100%</code></pre>
+<p>即便是更深层的 <em>DCGM</em> 指标如 <code>DCGM_FI_DEV_SM_ACTIVE</code> 或 <code>DCGM_FI_DEV_PIPE_TENSOR_ACTIVE</code>，也无法作为独立的 <em>autoscaling</em> 触发器：</p>
+<ul><li><code>SM_ACTIVE</code> 在 <em>memory-bound</em> <em>decode</em> 期间依然饱和（<code>batch=1</code> 会在全部 132 个 H100 <em>SM</em> 上启动线程块以执行并行归约）。</li><li><code>PIPE_TENSOR_ACTIVE</code> 在 <em>compute-bound</em> <em>prefill</em> 期间飙升（<code>40–70%</code>），而在 <em>decode</em> 期间跌至接近零（<code>&lt;5%</code>）——这意味着一个 <em>KV Cache</em> 已彻底耗尽、正同时运行 100 条 <em>decode</em> 流的 <em>Pod</em> 反而会报告<em>极低</em>的 <em>Tensor Core</em> 利用率！</li></ul>
+<h3>1.2 静态 <em>VRAM</em> 预分配使显存指标彻底失效</h3>
+<p>现代 <em>serving engines</em> 实现了 <em><strong>PagedAttention</strong></em>（vLLM）或 <em><strong>RadixAttention</strong></em>（SGLang）。在进程启动时，引擎会在加载模型权重与 <em>CUDA</em> 上下文后测量剩余可用 GPU <em>VRAM</em>，然后<strong>立即分配一块单体连续的 <em>KV Cache</em> 内存池</strong>，覆盖 <code>gpu_memory_utilization</code>（通常为 <code>0.90</code>，即总 <em>VRAM</em> 的 90%）。</p>
+<p>对于一张运行 35 GB 模型且设置 <code>gpu_memory_utilization = 0.90</code> 的 80 GB H100：</p>
+<ul><li><strong>在 0 个并发请求（完全空闲）时：</strong> <code>DCGM_FI_DEV_FB_USED</code> = <strong>72.0 GB (90%)</strong>。</li><li><strong>在 100 个并发请求（<em>KV Cache</em> 99% 满载、请求开始失败/被抢占）时：</strong> <code>DCGM_FI_DEV_FB_USED</code> = <strong>72.0 GB (90%)</strong>。</li></ul>
+<p>在 Kubernetes <code>kubelet</code>、<code>cAdvisor</code> 和 <em>DCGM exporter</em> 眼中，GPU 显存利用率从生到死都是一条固定在 90% 的水平直线。</p>
+<h3>1.3 宿主机 CPU 利用率与 GPU 饱和度解耦</h3>
+<p><em>serving engine</em> 的 Python/C++ 调度器与 HTTP API 服务器通常消耗 1–3 个宿主机 CPU 核心，用于请求解析、<em>tokenization</em>、<em>detokenization</em> 以及 <em>ZMQ</em>/<em>Ray IPC</em>。无论 GPU 正在运行 1 个还是 150 个并发 <em>decode</em> 请求，宿主机 CPU 利用率都会保持在相对较低的水平（例如 8 核 <em>Pod</em> 限额的 15–35%），除非 <em>tokenization</em> 本身在超长 <em>prompt</em> 上遇到瓶颈。更糟糕的是，如果请求因等待引擎内部队列中的 <em>KV</em> 块而停滞，CPU 利用率会骤降至接近 0%——导致基于 CPU 的 <em>HPA</em> 在系统最过载的时刻反而执行<strong>缩容</strong>！</p>
+<table><thead><tr><th>指标来源</th><th>空闲时上报值</th><th><code>batch=1</code> 时上报值</th><th><em>KV</em> 饱和（过载）时上报值</th><th>对 LLM <em>HPA</em> 的评价</th></tr></thead><tbody><tr><td><strong>NVML <code>GPU-Util</code></strong></td><td>0%</td><td>95–100%</td><td>100%</td><td><strong>无用</strong>（在 <code>batch=1</code> 即饱和）</td></tr><tr><td><strong>DCGM <code>FB_USED</code>（<em>VRAM</em>）</strong></td><td>90%</td><td>90%</td><td>90%</td><td><strong>无用</strong>（静态内存池预分配）</td></tr><tr><td><strong>DCGM <code>TENSOR_ACTIVE</code></strong></td><td>0%</td><td>&lt; 2%</td><td>~5%（<em>decode</em>）/ 60%（<em>prefill</em>）</td><td><strong>误导</strong>（对 <em>KV</em> 耗尽完全盲区）</td></tr><tr><td><strong><em>Pod</em> CPU 利用率</strong></td><td>~5%</td><td>~12%</td><td>~15–25%（阻塞时下跌）</td><td><strong>危险</strong>（在队列阻塞时反而缩容）</td></tr></tbody></table>
+<hr />
+<h2>2. 真正的推理级 <em>Autoscaling</em> 信号</h2>
+<p>有效的 LLM <em>autoscaling</em> 需要直接从 <em>serving engine</em> 的 <code>/metrics</code> Prometheus 端点抓取<strong>应用层遥测数据</strong>，因为只有引擎自身的块管理器与 <em>continuous batching</em> 调度器才知道真实的剩余容量（正如 <code>nvidia-smi</code> 无法看到 Python <code>queue.Queue</code> 或 PyTorch 张量池有多满一样）。</p>
+<h3>2.1 请求队列深度与排队 <em>Prefill Tokens</em></h3>
+<p>衡量过载的首要先行指标是等待队列：</p>
+<ul><li><strong><code>vllm:num_requests_waiting</code></strong>（或 SGLang 的 <code>sglang:num_queue_reqs</code>）：已通过 HTTP 准入、但因 <em>KV Cache</em> 块不足或 <em>prefill token</em> 预算限制（<code>max_num_batched_tokens</code>）而<strong>尚未被调度</strong>进活跃 <code>RUNNING</code> <em>batch</em> 的请求整数计数。</li><li><strong>为何仅看请求数存在盲区（待处理 <em>Prefill Tokens</em>）：</strong> 一个排队的 64,000 <em>token</em> 请求所消耗的 <em>prefill</em> 算力大约是 128 <em>token</em> 对话轮次的 $500\times$（二次方注意力计算量更是超过 $500\times$），且占用的 <em>KV Cache</em> 块也是 $500\times$。<ul><li>更优信号：<strong>总排队 <em>prefill tokens</em> 数</strong>（$\sum_{r \in \text{WAITING}} L_{\text{prompt}}(r)$），通过自定义 <em>gateway</em>/<em>sidecar</em> 仪表盘指标或引擎队列 <em>token</em> 指标导出。</li><li>当 <code>num_requests_waiting &gt; 0</code> 时，<strong>每一个新到达请求的 <em>TTFT</em> 都会严格增加相当于整个队列排空时间的延迟</strong>。</li></ul></li></ul>
+<h3>2.2 <em>KV Cache</em> 块饱和度（<code>gpu_cache_usage_perc</code>）</h3>
+<p>与 <code>FB_USED</code> 不同，引擎会精确追踪预分配 <em>PagedAttention</em> 块表的逻辑占用率：</p>
+<div class="math-block">$$\text{gpu\_cache\_usage\_perc} = \frac{N_{\text{blocks\_allocated\_or\_pinned}}}{N_{\text{blocks\_total}}}$$</div>
+<p><em>（注：开启 Automatic Prefix Caching 后，未被当前请求引用的已缓存前缀块是可被淘汰的，不应计入硬分配压力；引擎会暴露活跃/不可淘汰块的使用率，或明确区分已缓存块与活跃块）。</em></p>
+<p><strong><em>KV</em> 饱和悬崖（为何等到 95% 再扩容为时已晚）：</strong></p>
+<ol><li>假设某副本拥有 10,000 个 <em>KV</em> 块（每块 16 <em>tokens</em> = 160,000 <em>tokens</em> 容量），当前利用率已达 <strong>85%</strong>（40 条活跃 <em>decode</em> 序列共占用了 8,500 个块）。</li><li>每条序列以约 50 tokens/s 的速度生成，每条序列每分钟约消耗 $\sim 3.1\text{ blocks/s}$ $\implies$ 整个活跃 <em>batch</em> 合计以 $124\text{ blocks/s}$ 的速度增长 <em>KV</em> 占用！</li><li>剩余的 1,500 个块将在 <strong>12 秒</strong>内填满——即便此时没有任何新请求到达。</li><li>一旦 <code>free_blocks == 0</code>，调度器就会执行 <em><strong>preemption</strong></em>：驱逐最近到达的 <code>RUNNING</code> 序列并释放其 <em>KV</em> 块（要么丢弃 <em>KV Cache</em> 以便后续<em><strong>重计算</strong></em>，要么通过 <em>PCIe</em> 将块<em><strong>换出</strong></em>至宿主机 RAM）。这两种处理都会使尾部 <em>TTFT</em> 和 <em>ITL</em> 暴涨 5x–20x，且换出操作占用的 <em>PCIe</em> 带宽会拖慢整个 <em>batch</em>。</li></ol>
+<p>因此，<strong><code>gpu_cache_usage_perc</code> 的目标阈值必须设定在 <code>0.65–0.75</code> 左右</strong>，以便为在途 <em>decode</em> 膨胀与 <em>cold-start</em> 供应延迟留出结构性缓冲。</p>
+<h3>2.3 活跃 <em>Batch</em> 并发数与 <em>Token</em> 吞吐量</h3>
+<ul><li><strong><code>vllm:num_requests_running</code></strong>：当前共享 <em>decode</em> 步的活跃序列数。当 <em>prompt</em> 很短时（此时 <em>KV Cache</em> 占用可能低于 30%，但 <code>B = 256</code> 已开始因计算/注意力开销导致 <em>ITL</em> 恶化），该指标可作为极佳的辅助保护信号。</li><li><strong><em>Token</em> 生成速率 vs. <em>Prefill</em> 速率</strong>：<code>rate(vllm:generation_tokens_total[1m])</code> 与 <code>rate(vllm:prompt_tokens_total[1m])</code>。将到达 <em>token</em> 速率与单副本最大可持续吞吐量对比，可实现预测性容量规划。</li></ul>
+<h3>2.4 <em>SLO</em> 错误预算燃烧率（<em>TTFT</em> 与 <em>ITL</em>）</h3>
+<p>队列深度与 <em>KV</em> 使用率只是**代理（<em>proxy</em>）**指标；真正的业务契约是延迟：</p>
+<ul><li><strong><em>TTFT</em>（首 <em>Token</em> 时间）：</strong> <code>vllm:time_to_first_token_seconds_bucket</code></li><li><strong><em>ITL</em> / <em>TPOT</em>（<em>Token</em> 间延迟）：</strong> <code>vllm:time_per_output_token_seconds_bucket</code></li></ul>
+<p>在生产级 <em>FinOps</em> 系统中，我们不会直接依据原始 <em>P99</em> 延迟来扩缩容（因为在低 <em>QPS</em> 下噪声极大——5 个请求里有 1 个慢请求就会让 <em>P99</em> 飙升），而是计算<strong>多窗口 <em>SLO</em> 燃烧率（<em>burn rate</em>）</strong>：</p>
+<div class="math-block">$$\text{ErrorRate}(W) = 1 - \frac{\sum_{\text{pod}} \text{increase}(\text{ttft\_bucket}\{\text{le}="0.5"\}[W])}{\sum_{\text{pod}} \text{increase}(\text{ttft\_count}[W])}$$</div>
+<div class="math-block">$$\text{BurnRate}(W) = \frac{\text{ErrorRate}(W)}{1 - \text{SLO}_{\text{target}}}$$</div>
+<p>举例而言，若 <em>SLA</em> 保证 <strong>99.0% 的请求达成 $\text{TTFT} \le 500\text{ ms}$</strong>（$\text{错误预算} = 1 - 0.99 = 0.01$），而在 2 分钟窗口内有 6% 的请求超过了 500 ms，则燃烧率为 $\frac{0.06}{0.01} = 6.0$。当 $\text{BurnRate}(2\text{m}) &gt; 3.0$ 时触发扩容，能够捕捉到那些 <em>KV Cache</em> 看似健康（如 55%）且队列很短、但长上下文 <em>prefill</em> 因计算饱和而违背 <em>TTFT</em> <em>SLO</em> 的场景。</p>
+<hr />
+<h2>3. 基于 <em>KEDA</em>（<em>Kubernetes Event-Driven Autoscaling</em>）的自动扩缩容</h2>
+<p>原生 Kubernetes <em>HPA</em> 原生仅能理解 CPU/内存（<code>metrics.k8s.io</code>）；自定义/外部指标需要额外布署指标适配器。<em><strong>KEDA</strong></em> 优雅地解决了这一问题：它同时充当指标采集/求值器与外部指标服务器（<code>external.metrics.k8s.io</code>）来驱动底层 Kubernetes <em>HPA</em>，同时还补充了原生 <em>HPA</em>（<code>minReplicas &gt;= 1</code>）所欠缺的**缩容至零（<code>0 -&gt; N</code> 与 <code>N -&gt; 0</code>）**支持。</p>
+<h3>3.1 <em>KEDA</em> 组件架构与控制回路</h3>
+<ol><li><strong>引擎 <code>/metrics</code> 端点：</strong> 每个 vLLM/SGLang <em>Pod</em> 在 <code>8000</code> 端口暴露 Prometheus 指标。</li><li><strong>Prometheus / VictoriaMetrics：</strong> 每 5–10 秒抓取一次 <em>Pod</em>（<code>scrape_interval: 5s</code>——标准 30–60 秒抓取间隔对突发 LLM 流量来说远远太慢）。</li><li><strong><em>KEDA Operator</em>（<code>keda-operator</code>）：</strong> 监听 <code>ScaledObject</code> <em>CRD</em>。每隔 <code>pollingInterval</code>（例如 <code>10s</code>），它决定是否激活（通过 HTTP add-on 或 <em>gateway</em> 唤醒信号实现 <code>0 &lt;-&gt; 1</code> 副本），并为 <code>1 &lt;-&gt; maxReplicas</code> 注册一个 <em>HPA</em> 对象。</li><li><strong><em>KEDA Metrics APIServer</em>（<code>keda-metrics-apiserver</code>）：</strong> 将来自 Prometheus 的 <em>PromQL</em> 查询结果提供给 Kubernetes <code>kube-controller-manager</code> 的 <em>HPA</em> 循环（该循环每 <code>--horizontal-pod-autoscaler-sync-period</code> 运行一次，默认为 <code>15s</code>）。</li><li><strong><em>Kube-Scheduler</em> 与 <em>Karpenter</em> / <em>Cluster Autoscaler</em>：</strong> 当 <em>HPA</em> 增加 <code>spec.replicas</code> 时，新创建的 <code>Pod</code> 对象进入 <code>Pending</code>（<code>Insufficient nvidia.com/gpu</code>）状态，进而触发 <em>Karpenter</em> 供应 GPU 节点。</li></ol>
+<h3>3.2 生产级 <em>KEDA</em> <code>ScaledObject</code> 规约</h3>
+<p>下面是一个结合了 <strong><em>KV Cache</em> 压力</strong>、<strong>排队 <em>prefill</em> 压力</strong>与 <strong><em>TTFT SLO</em> 燃烧率</strong>的多信号 <code>ScaledObject</code> 配置：</p>
+<pre><code class="language-yaml">apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: llama3-70b-autoscaler
+  namespace: inference
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: vllm-llama3-70b
+  pollingInterval: 10          # KEDA 每 10 秒检查一次激活状态并暴露指标
+  cooldownPeriod: 300          # 从 1 缩容至 0 前等待 5 分钟
+  minReplicaCount: 1           # 仅在配合 KEDA HTTP Add-on 或冷启动 &lt; 20s 时设为 0
+  maxReplicaCount: 16
+  fallback:
+    failureThreshold: 3
+    replicas: 4                # Prometheus 不可达时的安全兜底副本数
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 15
+          policies:
+            - type: Percent
+              value: 100       # 允许在突发流量期间快速将集群规模翻倍
+              periodSeconds: 30
+            - type: Pods
+              value: 4         # 或每 30 秒最多增加 4 个副本
+              periodSeconds: 30
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 420   # 7 分钟滞后保护窗口，防止抖动
+          policies:
+            - type: Pods
+              value: 1         # 每 120 秒最多排空下线 1 个副本
+              periodSeconds: 120
+          selectPolicy: Min
+  triggers:
+    # 信号 1：PagedAttention KV Cache 饱和度（每 Pod 目标 &lt;= 70%）
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-operated.monitoring.svc:9090
+        metricName: vllm_kv_cache_usage_avg
+        query: |
+          avg(vllm:gpu_cache_usage_perc{namespace="inference", deployment="vllm-llama3-70b"})
+        threshold: "0.70"
+        activationThreshold: "0.05"
+    # 信号 2：等待请求队列深度（每 Pod 目标 &lt;= 2 个等待请求）
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-operated.monitoring.svc:9090
+        metricName: vllm_num_requests_waiting_avg
+        query: |
+          avg(vllm:num_requests_waiting{namespace="inference", deployment="vllm-llama3-70b"})
+        threshold: "2"
+    # 信号 3：TTFT 500ms SLO 燃烧率（99% SLO -&gt; 错误预算 0.01）
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-operated.monitoring.svc:9090
+        metricName: vllm_ttft_slo_burn_rate
+        query: |
+          (
+            1 - (
+              sum(rate(vllm:time_to_first_token_seconds_bucket{deployment="vllm-llama3-70b",le="0.5"}[2m]))
+              / clamp_min(sum(rate(vllm:time_to_first_token_seconds_count{deployment="vllm-llama3-70b"}[2m])), 0.001)
+            )
+          ) / 0.01
+        threshold: "3.0"</code></pre>
+<h3>3.3 <em>HPA</em> 扩缩容数学与“稀释陷阱（<em>Dilution Trap</em>）”</h3>
+<p>对于每个触发器，Kubernetes <em>HPA</em> 按以下公式计算期望副本数：</p>
+<div class="math-block">$$\text{desiredReplicas}_i = \left\lceil \text{currentReadyReplicas} \times \frac{\text{currentMetricValue}_i}{\text{desiredThreshold}_i} \right\rceil$$</div>
+<p>并在所有触发器中取 $\max_i(\text{desiredReplicas}_i)$。</p>
+<p><strong>边界情况 —— 指标稀释振荡陷阱：</strong> 假设 <code>currentReadyReplicas = 2</code>，两个 <em>Pod</em> 的 <code>gpu_cache_usage_perc</code> 均为 <code>0.85</code>，且 <code>threshold = 0.70</code>：</p>
+<div class="math-block">$$\text{desiredReplicas} = \left\lceil 2 \times \frac{0.85}{0.70} \right\rceil = \lceil 2.43 \rceil = 3$$</div>
+<p>现在 3 号 <em>Pod</em> 启动完成并转为 <code>Ready</code>，但其 <em>KV Cache</em> 使用率为 <code>0.00</code>（因为负载均衡器尚未将足够多的长周期 <em>decode</em> 会话路由给它）。此时立即发生：</p>
+<ul><li><code>avg(gpu_cache_usage_perc)</code> 跌至 $(0.85 + 0.85 + 0.00)/3 = 0.567$。</li><li><em>HPA</em> 重新计算：$\lceil 3 \times \frac{0.567}{0.70} \rceil = \lceil 2.43 \rceil = 3$（从 2 扩到 3 时还安全，<strong>但是</strong>如果 1–2 号 <em>Pod</em> 上的流量略微回落到 <code>0.75</code>，平均值变为 $(0.75 + 0.75 + 0)/3 = 0.50$，得出 $\lceil 3 \times 0.50 / 0.70 \rceil = \lceil 2.14 \rceil = 3$；而当回落到 <code>0.68</code> 时，平均值变成 $0.453 \implies \lceil 1.94 \rceil = 2$，直接触发过早缩容！）。</li><li>反之，如果因 <em>sticky</em>/<em>prefix</em> 路由导致某一个 <em>Pod</em> 的 <code>num_requests_waiting = 12</code>，而另外 3 个 <em>Pod</em> 为 <code>0</code>，<code>avg()</code> 会给出 <code>3</code>，低估热点压力；而使用 <code>max()</code> 则能在局部不均衡时依然触发扩容。使用配合 <code>metricType: Value</code> 的 <strong><code>sum(metric)</code></strong>（此时 <em>HPA</em> 直接计算 <code>sum / target_per_pod</code>，而不是乘以 <code>ReadyPods * avg</code>）可以彻底消除新 <em>Pod</em> 以零温负载加入时的稀释效应。</li></ul>
+<hr />
+<h2>4. 控制理论：稳定窗口、滞后控制与队列排空物理机制</h2>
+<p>扩缩 GPU <em>Pod</em> 本质上比扩缩 CPU <em>Pod</em> 困难得多，因为<strong>执行延迟（$T_{\text{cold}}$）长达 30 至 180 秒</strong>，而流量突发往往发生在 <strong>1 至 5 秒</strong>内。</p>
+<h3>4.1 供应滞后与余量规划（队列积压数学）</h3>
+<p>设：</p>
+<ul><li>$\lambda$：入站 <em>token</em> 到达速率（tokens/s）。</li><li>$\mu$：单副本可持续 <em>token</em> 服务速率（tokens/s）。</li><li>$N$：当前活跃副本数。</li><li>$T_{\text{cold}}$：从指标越限到新 <em>Pod</em> 服务出第一个 <em>token</em> 的端到端耗时（抓取延迟 + <em>HPA</em> 同步 + 节点启动 + 权重流式加载 + <em>CUDA Graph</em> 捕获）。</li></ul>
+<p>在满足 $\lambda &gt; N \cdot \mu$ 的阶跃式流量激增期间，系统在等待扩容完成的过程中会积压待处理量 $Q$：</p>
+<div class="math-block">$$Q_{\text{accumulated}} = (\lambda - N \cdot \mu) \cdot T_{\text{cold}}$$</div>
+<p>假设当前有 $N = 2$ 个副本（每副本 $\mu = 1,500$ tok/s $\implies$ 总容量 3,000 tok/s），流量突然跃升至 $\lambda = 4,500$ tok/s，且 $T_{\text{cold}} = 60\text{ s}$：</p>
+<div class="math-block">$$Q_{\text{accumulated}} = (4,500 - 3,000) \times 60 = 90,000\text{ tokens}$$</div>
+<p>如果 <em>HPA</em> 等到 <em>KV Cache</em> 达到 <code>0.95</code> 才触发扩容（假设此时仅剩 20,000 <em>tokens</em> 的空闲 <em>KV</em> 空间），集群在 60 秒启动期内就会遭受 <strong>70,000 <em>tokens</em> 的抢占/拒接</strong>！相反，通过将扩容阈值设为 <code>0.70</code>（或利用第 02 章的技术将 $T_{\text{cold}}$ 从 180s 压缩至 15s），集群就能在不违反 <em>TTFT SLO</em> 的前提下吸收这波突发流量。</p>
+<h3>4.2 非对称滞后控制（施密特触发器模式）</h3>
+<p>由于 <em>KV Cache</em> 会话具有有状态且长生命周期的特征（例如单次生成 10–60 秒，或长达数分钟的前缀缓存），激进缩容会导致**<em>KV Cache</em> 震荡（<em>thrashing</em>）**与 <em>cold-start</em> 震荡：</p>
+<ul><li><strong>快速扩容（<em>Fast Scale-Out</em>）：</strong> <code>stabilizationWindowSeconds: 0–15s</code>。若抓取间隔存在波动，可在 <em>PromQL</em> 中使用 <code>max_over_time(...[30s])</code>，防止瞬时下跌取消本应发生的扩容。</li><li><strong>缓慢缩容（<em>Slow Scale-In</em>）：</strong> <code>stabilizationWindowSeconds: 300–600s</code>（5–10 分钟）+ 严格步进缩容（每 2 分钟最多 1 个 <em>Pod</em>）。此外，只有当<strong>所有</strong>压力信号均处于低位时，副本才应具备缩容资格——在多个触发器上执行 <em>HPA</em> <code>max()</code> 天然满足这一要求（只要 <em>KV Cache</em> &gt; 目标值、<em>或</em> 队列 &gt; 目标值、<em>或</em> 燃烧率 &gt; 目标值，<em>HPA</em> 都会拒绝缩容；Kubernetes <em>HPA</em> 默认还在目标值周围强制执行 $\pm 10\%$ 的容差死区）。</li><li><strong>基于 <em>Recording Rules</em> 的双阈值滞后控制：</strong> 若需要更宽的死区（例如在 <code>0.75</code> 以上扩容、在 <code>0.40</code> 至 <code>0.75</code> 之间保持不变、仅在低于 <code>0.40</code> 时缩容），可将 <em>PromQL</em> 查询封装在实现双阈值钳位的 Prometheus <em>recording rule</em> 中，使 <em>HPA</em> 仅在需要扩容时看到 <code>&gt;= 1.0</code>，仅在持续深度空闲时才看到 <code>&lt; 0.8</code>。</li></ul>
+<h3>4.3 缩容目标选择与 <em>Pod</em> 删除成本</h3>
+<p>默认情况下，Kubernetes <em>ReplicaSet</em> 缩容会优先删除未就绪的 <em>Pod</em>、其次是容器数最少的 <em>Pod</em>、然后是最新创建的 <em>Pod</em>——这可能会误杀一个正持有 50 GB 热门 <em>Automatic Prefix Cache</em> 或 40 条活跃 32K-<em>token</em> <em>SSE</em> 流的 <em>Pod</em>！</p>
+<ul><li>通过轻量级 <em>sidecar</em> 或指标控制器动态设置 <code>controller.kubernetes.io/pod-deletion-cost</code>：</li></ul>
+<div class="math-block">$$\text{deletion\_cost} = (\text{active\_requests} \times 1000) + \text{round}(\text{prefix\_cache\_hit\_rate} \times 500)$$</div>
+<p>Kubernetes 会优先删除删除成本<strong>最低</strong>的 <em>Pod</em>（先清理空闲/最冷的 <em>Pod</em>），从而保护活跃流与温热的前缀缓存。</p>
+<hr />
+<h2>5. 端到端架构与扩缩容时序</h2>
+<h3>5.1 <em>KEDA</em> 指标抓取与扩缩容控制回路</h3>
+<div class="mermaid">
+flowchart TD
+    P1["vLLM Pod 1 (/metrics: KV=82%, Wait=6)"] --&gt;|"5s 间隔抓取"| PROM["Prometheus / VictoriaMetrics"]
+    P2["vLLM Pod 2 (/metrics: KV=79%, Wait=4)"] --&gt;|"5s 间隔抓取"| PROM
+
+    PROM --&gt;|"PromQL 触发器 (KV, Waiting Tokens, TTFT Burn)"| KEDA["KEDA Operator 与 Metrics API Server"]
+    KEDA --&gt;|"external.metrics.k8s.io"| HPA["Kubernetes HPA 控制器 (15s 同步 + Hysteresis)"]
+
+    HPA --&gt;|"desiredReplicas = max(KV, Wait, Burn)"| DEP["Deployment / ReplicaSet (2 -&gt; 4 Pods)"]
+    DEP --&gt;|"Pending GPU Pods"| KARP["Karpenter / Cluster Autoscaler"]
+    KARP --&gt;|"供应 GPU 节点 (g6e / p5)"| CLOUD["云厂商 API"]
+
+    CLOUD --&gt;|"节点 Ready + GPU Device Plugin"| SCHED["kube-scheduler"]
+    SCHED --&gt;|"绑定 Pod 3 与 Pod 4"| ENGINE["Pod 3 与 4 预热 (权重 + CUDA Graphs)"]
+    ENGINE --&gt;|"Readiness 200 OK"| LB["AI Gateway / Envoy 负载均衡器"]
+    LB --&gt;|"路由新 Prefills (Least-Queue / Prefix-Aware)"| P1
+    LB --&gt;|"路由新 Prefills"| ENGINE
+</div>
+<h3>5.2 流量激增 -&gt; <em>KV</em> 饱和 -&gt; <em>KEDA</em> 扩容 -&gt; 队列排空</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Clients as "API 客户端"
+    participant GW as "AI Gateway / LB"
+    participant Pod1 as "vLLM Pod 1-2 (已就绪)"
+    participant Prom as "Prometheus"
+    participant KEDA as "KEDA + HPA"
+    participant Karp as "Karpenter + 云端"
+    participant Pod3 as "vLLM Pod 3-4 (新建)"
+
+    Clients-&gt;&gt;GW: "突发 3x 流量激增 (长 Prompts)"
+    GW-&gt;&gt;Pod1: "转发 Prefill + Decode 流"
+    Note over Pod1: "KV 块达到 85%，num_requests_waiting 跃升至 18"
+    Pod1--&gt;&gt;GW: "TTFT 从 200ms 恶化至 1.4s (SLO Burn &gt; 4x)"
+
+    Prom-&gt;&gt;Pod1: "抓取 /metrics (5s 间隔)"
+    KEDA-&gt;&gt;Prom: "计算 PromQL (avg KV=0.85 &gt; 0.70, Wait=18 &gt; 2)"
+    KEDA-&gt;&gt;KEDA: "HPA 计算 max(ceil(2*0.85/0.7), ceil(2*18/2)) -&gt; 从 2 扩容至 4"
+    KEDA-&gt;&gt;Karp: "创建 Pod 3 与 Pod 4 (Pending nvidia.com/gpu)"
+    Karp-&gt;&gt;Pod3: "供应 Spot/On-Demand GPU 节点 + 流式加载权重"
+
+    Note over Pod1: "余量缓冲 (15% KV) 在 T_cold 期间吸收 decode 膨胀"
+    Pod3--&gt;&gt;GW: "Readiness Probe 200 OK (T_cold = 25s)"
+    GW-&gt;&gt;Pod3: "将新入站请求切换至空闲 KV 队列"
+    Pod1--&gt;&gt;Clients: "完成活跃 decode 流，等待队列排空至 0"
+
+    Note over KEDA: "流量回落，KV 降至 30%，Wait=0"
+    KEDA-&gt;&gt;KEDA: "Hysteresis 保持 420s 稳定窗口后再执行缩容"
+    KEDA-&gt;&gt;Pod3: "优雅缩容 4 -&gt; 2 (优先删除 pod-deletion-cost 最低者)"
+</div>
+<hr />
+<h2>6. 常见失效模式与运维检查清单</h2>
+<table><thead><tr><th>失效模式</th><th>根本原因</th><th>修复方案</th></tr></thead><tbody><tr><td><strong>扩容前爆发 <em>Preemption</em> 风暴</strong></td><td><code>gpu_cache_usage_perc</code> 阈值设得过高（<code>0.90+</code>）或 <code>scrape_interval</code> 过慢（<code>60s</code>）。</td><td>将阈值降至 <code>0.65–0.70</code>，将 Prometheus 抓取间隔设为 <code>5s</code>，并将 <em>HPA</em> 扩容稳定窗口设为 <code>0–15s</code>。</td></tr><tr><td><strong>抖动（每 2 分钟反复扩/缩容）</strong></td><td><code>scaleDown.stabilizationWindowSeconds</code> 过短；新 <em>Pod</em> 以 <code>0%</code> 负载加入时平均值指标被稀释。</td><td>将缩容稳定窗口设为 <code>300–600s</code>，限制每 120s 最多缩容 1 个 <em>Pod</em>，并改用 <code>sum(metric)</code> 容量查询。</td></tr><tr><td><strong><em>HPA</em> 对长上下文 <em>Prefill</em> 风暴盲视</strong></td><td>仅根据 <code>num_requests_waiting</code> 扩容（例如 2 个各含 100K <em>tokens</em> 的请求在计数上显得微不足道）。</td><td>在 <code>ScaledObject</code> 中增加<strong>排队 <em>prefill tokens</em></strong> 触发器与 <strong><em>TTFT SLO</em> 燃烧率</strong>触发器。</td></tr><tr><td><strong>缩容杀掉活跃的 2 分钟 <em>SSE</em> 流</strong></td><td>Kubernetes 未检查活跃负载就任意删除最新/最老的 <em>Pod</em>。</td><td>动态更新 <code>pod-deletion-cost</code>，并配置优雅排空（<code>preStop</code> + 就绪摘除）。</td></tr></tbody></table>
+<hr />
+<p><strong>导航：</strong> <a href="README.html">← 关卡 10 概览</a> | <strong>主题 01 / 05</strong> | <a href="02-cold-start-mitigation.html">下一篇：<em>Cold Start</em> 缓解 →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

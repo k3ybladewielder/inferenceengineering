@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Constrained Decoding e Saídas Estruturadas — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-2/stage-04/04-constrained-decoding-structured-outputs.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-04/04-constrained-decoding-structured-outputs.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-04/04-constrained-decoding-structured-outputs.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-04/04-constrained-decoding-structured-outputs.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04 — <em>Constrained Decoding</em> e Saídas Estruturadas</h1>
+<p><a href="03-engine-architectures.html">Anterior: 03 — Arquiteturas de <em>Engines</em></a> | <a href="README.html">Visão Geral do Estágio 4</a> | <a href="05-logit-masking-and-jump-forward-decoding.html">Próximo: 05 — <em>Logit Masking</em> e <em>Jump-Forward Decoding</em></a></p>
+<hr />
+<p>Instruir um modelo de linguagem via <em>prompt</em> para "retornar apenas JSON válido" sempre deixa uma pequena chance de erros de sintaxe que quebram <em>pipelines</em> de software <em>downstream</em>. Este módulo explica como os <em>serving engines</em> embutem reconhecedores de gramáticas formais diretamente na geração de <em>tokens</em> para garantir saídas estruturadas 100% válidas.</p>
+<h2>Conceitos e Terminologia</h2>
+<p>Todos os termos de linguagens formais, <em>tokenization</em> e <em>constrained decoding</em> usados neste módulo são definidos abaixo em ordem de dependência:</p>
+<ul><li><strong>Vocabulário ($V$) e <em>Token</em> ($t \in V$):</strong> O <strong>vocabulário</strong> é o dicionário fixo de todos os fragmentos de texto (<em><strong>tokens</strong></em>, tipicamente $|V| \approx 32{,}000\text{–}152{,}000$) que um modelo pode emitir.</li><li><strong><em>BPE</em> (<em>Byte-Pair Encoding</em>), <em>SentencePiece</em> e <em>Byte-Fallback UTF-8</em>:</strong> <em><strong>BPE</strong></em> e <em><strong>SentencePiece</strong></em> são métodos de <em>tokenization</em> de subpalavras que fundem sequências frequentes de caracteres em únicos <em>tokens</em> multi-caractere ($s_t = c_1 \dots c_m$). O <em><strong>Byte-fallback BPE</strong></em> representa caracteres <em><strong>UTF-8</strong></em> raros ou multi-byte (ex.: <code>é</code> = <code>0xC3 0xA9</code>) como <em>tokens</em> individuais de <em>bytes</em> brutos (<code>0x00..0xFF</code>).</li><li><strong><em>TTFT</em>, <em>KV Cache</em> e <code>&lt;EOS&gt;</code> (<code>EOS_TOKEN_ID</code>):</strong> <em><strong>TTFT</strong></em> (<em>Time To First Token</em>) é a espera até o primeiro <em>token</em> de saída; o <em><strong>KV Cache</strong></em> armazena o histórico de atenção; <strong><code>&lt;EOS&gt;</code></strong> (<em>End-of-Sequence</em>) é o <em>token</em> de parada que encerra a geração.</li><li><strong>Contratos Estruturados (<em>Pydantic</em>, <em>JSON Schema</em>, <code>$ref</code>, <em>SQL</em>, <em>XML</em>, <em>DSL</em>, <em>AST</em>):</strong> <em><strong>Pydantic</strong></em> e <em><strong>JSON Schema</strong></em> definem tipos de dados e campos exatos (com <strong><code>$ref</code></strong> habilitando objetos aninhados recursivos). <em><strong>SQL</strong></em>, <em><strong>XML</strong></em> e <em><strong>DSLs</strong></em> (<em>Domain-Specific Languages</em>) são linguagens de sintaxe formal; uma <em><strong>AST</strong></em> (<em>Abstract Syntax Tree</em>) é a estrutura em árvore hierárquica de código/dados analisados (<em>parsed</em>).</li><li><strong><em>Constrained Decoding</em> e <em>Logit Masking</em> ($-\infty$):</strong> <em><strong>Constrained decoding</strong></em> restringe quais <em>tokens</em> $V_{\text{valid}} \subseteq V$ o modelo tem permissão de escolher a cada passo, definindo as pontuações brutas (<strong>logits</strong>) de <em>tokens</em> inválidos como $-\infty$ antes da amostragem.</li><li><strong>Hierarquia de Chomsky (<em>Type 3 Regular</em> vs. <em>Type 2 Context-Free</em>):</strong> Uma classificação formal de linguagens pela memória necessária para reconhecê-las. <em><strong>Type 3 (Regular)</strong></em> precisa apenas de memória finita; <em><strong>Type 2 (Context-Free)</strong></em> permite recursão aninhada ilimitada.</li><li><strong><em>Regex</em>, <em>Thompson's Construction</em>, <em>NFA</em>, <em>Subset Construction</em> e <em>DFA</em> ($M = (Q, \Sigma, \delta, q_0, F)$):</strong> Uma <em><strong>Regex</strong></em> (<em>Regular Expression</em>) define um padrão regular. A <em><strong>Thompson's Construction</strong></em> converte uma <em>Regex</em> em um <em><strong>NFA</strong></em> (<em>Nondeterministic Finite Automaton</em>), e a <em><strong>Subset Construction</strong></em> converte isso em um <em><strong>DFA</strong></em> (<em>Deterministic Finite Automaton</em>): uma máquina de estados finitos com estados $Q$, alfabeto $\Sigma$, função de transição determinística $\delta: Q \times \Sigma \to Q$, estado inicial $q_0$ e estados de aceitação $F$ (onde <code>&lt;EOS&gt;</code> é permitido).</li><li><strong><em>Pumping Lemma</em>:</strong> Um teorema matemático que prova que <em>DFAs</em> de estados finitos não conseguem rastrear profundidade de aninhamento ilimitada (como objetos JSON <code>{{{...}}}</code> arbitrários).</li><li><strong><em>CFG</em>, <em>EBNF</em>, <em>Production Rules</em>, <em>Non-Terminals</em> e <em>Left-Recursion</em>:</strong> Uma <em><strong>CFG</strong></em> (<em>Context-Free Grammar</em>, frequentemente escrita em <em><strong>EBNF</strong></em>, <em>Extended Backus-Naur Form</em>) é uma tupla $G = (V_{\text{nt}}, \Sigma, R, S)$ de marcadores <strong>não terminais</strong> ($V_{\text{nt}}$), caracteres terminais ($\Sigma$), <strong>regras de produção</strong> ($A \to \alpha$) e símbolo inicial ($S$). <em><strong>Left-recursion</strong></em> é uma regra cujo símbolo mais à esquerda é ela mesma ($A \to A b$).</li><li><strong><em>PDA</em> (<em>Pushdown Automaton</em>) e <em>Persistent Stack</em>:</strong> Um <em><strong>PDA</strong></em> é uma máquina de estados finitos aumentada com uma <strong>pilha</strong> ilimitada de regras gramaticais ativas para lidar com recursão. Uma <em><strong>persistent (copy-on-push) stack</strong></em> compartilha <em>frames</em> de pilha pais entre hipóteses ramificadas sem cópias completas.</li><li><strong><em>Lexing</em> vs. <em>Parsing</em> e <em>Earley Parser</em>:</strong> <em><strong>Lexing</strong></em> agrupa <em>bytes</em> brutos em <em>tokens</em> terminais via <em>DFAs</em>; <em><strong>parsing</strong></em> verifica regras estruturais de <em>CFG</em>. Um <em><strong>Earley parser</strong></em> é um <em>parser</em> tabular (<em>chart parser</em>) geral de <em>CFGs</em> que rastreia itens <code>(rule, dot_pos, origin)</code> em $O(n^3)$ no pior caso ($O(n)$ em gramáticas não ambíguas).</li><li><strong>Problema de Alinhamento de Fronteira de <em>Token</em> (<em>Token-Boundary Alignment Problem</em>):</strong> O risco em que um único <em>token</em> <em>BPE</em> multi-caractere atravessa múltiplos estados gramaticais em nível de <em>byte</em> (ou cruza a fronteira de uma regra), exigindo validação multi-byte completa $\delta^*(q, s_t)$ em vez de verificar apenas o primeiro caractere.</li><li><strong><em>Vocabulary Prefix Trie</em> e <em>Pruning</em>:</strong> Uma árvore que organiza todas as $|V|$ <em>strings</em> de <em>bytes</em> de <em>tokens</em> por prefixo compartilhado, de modo que rejeitar um prefixo de <em>byte</em> inválido poda imediatamente subárvores inteiras com milhares de <em>tokens</em>.</li><li><strong><em>Bitmask</em> (<code>uint32</code>) e Cópia <em>H2D</em>:</strong> Um <em>array</em> compacto de <em>flags</em> de validade de 1 bit (<code>1</code> = permitido, <code>0</code> = mascarado) empacotado em inteiros sem sinal de 32 bits (<code>uint32</code>) e copiado do <em>Host</em> (CPU) para o <em>Device</em> (GPU) (<strong>H2D</strong>).</li><li><strong><em>Outlines</em>, <em>XGrammar</em> (<em>Context-Independent</em> vs. <em>Context-Dependent Tokens</em>) e <code>llguidance</code> (<em>LRU Cache</em>):</strong> <em><strong>Outlines</strong></em> pré-computa <em>bitmasks</em> completos de <em>DFA</em>; <em><strong>XGrammar</strong></em> pré-computa máscaras para ~99% de <em>tokens</em> <em><strong>context-independent</strong></em> (que permanecem dentro da regra atual do <em>PDA</em>) e simula a pilha apenas para &lt;1% de <em>tokens</em> <em><strong>context-dependent</strong></em> (que cruzam fronteiras de regra); <strong><code>llguidance</code></strong> percorre a <em>trie</em> de <em>tokens</em> sob demanda com um <em>Earley parser</em> e armazena <em>bitmasks</em> em um <em>cache</em> <em><strong>LRU</strong></em> (<em>Least-Recently-Used</em>).</li></ul>
+<hr />
+<h2>1. Por que <em>Prompt Engineering</em> Falha em Contratos Determinísticos</h2>
+<p>Em <em>pipelines</em> agênticos, <em>function calling</em> e extração de dados estruturados, um LLM precisa emitir sintaxe analisável por máquina (JSON em conformidade com um esquema <em>Pydantic</em>, <em>SQL</em>, <em>XML</em> ou uma <em>DSL</em> customizada). Depender apenas de <em>prompting</em> ("Retorne APENAS JSON válido") falha matematicamente em escala:</p>
+<ul><li>Mesmo que uma única saída tenha apenas $\epsilon = 0.5\%$ de probabilidade de erro estrutural (uma marcação <em>markdown</em> solta ```<code> </code>`<code>json </code>```, uma vírgula sobrando, uma aspa sem <em>escape</em> ou uma chave de <em>enum</em> alucinada), ao longo de um fluxo multi-agente de 20 passos a probabilidade de pelo menos uma falha de <em>parse</em> é:</li></ul>
+<div class="math-block">$$P(\text{falha}) = 1 - (1 - 0.005)^{20} \approx 9.54\%$$</div>
+<ul><li><em>Loops</em> de retentativa multiplicam o <em>TTFT</em>, desperdiçam computação de <em>KV Cache</em> e degradam a experiência do usuário.</li></ul>
+<p>O <strong><em>Constrained Decoding</em> (Geração Guiada por Gramática)</strong> elimina completamente erros estruturais ao embutir um <strong>reconhecedor de linguagem formal</strong> (<em>DFA</em> ou <em>PDA</em>/<em>Earley parser</em>) dentro do <em>loop</em> de amostragem de <em>tokens</em>. Antes de amostrar cada <em>token</em>, o reconhecedor calcula o subconjunto exato de <em>tokens</em> do vocabulário $V_{\text{valid}} \subseteq V$ que mantém o prefixo de saída em uma derivação parcial válida da gramática alvo, garantindo <strong>100% de validade sintática por construção</strong>.</p>
+<hr />
+<h2>2. Hierarquia de Linguagens Formais: <em>Regex</em>/<em>DFA</em> vs. <em>CFG</em>/<em>PDA</em></h2>
+<p>Da teoria de linguagens formais (a Hierarquia de Chomsky), duas classes de linguagens governam a geração estruturada em LLMs:</p>
+<h3>2.1 Linguagens Regulares (Tipo 3): <em>Regex</em> $\to$ <em>NFA</em> $\to$ <em>DFA</em></h3>
+<p>Uma <strong><em>Regular Expression</em> (<em>Regex</em>)</strong> define uma linguagem regular, conversível via <em>Thompson's Construction</em> em um <em>Nondeterministic Finite Automaton</em> (<em>NFA</em>) e via <em>Subset Construction</em> em um <strong><em>Deterministic Finite Automaton</em> (<em>DFA</em>)</strong> $M = (Q, \Sigma, \delta, q_0, F)$:</p>
+<ul><li>$Q$: Conjunto finito de estados.</li><li>$\Sigma$: Alfabeto de entrada (<em>bytes</em> ASCII/<em>UTF-8</em> ou caracteres Unicode).</li><li>$\delta: Q \times \Sigma \to Q$: Função de transição determinística (busca em <em>array</em>/<em>hash</em> em $O(1)$ por caractere).</li><li>$q_0 \in Q$: Estado inicial; $F \subseteq Q$: Estados de aceitação (onde <code>&lt;EOS&gt;</code> é permitido).</li></ul>
+<p><strong>Pontos Fortes:</strong></p>
+<ul><li>Estado finito limitado $Q$ permite <strong>avanço em tempo de execução em $O(1)$ por <em>token</em></strong> e <strong>pré-computação antecipada completa de máscaras</strong> (<code>state_id -&gt; allowed_token_ids</code>).</li><li>Suficiente para <em>enums</em>, datas, números de telefone, identificadores e <strong><em>JSON Schemas</em> não recursivos (ou com profundidade limitada)</strong>.</li></ul>
+<p><strong>Limitação Fundamental (<em>Pumping Lemma</em>):</strong> Um <em>DFA</em> possui memória finita fixa — em tempo de execução ele rastreia apenas um único inteiro <code>state_id</code> de um conjunto fixo de $|Q|$ estados. Para reconhecer delimitadores balanceados de profundidade arbitrária, como objetos JSON aninhados <code>{&quot;a&quot;: {&quot;b&quot;: ...}}</code>, <em>arrays</em> aninhados <code>[[[1]]]</code>, expressões aritméticas <code>((1+2)*3)</code> ou <em>ASTs</em> recursivas (<code>$ref</code> em <em>JSON Schema</em>), um reconhecedor precisaria de um estado distinto para cada profundidade possível de aninhamento (<code>depth_1</code>, <code>depth_2</code>, ..., <code>depth_N</code>). Como $|Q|$ é finito, um <em>DFA</em> <strong>não consegue</strong> rastrear profundidade de aninhamento ilimitada; fazer isso exige um contador explícito ou uma pilha.</p>
+<h3>2.2 Linguagens Livres de Contexto (Tipo 2): <em>CFG</em> / <em>EBNF</em> $\to$ <em>PDA</em> / <em>Earley Parser</em></h3>
+<p>Uma <strong><em>Context-Free Grammar</em> (<em>CFG</em>)</strong> — tipicamente expressa em <strong><em>Extended Backus-Naur Form</em> (<em>EBNF</em>)</strong> — é uma quádrupla $G = (V_{\text{nt}}, \Sigma, R, S)$ em que regras de produção $A \to \alpha$ permitem recursão autoembutida ($A \Rightarrow^* \dots A \dots$).</p>
+<p>Reconhecer <em>CFGs</em> arbitrárias exige um <strong><em>Pushdown Automaton</em> (<em>PDA</em>)</strong> (uma máquina de estados finitos aumentada com uma <strong>pilha</strong> explícita de símbolos gramaticais) ou algoritmos gerais de <em>parsing</em> tabular de <em>CFGs</em>:</p>
+<ul><li><strong><em>Earley Parser</em> (ex.: Lark, <code>llguidance</code>):</strong> Mantém um conjunto dinâmico de itens Earley <code>(rule, dot_pos, origin)</code> em cada posição de entrada. Lida com <strong>todas</strong> as <em>CFGs</em> — incluindo gramáticas ambíguas e <em>left-recursion</em> — em $O(n^3)$ no pior caso e $O(n)$ para gramáticas determinísticas não ambíguas.</li><li><strong><em>Persistent Stack PDA</em> (ex.: <em>XGrammar</em>):</strong> Mantém uma pilha de chamadas explícita de não terminais ativos com nós de pilha persistentes <em>copy-on-push</em>, de modo que hipóteses de <em>tokens</em> ramificadas compartilham prefixos de pilha sem copiar a pilha inteira.</li></ul>
+<table><thead><tr><th>Propriedade</th><th><em>Regex</em> / <em>DFA</em></th><th><em>CFG</em> (<em>EBNF</em>) / <em>PDA</em> / <em>Earley</em></th></tr></thead><tbody><tr><td><strong>Poder Expressivo</strong></td><td>Linguagens regulares (JSON plano / profundidade limitada)</td><td>Recursão aninhada arbitrária (JSON completo, SQL, Python, XML)</td></tr><tr><td><strong>Representação de Estado</strong></td><td>Inteiro único <code>state_id</code> $\in Q$</td><td>Pilha ilimitada / estado tabular de <em>Earley</em></td></tr><tr><td><strong>Custo por Passo de Caractere</strong></td><td>Busca em tabela $O(1)$</td><td>$O(1)$ amortizado (LL/LR/<em>PDA</em>) até $O(</td></tr><tr><td><strong>Pré-Computação Completa de Máscaras</strong></td><td>Viável para $</td><td>Q</td></tr></tbody></table>
+<hr />
+<h2>3. Compilando Esquemas <em>JSON</em> / <em>Pydantic</em> em Gramáticas</h2>
+<p>Quando um usuário fornece um modelo <em>Pydantic</em> ou um <em>JSON Schema</em> OpenAPI, o compilador de <em>constrained decoding</em> traduz as restrições do esquema em regras de produção (seja uma <em>CFG</em> <em>EBNF</em> ou uma <em>Regex</em> desenrolada).</p>
+<h3>3.1 Exemplo Concreto de Tradução de Esquema para <em>EBNF</em></h3>
+<p>Considere este modelo <em>Pydantic</em>:</p>
+<pre><code class="language-python">from typing import Literal
+from pydantic import BaseModel
+
+class UserAction(BaseModel):
+    user_id: int
+    role: Literal["admin", "viewer"]
+    tags: list[str]</code></pre>
+<p>Seu <em>JSON Schema</em> correspondente impõe:</p>
+<ul><li><code>type: &quot;object&quot;</code> com ordem exata de chaves obrigatórias (a ordenação canônica elimina a explosão combinatória de $k!$ estados por permutação de chaves!),</li><li><code>user_id</code>: inteiro correspondendo a <code>-?(0|[1-9][0-9]*)</code>,</li><li><code>role</code>: <em>enum</em> fechado <code>&quot;admin&quot;</code> ou <code>&quot;viewer&quot;</code>,</li><li><code>tags</code>: <em>array</em> JSON recursivo de <em>strings</em> JSON escapadas.</li></ul>
+<p>O compilador emite uma <em>CFG</em> <em>EBNF</em>:</p>
+<pre><code class="language-ebnf">root      ::= "{" ws "\"user_id\"" ws ":" ws integer "," ws
+              "\"role\"" ws ":" ws role_enum "," ws
+              "\"tags\"" ws ":" ws string_array ws "}"
+role_enum ::= "\"admin\"" | "\"viewer\""
+integer   ::= "-"? ("0" | [1-9] [0-9]*)
+string_array ::= "[" ws (string (ws "," ws string)*)? ws "]"
+string    ::= "\"" ([^"\\] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4}))* "\""
+ws        ::= [ \t\n\r]*</code></pre>
+<p><strong>Otimização de Engenharia — Ordenação Fixa de Chaves:</strong> Como objetos JSON formalmente permitem chaves em qualquer ordem, suportar permutações arbitrárias de $K$ chaves cria $K!$ estados em um <em>DFA</em> (para $K=10$, $10! = 3{,}628{,}800$ estados!). Compiladores de produção (<em>Outlines</em>, <em>XGrammar</em>, OpenAI Structured Outputs) impõem a ordem declarada de propriedades do esquema (com <em>flags</em> opcionais de presença para campos não obrigatórios), mantendo o crescimento de estados linear $O(K)$ em vez de $O(K!)$.</p>
+<hr />
+<h2>4. O Problema de Alinhamento de Fronteira de <em>Token</em> (O Risco Central de Sistemas)</h2>
+<p>Um desenvolvedor ingênuo implementando <em>constrained decoding</em> pergunta: <em>"No estado gramatical $q$, quais caracteres são válidos? Permita todos os tokens que começam com esses caracteres."</em> <strong>Isso está fatalmente quebrado.</strong></p>
+<h3>4.1 Por que Gramáticas de Caracteres e <em>Tokens</em> <em>BPE</em> Divergem</h3>
+<p>Gramáticas formais definem transições sobre <strong>caracteres únicos ou <em>bytes</em> <em>UTF-8</em></strong> ($c \in \Sigma_{\text{char}}$), enquanto LLMs geram <strong><em>tokens</em> de subpalavras de comprimento variável</strong> $t \in V$ ($|V| \approx 32{,}000\text{–}152{,}000$) produzidos por <em>Byte-Pair Encoding</em> (<em>BPE</em>) ou <em>SentencePiece</em>. No PyTorch, a <code>LM Head</code> pontua IDs inteiros de <em>tokens</em> <code>0..|V|-1</code>, e cada ID de <em>token</em> $t$ decodifica (<code>tokenizer.decode([t])</code>) para uma <em>string</em> multi-caractere $s_t = c_1 c_2 \dots c_m$ ($m \ge 1$).</p>
+<p>Três modos concretos de falha ocorrem quando <em>tokens</em> cruzam fronteiras de estados gramaticais:</p>
+<ol><li><strong><em>Tokens</em> Estruturais Multi-Caractere Atravessando Múltiplos Estados:</strong> Suponha que a saída JSON até agora seja <code>{&quot;role</code> e a gramática espere em seguida <code>&quot;</code>, depois <code>:</code>, depois espaço em branco, depois <code>&quot;</code>. Nos vocabulários <em>BPE</em> do Llama-3 / GPT-4o, <code>&quot;: &quot;</code> é um <strong>único <em>token</em></strong> (<code>m = 3</code> caracteres).<ul><li>Se você verificasse apenas transições de um caractere, <code>&quot;</code> é válido, logo <code>&quot;</code> sozinho passaria — mas <code>&quot;: &quot;</code> avança por <strong>três estados gramaticais</strong> de uma vez (<code>expect_quote</code> $\to$ <code>expect_colon</code> $\to$ <code>expect_ws</code> $\to$ <code>expect_value</code>).</li><li>Inversamente, um <em>token</em> como <code>&quot;: null</code> começa com o válido <code>&quot;: </code>, mas viola o esquema porque <code>role</code> precisa ser <code>&quot;admin&quot;</code> ou <code>&quot;viewer&quot;</code>, não <code>null</code>! Você precisa validar a <strong><em>string</em> inteira $s_t$</strong> sequencialmente através do autômato: $\delta^*(q, s_t) = \delta(\dots\delta(\delta(q, c_1), c_2)\dots, c_m)$.</li></ul></li><li><strong>Divisões em Fronteiras de Literais:</strong> Se o esquema espera <code>&quot;admin&quot;</code>, o modelo pode escolher emitir <code>&quot;</code> + <code>admin</code> + <code>&quot;</code> (3 <em>tokens</em>), OU <code>&quot;</code> + <code>adm</code> + <code>in&quot;</code> (em que <code>in&quot;</code> atravessa o fim da <em>string</em> literal e a aspa de fechamento!), OU <code>&quot;</code> + <code>admin&quot;,</code> (atravessando para a vírgula que separa o próximo campo!). Absolutamente cada uma dessas tokenizações precisa permanecer válida para que o modelo não seja forçado a divisões artificiais e de baixa probabilidade que corrompem a qualidade da saída.</li><li><strong>Sequências Parciais de <em>Bytes</em> <em>UTF-8</em> (<em>Byte-Fallback BPE</em>):</strong> Caracteres <em>UTF-8</em> multi-byte (ex.: <code>é</code> = <code>0xC3 0xA9</code>, ou emojis = 4 <em>bytes</em>) podem ser divididos em 2–4 <em>tokens</em> em nível de <em>byte</em> (<code>&lt;0xC3&gt;</code>, <code>&lt;0xA9&gt;</code>). Uma <em>regex</em> em nível de caractere falha se receber <code>&lt;0xC3&gt;</code> sozinho; <em>engines</em> modernos (<em>XGrammar</em>, <code>llguidance</code>, <em>Outlines</em>) compilam autômatos sobre <strong><em>bytes</em> <em>UTF-8</em> brutos</strong> (<code>0x00..0xFF</code>), garantindo que estados intermediários de continuação <em>UTF-8</em> sejam representados de forma limpa dentro do <em>DFA</em>/<em>PDA</em>.</li></ol>
+<hr />
+<h2>5. Pré-Computando Tabelas de Índice de <em>Tokens</em> e Implementações de <em>Engines</em></h2>
+<p>Verificar todas as $|V| = 128{,}256$ <em>strings</em> de <em>tokens</em> sequencialmente contra um <em>parser</em> a cada passo de <em>decode</em> levaria $5\text{–}50\text{ ms}$ na CPU — destruindo completamente a latência de <em>decode</em> da GPU! <em>Engines</em> modernos de <em>constrained decoding</em> resolvem isso usando <em><strong>vocabulary tries</strong></em> e <strong>tabelas de índice pré-computadas de estado para <em>token</em></strong>.</p>
+<h3>5.1 <em>Outlines</em> (Pré-Computação de Índice Completo <em>FSM</em> / <em>DFA</em>)</h3>
+<p>Introduzido por Willard &amp; Louf (2023), o <em><strong>Outlines</strong></em> converte uma <em>Regex</em> (ou <em>JSON schema</em> limitado) em um <em>DFA</em> mínimo $M = (Q, \Sigma_{\text{byte}}, \delta, q_0, F)$ e pré-computa o <strong>Índice de Transição de <em>Tokens</em></strong> uma vez por esquema:</p>
+<pre><code class="language-python"># Construção Conceitual de Índice do Outlines (Acelerada via Vocabulary Prefix Trie)
+# state_to_allowed_tokens[q] -&gt; List[int] (ou bitmask uint32)
+# transition_map[(q, token_id)] -&gt; próximo estado q'
+
+for q in dfa.states:
+    allowed = []
+    for token_id, token_bytes in vocab.items():
+        curr_q = q
+        valid = True
+        for b in token_bytes:
+            if (curr_q, b) not in dfa.transitions:
+                valid = False
+                break
+            curr_q = dfa.transitions[(curr_q, b)]
+        if valid and curr_q in dfa.states_reaching_accept:
+            allowed.append(token_id)
+            transition_map[(q, token_id)] = curr_q
+    if q in dfa.accepting_states:
+        allowed.append(EOS_TOKEN_ID)
+    state_to_allowed_tokens[q] = pack_bitmask(allowed)</code></pre>
+<ul><li><strong>Aceleração por <em>Trie</em>:</strong> Percorrer cada um dos $|V| = 128\text{k}$ <em>tokens</em> independentemente repete prefixos compartilhados (ex.: <code>&quot;a&quot;</code>, <code>&quot;ab&quot;</code>, <code>&quot;abc&quot;</code>). O <em>Outlines</em> organiza $V$ em uma <strong><em>Prefix Trie</em> em nível de <em>byte</em></strong> de modo que prefixos compartilhados sejam percorridos apenas uma vez por estado $q$ — no momento em que um <em>byte</em> de prefixo como <code>&quot;a&quot;</code> falha em uma transição, toda a subárvore abaixo dele é podada em um passo, cortando o tempo de compilação do índice em $5\text{–}10\times$.</li><li><strong>Custo em Tempo de Execução:</strong> <strong>$O(1)$ por passo!</strong> No passo de <em>decode</em> $t$, a CPU consulta <code>state_to_allowed_tokens[q_curr]</code> (um <em>bitmask</em> pré-empacotado de 16 KB), copia-o para a GPU e, após amostrar $t^*$, atualiza <code>q_curr = transition_map[(q_curr, t*)]</code>.</li><li><strong>Limitação:</strong> Não lida nativamente com recursão ilimitada (<em>CFGs</em> completas) e, para esquemas massivos ($|Q| &gt; 10^4$), pré-computar $|Q| \times |V|$ consome de centenas de milissegundos a segundos de latência de compilação e bastante RAM.</li></ul>
+<h3>5.2 <em>XGrammar</em> (Divisão <em>Context-Independent</em> vs. <em>Context-Dependent</em> para <em>CFGs</em>)</h3>
+<p>O <em><strong>XGrammar</strong></em> (Dong et al., 2024 — <em>engine</em> padrão no vLLM e SGLang) generaliza a pré-computação rápida para <strong><em>Context-Free Grammars</em> (<em>PDAs</em>) arbitrárias</strong> sem pagar o custo de <em>parsing</em> em tempo de execução de $O(|V|)$:</p>
+<ol><li><strong>Intuição Principal — Particionamento do Vocabulário:</strong> Para qualquer estado gramatical de <em>PDA</em> $s$ (definido pela posição atual da regra no topo da pilha, ignorando <em>frames</em> de pilha mais profundos), o <em>XGrammar</em> classifica cada <em>token</em> $t \in V$ em dois conjuntos disjuntos:<ul><li><strong><em>Tokens</em> <em>Context-Independent</em> (~99% de $V$):</strong> Se $t$ é válido depende <strong>apenas</strong> do estado local da regra $s$ (nunca faz <em>pop</em> além do <em>frame</em> atual da pilha). Exemplo: dentro da regra <code>string</code>, <code>&quot;hello&quot;</code> ou <code>&quot;123&quot;</code> permanece puramente dentro de <code>string</code> sem tocar a aspa de fechamento <code>&quot;</code>!</li><li><strong><em>Tokens</em> <em>Context-Dependent</em> (&lt;1% de $V$, tipicamente algumas centenas de <em>tokens</em>):</strong> <em>Tokens</em> cuja <em>string</em> sai da regra atual (ex.: <code>&quot;</code> ou <code>&quot;, &quot;</code> que fazem <em>pop</em> da regra <code>string</code> e inspecionam a pilha pai do <em>PDA</em> para decidir se <code>,</code> ou <code>}</code> ou <code>]</code> é válido em seguida!).</li></ul></li><li><strong><em>Adaptive Token Mask Cache</em>:</strong><ul><li>Em tempo de compilação da gramática, o <em>XGrammar</em> pré-computa um <em><strong>Adaptive Token Mask</strong></em> compacto sobre os ~99% de <em>tokens</em> <em>context-independent</em> para cada estado local de regra $s$ do <em>PDA</em>.</li><li>No passo de <em>decode</em> $t$, o <em>XGrammar</em> busca a máscara pré-computada em $O(1)$ e <strong>simula a pilha do <em>PDA</em> apenas para os ~100–500 <em>tokens</em> <em>context-dependent</em></strong> (usando uma pilha persistente <em>zero-copy</em> com <em>rollback</em> rápido), aplica <code>OR</code> com seus bits de validade no <em>bitmask</em> e emite o <em>bitmask</em> completo de 16 KB em <strong>$&lt; 40\,\mu\text{s}$</strong> por requisição!</li></ul></li></ol>
+<h3>5.3 <code>llguidance</code> (<em>Earley Parser</em> + <em>Lexer DFA</em> + <em>Token Trie Pruning</em>)</h3>
+<p>O <strong><code>llguidance</code></strong> (Microsoft Guidance) mira compilação ultrarrápida (~$1\text{–}5\text{ ms}$ de inicialização de esquema) e suporte completo a <em>CFG</em>/<em>regex</em>:</p>
+<ul><li>Separa <em><strong>Lexing</strong></em> (<em>tokens</em>/terminais via <em>DFAs</em> em nível de <em>byte</em>) de <em><strong>Parsing</strong></em> (regras estruturais de <em>CFG</em> via um <em><strong>Earley parser</strong></em> otimizado).</li><li>Em vez de pré-computar uma matriz gigante $|Q| \times |V|$ antecipadamente, o <code>llguidance</code> percorre a <em><strong>Vocabulary Byte Trie</strong></em> sob demanda em tempo de execução, consultando o estado do <em>lexer DFA</em>/<em>Earley</em> em cada nó da <em>trie</em>:<ul><li>No instante em que um prefixo de <em>byte</em> (ex.: <code>&quot;{</code> quando um inteiro é esperado) falha na verificação do <em>Earley</em>/<em>DFA</em>, <strong>toda a subárvore da <em>trie</em> abaixo daquele prefixo</strong> (milhares de <em>tokens</em>!) é podada imediatamente sem sequer inspecionar suas folhas!</li></ul></li><li>Armazena em <em>cache</em> os <em>bitmasks</em> computados por <code>(parser_state_hash)</code> em um <em>cache</em> <em>LRU</em> entre requisições e passos, alcançando $&lt; 50\,\mu\text{s}$ de geração de máscara por <em>token</em> com latência de compilação desprezível.</li></ul>
+<hr />
+<h2>6. Diagramas de Compilação e Execução</h2>
+<h3>6.1 <em>Pipeline</em> de Compilação: Esquema $\to$ Autômato $\to$ <em>Bitmask</em> de Vocabulário</h3>
+<div class="mermaid">
+flowchart TD
+    Schema["JSON Schema / Modelo Pydantic\n(ou EBNF / Regex Brutos)"] --&gt; Compile{"Classe de Linguagem?"}
+    Compile --&gt;|"Regular / Profundidade Limitada"| Regex["Regex Desenrolada\n(Ordem Fixa de Chaves)"]
+    Compile --&gt;|"Recursão Arbitrária ($ref)"| CFG["Context-Free Grammar\n(Produções EBNF)"]
+
+    Regex --&gt; DFA["DFA em Nível de Byte\n(Thompson + Subset + Minimização)"]
+    CFG --&gt; PDA["PDA / Earley Parser\n+ Lexer Byte DFAs"]
+
+    Trie["Vocabulary Byte Trie do Modelo\n(|V| = 128k Tokens BPE)"] --&gt; Walk
+
+    DFA --&gt; Walk["Percurso de Autômato Guiado pela Trie\n(Poda Cedo Prefixos Inválidos)"]
+    PDA --&gt; Walk
+
+    Walk --&gt; Cache["Índice Pré-Computado / Adaptativo\nestado -&gt; Bitmask de Tokens Permitidos (16 KB)\n+ (estado, token_id) -&gt; próximo_estado"]
+</div>
+<h3>6.2 Sequência em Tempo de Execução: Avanço Incremental do <em>Parser</em> em Fronteiras <em>BPE</em></h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant App as Chamador / Schema
+    participant Comp as Grammar Compiler
+    participant Parser as Estado do Parser em Execução
+    participant GPU as Amostrador na GPU
+
+    App-&gt;&gt;Comp: Compila JSON Schema UserAction
+    Comp--&gt;&gt;Parser: Índice Gramatical (DFA/PDA + Adaptive Masks)
+    Note over Parser: Estado inicial q0 (espera chave de abertura)
+
+    Note over Parser,GPU: Passo 1 de Decode (Token BPE Cruzando Fronteira)
+    Parser-&gt;&gt;GPU: Consulta bitmask[q0] -&gt; Copia máscara uint32 de 16 KB (H2D)
+    GPU-&gt;&gt;GPU: Aplica máscara -inf nos logits &amp; amostra token multi-caractere t1
+    GPU--&gt;&gt;Parser: Retorna token_id amostrado t1 (chave user_id + dois-pontos + aspa)
+    Parser-&gt;&gt;Parser: Percorre bytes de t1 pelo DFA/PDA (q0 -&gt; q_key -&gt; q_colon -&gt; q_int)
+
+    Note over Parser,GPU: Passo 2 de Decode (Estado de Valor q_int)
+    Parser-&gt;&gt;GPU: Consulta bitmask[q_int] (dígitos &amp; menos permitidos, letras mascaradas)
+    GPU-&gt;&gt;GPU: Amostra token t2 (42 seguido por vírgula)
+    GPU--&gt;&gt;Parser: Retorna token_id amostrado t2
+    Parser-&gt;&gt;Parser: Percorre bytes de t2 -&gt; avança após inteiro &amp; vírgula até q_role_key
+</div>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Anterior:</strong> <a href="03-engine-architectures.html">03 — Arquiteturas de <em>Engines</em></a></li><li><a href="README.html">Visão Geral do Estágio 4</a></li><li><strong>Próximo:</strong> <a href="05-logit-masking-and-jump-forward-decoding.html">05 — <em>Logit Masking</em> e <em>Jump-Forward Decoding</em></a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

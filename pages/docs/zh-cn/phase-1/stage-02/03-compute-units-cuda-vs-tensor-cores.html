@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — 计算单元：CUDA Cores vs. Tensor Cores — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-1/stage-02/03-compute-units-cuda-vs-tensor-cores.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-02/03-compute-units-cuda-vs-tensor-cores.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-02/03-compute-units-cuda-vs-tensor-cores.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-02/03-compute-units-cuda-vs-tensor-cores.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03 — 计算单元：<em>CUDA Cores</em> vs. <em>Tensor Cores</em></h1>
+<p><a href="README.html">关卡 2 目录</a> | <a href="../../syllabus.html">完整教学大纲</a> | 上一篇：<a href="02-gpu-memory-hierarchy.html">02 — GPU 显存层级</a> | 下一篇：<a href="04-occupancy-and-modern-architectures.html">04 — Occupancy 与现代架构</a></p>
+<hr />
+<p>本文档对比每颗 NVIDIA GPU 内部的两类算术引擎——标量 <em>CUDA Cores</em> 与面向矩阵的 <em>Tensor Cores</em>——并解释驱动现代 LLM 推理的低精度数值格式。理解这些单元如何处理数据并累加部分和，是在不牺牲模型精度的前提下最大化吞吐量的关键。</p>
+<h2>核心概念与术语</h2>
+<p>本指南中使用的所有技术术语、缩写、硬件单元与数值格式均按依赖顺序定义如下：</p>
+<ul><li><strong><em>SM</em>（流式多处理器）、<em>SM Sub-Partition</em>、<em>Warp</em> 与 <em>Warpgroup</em>：</strong> <em><strong>SM</strong></em> 是 GPU 内部一个独立的处理复合体（划分为 4 个 <em><strong>SM Sub-Partitions</strong></em>）。<em><strong>Warp</strong></em> 是共同执行的 32 个线程；<em><strong>Warpgroup</strong></em>（Hopper 引入）是横跨全部 4 个子分区、作为单一集合单元行动的 4 个连续 <em>warps</em>（<strong>128 个线程</strong>）。</li><li><strong><em>Thread Block</em>（<em>CTA</em>）与寄存器文件 / <em>Shared Memory</em>（<em>SMEM</em>）：</strong> **<em>CTA</em>（协同线程阵列）**是运行在 <em>SM</em> 上的线程块。<strong>寄存器文件</strong>是每 <em>SM</em> 最快的 32 位数值存储；**<em>Shared Memory</em>（<em>SMEM</em>）**是 <em>CTA</em> 内线程共享的高速片上 <em>SRAM</em> 暂存存储器。</li><li><strong><em>ALU</em> 与 <em>CUDA Core</em>：</strong> **<em>ALU</em>（算术逻辑单元）**执行基本数学与逻辑运算。<em><strong>CUDA Cores</strong></em> 是 <em>SM</em> 的标量 <em>ALU</em> 流水线，每线程每周期执行一条指令（例如 <code>FFMA</code>，<strong>融合乘加 / <em>FMA</em></strong>，计算 $d = a \times b + c$）。</li><li><strong><em>FLOP</em>、<em>FLOP/s</em>、<em>TFLOPS</em>、<em>PFLOPS</em> 与 <em>MAC</em>：</strong> <em><strong>FLOP</strong></em> 是单次浮点运算（一次 <em>FMA</em> 计为 2 个 <em>FLOPs</em>：一次乘法 + 一次加法）。<em><strong>TFLOPS</strong></em> = $10^{12}$ FLOP/s；<em><strong>PFLOPS</strong></em> = $10^{15}$ FLOP/s。**<em>MAC</em>（乘加）**是一对乘加运算（2 个 <em>FLOPs</em>）。</li><li><strong><em>TDP</em>（热设计功耗）：</strong> 芯片设计所能消散的最大持续热量/功耗（单位：瓦特），它限制了重负载下的持续加速时钟频率。</li><li><strong><em>Tensor Core</em>、<em>MMA</em> 与 <em>GEMM</em>：</strong> <em><strong>Tensor Cores</strong></em> 是专用矩阵运算硬件引擎，在一条宏指令中执行 <strong><em>MMA</em>（矩阵乘加，<em>Matrix Multiply-Accumulate</em>）</strong>——计算 $D_{M \times N} = A_{M \times K} \times B_{K \times N} + C_{M \times N}$（$2MNK$ FLOPs）。<em><strong>GEMM</strong></em> 是稠密矩阵-矩阵乘法。</li><li><strong>冯·诺依曼 / 寄存器文件瓶颈与脉动阵列：</strong> <strong>冯·诺依曼 / 寄存器文件瓶颈</strong>发生在标量核心花费在读取/写回寄存器操作数上的带宽超过实际计算本身之时。<em>Tensor Cores</em> 利用<strong>类脉动点积阵列（<em>systolic-style dot-product arrays</em>）</strong>，仅加载一次矩阵分块并将其广播给乘法器阵列，将 $O(MK + KN)$ 字节的读取转化为 $O(MNK)$ 次 <em>MACs</em>。</li><li><strong>2:4 结构化稀疏（<em>2:4 Structured Sparsity</em>）：</strong> 一种硬件加速模式，要求每 4 个连续权重中至少有 2 个为零，使 <em>Tensor Cores</em> 能够跳过零值并将吞吐量翻倍。</li><li><strong><em>PTX</em> 矩阵指令（<code>mma.sync</code>、<code>ldmatrix</code>、<code>wgmma.mma_async</code>、<code>tcgen05.mma</code>）与 <em>TMEM</em>：</strong><ul><li><strong><code>mma.sync</code></strong>（Ampere）：<em>Warp</em> 级（32 线程）同步 <em>MMA</em>，使用通用寄存器，通常经由 <strong><code>ldmatrix</code></strong>（一种无 <em>bank-conflict</em> 的矩阵加载指令）从 <em>SMEM</em> 加载。</li><li><strong><code>wgmma.mma_async</code></strong>（Hopper）：<em>Warpgroup</em> 级（128 线程）异步 <em>MMA</em>，通过 64 位**矩阵描述符（<code>smem_desc</code>）**直接从经过 <em>swizzle</em> 的 <em>SMEM</em> 中读取矩阵 $B$（以及可选的 $A$），由 <code>wgmma.fence</code>、<code>wgmma.commit_group</code> 和 <code>wgmma.wait_group</code> 管理。</li><li><strong><code>tcgen05.mma</code> 与 <em>TMEM</em>（张量内存 <em>Tensor Memory</em>）</strong>（Blackwell）：单线程发射的第 5 代 <em>MMA</em>，使用 <em><strong>TMEM</strong></em>——每 <em>SM</em> 独立于寄存器文件之外的 256 KB 专用矩阵累加器内存——并支持跨成对 <em>SMs</em> 的 <strong>2-CTA 协作 <em>MMA</em></strong>。</li></ul></li><li><strong>浮点数解剖（符号 <em>Sign</em>、指数 <em>Exponent</em>、尾数 <em>Mantissa/Significand</em>、偏置 <em>Bias</em>、次正规数 <em>Subnormal</em>、<em>Binade</em>、<code>Inf</code>/<code>NaN</code>、<em>ULP</em>）：</strong><ul><li>浮点数编码为 $1$ 个<strong>符号位（$S$）</strong>、$E$ 个<strong>指数（<em>Exponent</em>）<strong>位（减去</strong>指数偏置</strong> $b$）以及 $M$ 个**尾数（<em>Mantissa / significand</em>）**小数位。</li><li>**次正规数（<em>Subnormal</em>）**以降低的精度表示接近零的极小数值；<em><strong>binade</strong></em> 是一个 2 的幂次区间 $[2^k, 2^{k+1})$。</li><li><strong><code>Inf</code> / <code>NaN</code></strong> 是表示无穷大（Infinity）和非数值（Not-a-Number）的特殊比特模式。</li><li>**<em>ULP</em>（末位单元，<em>Unit in the Last Place</em>）**是两个相邻可表示数之间的间距；**吞噬 / 大数吃小数（<em>Swamping / Absorption</em>）**发生在一个较大的累加和的 <em>ULP</em> 超过新加入的小项，导致后者被舍入为零之时。</li><li><strong>混合精度累加与 <em>Epilogue</em>：</strong> 将低精度输入相乘并累加到高精度 <strong><em>FP32</em> 累加器</strong>中，仅在 <em><strong>epilogue</strong></em>（最终输出步骤）向下转换精度。</li></ul></li><li><strong>低精度格式（<code>FP32</code>、<code>FP16</code>、<code>BF16</code>、<code>INT8</code>、<code>FP8 E4M3/E5M2</code>、<code>FP4 E2M1</code>、<code>MXFP4</code>、<code>NVFP4</code>、<code>W4A4</code>）：</strong><ul><li><em><strong>FP32</strong></em> <code>(1,8,23)</code> 和 <em><strong>FP16</strong></em> <code>(1,5,10)</code> 是 IEEE 32 位和 16 位浮点数；<strong><em>BF16</em>（<em>Brain Float 16</em>）</strong> <code>(1,8,7)</code> 牺牲尾数位数以换取 <em>FP32</em> 般的宽动态范围。<em><strong>INT8</strong></em> 是 8 位整数。</li><li><strong><em>FP8</em>（<code>E4M3</code> 与 <code>E5M2</code>，OFP8 标准）：</strong> 8 位浮点数；<code>E4M3</code> 省去 <code>Inf</code> 以换取额外精度（推理理想选择），而 <code>E5M2</code> 保留 <code>Inf</code> 与更宽动态范围（用于梯度/离群值）。</li><li><strong><em>FP4</em>（<code>E2M1</code>）、<em>MXFP4</em> 与 <em>NVFP4</em>：</strong> 4 位浮点数（<code>E2M1</code>）仅有 16 种比特模式；**微缩放（<em>Microscaling</em>）**为每块元素共享一个缩放因子——<em><strong>MXFP4</strong></em>（OCP 标准：32 个元素 + 8 位 <code>E8M0</code> 2 的幂次缩放因子）和 <em><strong>NVFP4</strong></em>（Blackwell：16 个元素 + <code>E4M3</code> 缩放因子）。<em><strong>W4A4</strong></em> 表示 4 位权重与 4 位激活值。</li></ul></li><li><strong>LLM 推理术语：</strong> <strong>Transformer 线性层（<code>QKV</code>、<code>O</code>、<code>FFN</code>）</strong>、<strong>激活函数（<code>SiLU</code>、<code>GELU</code>）</strong>、<strong><code>RMSNorm</code></strong>、<strong><code>Softmax</code>（<code>exp2</code>、<code>rcp</code>）</strong>、<em><strong>RoPE</strong></em>、<em><strong>KV Cache</strong></em>、**困惑度（<em>Perplexity</em>，衡量文本预测质量的指标，越低越好）**以及 <em><strong>DeepSeek-V3</strong></em>（该开源权重模型的训练/推理分析揭示了 Hopper 约 ~14 比特的 <em>FP8</em> 中间累加宽度）。</li></ul>
+<hr />
+<h2>1. <em>CUDA Cores</em> vs. <em>Tensor Cores</em>：架构分野</h2>
+<p>在 PyTorch 中，一个 Transformer 层运行两类截然不同的数学运算：稠密矩阵乘法（<code>QKV</code>、<code>O</code> 和 <code>FFN</code> 模块的 <code>nn.Linear</code> 投影）与逐元素或归约运算（<code>SiLU</code>、<code>RMSNorm</code>、<code>Softmax</code>、<code>RoPE</code>）。在每个流式多处理器（<em>SM</em>）内部，NVIDIA 提供了两类与这两种负载完美匹配的算术硬件：</p>
+<ol><li><strong><em>CUDA Cores</em>（标量 <em>ALU</em> 流水线 — <em>FP32</em>、<em>INT32</em>、<em>FP64</em>）：</strong> 每周期为每个线程 <em>lane</em> 执行一条标量指令——典型为 <strong>FMA（融合乘加）</strong> <code>FFMA</code>：</li></ol>
+<div class="math-block">$$d = a \times b + c \quad (\text{每条指令 } 2\text{ FLOPs})$$</div>
+<p>用于地址计算、循环控制、逐元素激活（<code>SiLU</code>、<code>GELU</code>）、<code>RMSNorm</code>、<code>Softmax</code>（<code>exp2</code>、<code>rcp</code>）、<em>RoPE</em> 三角函数与 <em>sampling</em>。</p>
+<ul><li><strong>Hopper H100 SXM5 数量：</strong> 每 <em>SM</em> 配备 $128$ 个 FP32 核心、$64$ 个 INT32 核心与 $64$ 个 FP64 核心（跨 $132$ 个 <em>SMs</em> 共 $16,896$ 个 FP32 核心）。</li><li><strong>H100 FP32 峰值：</strong> $132\text{ SMs} \times 128\text{ cores} \times 2\text{ FLOPs/cycle} \times 1.98\text{ GHz} \approx \mathbf{67\text{ TFLOPS}}$。</li></ul>
+<ol><li><strong><em>Tensor Cores</em>（矩阵乘加单元 — <em>MMA</em>）：</strong> 专用硬件矩阵引擎，在单条宏指令内执行块级<strong>矩阵乘加</strong>运算：</li></ol>
+<div class="math-block">$$D_{M \times N} = A_{M \times K} \times B_{K \times N} + C_{M \times N} \quad (2MNK\text{ FLOPs})$$</div>
+<ul><li><strong>Hopper H100 SXM5 数量：</strong> 每 <em>SM</em> 配备 $4$ 个<strong>第 4 代 <em>Tensor Cores</em></strong>（每个 <em>SM</em> 子分区 $1$ 个 = 总计 $528$ 个 <em>Tensor Cores</em>）。</li><li><strong>H100 稠密峰值：</strong> <strong>$989\text{ TFLOPS}$</strong>（FP16/BF16）、<strong>$1979\text{ TFLOPS}$</strong>（FP8/INT8）；开启 2:4 结构化稀疏后提升 <strong>$2\times$</strong>。</li><li><strong>Blackwell B200 稠密峰值（第 5 代 <em>Tensor Cores</em>）：</strong> <strong>$2250\text{ TFLOPS}$</strong>（BF16/FP16）、<strong>$4500\text{ TFLOPS}$</strong>（FP8）、<strong>$9000\text{ TFLOPS}$</strong>（FP4/MXFP4）。</li></ul>
+<h3>为何 <em>Tensor Cores</em> 能提供比 <em>CUDA Cores</em> 高出 $15\times$–$30\times+$ 的 <em>FLOPs</em></h3>
+<p>一个自然的问题是：为什么 NVIDIA 不直接把标量 <em>CUDA Cores</em> 堆多 $16\times$，而要专门建造 <em>Tensor Cores</em>？答案在于<strong>冯·诺依曼 / 寄存器文件瓶颈</strong>：一个朴素的标量 FP32 <em>CUDA Core</em> 在执行一次 $16 \times 16 \times 16$ 的 <em>GEMM</em>（$2 \times 16^3 = 8192$ FLOPs）时，必须发射 $4096$ 条 <code>FFMA</code> 指令，读取 $3 \times 4096 = 12,288$ 个寄存器操作数并将 $4096$ 个结果写回寄存器文件——在算力扩展之前就早已<strong>打满了指令发射带宽与寄存器文件读端口</strong>。简而言之，喂给标量 <em>ALUs</em> 的导线远比硅片上的晶体管先耗尽带宽。</p>
+<p><em>Tensor Cores</em> 通过空间硬件数据流（点积树 / 类脉动阵列数据通路）打破了这一<strong>冯·诺依曼 / 寄存器文件瓶颈</strong>：</p>
+<ol><li><strong>硬件操作数复用：</strong> 矩阵分块 $A_{M \times K}$ 和 $B_{K \times N}$ 仅加载<em>一次</em>进内部 <em>Tensor Core</em> 操作数缓冲，然后水平/垂直广播给乘加树阵列。读取 $O(MK + KN)$ 字节即可触发 $O(MNK)$ 次 <em>MAC</em> 运算。</li><li><strong>大幅削减控制开销：</strong> 单条 Hopper <code>wgmma</code> 指令（<code>m64n256k16</code>）仅凭跨一个 <em>warpgroup</em> 的<strong>一次</strong>取指/译码，就能触发 $2 \times 64 \times 256 \times 16 = \mathbf{524,288\text{ FLOPs}}$！</li><li><strong>低位宽硅片面积缩放：</strong> 将两个 $b$ 比特尾数相乘需要一个 $O(b^2)$ 规模的整数乘法器阵列。从 FP32（24 位尾数）$\to$ FP16（11 位）$\to$ FP8（4 位）$\to$ FP4（2 位），乘法器面积呈平方级缩小，使相同的芯片面积与功耗包络内能塞进 $16\times$–$64\times$ 更多的 <em>MACs</em>。</li></ol>
+<table><thead><tr><th>指标（H100 每 <em>SM</em> 每时钟周期）</th><th>FP32 <em>CUDA Cores</em></th><th>FP16/BF16 <em>Tensor Cores</em>（第 4 代）</th><th>FP8 <em>Tensor Cores</em>（第 4 代）</th></tr></thead><tbody><tr><td><strong>每 <em>SM</em> 单元数</strong></td><td>$128$ 个标量核心</td><td>$4$ 个 <em>Tensor Cores</em></td><td>$4$ 个 <em>Tensor Cores</em></td></tr><tr><td><strong>每 <em>SM</em> 每周期 <em>FMA</em> 运算</strong></td><td>$128$</td><td>$2,048$（每 TC $512$）</td><td>$4,096$（每 TC $1,024$）</td></tr><tr><td><strong>每 <em>SM</em> 每周期 <em>FLOPs</em></strong></td><td>$256$</td><td>$4,096$</td><td>$8,192$</td></tr><tr><td><strong>相对于 FP32 <em>CUDA Core</em> 的每周期倍率</strong></td><td>$1\times$</td><td><strong>$16\times$</strong></td><td><strong>$32\times$</strong></td></tr><tr><td><strong>H100 SXM5 系统峰值（稠密）</strong></td><td>$67\text{ TFLOPS}$</td><td>$989\text{ TFLOPS}$（$14.8\times$）</td><td>$1,979\text{ TFLOPS}$（$29.5\times$）</td></tr></tbody></table>
+<p><em>（注：系统峰值倍率略低于 $16\times$/$32\times$，是因为 H100 SXM5 在 TDP 约束下 <em>Tensor Core</em> 持续加速频率约为 $\sim 1.83\text{ GHz}$，而 FP32 最高频率为 $1.98\text{ GHz}$。）</em></p>
+<div class="mermaid">
+flowchart LR
+    subgraph CUDA_PIPE["CUDA Core 标量 FMA 流水线 (1 线程 = 1 标量 FMA)"]
+        direction TB
+        C_RF["Register File (每线程读 3 x 32b)"] --&gt; C_DEC["发射 FFMA (2 FLOPs/线程)"]
+        C_DEC --&gt; C_ALU["128 个标量 FMA 单元 / SM (256 FLOPs/周期/SM)"]
+        C_ALU --&gt; C_WB["Register File 写回 (每个周期)"]
+    end
+
+    subgraph TC_PIPE["Hopper Tensor Core MMA 流水线 (Warpgroup = 128 线程)"]
+        direction TB
+        T_SMEM["Shared Memory (Tiles A 与 B) + 寄存器"] --&gt; T_LD["1 条宏指令: wgmma.mma_async (m64n256k16)"]
+        T_LD --&gt; T_ARR["4 个脉动点积阵列 / SM (沿 N 广播 A, 沿 M 广播 B)"]
+        T_ARR --&gt; T_RED["多项融合点积归约 (FP32 累加器)"]
+        T_RED --&gt; T_WB["将分块 D 写回寄存器 (4096 FP16 或 8192 FP8 FLOPs/周期/SM)"]
+    end
+</div>
+<hr />
+<h2>2. 矩阵指令与操作数布局（<code>mma.sync</code>、<code>wgmma</code>、<code>tcgen05</code>）</h2>
+<p><em>Tensor Cores</em> 的编程模型历经了三代 PTX 指令的演进：</p>
+<h3>1. Ampere <em>Warp</em> 级同步 <em>MMA</em>（<code>mma.sync</code>）</h3>
+<ul><li><strong>作用域：</strong> $1$ 个 <em>Warp</em>（$32$ 线程）同步执行一个小分块，例如 <code>mma.sync.aligned.m16n8k16.f32.f16.f16.f32</code>。</li><li><strong>操作数布局：</strong> 全部 $32$ 个线程协作将 $A$（$16 \times 16$）、$B$（$16 \times 8$）和 $C/D$（$16 \times 8$）的片段保存在各自的<strong>通用寄存器</strong>中。<ul><li>线程 $t \in [0, 31]$ 根据 <code>(groupID = t / 4, threadID_in_group = t % 4)</code> 持有特定的非连续元素。</li><li>软件通常使用 <code>ldmatrix.sync.aligned.m8n8.x4.shared.b16</code> 将 $4$ 个 $8 \times 8$ 子分块从 <em>Shared Memory</em> 直接加载到 <code>mma.sync</code> 所需的精确分布式寄存器布局中，且无 <em>bank conflicts</em>。</li></ul></li><li><strong>局限：</strong> 将 $A$ 和 $B$ 同时从 <em>Shared Memory</em> 中转进寄存器会消耗海量寄存器带宽与寄存器文件容量，限制了分块大小 $N$ 并压低了 <em>occupancy</em>。</li></ul>
+<h3>2. Hopper <em>Warpgroup</em> 异步 <em>MMA</em>（<code>wgmma.mma_async</code>）</h3>
+<ul><li><strong>作用域：</strong> $1$ 个 <em><strong>Warpgroup</strong></em> = <strong>$4$ 个连续 <em>warps</em>（$128$ 线程）</strong>，横跨 <em>SM</em> 的全部 $4$ 个子分区作为单一集合单元协同工作！</li><li><strong>直接 <em>Shared Memory</em> 操作数：</strong> <code>wgmma</code> 通过 64 位矩阵描述符（<code>smem_desc</code>，指定基址、主步长与 <em>swizzle</em> 模式：<code>128B</code>、<code>64B</code>、<code>32B</code> 或 <code>none</code>）<strong>直接从 <em>Shared Memory</em> 读取</strong>矩阵 $B$（以及可选的矩阵 $A$）——矩阵 $B$ 完全绕过寄存器文件！</li><li><strong>分块形状：</strong> FP16/BF16 为 <code>m64nNk16</code>（其中 $N \in \{8, 16, \dots, 256\}$），FP8 为 <code>m64nNk32</code>。</li><li><strong>异步流水线：</strong> <code>wgmma</code> 通过硬件组在后台异步执行：</li></ul>
+<pre><code class="language-text">  wgmma.fence.sync.aligned;                  // 确保先前的寄存器/SMEM 写入可见
+  wgmma.mma_async.sync.aligned.m64n128k16... // 发射异步矩阵乘
+  wgmma.commit_group.sync.aligned;           // 封装一批已发射的 wgmma 操作
+  wgmma.wait_group.sync.aligned 0;           // 等待直到在途组数 &lt;= 0</code></pre>
+<h3>3. Blackwell 第 5 代 <em>MMA</em>（<code>tcgen05.mma</code> + <em>Tensor Memory</em>）</h3>
+<ul><li><strong><em>TMEM</em>（<em>Tensor Memory</em>）：</strong> Blackwell 每 <em>SM</em> 额外增加了 <strong>$256\text{ KB}$ 专用 <em>Tensor Memory</em></strong>，与 $256\text{ KB}$ 通用寄存器文件分离。<code>tcgen05.mma</code> 将累加器 $D$ 直接写入 <em>TMEM</em> 并从 <em>SMEM</em> 或 <em>TMEM</em> 读取 $A/B$，由<strong>单个线程</strong>发射（消除了 128 线程 <em>warpgroup</em> 的同步开销！），甚至支持集群中成对 <em>SMs</em> 之间的 <strong>2-CTA 协作 <em>MMA</em></strong>。</li></ul>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant WG as "Warpgroup (4 Warps / 128 线程)"
+    participant RF as "Register File (Tile A + Acc D)"
+    participant SMEM as "Shared Memory (Swizzled Tile B)"
+    participant TC as "4x Hopper Tensor Cores"
+
+    Note over WG,TC: 执行 wgmma.mma_async.m64n128k16 (FP16 输入, FP32 累加)
+    WG-&gt;&gt;RF: ldmatrix / 加载 Fragment A 与先前的累加器 C 到寄存器
+    WG-&gt;&gt;WG: wgmma.fence.sync.aligned (排序寄存器与 SMEM 可见性)
+    WG-&gt;&gt;TC: 发射 wgmma.mma_async (传入 A/C 的 RF 句柄与 B 的 SMEM 描述符)
+    TC-&gt;&gt;SMEM: 直接从 swizzled SMEM banks 流式读取 Tile B (绕过 RF)
+    TC-&gt;&gt;RF: 从 RF 流式读取 Tile A 与累加器 C
+    WG-&gt;&gt;WG: wgmma.commit_group (warpgroup 可自由重叠 SFU/TMA 工作)
+    TC-&gt;&gt;TC: 在 4 个 Tensor Cores 上执行 262,144 FP16 FLOPs (内部 FP32 累加)
+    WG-&gt;&gt;WG: wgmma.wait_group 0 (读取 D 前排空组)
+    TC--&gt;&gt;RF: 将更新后的 FP32 累加器 D 写回 Warpgroup 寄存器
+</div>
+<hr />
+<h2>3. 累加精度与硬件舍入微妙之处</h2>
+<p>在 Transformer 线性层（<code>QKV</code>、<code>O</code>、<code>FFN</code>）中，单个输出神经元计算的点积跨越隐藏维度 $K$（范围从 $4096$ 到 $16384+$）。如果你对 <code>float16</code> 张量调用 <code>torch.matmul</code>，可能会以为整个点积都在 16 位算术下完成。实际上，完全在低精度下计算长度为 $K$ 的点积会导致严重的数值崩溃：</p>
+<ol><li><strong>吞噬 / 大数吃小数（<em>Swamping / Absorption</em>）：</strong> 浮点数只有固定比特数的精度（尾数）。随着累加和不断变大，相邻可表示数之间的间距（<em><strong>ULP</strong></em>，末位单元）逐渐拉宽。在 FP16（10 位尾数，单位舍入误差 $\epsilon \approx 2^{-11} \approx 4.88 \times 10^{-4}$）中，一旦运行部分和达到 $S = 2048$，其 <em>ULP</em> 便高达 $2048 \times 2^{-10} = 2.0$。任何小于 $1.0$ 的后续乘积都会被直接舍入为零并彻底消失！</li><li><strong>上溢（<em>Overflow</em>）：</strong> FP16 在 $\pm 65,504$ 处饱和；将数千个正乘积相加极易上溢为 <code>Inf</code>/<code>NaN</code>。</li></ol>
+<p><strong>硬件解决方案 — 混合精度累加：</strong> <em>Tensor Cores</em> 通过分离输入存储精度与内部求和精度来解决这一问题：它们对低精度输入（$A_{\text{FP16/BF16/FP8}} \times B_{\text{FP16/BF16/FP8}}$）做乘法，并将结果累加到 <strong><em>FP32</em> 累加器</strong>（24 位尾数，最大值 $\sim 3.4 \times 10^{38}$）中，返回 FP32 的 $D$（仅在 <em>epilogue</em> 完成偏置/残差/激活融合后才向下转换为 BF16/FP8）。</p>
+<blockquote><p><strong>重要的 Hopper FP8 累加注意事项：</strong> 尽管 Hopper 的 FP8 <code>wgmma</code> 向软件暴露了 <code>f32</code> 累加器输出，硬件工程师与实证基准测试（如 <em>DeepSeek-V3</em>）发现，Hopper 的 FP8 <em>Tensor Core</em> 内部点积加法器树在 $K=32$ 归约步期间使用<strong>缩减后的中间尾数宽度（~14 比特 / 等价于 ~FP22 精度）</strong>，之后才提升至 FP32！在超长 $K$ 累加时，这会引入微妙的 ~14 比特舍入漂移，除非软件每隔 $K_{\text{block}} = 128$ 个元素定期将中间部分和提升回真正的 FP32 CUDA-core 寄存器。Blackwell 的第 5 代 <em>Tensor Cores</em> 恢复了全精度累加路径。</p></blockquote>
+<hr />
+<h2>4. 低精度浮点格式（<em>FP16</em>、<em>BF16</em>、<em>FP8</em>、<em>FP4</em>）</h2>
+<p>每一种类 IEEE 浮点格式都使用 $1$ 个符号位（$S$）、$E$ 个指数位（偏置 $b = 2^{E-1}-1$）与 $M$ 个尾数（小数）位编码数值：</p>
+<div class="math-block">$$\text{Normal Value} = (-1)^S \times 2^{\text{exp} - b} \times \left(1 + \frac{\text{mant}}{2^M}\right)$$</div>
+<table><thead><tr><th>格式</th><th>布局 <code>(S, E, M)</code></th><th>指数偏置</th><th>最大有限值</th><th>最小正规数</th><th>精度（尾数）</th><th>在 LLM 推理中的主要角色</th></tr></thead><tbody><tr><td><em><strong>FP32</strong></em></td><td><code>(1, 8, 23)</code></td><td>$127$</td><td>$3.40 \times 10^{38}$</td><td>$1.18 \times 10^{-38}$</td><td>$\sim 7$ 位十进制数字</td><td>主累加器、<em>Softmax</em>/<em>LayerNorm</em> 统计量、<em>RoPE</em> 角度</td></tr><tr><td><em><strong>FP16</strong></em></td><td><code>(1, 5, 10)</code></td><td>$15$</td><td><strong>$65,504$</strong></td><td>$6.10 \times 10^{-5}$</td><td>$\sim 3.3$ 位十进制数字</td><td>早期权重/激活（未缩放时易上溢）</td></tr><tr><td><em><strong>BF16</strong></em></td><td><code>(1, 8, 7)</code></td><td>$127$</td><td><strong>$3.39 \times 10^{38}$</strong></td><td>$1.18 \times 10^{-38}$</td><td>$\sim 2.4$ 位十进制数字</td><td>默认 LLM 权重与激活（拥有 FP32 动态范围，体积减半）</td></tr><tr><td><em><strong>FP8 E4M3</strong></em></td><td><code>(1, 4, 3)</code></td><td>$7$</td><td><strong>$448$</strong>（无 <code>Inf</code>）</td><td>$2^{-6} = 0.015625$</td><td>每 <em>binade</em> $8$ 步</td><td><strong>前向传播权重、激活与 <em>KV Cache</em></strong>（更高精度）</td></tr><tr><td><em><strong>FP8 E5M2</strong></em></td><td><code>(1, 5, 2)</code></td><td>$15$</td><td><strong>$57,344$</strong>（有 <code>Inf</code>）</td><td>$2^{-14} \approx 6.1 \times 10^{-5}$</td><td>每 <em>binade</em> $4$ 步</td><td>梯度与极端离群值张量（FP16 范围，低精度）</td></tr><tr><td><em><strong>FP4 (E2M1)</strong></em></td><td><code>(1, 2, 1)</code></td><td>$1$</td><td><strong>$6.0$</strong>（无 <code>Inf</code>/<code>NaN</code>）</td><td>$1.0$（次正规数 <code>0.5</code>）</td><td>每 <em>binade</em> $2$ 步</td><td>仅权重量化或<strong>分块缩放（<em>MXFP4/NVFP4</em>）</strong> W4A4 推理</td></tr></tbody></table>
+<h3><em>FP8</em>：<code>E4M3</code> vs. <code>E5M2</code> 设计权衡</h3>
+<ul><li><strong><code>E4M3</code>（<code>1.4.3</code>）：</strong> 为了在仅有 4 个指数位的情况下挽回额外动态范围，OFP8 标准<strong>省去了 <code>Inf</code></strong>，仅保留唯一的最大编码 <code>S.1111.111</code> 表示 <code>NaN</code>。因此，<code>S.1111.110</code> 可表示 $\pm 2^{(15-7)} \times (1 + 6/8) = \pm 256 \times 1.75 = \mathbf{\pm 448}$！由于 LLM 推理不计算梯度，放弃 <code>Inf</code> 并最大化尾数位数（$3$ 位）使得 <strong><code>E4M3</code></strong> 成为 FP8 权重、激活值以及 FP8 <em>KV Cache</em> 的通用标准。</li><li><strong><code>E5M2</code>（<code>1.5.2</code>）：</strong> 遵循标准 IEEE <code>Inf</code>/<code>NaN</code> 规则（保留 <code>exp = 31</code>），提供 $\pm 57,344$ 的最大范围，代价是只有 $2$ 位尾数（$25\%$ 的相对量化步长）。主要用于训练梯度或罕见的具有巨大激活尖峰的层。</li></ul>
+<h3><em>FP4</em>（<code>E2M1</code>）与微缩放（<em>MXFP4</em> / <em>NVFP4</em>）</h3>
+<p>原生 4 位 <code>E2M1</code> 总共只有 $16$ 种比特模式——严格仅能编码以下 $8$ 个正数幅值：</p>
+<div class="math-block">$$\{0,\; 0.5,\; 1.0,\; 1.5,\; 2.0,\; 3.0,\; 4.0,\; 6.0\}$$</div>
+<p>及其负数。在 LLM 中，权重矩阵和激活值往往包含少数巨大的“离群值（<em>outlier</em>）”通道（例如幅值高达 $10$–$100$），同时夹杂着数百万个极小值（约 $0.01$–$0.5$）。若仅用一个全张量（<em>per-tensor</em>）缩放因子把整块 <code>[4096, 4096]</code> 矩阵映射到 $[-6.0, +6.0]$，缩放因子就必须迁就那个离群值，从而把 99% 的正常权重碾碎成 <code>0</code> 或 <code>0.5</code>，彻底摧毁模型 <em>perplexity</em>。</p>
+<p>现代芯片在硬件层面通过**微缩放（<em>Microscaling</em>，分块缩放 <em>Block-Scaled FP4</em>）**解决这一问题：</p>
+<ol><li><strong><em>MXFP4</em>（OCP 微缩放标准，Blackwell 第 5 代 <em>Tensor Core</em>）：</strong><ul><li>沿 $K$ 归约维度将每 <strong>$32$ 个连续 FP4 元素</strong>划分为一组，共享一个 <strong>8 位 <code>E8M0</code> 缩放因子</strong>（纯 2 的幂次 $2^{e-127}$，0 位尾数）。</li><li>有效显存占用：$4 + \frac{8}{32} = \mathbf{4.25\text{ bits/element}}$。</li></ul></li><li><strong><em>NVFP4</em>（NVIDIA Blackwell 专有微缩放）：</strong><ul><li>采用更紧凑的 <strong>$16$ 元素分块大小</strong>，搭配一个 <strong>FP8 <code>E4M3</code> 缩放因子</strong>（允许细粒度小数缩放而非粗糙的 2 的幂次），外加一个二级 FP32 全张量缩放因子。</li><li>有效显存占用：$4 + \frac{8}{16} = \mathbf{4.5\text{ bits/element}}$。</li><li><em>Tensor Core</em> 在硬件内部直接读取 FP4 数值及其分块缩放因子，并在 $K$ 点积内循环中<strong>直接应用该缩放</strong>——以接近 BF16 的精度提供 **$2\times$ 于 FP8 的吞吐量（B200 稠密峰值 $9\text{ PFLOPS}$）**以及 <strong>$2\times$ 的 <em>HBM</em> 带宽压缩</strong>。</li></ul></li></ol>
+<hr />
+<p><a href="README.html">关卡 2 目录</a> | <a href="../../syllabus.html">完整教学大纲</a> | 上一篇：<a href="02-gpu-memory-hierarchy.html">02 — GPU 显存层级</a> | 下一篇：<a href="04-occupancy-and-modern-architectures.html">04 — Occupancy 与现代架构</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

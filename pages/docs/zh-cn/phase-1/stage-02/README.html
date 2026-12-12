@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>关卡 2：GPU 架构与现代芯片 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-1/stage-02/README.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-02/README.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-02/README.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-02/README.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>关卡 2：GPU 架构与现代芯片</h1>
+<p><a href="../../README.html">返回课程概览</a> | <a href="../../syllabus.html">完整教学大纲</a></p>
+<hr />
+<h2>概述</h2>
+<p>现代大语言模型（<em>LLM</em>）推理性能完全受限于 GPU 芯片的物理约束：成千上万个并发线程如何跨流式多处理器（<em>SMs</em>）调度，字节如何从 <em>HBM3/HBM3e</em> 经由缓存与 <em>SRAM</em> 搬运至寄存器文件（<em>register files</em>），<em>Tensor Cores</em> 如何通过脉动矩阵运算摊销显存带宽，以及 NVIDIA <em>Hopper</em>（H100/H200）和 <em>Blackwell</em>（B200/GB200）中的架构创新如何消除数据搬运与量化瓶颈。</p>
+<p>本关卡构建了关于 NVIDIA GPU 硬件架构、执行语义、显存物理机制以及生产级硬件遥测的第一性原理心智模型——为后续的 <em>Roofline</em> 建模（关卡 3）、<em>serving engine</em> 优化（第二阶段）以及自定义 <em>Triton/CUDA kernel</em> 工程（第三阶段）奠定基础。</p>
+<hr />
+<h2>主题目录</h2>
+<table><thead><tr><th>#</th><th>文档</th><th>核心硬件聚焦</th><th>关键技术要点</th></tr></thead><tbody><tr><td><strong>01</strong></td><td><a href="01-cuda-execution-hierarchy.html">CUDA 执行层级</a></td><td><em>Grids</em>、<em>Thread Blocks</em>（<em>CTAs</em>）、<em>Warps</em>（32 线程）与 <em>SM</em> 硬件映射</td><td><em>SIMT</em> 执行、<em>Independent Thread Scheduling</em>（Volta+）、<em>active masks</em>、<em>predication</em> vs. <em>divergence</em> 串行化惩罚；零开销 <em>warp</em> 上下文切换、<em>warp schedulers</em> 与硬件停顿原因（内存依赖、执行依赖、<em>barriers</em>）</td></tr><tr><td><strong>02</strong></td><td><a href="02-gpu-memory-hierarchy.html">GPU 显存层级</a></td><td><em>Register File</em>（256 KB/SM）、<em>Shared Memory</em>/<em>L1</em>、<em>L2</em> 缓存与 <em>HBM3/HBM3e</em></td><td>每线程寄存器压力与 <em>local memory spilling</em>；32 <em>bank</em> 架构、<em>bank conflicts</em>、广播与 <em>swizzling</em>；共享 <em>L2</em> 持久化策略与 <em>HBM</em> 堆叠/通道物理；32B <em>sector</em> 与 128B <em>cache-line</em> 事务、<em>coalesced</em> vs. 跨步访问计算与向量化加载</td></tr><tr><td><strong>03</strong></td><td><a href="03-compute-units-cuda-vs-tensor-cores.html">计算单元：CUDA Cores vs. Tensor Cores</a></td><td>标量 <em>FMA</em>（<code>FFMA</code>）vs. 矩阵乘加（<code>mma.sync</code>、<code>wgmma</code>、<code>tcgen05.mma</code>）</td><td>操作数布局、脉动复用以及为何 <em>Tensor Cores</em> 比 FP32 <em>CUDA Cores</em> 快 $15\times$–$30\times+$；累加精度（FP32 累加器 vs. FP16/BF16/FP8 特性）与精确比特格式：<em>FP16</em>、<em>BF16</em>、<em>FP8</em>（<em>E4M3</em> vs. <em>E5M2</em>）及 <em>FP4</em>/<em>MXFP4</em>/<em>NVFP4</em></td></tr><tr><td><strong>04</strong></td><td><a href="04-occupancy-and-modern-architectures.html">Occupancy 与现代架构（Hopper &amp; Blackwell）</a></td><td>理论 vs. 实测 <em>SM occupancy</em>、<em>Hopper</em> 特性与 <em>Blackwell</em> 双芯粒设计</td><td>硬件资源限制（寄存器、<em>SMEM</em>、<em>warp/block</em> 槽位）与 <em>Little's Law</em> 延迟隐藏；<em>Hopper</em> <em>TMA</em>、异步 <code>mbarrier</code>、<em>Thread Block Clusters</em>、<em>DSMEM</em>、<em>Transformer Engine</em> 与 <em>NVLink 4.0</em>；<em>Blackwell</em> 10 TB/s <em>NV-HBI</em>、<em>NVLink 5.0</em>/<em>NVLink-C2C</em>、带 <em>TMEM</em> 与原生 <em>MXFP4/NVFP4</em> 的第 5 代 <em>Tensor Cores</em> 及硬件解压引擎</td></tr><tr><td><strong>05</strong></td><td><a href="05-hardware-telemetry.html">硬件遥测（<code>nvidia-smi</code> &amp; DCGM）</a></td><td><code>nvidia-smi dmon</code> vs. <code>dcgmi dmon</code> 硬件计数器与瓶颈诊断</td><td><code>sm_active</code>、<code>sm_occupancy</code>、<code>tensor_active</code> 与 <code>dram_active</code> 的精确硬件定义，以及 <em>NVLink/PCIe</em> 吞吐、降频位掩码与 <em>ECC</em> 计数；识别 <em>compute-bound</em>、<em>memory-bandwidth-bound</em>、<em>launch/latency-bound</em>、<em>interconnect-bound</em> 与热/功耗降频的遥测特征，以及为何 <code>GPU-Util</code> 会误导 LLM 工程师</td></tr></tbody></table>
+<hr />
+<h2>页面导航</h2>
+<ul><li><strong>上级导航：</strong> <a href="../../README.html">第一阶段 / 文档概览</a> | <a href="../../syllabus.html">完整教学大纲</a></li><li><strong>上一关卡：</strong> <a href="../stage-01/README.html">← 关卡 1：系统基础</a></li><li><strong>开始阅读：</strong> <a href="01-cuda-execution-hierarchy.html">01 — CUDA 执行层级</a></li><li><strong>下一关卡：</strong> <a href="../stage-03/README.html">关卡 3：Transformer 与 MoE 推理剖析 →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04. Unit Economics de Inferência — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-4/stage-10/04-inference-unit-economics.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-10/04-inference-unit-economics.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-10/04-inference-unit-economics.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-10/04-inference-unit-economics.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04. <em>Unit Economics</em> de Inferência</h1>
+<p><strong>Navegação:</strong> <a href="README.html">← Visão Geral do Estágio 10</a> | <a href="03-spot-orchestration-and-resilience.html">← Anterior: Orquestração <em>Spot</em> e Resiliência</a> | <strong>Tópico 04 de 05</strong> | <a href="05-multi-tenant-governance.html">Próximo: Governança <em>Multi-Tenant</em> →</a></p>
+<hr />
+<p>Executar modelos de IA em produção é caro, e precificar <em>tokens</em> corretamente exige compreender os limites físicos de hardware de cada GPU. Este capítulo deriva o custo exato por milhão de <em>tokens</em> de entrada e saída a partir dos primeiros princípios, explicando por que <em>tokens</em> de saída custam de 3× a 10× mais do que <em>tokens</em> de entrada e como o <em>batch size</em> e a escolha de hardware de GPU governam a lucratividade.</p>
+<h2>Conceitos e Terminologia Fundamentais</h2>
+<p>Cada termo financeiro, de hardware e matemático usado neste documento é definido abaixo em ordem de dependência:</p>
+<h3>A. Métricas Financeiras e de Utilização (<em>FinOps</em>)</h3>
+<ul><li><strong><em>FinOps</em> e <em>Unit Economics</em> (<code>$/1M tokens</code>):</strong> Operações Financeiras na Nuvem (<em>Cloud Financial Operations</em>) — a prática de medir e otimizar o custo exato em dólares para produzir 1.000.000 de <em>tokens</em> de entrada ou saída.</li><li><strong>$C_{\text{gpu}}$ e $C_{\text{sec}}$ (Custo da GPU e Depreciação de <em>CapEx</em>):</strong> $C_{\text{gpu}}$ é o custo horário totalmente carregado por GPU (<code>$/hr</code>), seja alugada de uma nuvem ou calculada amortizando o custo de compra de hardware (<strong>depreciação de <em>CapEx</em></strong>), energia, refrigeração e rede ao longo de uma vida útil de 3 anos. $C_{\text{sec}} = C_{\text{gpu}} / 3600$ é o custo por segundo.</li><li><strong>$U_{\text{avg}}$ (Ocupação Média da Frota / Fator de Carga Diurno):</strong> A fração (0 a 1) das horas de GPU alugadas efetivamente gasta servindo requisições de usuários em vez de ficar ociosa durante vales noturnos (<strong>vales diurnos</strong>), <em>warmups</em> de <em>cold start</em> ou folgas de segurança.</li></ul>
+<h3>B. Arquitetura de Modelos, Precisões e Física do Silício</h3>
+<ul><li><strong>Parâmetros ($P_{\text{active}}$ vs. $P_{\text{total}}$) e <em>Sparse MoE</em>:</strong> Os pesos aprendidos de um modelo. Em um modelo <strong>denso</strong>, todos os parâmetros executam para cada <em>token</em> ($P_{\text{active}} = P_{\text{total}}$). Em um modelo <strong><em>Sparse Mixture-of-Experts</em> (<em>MoE</em>)</strong>, apenas um subconjunto de pesos "especialistas" executa por <em>token</em> ($P_{\text{active}} \ll P_{\text{total}}$), embora todos os $P_{\text{total}}$ pesos ainda precisem caber na <em>VRAM</em>.</li><li><strong>Precisão e Bytes por Parâmetro ($b_w$):</strong> Formatos numéricos que trocam precisão por velocidade e economia de memória: <strong><em>FP16</em>/<em>BF16</em></strong> ($b_w = 2\text{ bytes}$), <strong><em>FP8</em>/<em>INT8</em></strong> ($b_w = 1\text{ byte}$) e <strong><em>FP4</em>/<em>INT4</em>/<em>NVFP4</em></strong> ($b_w = 0,5\text{ bytes}$). <em><strong>Sparsity</strong></em> (esparsidade estruturada 2:4) pula pesos zero para dobrar os <em>TFLOPS</em> teóricos.</li><li><strong>Dimensões de <em>Transformer</em> ($L, d_{\text{model}}, n_q, n_{\text{kv}}, d_h$):</strong> $L$ é o número de camadas; $d_{\text{model}}$ é a largura do vetor oculto; $n_q$ e $n_{\text{kv}}$ são o número de cabeças de atenção de <em>query</em> e <em>Key</em>/<em>Value</em> (<em><strong>GQA</strong></em>, <em>Grouped-Query Attention</em>, usa $n_{\text{kv}} &lt; n_q$ para encolher o <em>KV Cache</em>); $d_h$ é a largura por cabeça.</li><li><strong>$\Phi_{\text{peak}}$ (Computação de Pico) e $\beta_{\text{HBM}}$ (Largura de Banda de Memória de Pico):</strong> $\Phi_{\text{peak}}$ é a velocidade matemática máxima dos <em>Tensor Cores</em> de uma GPU (<em>TFLOPS</em> = trilhões de Operações de Ponto Flutuante por segundo). $\beta_{\text{HBM}}$ é quão rápido os dados se movem da <em>High Bandwidth Memory</em> (<em>HBM</em>) para os núcleos computacionais (TB/s).</li><li><strong>Intensidade Aritmética e <em>Ridge Point</em>:</strong> <strong>Intensidade aritmética</strong> é a razão de operações matemáticas realizadas por byte de memória lido (<code>FLOPs/byte</code>). O <em><strong>ridge point</strong></em> ($\Phi_{\text{peak}} / \beta_{\text{HBM}}$, aproximadamente 300–600 FLOPs/byte em <em>FP8</em> em GPUs modernas) é o limiar onde uma carga de trabalho transiciona de <em><strong>memory-bandwidth-bound</strong></em> (limitada por $\beta_{\text{HBM}}$) para <em><strong>compute-bound</strong></em> (limitada por $\Phi_{\text{peak}}$).</li><li><strong><em>MFU</em> ($\eta_{\text{MFU}}$) e <em>MBU</em> ($\eta_{\text{MBU}}$):</strong> <em>Model FLOPs Utilization</em> é a fração de $\Phi_{\text{peak}}$ efetivamente alcançada; <em>Model Bandwidth Utilization</em> é a fração de $\beta_{\text{HBM}}$ efetivamente alcançada.</li></ul>
+<h3>C. Fases de Inferência, <em>Batching</em> e Escalonamento Multi-GPU</h3>
+<ul><li><strong><em>Prefill</em> vs. <em>Decode</em>:</strong> <em><strong>Prefill</strong></em> processa todos os <em>tokens</em> do <em>prompt</em> de entrada em paralelo usando grandes multiplicações matriz-matriz (<em><strong>GEMMs</strong></em>) e <strong>atenção causal</strong> (matrizes $QK^T$ e $PV$ com <em><strong>causal masking</strong></em> para que <em>tokens</em> atendam apenas a <em>tokens</em> anteriores, acelerado por <em><strong>FlashAttention-3</strong></em>). <em><strong>Decode</strong></em> gera <em>tokens</em> de saída um passo por vez, lendo todos os pesos do modelo e o <em><strong>KV Cache</strong></em> ($K_{\text{seq}}(S)$ bytes por sequência de comprimento $S$) da <em>HBM</em> a cada passo.</li><li><strong><em>Serving Colocated</em> vs. Desagregado e <em>Chunked Prefill</em>:</strong> <em>Engines</em> <em><strong>colocated</strong></em> executam <em>prefill</em> e <em>decode</em> na mesma GPU; <em><strong>chunked prefill</strong></em> divide <em>prompts</em> longos em pedaços menores intercalados com passos de <em>decode</em> para limitar interferência de latência. O <em>serving</em> <strong>desagregado</strong> separa <em>prefill</em> e <em>decode</em> em <em>pools</em> dedicados de GPUs.</li><li><strong><em>Continuous Batching</em>, $B_{\max}$ e Residência de <em>KV</em> ("Aluguel de <em>VRAM</em>"):</strong> <em>Continuous batching</em> agrupa $B$ requisições ativas de <em>decode</em> para que a leitura cara dos pesos do modelo seja compartilhada entre $B$ usuários em um único passo. Como cada <em>stream</em> ativo trava seu <em>KV Cache</em> na <em>HBM</em> por segundos (<strong>residência de <em>KV</em></strong>), a <em>VRAM</em> total limita o <em>batch size</em> máximo $B_{\max}$.</li><li><strong><em>Tensor Parallelism</em> ($N_{\text{TP}}$) e <code>AllReduce</code> ($t_{\text{comm}}$):</strong> Dividir um modelo entre $N_{\text{TP}}$ GPUs. Após cada camada, as GPUs precisam sincronizar somas parciais via uma operação coletiva <strong><code>AllReduce</code></strong> (levando microssegundos sobre <em><strong>NVLink</strong></em>, ou milissegundos sobre <em><strong>PCIe</strong></em>).</li></ul>
+<h3>D. <em>SLAs</em> de Latência e <em>SKUs</em> de GPU de Datacenter</h3>
+<ul><li><strong><em>TTFT</em>, <em>ITL</em>, <em>P99</em>, <em>SLA</em> e Fronteira de <em>Pareto</em>:</strong> <em>TTFT</em> é <em>Time to First Token</em>; <em>ITL</em> é <em>Inter-Token Latency</em> ($t_{\text{step}}$ entre <em>tokens</em> de saída); <em>P99</em> é a latência no 99º percentil; <em>SLA</em> é o contrato de confiabilidade. A <strong>fronteira de <em>Pareto</em></strong> é o conjunto de configurações ótimas em que você não consegue reduzir mais o custo unitário sem piorar o <em>ITL</em>.</li><li><strong>Adaptadores <em>LoRA</em>:</strong> Remendos leves de pesos ajustados por <em>fine-tuning</em> servidos sobre um modelo base compartilhado.</li><li><strong><em>SKUs</em> de GPU:</strong><ul><li><strong>NVIDIA L40S:</strong> 48 GB de memória <em><strong>GDDR6</strong></em> mais lenta (0,864 TB/s), apenas <em>PCIe</em> Gen4 (sem <em>NVLink</em>).</li><li><strong>NVIDIA H100 SXM:</strong> 80 GB <em>HBM3</em> (3,35 TB/s), 900 GB/s <em>NVLink 4</em>.</li><li><strong>NVIDIA H200 SXM:</strong> 141 GB <em>HBM3e</em> (4,80 TB/s), 900 GB/s <em>NVLink 4</em>.</li><li><strong>NVIDIA B200 SXM:</strong> 192 GB <em>HBM3e</em> (8,00 TB/s), 1.800 GB/s <em>NVLink 5</em>, suporte nativo a <em><strong>NVFP4</strong></em>.</li></ul></li></ul>
+<hr />
+<h2>1. Derivação Matemática a Partir dos Primeiros Princípios do Custo por 1M de <em>Tokens</em></h2>
+<p>Toda plataforma de <em>serving</em> de <em>LLMs</em> converte <strong>GPU-segundos alugados ($C_{\text{gpu}} / 3600$)</strong> em <strong><em>tokens</em> entregues</strong>. Como a inferência de <em>LLMs</em> consiste em duas fases fisicamente ortogonais — <strong><em>Prefill</em> limitado por computação</strong> (processamento de <em>tokens</em> de entrada) e <strong><em>Decode</em> limitado por largura de banda de memória</strong> (geração de <em>tokens</em> de saída) — um único custo combinado por <em>token</em> esconde vazamentos massivos de margem. Modelos rigorosos de <em>FinOps</em> derivam custos unitários de entrada e saída separadamente a partir da física do silício.</p>
+<h3>1.1 Variáveis Fundamentais e Parâmetros de Hardware</h3>
+<p>Sejam:</p>
+<ul><li>$C_{\text{gpu}}$: Preço horário totalmente carregado por GPU (\$/h), incluindo aluguel da instância (ou depreciação de <em>CapEx</em> + energia/refrigeração/rede amortizados em uma vida útil de 3 anos) dividido por GPUs por nó.</li><li>$C_{\text{sec}} = \frac{C_{\text{gpu}}}{3600}$: Custo da GPU por segundo (\$/s).</li><li>$\Phi_{\text{peak}}$: <em>Throughput</em> computacional denso de pico dos <em>Tensor Cores</em> (FLOP/s) na precisão de <em>serving</em> (ex.: <em>FP8</em> ou <em>FP16</em>).</li><li>$\beta_{\text{HBM}}$: Largura de banda de pico da memória <em>HBM</em> (bytes/s).</li><li>$P_{\text{active}}$: Parâmetros ativos executados por <em>token</em> (para modelos densos, $P_{\text{active}} = P_{\text{total}}$; para <em>MoE</em> esparso, $P_{\text{active}} \ll P_{\text{total}}$, embora a <strong>capacidade de <em>VRAM</em></strong> ainda dependa de $P_{\text{total}}$).</li><li>$b_w$: Bytes por parâmetro (ex.: $2\text{ B}$ para <em>BF16</em>/<em>FP16</em>, $1\text{ B}$ para <em>FP8</em>/<em>INT8</em>, $0,5\text{ B}$ para <em>FP4</em>/<em>INT4</em>).</li><li>$U_{\text{avg}} \in (0, 1]$: <strong>Ocupação Média da Frota / Fator de Carga Diurno</strong> — a fração das horas de GPU alugadas efetivamente gasta executando cargas de clientes em vez de ficar ociosa em vales diurnos, <em>warmups</em> de <em>cold start</em> ou <em>buffers</em> de folga.</li></ul>
+<h3>1.2 Fase 1: Custo por 1M de <em>Tokens</em> de Entrada (<em>Prefill</em> Limitado por Computação)</h3>
+<p>Durante o <em>prefill</em> de um <em>prompt</em> de comprimento $S_{\text{in}}$ <em>tokens</em>, todos os $S_{\text{in}}$ <em>tokens</em> executam em paralelo via grandes multiplicações matriz-matriz (<code>GEMM</code>). Ignorando a atenção em contextos curtos/médios ($S_{\text{in}} \le 8\text{K}$), cada <em>token</em> executa $\approx 2 P_{\text{active}}$ <em>FLOPs</em> de projeções lineares; em contextos longos, a atenção causal adiciona $4 L d_{\text{model}} S_{\text{in}}$ <em>FLOPs</em> ao longo de $L$ camadas (na verdade $2 L n_q d_{\text{head}} S_{\text{in}}$ para $QK^T$ e $2 L n_q d_{\text{head}} S_{\text{in}}$ para $PV$, amortizados por $1/2$ devido ao <em>causal masking</em> $\implies 2 L d_{\text{model}} S_{\text{in}}$):</p>
+<div class="math-block">$$F_{\text{tok}}(S_{\text{in}}) \approx 2 P_{\text{active}} + 2 L d_{\text{model}} S_{\text{in}}$$</div>
+<p>Dada a <strong><em>Model FLOPs Utilization</em> (<em>MFU</em>)</strong> empírica $\eta_{\text{MFU}} \in (0, 1)$ (tipicamente $0,35\text{–}0,60$ em <em>FlashAttention-3</em> + <em>GEMMs FP8</em>), o <em>throughput</em> sustentado de <em>prefill</em> por GPU (ou por grupo <em>TP</em> de $N_{\text{TP}}$ GPUs) é:</p>
+<div class="math-block">$$T_{\text{prefill}} = \frac{N_{\text{TP}} \cdot \Phi_{\text{peak}} \cdot \eta_{\text{MFU}}}{F_{\text{tok}}(S_{\text{in}})} \quad [\text{tokens/s}]$$</div>
+<p>Contabilizando a ocupação média da frota $U_{\text{avg}}$, o <strong>custo exato por 1.000.000 de <em>tokens</em> de entrada</strong> é:</p>
+<div class="math-block">$$\text{Cost}_{1\text{M, input}} = \frac{10^6 \cdot (N_{\text{TP}} \cdot C_{\text{gpu}})}{3600 \cdot T_{\text{prefill}} \cdot U_{\text{avg}}} = \frac{10^6 \cdot C_{\text{gpu}} \cdot F_{\text{tok}}(S_{\text{in}})}{3600 \cdot \Phi_{\text{peak}} \cdot \eta_{\text{MFU}} \cdot U_{\text{avg}}}$$</div>
+<p><em>(Observação: Note que se $N_{\text{TP}}$ escala linearmente com eficiência perfeita, $N_{\text{TP}}$ se cancela no custo bruto de computação — embora o overhead de <code>AllReduce</code> de Tensor Parallel degrade $\eta_{\text{MFU}}$ levemente à medida que $N_{\text{TP}}$ aumenta).</em></p>
+<h3>1.3 Fase 2: Custo por 1M de <em>Tokens</em> de Saída (<em>Decode</em> Limitado por Largura de Banda)</h3>
+<p>Durante o <em>decode</em> autoregressivo com <em>batch size</em> ativo $B$ e comprimento médio de contexto $S = S_{\text{in}} + \frac{S_{\text{out}}}{2}$, cada passo <em>forward</em> gera <strong>$B$ <em>tokens</em></strong> enquanto lê:</p>
+<ol><li>Pesos ativos do modelo: $W_{\text{bytes}} = P_{\text{active}} \cdot b_w$ (para <em>MoE</em>, se $B$ for grande, múltiplos especialistas são ativados de modo que os bytes efetivos de pesos lidos por passo se aproximam de $\min(P_{\text{total}}, B \cdot P_{\text{active\_routed}}) \cdot b_w$).</li><li><em>KV Cache</em> para todas as $B$ sequências ao longo de $L$ camadas com contagem de cabeças <em>GQA</em> $n_{\text{kv}}$ e dimensão de cabeça $d_h$:</li></ol>
+<div class="math-block">$$K_{\text{seq}}(S) = 2 \cdot L \cdot n_{\text{kv}} \cdot d_h \cdot b_{\text{kv}} \cdot S \quad [\text{bytes/sequência}]$$</div>
+<p>Dada a <strong><em>Model Bandwidth Utilization</em> (<em>MBU</em>)</strong> empírica $\eta_{\text{MBU}} \in (0, 1)$ (tipicamente $0,65\text{–}0,85$ para <em>kernels</em> <em>CUDA</em>/<em>Triton</em> coalescidos) e largura de banda agregada da <em>HBM</em> $N_{\text{TP}} \cdot \beta_{\text{HBM}}$ (ignorando a pequena latência de <code>AllReduce</code> de <em>TP</em> $t_{\text{comm}}$ por simplicidade, ou adicionando $+ t_{\text{comm}}$ explicitamente):</p>
+<div class="math-block">$$t_{\text{step}}(B, S) = \frac{W_{\text{bytes}} + B \cdot K_{\text{seq}}(S)}{N_{\text{TP}} \cdot \beta_{\text{HBM}} \cdot \eta_{\text{MBU}}} + t_{\text{comm}}(N_{\text{TP}})$$</div>
+<p><em>(Limitado inferiormente pelo piso computacional $\frac{2 B P_{\text{active}}}{N_{\text{TP}} \cdot \Phi_{\text{peak}} \cdot \eta_{\text{MFU}}}$ uma vez que $B$ excede o ridge point de intensidade aritmética do hardware).</em></p>
+<p>O <em>throughput</em> agregado de <em>decode</em> é $T_{\text{decode}}(B, S) = \frac{B}{t_{\text{step}}(B, S)}$ <em>tokens</em>/s, gerando o <strong>custo exato por 1.000.000 de <em>tokens</em> de saída</strong>:</p>
+<div class="math-block">$$\text{Cost}_{1\text{M, output}}(B, S) = \frac{10^6 \cdot (N_{\text{TP}} \cdot C_{\text{gpu}})}{3600 \cdot T_{\text{decode}}(B, S) \cdot U_{\text{avg}}} = \frac{10^6 \cdot C_{\text{gpu}} \cdot \left(W_{\text{bytes}} + B \cdot K_{\text{seq}}(S)\right)}{3600 \cdot B \cdot \beta_{\text{HBM}} \cdot \eta_{\text{MBU}} \cdot U_{\text{avg}}}$$</div>
+<p><em>(quando $t_{\text{comm}} \approx 0$ em GPU única ou NVLink rápido).</em></p>
+<h3>1.4 Exemplo Completo Resolvido: Llama-3.1-70B <em>FP8</em> em 1× H100 SXM vs. 1× H200 SXM</h3>
+<p>Vamos inserir números reais de silício para o <strong>Llama-3.1-70B</strong> ($P = 70,6\text{B}$, $L = 80$, $n_{\text{kv}} = 8$ <em>GQA</em>, $d_h = 128$, pesos <em>FP8</em> $W_{\text{bytes}} = 70,6\text{ GB}$, <em>KV Cache FP8</em> $b_{\text{kv}} = 1\text{ B} \implies K_{\text{seq}}(4096) = 2 \cdot 80 \cdot 8 \cdot 128 \cdot 1 \cdot 4096 = 671\text{ MB}$ por sequência de 4K <em>tokens</em>):</p>
+<p>Suponha que executamos em <strong>1× NVIDIA H200 SXM</strong> (141 GB <em>HBM3e</em>, $\beta_{\text{HBM}} = 4,8\text{ TB/s}$, $\Phi_{\text{peak}} = 1.979\text{ TFLOPS FP8}$, $C_{\text{gpu}} = \$3,50/\text{h}$, $U_{\text{avg}} = 0,65$, $\eta_{\text{MFU}} = 0,48$, $\eta_{\text{MBU}} = 0,75$):</p>
+<ol><li><strong>Custo de Entrada ($S_{\text{in}} = 4.096$):</strong><ul><li>$F_{\text{tok}} = 2(70,6 \times 10^9) + 2(80)(8192)(4096) = 141,2\text{ GFLOP} + 5,37\text{ GFLOP} = 146,6\text{ GFLOP/tok}$.</li><li>$T_{\text{prefill}} = \frac{1.979.000 \times 0,48}{146,6} = 6.480\text{ tokens/s}$.</li><li><strong>$\text{Cost}_{1\text{M, input}}$:</strong></li></ul></li></ol>
+<div class="math-block">$$\frac{10^6 \times \$3.50}{3600 \times 6,480 \times 0.65} = \mathbf{\$0.231\text{ por 1M de tokens de entrada}}$$</div>
+<ol><li><strong>Custo de Saída em $B = 32$, $S = 4.096$:</strong><ul><li>Pegada do <em>KV Cache</em> para $B=32$: $32 \times 0,671\text{ GB} = 21,47\text{ GB}$ (<em>VRAM</em> total usada = $70,6 + 21,5 + 3\text{ GB de overhead} \approx 95\text{ GB} &lt; 141\text{ GB}$ — cabe confortavelmente em 1× H200!).</li><li>Tempo de passo:</li></ul></li></ol>
+<div class="math-block">$$t_{\text{step}} = \frac{70.6\text{ GB} + 21.47\text{ GB}}{4.8\text{ TB/s} \times 0.75} = \frac{92.07\text{ GB}}{3,600\text{ GB/s}} = 25.58\text{ ms} \quad (\sim 39\text{ tok/s por usuário})$$</div>
+<ul><li><em>Throughput</em> agregado de <em>decode</em>: $T_{\text{decode}} = \frac{32}{0,02558} = 1.251\text{ tokens/s}$.</li><li><strong>$\text{Cost}_{1\text{M, output}}$:</strong></li></ul>
+<div class="math-block">$$\frac{10^6 \times \$3.50}{3600 \times 1,251 \times 0.65} = \mathbf{\$1.196\text{ por 1M de tokens de saída}}$$</div>
+<p>Neste cálculo concreto de nó único, <strong>1M de <em>tokens</em> de saída custa $5,18\times$ mais do que 1M de <em>tokens</em> de entrada</strong> (\$1,196 vs. \$0,231) — correspondendo quase identicamente às razões comerciais de precificação de APIs!</p>
+<hr />
+<h2>2. Por que <em>Tokens</em> de Saída Custam 3×–10× Mais do que <em>Tokens</em> de Entrada</h2>
+<p>O multiplicador de preço de 3×–10× nos <em>tokens</em> de completação (<em>completion</em>) não é <em>marketing</em> arbitrário; ele reflete três restrições físicas cumulativas de hardware. Em termos de PyTorch, processar um <em>prompt</em> de entrada de 4.000 <em>tokens</em> é uma única multiplicação de matrizes paralela <code>[4000, d_model] @ [d_model, d_ffn]</code>, enquanto gerar 1.000 <em>tokens</em> de saída exige executar 1.000 passos sequenciais <code>[B, d_model] @ [d_model, d_ffn]</code> — relendo toda a matriz de pesos de vários gigabytes da <em>HBM</em> a cada único passo enquanto mantém o <em>KV Cache</em> crescente travado na <em>VRAM</em>:</p>
+<ol><li><strong>Lacuna de <em>Throughput</em> Computação vs. Largura de Banda de Memória (4×–15×):</strong> Em GPUs modernas de datacenter (H100/H200/B200), o <em><strong>ridge point</strong></em> ($\Phi_{\text{peak}} / \beta_{\text{HBM}}$) é de aproximadamente <strong>300–600 FLOPs/byte</strong> em <em>FP8</em>. O <em>prefill</em> opera acima do <em>ridge point</em> (paralelizando através de milhares de <em>tokens</em> do <em>prompt</em> simultaneamente), alcançando <strong>6.000+ tok/s</strong> em 70B. O <em>decode</em> opera bem abaixo do <em>ridge point</em> em <em>batch sizes</em> interativos práticos ($B = 16\text{–}64$, intensidade aritmética $\approx 32\text{–}128$ FLOPs/byte), entregando <strong>400–1.500 tok/s</strong>. Como o custo é inversamente proporcional aos <em>tokens</em>/s entregues, o <em>decode</em> custa diretamente 4×–15× mais tempo de GPU por <em>token</em>.</li><li><strong>Residência de <em>KV Cache</em> e Custo de Oportunidade de <em>VRAM</em> ("Aluguel de <em>VRAM</em>"):</strong> Um <em>token</em> de entrada termina o <em>prefill</em> em ~100–300 ms. Em contraste, uma sequência de saída gerando $N_{\text{out}} = 1.000$ <em>tokens</em> a 40 tok/s mantém suas páginas de <em>KV Cache</em> <strong>travadas na <em>HBM</em> escassa por 25 segundos inteiros</strong>. Como a capacidade total da <em>HBM</em> limita o <em>batch size</em> máximo $B_{\max}$:</li></ol>
+<div class="math-block">$$\text{Cost}_{\text{residency}} \propto \text{GB}_{\text{KV}} \times \text{seconds}_{\text{occupied}}$$</div>
+<p>Todo <em>stream</em> de <em>decode</em> de longa duração expulsa outros <em>tenants</em> concorrentes que poderiam compartilhar a leitura dos $70\text{ GB}$ de pesos — reduzindo o $B$ atingível e empurrando o custo unitário de saída para cima!</p>
+<ol><li><strong>Penalidade de Latência de Cauda e Interferência <em>Colocated</em>:</strong> Em <em>serving engines colocated</em> (sem desagregação <em>Prefill</em>/<em>Decode</em>), <em>batches</em> longos de <em>decode</em> encolhem a folga para <em>prefills</em> entrantes, forçando travamentos por <em>chunked-prefill</em> ou capacidade extra ociosa de réplicas ($U_{\text{avg}} \downarrow$) para preservar <em>SLOs</em> de <em>P99 TTFT</em> e <em>ITL</em>.</li></ol>
+<hr />
+<h2>3. Curvas de Custo vs. <em>Batch Size</em> vs. Latência (A Fronteira de <em>Pareto</em>)</h2>
+<p>A inspeção da equação do custo de saída revela uma tensão fundamental:</p>
+<div class="math-block">$$\text{Cost}_{1\text{M, output}}(B) \propto \frac{W_{\text{bytes}}}{B} + K_{\text{seq}}(S) \qquad \text{enquanto} \qquad \text{ITL}(B) = t_{\text{step}}(B) \propto W_{\text{bytes}} + B \cdot K_{\text{seq}}(S)$$</div>
+<ul><li><strong><em>Batch</em> Baixo ($B = 1\text{–}4$):</strong> <em>ITL</em> mínimo (~19–22 ms na H200 = ~45–52 tok/s por usuário), <strong><em>unit economics</em> horrendo</strong> (\$7–\$25 por 1M de <em>tokens</em> de saída porque 1–4 usuários pagam pela leitura inteira dos 70,6 GB de pesos a cada passo).</li><li><strong><em>Batch</em> Interativo no Ponto Doce ($B = 16\text{–}64$):</strong> O custo de leitura dos pesos cai por $16\times\text{–}64\times$ enquanto o <em>overhead</em> de leitura de <em>KV</em> ($B \cdot 0,67\text{ GB}$) adiciona apenas ~20–40% ao tempo do passo. O <em>ITL</em> sobe modestamente de 20 ms para ~26–35 ms (ainda mais rápido que a velocidade de leitura humana!), enquanto o custo despenca em <strong>&gt;85%</strong>.</li><li><strong><em>Batch</em> de Alto <em>Throughput</em> ($B = 128\text{–}256+$):</strong> A leitura dos pesos agora está totalmente amortizada, leituras de <em>KV</em> dominam o tráfego da <em>HBM</em> (e a computação de atenção torna-se significativa), empurrando o <em>ITL</em> acima de <strong>60–150+ ms</strong> (&lt;15 tok/s por usuário) e arriscando <em>OOM</em> de <em>KV</em> a menos que o comprimento de contexto $S$ seja curto. O custo unitário se achata assintoticamente (retornos decrescentes).</li></ul>
+<p>Isso cria <strong>regimes operacionais de <em>Pareto</em></strong> distintos:</p>
+<ul><li><strong><em>SLA</em> Interativo / Agente de Voz ($\text{ITL} \le 25\text{ ms}$):</strong> Limita $B \le 24$, cobrando precificação <em>premium</em>.</li><li><strong>Assistente Padrão de <em>Chat</em> / Código ($\text{ITL} \le 45\text{ ms}$):</strong> Mira $B \approx 32\text{–}64$ via <em>continuous batching</em>.</li><li><strong>API de <em>Batch Offline</em> / Dados Sintéticos ($\text{ITL} \le 250\text{ ms}$):</strong> Empurra $B \to 256+$ (frequentemente com 50% de desconto na API <em>batch</em>).</li></ul>
+<hr />
+<h2>4. Economia na Seleção de <em>SKU</em> de Hardware (H100 vs. H200 vs. B200 vs. L40S)</h2>
+<p>Escolher a GPU horária mais barata (<code>$/hr</code>) quase nunca resulta no menor <strong>custo por 1M de <em>tokens</em> (<code>$/1M</code>)</strong>. A seleção de <em>SKU</em> deve casar a pegada do modelo ($W_{\text{bytes}}$), a concorrência de <em>KV</em> exigida ($B_{\max}$) e o gargalo da fase (<em>FLOPs</em> vs. largura de banda <em>HBM</em>).</p>
+<table><thead><tr><th><em>SKU</em> de GPU</th><th><em>VRAM</em> e Tipo de Memória</th><th>Largura de Banda de Memória ($\beta$)</th><th>Computação Densa <em>FP8</em> de Pico</th><th><em>NVLink</em> / Interconexão</th><th>Preço Típico em Nuvem ($C_{\text{gpu}}$)</th><th>Nicho Ótimo de Inferência de <em>LLM</em></th></tr></thead><tbody><tr><td><strong>NVIDIA L40S</strong></td><td>48 GB GDDR6</td><td><strong>0,864 TB/s</strong></td><td>733 TFLOPS (<em>FP8</em> c/ esparsidade: 1.466)</td><td>Apenas <em>PCIe</em> Gen4 (<strong>sem <em>NVLink</em></strong>)</td><td><strong>~\$1,00 – \$1,80 / h</strong></td><td>Modelos pequenos (7B–14B <em>FP8</em>), <em>multi-tenancy</em> de <em>LoRA</em>, <em>embeddings</em>, <em>prefill</em>/<em>batch</em> de baixa concorrência. Terrível para <em>decode</em> 70B em <em>batch</em> alto (4× <em>TP</em> sobre <em>PCIe</em> + baixa <em>BW</em>).</td></tr><tr><td><strong>NVIDIA H100 SXM</strong></td><td>80 GB HBM3</td><td><strong>3,35 TB/s</strong></td><td>1.979 TFLOPS</td><td><strong>900 GB/s NVLink 4</strong></td><td><strong>~\$2,50 – \$3,80 / h</strong></td><td><strong>Cavalo de batalha de <em>Prefill</em></strong> e <em>serving</em> de 8B–32B. Exige <strong>TP=2</strong> para 70B <em>FP8</em> em contexto/<em>batch</em> decentes (80 GB deixa apenas ~9 GB de <em>KV</em> em TP=1).</td></tr><tr><td><strong>NVIDIA H200 SXM</strong></td><td><strong>141 GB HBM3e</strong></td><td><strong>4,80 TB/s</strong> (+43%)</td><td>1.979 TFLOPS</td><td><strong>900 GB/s NVLink 4</strong></td><td><strong>~\$3,20 – \$4,50 / h</strong></td><td><strong>Campeã de <em>Decode</em> 70B–120B.</strong> Elimina TP=2 para 70B <em>FP8</em> (deixa ~70 GB de <em>KV</em> em 1 GPU!) e entrega +43% de velocidade de <em>decode</em> por apenas ~20% mais \$/h -&gt; <strong>~30–40% menos \$/1M <em>tokens</em> de saída</strong> vs. H100.</td></tr><tr><td><strong>NVIDIA B200 SXM</strong></td><td><strong>192 GB HBM3e</strong></td><td><strong>8,00 TB/s</strong> (+139%)</td><td><strong>~4.500 TFLOPS FP8</strong> (~9.000 TFLOPS FP4)</td><td><strong>1.800 GB/s NVLink 5</strong></td><td><strong>~\$5,50 – \$8,50 / h</strong></td><td><strong><em>MoE</em> de Fronteira (400B–671B) e <em>Decode FP4</em>.</strong> 2,4× largura de banda <em>HBM</em> + <em>NVFP4</em> nativo corta bytes de peso ($W_{\text{bytes}}$) pela metade, entregando ~2,5–4× mais <em>tokens</em>/s que H100 -&gt; vence a H100 em \$/1M <em>tokens</em> em <em>batch</em> alto.</td></tr></tbody></table>
+<h3>4.1 Por que a L40S Perde em <em>Decode</em> 70B Apesar do Preço Horário Barato</h3>
+<p>Suponha que alguém tente economizar executando 70B <em>FP8</em> através de <strong>2× L40S</strong> ($2 \times \$1,40 = \$2,80/\text{h}$, 96 GB de <em>VRAM</em> total, 1,73 TB/s GDDR6 agregado, sem <em>NVLink</em>) vs. <strong>1× H200</strong> (\$3,50/h, 141 GB HBM3e, 4,8 TB/s):</p>
+<ul><li><strong>2× L40S</strong> tem <strong>2,77× menos largura de banda de memória</strong>, deixa apenas ~25 GB de <em>KV Cache</em> total (vs. 70 GB na H200), <em>e</em> paga penalidades de sincronização <code>AllReduce</code> via <em>PCIe</em> (~15–25 µs por camada × 160 <code>AllReduce</code>s = 2,4–4,0 ms desperdiçados a cada único <em>token</em>!).</li><li>Resultado: 1× H200 gera <strong>~3× mais <em>tokens</em> de saída/s</strong> do que 2× L40S por apenas 25% mais custo horário — significando que a <strong>H200 é &gt;2× mais barata por 1M de <em>tokens</em></strong>!</li></ul>
+<p>Por outro lado, para um modelo <strong>Llama-3-8B <em>FP8</em></strong> (8 GB de pesos, baixa pegada de <em>KV</em>), 1× L40S a \$1,40/h atinge ~45% da computação da H100 por ~40% do preço e pode hospedar 40 GB de <em>KV Cache</em>/adaptadores <em>LoRA</em> — tornando a L40S altamente competitiva para modelos pequenos e <em>embeddings</em>.</p>
+<hr />
+<h2>5. Diagramas do Modelo de <em>Unit Economics</em> e Amortização por <em>Batch</em></h2>
+<h3>5.1 Modelo de Decomposição de Custo de <em>Unit Economics</em></h3>
+<div class="mermaid">
+flowchart TD
+    GPU["Custo Horário da GPU (C_gpu / 3600)"] --&gt; OCC["Dividir pela Ocupação da Frota (U_avg: 0.40 - 0.75)"]
+    OCC --&gt; EFF["$/GPU-seg Efetivo"]
+
+    EFF --&gt; PRE["Caminho de Custo Prefill (Compute-Bound)"]
+    EFF --&gt; DEC["Caminho de Custo Decode (HBM-Bandwidth + KV-Residency)"]
+
+    PRE --&gt; P_MATH["T_prefill = (Peak_FLOPS * MFU) / (2 * P_active + Attn_FLOPS)"]
+    P_MATH --&gt; IN_COST["$/1M Tokens de Entrada (~$0.15 - $0.30 para 70B FP8)"]
+
+    DEC --&gt; D_MATH["t_step = (Weight_Bytes + B * KV_seq) / (HBM_BW * MBU)"]
+    D_MATH --&gt; KV_CAP["Teto de VRAM limita Batch Máximo B_max"]
+    KV_CAP --&gt; D_TPUT["T_decode = B / t_step"]
+    D_TPUT --&gt; OUT_COST["$/1M Tokens de Saída (~$0.80 - $2.50, 3x-10x Entrada)"]
+</div>
+<h3>5.2 Custo por 1M de <em>Tokens</em> de Saída vs. <em>Batch Size</em> (Llama-3.1-70B <em>FP8</em> em 1× H200, S=4096)</h3>
+<div class="mermaid">
+xychart-beta
+    title "Custo de Saída ($ por 1M Tokens) vs. Batch Size Ativo (1x H200, S=4096, U_avg=0.65)"
+    x-axis "Batch Size Ativo (B)" [1, 4, 8, 16, 32, 64, 96]
+    y-axis "Custo ($ por 1M Tokens de Saída)" 0 --&gt; 32
+    bar [29.4, 7.6, 3.9, 2.1, 1.2, 0.75, 0.61]
+    line [29.4, 7.6, 3.9, 2.1, 1.2, 0.75, 0.61]
+</div>
+<p><em>(O ITL correspondente por usuário ao longo desses batch sizes cresce de <strong>19,8 ms</strong> em $B=1$ para <strong>21,1 ms</strong> em $B=8$, <strong>25,6 ms</strong> em $B=32$, <strong>31,5 ms</strong> em $B=64$ e <strong>37,5 ms</strong> em $B=96$, ilustrando por que $B=32\text{–}64$ captura 95% da redução de custo mantendo o streaming rápido).</em></p>
+<h3>5.3 Amortização de <em>Continuous Batching</em> entre <em>Tenants</em> Concorrentes</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant T1 as "Stream Tenant 1 (KV=0.67GB)"
+    participant T2 as "Streams Tenant 2..31"
+    participant T32 as "Stream Tenant 32 (KV=0.67GB)"
+    participant Sched as "Escalonador Continuous Batch"
+    participant HBM as "GPU HBM3e (4.8 TB/s)"
+    participant TC as "Tensor Cores"
+
+    Note over T1,T32: "32 Requisições Concorrentes de Decode Ativas no Pool KV"
+    Sched-&gt;&gt;HBM: "Passo Único de Decode: Carregar 70.6 GB de Pesos UMA VEZ + 21.5 GB KV"
+    HBM--&gt;&gt;TC: "Stream de 92.1 GB em 25.6 ms (MBU=75%)"
+    TC--&gt;&gt;Sched: "Produzir 32 Tokens de Saída Simultaneamente (1,251 tok/s)"
+
+    par Entregar 1 Token por Tenant no Mesmo Passo
+        Sched--&gt;&gt;T1: "Emitir token (ITL = 25.6ms, Custo de Pesos Dividido em 32)"
+        Sched--&gt;&gt;T2: "Emitir tokens 2..31 (Custo de Pesos Dividido em 32)"
+        Sched--&gt;&gt;T32: "Emitir token (ITL = 25.6ms, Custo de Pesos Dividido em 32)"
+    end
+
+    Note over Sched: "Se 1 Tenant segura Contexto 64K (10.7GB KV), B_max encolhe -&gt; Tenants restantes pagam $/tok maior"
+</div>
+<hr />
+<p><strong>Navegação:</strong> <a href="README.html">← Visão Geral do Estágio 10</a> | <a href="03-spot-orchestration-and-resilience.html">← Anterior: Orquestração <em>Spot</em> e Resiliência</a> | <strong>Tópico 04 de 05</strong> | <a href="05-multi-tenant-governance.html">Próximo: Governança <em>Multi-Tenant</em> →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

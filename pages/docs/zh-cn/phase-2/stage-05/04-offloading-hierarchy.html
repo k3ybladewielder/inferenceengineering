@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Offloading 层级：跨 VRAM、Pinned RAM 与 NVMe 的异步数据搬运 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-2/stage-05/04-offloading-hierarchy.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-05/04-offloading-hierarchy.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-05/04-offloading-hierarchy.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-05/04-offloading-hierarchy.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04 — <em>Offloading</em> 层级：跨 VRAM、<em>Pinned RAM</em> 与 NVMe 的异步数据搬运</h1>
+<p><a href="03-state-compression-kv-quantization.html">← 上一篇：<em>KV</em> 量化</a> · <a href="README.html">关卡 5 概览</a> · <a href="05-management-policies-eviction.html">下一篇：管理策略与 <em>Eviction</em> →</a></p>
+<hr />
+<p>即便结合了压缩与分页技术，当数百名用户在长对话的轮次之间暂停思考时，GPU 的片上显存仍会迅速填满。本节将阐明推理服务器如何在后台跨系统 RAM 与固态硬盘搬运非活跃的 <em>KV Cache</em> 数据，同时不暂停任何正在进行的 <em>token</em> 生成。</p>
+<h2>核心概念与基础术语</h2>
+<ul><li><strong>Tier 1（GPU HBM3 / VRAM）、Tier 2（Host DDR5 DRAM）与 Tier 3（NVMe SSD / RAID-0）：</strong> 三级存储层级：<strong>Tier 1</strong> 是 GPU 的超高速片上显存（<strong>HBM3 / HBM3e / VRAM</strong>）；<strong>Tier 2</strong> 是服务器 CPU 的主内存（<strong>Host DDR5 DRAM</strong>）；<strong>Tier 3</strong> 是非易失性 <strong>NVMe SSD</strong> 闪存（常跨多块硬盘条带化为 <strong>RAID-0</strong> 以获得更高速度）。</li><li><strong>PagedAttention、GQA、FP8、TP=2、Decode 与 ITL：</strong> <em><strong>PagedAttention</strong></em> 将 <em>KV Cache</em> 存于固定大小块中；<strong>GQA</strong> 在多个 Query 头之间共享 <em>KV</em> 头；<strong>FP8</strong> 以 1 字节存储数值；<strong>TP=2</strong> 将模型切分至 2 张 GPU。<em><strong>Decode</strong></em> 每步生成一个 <em>token</em>，**ITL（Inter-Token Latency）**是连续输出 <em>token</em> 之间的延迟。</li><li><strong>PCIe（Gen4/Gen5 x16）、PCIe TLP 与 NVLink-C2C：</strong> <strong>PCIe</strong> 是连接 CPU、RAM、NVMe 硬盘与 GPU 的扩展总线（数据以带有 <strong>TLP，Transaction Layer Packet</strong> 事务层包头的数据包传输）。<strong>NVLink-C2C</strong> 是 NVIDIA Grace-Hopper 系统上速度高得多的芯片间直连互连。</li><li><strong>DMA（Direct Memory Access）与拷贝引擎（Copy Engines，H2D / D2H）：</strong> <strong>DMA</strong> 允许硬件控制器直接在内存池间传输数据，无需 CPU 逐字节搬运。GPU 拥有专用的<strong>拷贝引擎（CE）</strong>，能够以<strong>全双工</strong>方式同时执行 **H2D（Host-to-Device，CPU RAM $\to$ GPU VRAM）**与 **D2H（Device-to-Host，GPU VRAM $\to$ CPU RAM）**传输，完全不占用 GPU 计算核心（<strong>SMs</strong>）。</li><li><strong>Pageable Memory vs. Pinned (Page-Locked) Memory（<code>malloc</code>、<code>cudaHostAlloc</code>、<code>cudaHostRegister</code>）：</strong> 普通 CPU 分配（<code>malloc</code> / <code>new</code>）使用<strong>可分页虚拟内存（<em>pageable memory</em>）</strong>，Linux 内核随时可能移动或将物理 RAM 页<strong>换出（<em>swap</em>）</strong>。由于 GPU DMA 无法安全寻址移动中的内存页，对 <em>pageable memory</em> 调用 <code>cudaMemcpyAsync</code> 会迫使驱动阻塞并通过临时<strong>中转（<em>staging</em> / <em>bounce</em>）缓冲区</strong>拷贝。<strong><em>Pinned</em>（锁页）内存</strong>——通过 <strong><code>cudaHostAlloc</code></strong> 分配或通过 <strong><code>cudaHostRegister</code></strong> 注册（例如针对 <code>mmap</code> 缓冲区）——将物理页锁定在 RAM 中，使 DMA 能以全速 PCIe 速率异步运行。</li><li><strong>NUMA、PCIe 根复合体（Root Complex）与跨路互联（UPI / Infinity Fabric）：</strong> 在多路 CPU 服务器上，每个 CPU 插槽拥有自己的本地 RAM（<strong>NUMA 节点</strong>）与 <strong>PCIe 根复合体</strong>（连接邻近 GPU 的集线器）。若将 <em>pinned RAM</em> 分配在错误的 CPU 插槽上，每次 DMA 传输都必须跨越较慢的跨路互联链路（Intel 的 <strong>UPI</strong>、AMD 的 <strong>Infinity Fabric</strong>）；使用 <code>nvidia-smi topo -m</code> 与 <code>numa_alloc_onnode</code> / <code>mbind</code> 等工具可确保 GPU 与 RAM 位于同一 NUMA 节点。</li><li><strong>CUDA Streams、<code>cudaEvent_t</code> 与 RAW 冒险（Hazard）：</strong> <strong>CUDA stream</strong> 是独立的 GPU 工作队列（用于数学计算的 <code>compute_stream</code>、用于溢出卸出的 <code>d2h_stream</code>、用于预取的 <code>h2d_stream</code>；<code>cudaStreamNonBlocking</code> 可防止意外的全局同步）。不同于会阻塞 CPU 的 <code>cudaDeviceSynchronize()</code> 或 <code>cudaStreamSynchronize()</code>，通过 <strong><code>cudaEventRecord</code></strong>、<strong><code>cudaStreamWaitEvent</code></strong> 与 <strong><code>cudaEventQuery</code></strong> 实现的 <strong><code>cudaEvent_t</code></strong> 栅栏直接在 GPU 侧强制依赖顺序，从而绝不会发生 <strong>RAW（Read-After-Write，写后读）冒险</strong>（在传输中途覆写或读取数据块）。</li><li><strong>分散-聚集（Scatter-Gather）、<code>cudaMemcpyBatchAsync</code> 与层主序分组（Layer-Major Grouping）：</strong> 为每层区区 $32\text{ KiB}$ 的小块单独发起拷贝会在驱动启动与 PCIe 包头上浪费大量时间。先在 GPU 上将分散的块打包进连续缓冲区（或将同一个块的所有 $L$ 层合并在一起，即 <strong>layer-major</strong>），即可把成百上千次微小拷贝合并为单次数兆字节的大传输。</li><li><strong>POSIX I/O、OS Page Cache、系统调用（Syscall）与 <code>O_DIRECT</code>：</strong> 标准文件调用（<code>read</code>/<code>write</code>/<code>pread</code>/<code>pwrite</code>）属于<strong>系统调用</strong>（CPU 陷入操作系统内核），数据会经过 <strong>OS Page Cache</strong>（浪费 RAM 与 CPU）。以 <strong><code>O_DIRECT</code></strong> 打开文件可绕过 OS Page Cache 实现 NVMe 到用户态 RAM 的直接 DMA，前提是缓冲区与偏移量必须对齐到 SSD 块大小（$512\text{ B}$ 或 $4\text{ KiB}$）。</li><li><strong>Linux <code>io_uring</code>（SQ、CQ、<code>IORING_SETUP_SQPOLL</code>）：</strong> 一种高速 Linux 异步 I/O 接口，在用户态与内核间共享两个无锁环形缓冲区——请求<strong>提交队列（SQ）</strong>（存放 <strong>SQE</strong>）与<strong>完成队列（CQ）</strong>——配合预注册的锁页缓冲区（<code>IORING_REGISTER_BUFFERS</code>）以及可选的内核轮询（<code>IORING_SETUP_SQPOLL</code>），以极少的系统调用（<code>io_uring_enter()</code>）跑满 NVMe 硬盘。</li><li><strong>GPUDirect Storage（GDS / <code>cuFile</code>）、BAR1 P2P 与 ACS/IOMMU：</strong> <strong>GDS</strong>（<code>libcufile</code>：<code>cuFileRead</code>/<code>cuFileWrite</code>/<code>cuFileReadAsync</code>）允许 NVMe 驱动器经由 <strong>PCIe 交换机</strong>直接向 GPU 显存（<strong>BAR1 P2P</strong>）执行 DMA，彻底跳过 CPU RAM——除非主板 **ACS（Access Control Services）**或 <strong>IOMMU</strong> 地址转换迫使流量绕回 CPU 根复合体。</li><li><strong>预测性预取（Predictive Prefetching）与双缓冲（Double-Buffering / Ping-Pong）：</strong> <strong>请求级预取</strong>在返回会话的请求仍在队列等待时就开始从 RAM/NVMe 加载其 <em>KV Cache</em>。<strong>逐层流水线预取</strong>则使用两个交替的 VRAM 槽位（<strong>双缓冲 / <em>ping-pong</em></strong>），在计算第 $l$ 层的同时加载第 $l+1$ 层的 <em>KV</em>。</li></ul>
+<hr />
+<h2>1. 带宽与容量墙：为何需要三级内存架构？</h2>
+<p>即便启用了 <em>PagedAttention</em>、GQA 与 FP8 量化，GPU HBM 容量相对于多租户智能体长会话而言依然极其稀缺：</p>
+<ul><li>一张 NVIDIA H100 80 GB 为 FP8 权重分配约 $70\text{ GB}$（对于 70B 模型），或在 TP=2 下每张 GPU 分配约 $40\text{ GB}$，仅留下 $30\text{–}40\text{ GB}$ 给 <em>KV</em> 块。</li><li>Llama-3.1-70B（FP8）下单条 128K-<em>token</em> 的会话消耗 $160\text{ KiB/token} \times 131{,}072 \approx \mathbf{20.0\text{ GiB}}$。仅仅<strong>两个</strong>正在等待下一轮对话的空闲用户会话，就会耗尽整张 GPU 的 <em>KV</em> 池！</li><li>下一轮来临时重算 $128\text{K}$ 个 <em>token</em> 会烧掉约 $\sim 18\text{ 秒}$ 的 <em>Tensor Core</em> 时间；一直把它们留在 VRAM 中又会让系统并发度破产。</li></ul>
+<p>解决方案是构建跨越 <strong>GPU HBM（Tier 1）</strong>、**Pinned Host DRAM（Tier 2）**与 <strong>NVMe SSD 存储（Tier 3）<strong>的</strong>三级分层 <em>KV</em> 内存架构</strong>。</p>
+<h3>硬件物理特性对比</h3>
+<table><thead><tr><th>层级</th><th>介质</th><th>典型容量（每节点）</th><th>峰值带宽</th><th>随机访问延迟</th><th>相对 HBM3 带宽</th></tr></thead><tbody><tr><td><strong>Tier 1</strong></td><td>GPU HBM3 / HBM3e</td><td>$80\text{–}192\text{ GB/GPU}$</td><td><strong>$3.35\text{–}8.0\text{ TB/s}$</strong></td><td>$\sim 100\text{ ns}$</td><td>$1\times$</td></tr><tr><td><strong>Tier 2</strong></td><td>Host DDR5 DRAM（经 PCIe Gen4/5 x16）</td><td>$512\text{ GB–}4\text{ TB}$</td><td>PCIe 4.0 x16：有效 <strong>$\sim 25\text{–}28\text{ GB/s}$</strong>&lt;br&gt;PCIe 5.0 x16：有效 <strong>$\sim 52\text{–}58\text{ GB/s}$</strong>&lt;br&gt;（Grace-Hopper NVLink-C2C：$\sim 450\text{ GB/s}$）</td><td>$\sim 1\text{–}3\ \mu\text{s}$（DMA 建立）</td><td><strong>慢 $\sim 60\times\text{–}250\times$</strong></td></tr><tr><td><strong>Tier 3</strong></td><td>企业级 NVMe SSD 阵列（RAID-0 / Gen5）</td><td>$4\text{–}64\text{ TB}$</td><td>单块 Gen4 NVMe：$\sim 7\text{ GB/s}$&lt;br&gt;4× Gen5 RAID-0：<strong>$\sim 28\text{–}50\text{ GB/s}$</strong></td><td>$\sim 10\text{–}80\ \mu\text{s}$</td><td><strong>慢 $\sim 100\times\text{–}500\times$</strong></td></tr></tbody></table>
+<h3>核心数学推论：计算–传输重叠势在必行</h3>
+<p>假设我们通过 PCIe Gen4 x16（有效约 $\sim 25\text{ GB/s}$）同步换入一个 $20\text{ GiB}$ 的 <em>KV Cache</em>：</p>
+<div class="math-block">$$t_{\text{sync\_swap}} = \frac{20\text{ GiB}}{25\text{ GB/s}} \approx 859\text{ ms}$$</div>
+<p>如果 GPU 的计算流在 <code>cudaMemcpy</code> 传输 <em>KV</em> 块期间阻塞 $859\text{ ms}$，<em>decode ITL</em> 将瞬间飙升 $30\times$！</p>
+<p>更关键的是，观察**<em>KV</em> 重载（Reloading）**与 <strong><em>KV</em> 重计算（Recomputation）<strong>之间的</strong>交叉临界点</strong>：</p>
+<ul><li><strong>每 <em>token</em> 重载时间</strong>（Llama-3.1-70B FP8：$160\text{ KiB/token}$），经 PCIe Gen5 x16（$55\text{ GB/s}$）：</li></ul>
+<div class="math-block">$$t_{\text{reload/tok}} = \frac{160\text{ KiB}}{55\text{ GB/s}} \approx 2.9\ \mu\text{s/token} \implies 32\text{K tokens 耗时约 } \sim 95\text{ ms}$$</div>
+<ul><li><strong>每 <em>token</em> 重计算时间</strong>（H100 FP8 <em>Tensor Cores</em> 在 $1{,}200\text{ TFLOPS}$ 有效算力下）：</li></ul>
+<div class="math-block">$$t_{\text{recomp/tok}} \approx \frac{2 \times 70\times 10^9}{1.2\times 10^{15}} \approx 117\ \mu\text{s/token} \implies 32\text{K tokens 耗时约 } \sim 3{,}830\text{ ms}$$</div>
+<p>对于 70B 模型，经 PCIe 卸载/重载比重新计算<strong>快约 $\sim 40\times$</strong>——<strong>前提是</strong>传输必须在后台<strong>异步发生</strong>，绝不阻塞活跃的计算流！（注：对于无 GQA 压缩的 1B–3B 极小稠密模型，重计算速度可接近 PCIe 重载速度；成本感知策略会权衡这一精确比值。）</p>
+<hr />
+<h2>2. Tier 1 $\leftrightarrow$ Tier 2：VRAM 与 <em>Pinned Host RAM</em> 机制</h2>
+<h3>2.1 为何 <em>Pageable</em> 主机内存会扼杀异步重叠（<code>malloc</code> vs. <code>cudaHostAlloc</code>）</h3>
+<p>标准的主机内存分配（<code>malloc</code> / <code>new</code> / 普通 PyTorch CPU 张量如 <code>torch.empty(...)</code>）位于**可分页虚拟内存（<em>pageable virtual memory</em>）**中。Linux 内核随时可能将它们换出到磁盘 <em>swap</em> 或迁移其物理 RAM 页帧，且它们的物理 RAM 页是分散的。</p>
+<p>如果你调用 <code>cudaMemcpyAsync(dst_gpu, src_pageable_cpu, ..., stream)</code>（或在未设 <code>pin_memory=True</code> 时调用 <code>cpu_tensor.to(&#x27;cuda&#x27;, non_blocking=True)</code>）：</p>
+<ol><li>GPU 的<strong>拷贝引擎（CE）DMA 控制器</strong>无法安全地直接读写可分页虚拟地址，因为物理页可能在 DMA 进行到一半时被内核移走。</li><li>因此，CUDA 驱动会悄悄<strong>阻塞 CPU 线程</strong>，分配一个临时的 <strong><em>pinned</em> 中转缓冲区</strong>，执行一次 CPU <code>memcpy</code> 将数据拷入中转区，再从该中转区发起 DMA 到 GPU，然后才返回——既毁掉了 PCIe <em>throughput</em>（多出一次 CPU 内存拷贝），又破坏了流的异步性！</li></ol>
+<p>要在全 PCIe 线速下实现真正的零 CPU 拷贝、非阻塞 DMA（就像 PyTorch DataLoader 的 <code>pin_memory=True</code>），Tier 2 主机 <em>KV</em> 池<strong>必须</strong>分配为<strong>锁页（<em>pinned</em>）内存</strong>：</p>
+<pre><code class="language-cpp">// 分配 64 GiB 锁页主机 KV 池（锁定在物理 DRAM 中，可直接进行 DMA）
+cudaHostAlloc(&amp;host_kv_pool, 64ULL &lt;&lt; 30, cudaHostAllocDefault);
+// 或者注册已有的 mmap / 对齐缓冲区:
+cudaHostRegister(ptr, size, cudaHostRegisterDefault);</code></pre>
+<blockquote class="alert alert-warning"><p><strong>WARNING</strong> — <strong>NUMA 与 PCIe 根复合体拓扑陷阱：</strong> 在双路服务器（例如 2× AMD EPYC / Intel Xeon CPU）上，GPU 0–3 挂载在 NUMA Node 0 上，而 GPU 4–7 挂载在 NUMA Node 1 上。如果为 GPU 0 服务的主机 Tier 2 <em>pinned KV</em> 池被分配在了 NUMA Node 1 上，每一次 DMA 传输都要横穿跨路 UPI / Infinity Fabric 链路——导致带宽腰斩且延迟增加。务必将 <em>pinned</em> 池的分配（<code>numa_alloc_onnode</code> / <code>mbind</code> + <code>cudaHostRegister</code>）绑定到<strong>与该 GPU 的 PCIe 根复合体完全匹配的 NUMA 节点</strong>（通过 <code>nvidia-smi topo -m</code> 查看）。</p></blockquote>
+<h3>2.2 双流执行与 <code>cudaEvent</code> 同步</h3>
+<p>GPU 硬件内部拥有<strong>相互独立的执行引擎</strong>：</p>
+<ul><li><strong>SM 计算引擎：</strong> 执行 GEMM、RoPE、Softmax、Attention。</li><li><strong>拷贝引擎（CE —— A100/H100 上通常包含 1 个 H2D 与 1 个 D2H DMA 引擎）：</strong> 以全双工（同时执行 Host-to-Device 与 Device-to-Host！）独立完成 PCIe 传输，完全不消耗 SM <em>warp</em>。</li></ul>
+<p>为了将 <em>KV</em> 溢出（D2H）和预取（H2D）与活跃的 <em>forward pass</em> 重叠，引擎会创建<strong>专用的非阻塞 CUDA 流</strong>（<code>cudaStreamNonBlocking</code>，类似于 PyTorch 中独立于默认流运行的 <code>torch.cuda.Stream()</code> 队列）：</p>
+<ul><li><code>compute_stream</code>：运行 <em>Transformer</em> 第 $0 \dots L-1$ 层与采样。</li><li><code>d2h_stream</code>（溢出流 / Spill stream）：将非活跃/可淘汰的 VRAM 块拷贝 $\to$ Pinned Host RAM。</li><li><code>h2d_stream</code>（预取流 / Prefetch stream）：将预测/调度的 Host RAM 块拷贝 $\to$ VRAM。</li></ul>
+<h4>精确同步规则（<code>cudaEvent_t</code>）</h4>
+<p>绝不要在热路径上使用 <code>cudaDeviceSynchronize()</code> 或 <code>cudaStreamSynchronize()</code>（C++ 中等价于 <code>torch.cuda.synchronize()</code>）——这会卡死宿主 Python/C++ 调度器并排空 GPU 流水线。相反，应当利用 <strong><code>cudaEventRecord</code></strong> 与 <strong><code>cudaStreamWaitEvent</code></strong>（就像 PyTorch 中的 <code>event.record(stream)</code> 与 <code>other_stream.wait_event(event)</code>）在 GPU 侧建立细粒度的依赖边：</p>
+<ol><li><strong>溢出安全（RAW 冒险——拷贝未完成前绝不覆写）：</strong><ul><li>假设块 <code>B_phys</code> 刚在 <code>compute_stream</code> 上完成写入。在 <code>compute_stream</code> 上记录 <code>ev_compute_done</code>。</li><li><code>d2h_stream</code> 执行 <code>cudaStreamWaitEvent(d2h_stream, ev_compute_done, 0)</code>，随后发起 <code>cudaMemcpyAsync(host_dst, vram_src, block_bytes, cudaMemcpyDeviceToHost, d2h_stream)</code>，再记录 <code>ev_spill_done</code>。</li><li><strong>关键不变量：</strong> VRAM 分配器在 <code>cudaEventQuery(ev_spill_done) == cudaSuccess</code> 之前，<strong>绝不能将 <code>B_phys</code> 重新分配给其他请求</strong>！否则新的 <em>prefill</em> 会在 DMA 中途覆写 <code>B_phys</code>，损坏正在溢出的块。</li></ul></li><li><strong>预取就绪（加载未完成前绝不读取）：</strong><ul><li><code>h2d_stream</code> 发起 <code>cudaMemcpyAsync(vram_dst, host_src, block_bytes, cudaMemcpyHostToDevice, h2d_stream)</code> 并记录 <code>ev_prefetch_done</code>。</li><li>在启动注意力计算前（无论是整请求级还是<strong>逐层级</strong>），<code>compute_stream</code> 调用 <code>cudaStreamWaitEvent(compute_stream, ev_prefetch_done, 0)</code>。</li></ul></li></ol>
+<h3>2.3 传输粒度：连续布局 vs. 分散-聚集开销</h3>
+<p>单个 <em>PagedAttention</em> 块在 1 层上的大小（例如 $B=16$ <em>tokens</em>，$H_{\text{kv}}=8$，$d_{\text{head}}=128$，FP8，K+V）为：</p>
+<div class="math-block">$$16 \times 8 \times 128 \times 2 \times 1\text{ B} = 32\text{ KiB}$$</div>
+<p>若跨越 $80$ 层为每块单独发起 $80$ 次 $32\text{ KiB}$ 的 <code>cudaMemcpyAsync</code> 调用，会产生巨大的 <strong>CUDA 驱动启动 + PCIe TLP 包头开销</strong>（每次调用约 $\sim 5\text{–}10\ \mu\text{s} \implies$ 每块高达 $400\text{–}800\ \mu\text{s}$ 的 CPU 开销，PCIe 带宽利用率不足 $10\%$！）。</p>
+<p>生产级 <em>offload</em> 引擎（如 <strong>LMCache</strong>、<strong>Mooncake</strong>、<strong>vLLM CPU Offload / KVCache-Connector</strong>）通过两种技术消除微小传输：</p>
+<ol><li><strong>批处理 / <code>cudaMemcpyBatchAsync</code> / 分散-聚集拷贝 <em>Kernel</em>：</strong> 先通过极快的 HBM-to-HBM GPU 聚集 <em>kernel</em>（$3.35\text{ TB/s}$，仅耗时数微秒）把 GPU 上不连续的分页块打包进一个连续的 <strong>VRAM 中转缓冲区（<em>staging buffer</em>）</strong>，然后跨 PCIe 执行<strong>单次数兆字节的 <code>cudaMemcpyAsync</code></strong>！</li><li><strong>层主序块分组（Layer-Major Block Grouping）：</strong> 在 <em>offloading</em> 时，将跨全部 $L$ 层的 $B$ 个 <em>token</em> 的逻辑块连续存储在一起（例如 $80 \times 32\text{ KiB} = 2.56\text{ MiB}$ 作为一个传输块），以 $&gt;90\%$ 的效率打满 PCIe Gen5 x16。</li></ol>
+<hr />
+<h2>3. Tier 2 $\leftrightarrow$ Tier 3 与 Tier 1 $\leftrightarrow$ Tier 3：NVMe SSD 存储机制</h2>
+<p>当 <em>Pinned Host RAM</em> 填满——或者需要跨服务器重启持久化长期的多天会话/语料库 <em>KV Cache</em> 时——<em>KV</em> 块会进一步下沉至 <strong>NVMe SSD</strong>。传统的带缓冲 POSIX <code>read()</code> / <code>write()</code> 对 LLM <em>KV Cache</em> 来说慢得灾难性，因为它必须穿过操作系统的 <strong>Page Cache</strong>（双倍占用 RAM、触发内核锁并引发 CPU <code>memcpy</code> 停顿）。推理引擎改用三条零 Page Cache 的 I/O 路径：</p>
+<h3>3.1 POSIX <code>O_DIRECT</code> + 对齐缓冲区</h3>
+<ul><li>使用 <code>O_DIRECT</code> 打开 NVMe 块设备或文件可彻底绕过 Linux OS Page Cache，允许 NVMe 控制器与用户态内存之间直接进行 DMA。</li><li><strong>对齐约束：</strong> 缓冲区指针、文件偏移量与传输长度必须对齐到 SSD 物理块大小（通常为 $512\text{ B}$ 或 $4\text{ KiB}$）。由于 <em>KV</em> 块大小均为 2 的幂（$32\text{ KiB}$–$4\text{ MiB}$），对齐天然得到满足。</li></ul>
+<h3>3.2 Linux <code>io_uring</code>（异步环形缓冲区无系统调用 I/O）</h3>
+<p>标准的 <code>pread</code>/<code>pwrite</code> 每个分块都需要 1 次阻塞式系统调用。<strong><code>io_uring</code></strong> 在用户空间与 Linux 内核之间建立了两个无锁环形缓冲区：</p>
+<ul><li><strong>提交队列（SQ）：</strong> <em>KV offload</em> 工作线程只需通过单次 <code>io_uring_enter()</code> 系统调用即可推入数百个 <code>IORING_OP_READ</code> / <code>IORING_OP_WRITE</code> SQE（配合 <code>O_DIRECT</code> + <code>IORING_REGISTER_BUFFERS</code> 固定预锁页缓冲区！）——开启 <code>IORING_SETUP_SQPOLL</code> 时甚至可以做到零系统调用。</li><li><strong>完成队列（CQ）：</strong> 工作线程异步轮询已完成的 NVMe DMA 操作。</li><li><strong>重要意义：</strong> 单个 CPU 核心驱动 <code>io_uring</code> 即可在低于 $15\%$ CPU 利用率下打满 $4$–$8\times$ NVMe Gen5 硬盘（$&gt;50\text{ GB/s}$），使 Tier 2 $\leftrightarrow$ Tier 3 的溢出与 Python/C++ 推理调度器彻底解耦。</li></ul>
+<h3>3.3 NVIDIA GPUDirect Storage（GDS / <code>cuFile</code>）—— NVMe $\leftrightarrow$ VRAM 直传</h3>
+<p>通常情况下，把 <em>KV</em> 块从 NVMe SSD 搬运到 GPU VRAM 需要经过 CPU 中转缓冲区进行<strong>两次 PCIe 穿越</strong>：</p>
+<div class="math-block">$$\text{NVMe} \xrightarrow{\text{PCIe DMA}} \text{Host RAM 中转缓冲区} \xrightarrow{\text{PCIe DMA}} \text{GPU VRAM}$$</div>
+<p>通过 <code>libcufile</code>（<code>cuFileRead</code> / <code>cuFileWrite</code> / <code>cuFileReadAsync</code>）使用的 **GPUDirect Storage（GDS）**配置 NVMe 控制器的 DMA 引擎，使其直接瞄准 <strong>GPU BAR1 P2P 内存地址</strong>，从而彻底免除 Host DRAM 与 CPU 的参与：</p>
+<div class="math-block">$$\text{NVMe} \xrightarrow{\text{直连 P2P PCIe DMA (或 PCIe 交换机)}} \text{GPU VRAM}$$</div>
+<ul><li><strong>GDS 的黄金场景：</strong> 在具备直连 NVMe 硬盘与同一根复合体下 GPU 的 PCIe 交换机的 DGX/HGX 系统上，GDS 将主机内存带宽压力减半，并将重载延迟降低 $30\text{–}50\%$。</li><li><strong>主机中转 <code>io_uring</code> + <em>Pinned RAM</em> 胜出的场景：</strong> 如果该 <em>KV</em> 块还将在 Tier 2 RAM 中跨多个请求共享，或者主板拓扑缺少直连 P2P PCIe 交换机路径（无论如何都得经过 CPU 根复合体，而 P2P 在该路径上还可能遭受 ACS/IOMMU 性能惩罚），那么通过 <code>io_uring</code> + <code>cudaMemcpyAsync</code> 经由 <em>pinned</em> Tier 2 RAM 缓存中转通常能打平甚至超越 GDS，同时免费送你一层 Tier 2 命中缓存！</li></ul>
+<hr />
+<h2>4. 预取与重叠策略：隐藏 PCIe 开销</h2>
+<p>为了避免用户在交互式生成期间等待 PCIe/NVMe 重载延迟，引擎采用<strong>两级预测性预取</strong>：</p>
+<ol><li><strong>请求级轮次预取（入队 / 会话唤醒前瞻）：</strong> 当带有 <code>session_id</code> 或匹配驻留在 Tier 2 RAM / Tier 3 NVMe 中的前缀哈希的 HTTP 请求到达（或进入 API 网关 / 调度器等待队列）时，调度器会在该请求仍处于 <em>tokenization</em> 或在当前 <em>batch</em> 后方排队期间，<strong>立即向 <code>h2d_stream</code> 入队 H2D 预取</strong>！等到 $20$–$100\text{ ms}$ 后该请求真正进入活跃 <em>batch</em> 时，其 <em>KV</em> 前缀早已驻留在 VRAM 中。</li><li><strong>逐层流水线预取（步内流式传输）：</strong> 对于无法一次性全部装入 VRAM 的超长上下文（$128\text{K}$+），第 $l$ 层的计算耗时为 $t_{\text{layer}}$，在此期间 H2D 拷贝将第 $l+1$ 层的 <em>KV</em> 块加载到<strong>双缓冲（<em>ping-pong</em>）VRAM 中转槽位</strong>：<ul><li>当 <code>compute_stream</code> 在第 $l$ 层（缓冲区 A）上运行注意力时，<code>h2d_stream</code> 将第 $l+1$ 层的 <em>KV</em> 传输至缓冲区 B。</li><li><code>compute_stream</code> 等待 <code>ev_layer_l_plus_1</code>，切换缓冲区，然后零停顿继续推进！</li></ul></li></ol>
+<hr />
+<h2>5. 架构与执行图解</h2>
+<h3>5.1 三级 <em>Offloading</em> 架构图</h3>
+<div class="mermaid">
+flowchart LR
+    subgraph GPU["Tier 1: GPU HBM3 (3.35 - 8 TB/s, 80 - 192 GB)"]
+        ActiveKV["活跃 Paged KV 池 (VRAM)"]
+        StagingGPU["连续聚集/散布缓冲区"]
+        CE["拷贝引擎 (H2D / D2H DMA)"]
+        SM["SM 计算引擎 (compute_stream)"]
+        ActiveKV &lt;--&gt;|"HBM 带宽"| StagingGPU
+        StagingGPU &lt;--&gt; CE
+        ActiveKV &lt;--&gt; SM
+    end
+
+    subgraph Host["Tier 2: Pinned Host DDR5 RAM (PCIe Gen4/5: 25 - 58 GB/s)"]
+        PinnedPool["锁页主机 KV 池 (cudaHostAlloc, NUMA 本地)"]
+        RingBuf["io_uring 固定 I/O 缓冲区"]
+        PinnedPool &lt;--&gt; RingBuf
+    end
+
+    subgraph Storage["Tier 3: 企业级 NVMe SSD 阵列 (7 - 50 GB/s)"]
+        NVMe["NVMe 命名空间 (O_DIRECT / cuFile)"]
+    end
+
+    CE &lt;--&gt;|"cudaMemcpyAsync (d2h_stream / h2d_stream + cudaEvent)"| PinnedPool
+    RingBuf &lt;--&gt;|"Linux io_uring + O_DIRECT (零 Page Cache)"| NVMe
+    GPU &lt;--&gt;|"GPUDirect Storage (cuFileReadAsync P2P DMA)"| NVMe
+</div>
+<h3>5.2 异步双流溢出与预取重叠 <em>Decode</em> 时序图</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Sched as "引擎调度器"
+    participant Comp as "GPU compute_stream (Decode)"
+    participant D2H as "GPU d2h_stream (Spill)"
+    participant H2D as "GPU h2d_stream (Prefetch)"
+    participant Host as "Pinned Host RAM / NVMe"
+
+    Note over Sched,Host: 迭代 t: 活跃 Decode 与 Spill + 下一轮 Prefetch 并发运行
+    Sched-&gt;&gt;Comp: 启动活跃 Batch 的 Decode Step t (B=64)
+    Sched-&gt;&gt;D2H: 溢出空闲会话 X 的块 (VRAM -&gt; Host)
+    D2H-&gt;&gt;Comp: cudaStreamWaitEvent(ev_X_last_write_done)
+    D2H-&gt;&gt;Host: cudaMemcpyAsync(D2H, 会话 X 块)
+    D2H-&gt;&gt;D2H: cudaEventRecord(ev_spill_X_done)
+
+    Note over Sched,H2D: 会话 Y 迎来新一轮 (块驻留在 Host RAM 中)
+    Sched-&gt;&gt;H2D: 在 Step t 执行期间启动会话 Y 的 Prefetch
+    H2D-&gt;&gt;Host: cudaMemcpyAsync(H2D, 会话 Y -&gt; 空闲 VRAM 槽位)
+    H2D-&gt;&gt;H2D: cudaEventRecord(ev_prefetch_Y_done)
+
+    Comp--&gt;&gt;Sched: Step t 完成 (~30ms) - 来自 Spill 与 Prefetch 的停顿为零!
+    D2H--&gt;&gt;Sched: cudaEventQuery(ev_spill_X_done) == Success -&gt; 标记会话 X 的 VRAM 块为可淘汰/空闲
+
+    Note over Sched,Comp: 迭代 t+1: 会话 Y 加入活跃 Batch
+    Sched-&gt;&gt;Comp: cudaStreamWaitEvent(comp, ev_prefetch_Y_done)
+    Sched-&gt;&gt;Comp: 启动混合 Batch (B=64 Decode + 会话 Y 增量 Prefill)
+</div>
+<hr />
+<h2>导航</h2>
+<ul><li><a href="03-state-compression-kv-quantization.html">← 上一篇：<em>KV Cache</em> 量化</a></li><li><a href="README.html">关卡 5 概览</a></li><li><a href="05-management-policies-eviction.html">下一篇：管理策略与 <em>Eviction</em> →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05. Métricas de Eficiência: MFU e MBU — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-1/stage-03/05-efficiency-metrics-mfu-and-mbu.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-03/05-efficiency-metrics-mfu-and-mbu.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-03/05-efficiency-metrics-mfu-and-mbu.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-03/05-efficiency-metrics-mfu-and-mbu.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05. Métricas de Eficiência: <em>MFU</em> e <em>MBU</em></h1>
+<p><a href="04-mixture-of-experts-architectures.html">← 04. Arquiteturas Mixture-of-Experts</a> | <a href="README.html">Visão Geral do Estágio 3</a> | <a href="../../syllabus.html">Syllabus Completo</a></p>
+<p>Medir se um motor de inferência é realmente rápido exige réguas diferentes para o processamento de <em>prompt</em> e para a geração de <em>tokens</em>. Este documento detalha cada suboperação dentro de uma camada Transformer, define <em><strong>MFU</strong></em> e <em><strong>MBU</strong></em> rigorosamente e conduz uma auditoria completa de hardware de ponta a ponta em uma NVIDIA H100.</p>
+<hr />
+<h2>Conceitos e Terminologia Central</h2>
+<p>Cada conceito abaixo é ordenado de modo que definições posteriores dependam apenas das anteriores:</p>
+<ul><li><strong><em>Token</em>, <em>Batch Size</em> ($B$), Comprimentos de Contexto ($S_p, S_{\text{ctx}}$) e <em>Tokens</em> Ativos ($M$):</strong> Um <em>token</em> é a unidade básica de texto. $B$ é o número de requisições concorrentes; $S_p$ é o comprimento do <em>prompt</em> em <em>tokens</em>; $S_{\text{ctx}}$ é o comprimento de contexto em cache; $M$ é o total de <em>tokens</em> ativos em um <em>forward pass</em> ($M = B \cdot S_p$ no <em>Prefill</em>, $M = B$ no <em>Decode</em>).</li><li><strong>Camada <em>Decoder</em> Transformer e Dimensões ($d, n_q, n_{kv}, d_h, d_{\text{ffn}}, V$):</strong> Uma camada com largura oculta $d$ ($d_{\text{model}} = n_q \cdot d_h$), $n_q$ cabeças <em>Query</em>, $n_{kv}$ cabeças <em>Key/Value</em> (sob <strong>GQA</strong> ou <strong>MQA</strong>, com razão de grupo $G = n_q / n_{kv}$), largura de cabeça $d_h$, largura intermediária $d_{\text{ffn}}$ da <strong>SwiGLU FFN</strong> (<em>Feed-Forward Network</em> com <em>gating</em> usando a ativação <strong>SiLU</strong> e produto <em>elementwise</em> $\odot$) e tamanho de vocabulário $V$ para a projeção final de saída <em><strong>LM Head</strong></em>.</li><li><strong><em>Prefill</em>, <em>Decode</em>, TTFT e ITL:</strong> <em>Prefill</em> processa todos os <em>tokens</em> do <em>prompt</em> em paralelo (definindo <strong>TTFT</strong>, <em>Time to First Token</em>); <em>Decode</em> gera 1 <em>token</em> por requisição por passo (medido por <strong>ITL</strong>, <em>Inter-Token Latency</em>).</li><li><strong>HBM (<em>High Bandwidth Memory</em>, ex.: HBM3 / HBM3e) e SRAM:</strong> <strong>HBM</strong> é a memória principal fora do chip da GPU ($3{,}35\text{ TB/s}$ na H100; $4{,}8\text{ TB/s}$ na H200); <strong>SRAM</strong> é memória rápida <em>on-chip</em> dentro das unidades de computação da GPU.</li><li><strong><em>KV Cache</em> e FlashAttention:</strong> O <em>KV Cache</em> armazena vetores <em>Key</em> e <em>Value</em> passados na HBM. <strong>FlashAttention</strong> usa <em>tiling</em> em SRAM para computar atenção exata ($QK^T$, máscara causal, <em>softmax</em>, $PV$) sem escrever a matriz de pontuação $O(S_p^2)$ na HBM.</li><li><strong>Ops <em>Elementwise</em> e de Redução (RMSNorm, RoPE, Somas Residuais, SiLU) e <em>Operator Fusion</em>:</strong> Passos leves não matriciais — <strong>RMSNorm</strong> (normalização), <strong>RoPE</strong> (codificação posicional rotatória), <strong>Somas Residuais</strong> (<em>skip connections</em>) e <strong>SiLU</strong>. <em><strong>Operator fusion</strong></em> mescla esses passos em <em>kernels</em> vizinhos para que as ativações permaneçam na SRAM/registradores em vez de fazer viagens de ida e volta à HBM.</li><li><strong>Precisão Numérica ($b$ bytes/elem: BF16, FP16, FP8, FP4, W4A16) e Esparsidade 2:4:</strong> <strong>BF16/FP16</strong> usam 2 bytes; <strong>FP8</strong> usa 1 byte; <strong>FP4 / W4A16</strong> armazenam pesos em 4 bits ($0{,}5\text{ B}$) com ativações de 16 bits. <strong>Esparsidade estruturada 2:4</strong> é um modo de hardware que zera 2 em cada 4 pesos para dobrar a taxa matemática nominal de pico.</li><li><strong>FLOP, FLOPs, FLOP/s, <em>Tensor Cores</em> (MMA), GEMM e <em>Skinny GEMM</em>:</strong> Um <strong>FLOP</strong> é uma operação de ponto flutuante; <strong>FLOPs</strong> é o total de operações; <strong>FLOP/s</strong> é a taxa de execução. <em>Tensor Cores</em> executam instruções <strong>MMA</strong> (<em>Matrix Multiply-Accumulate</em>). <strong>GEMM</strong> é multiplicação densa matriz-matriz; <em><strong>skinny GEMM</strong></em> tem $M$ pequeno.</li><li><strong>Intensidade Aritmética ($I$), Modelo <em>Roofline</em>, <em>Ridge Point</em> ($I^*$), <em>Compute-Bound</em> vs. <em>Memory-Bound</em>:</strong> $I = \text{FLOPs}/\text{Bytes}_{\text{HBM}}$. O modelo <em>Roofline</em> limita a velocidade em $\min(F_{\text{peak}}, I \cdot \text{BW}_{\text{peak}})$, encontrando-se no <em>ridge point</em> $I^* = F_{\text{peak}}/\text{BW}_{\text{peak}}$ ($295{,}3\text{ FLOPs/B}$ na H100 BF16). Operações com $I &lt; I^*$ são <em>memory-bound</em>; $I \ge I^*$ são <em>compute-bound</em>.</li><li><strong><em>MoE</em> (<em>Mixture-of-Experts</em>: $N_s, K, E, d_{\text{ffn}}^{\text{exp}}$):</strong> Camadas FFN esparsas com $N_s$ especialistas compartilhados e $K$ especialistas roteados ativos dentre $E$ totais, onde leituras de pesos na HBM escalam com o número esperado de especialistas distintos atingidos $\mathbb{E}[E_{\text{active}}(M)]$.</li><li><strong><em>MFU</em> (<em>Model FLOPs Utilization</em>) vs. <em>HFU</em> (<em>Hardware FLOPs Utilization</em>):</strong> <em><strong>MFU</strong></em> é a taxa útil mínima alcançada de FLOP/s do modelo dividida pelo pico de FLOP/s do hardware ($F_{\text{peak}}$). <em><strong>HFU</strong></em> também conta FLOPs desperdiçados pelo hardware (ex.: preenchimento com zeros de <em>ragged batches</em> de comprimentos desiguais ou computação da atenção triangular superior mascarada).</li><li><strong><em>MBU</em> (<em>Model Bandwidth Utilization</em>):</strong> Mínimo necessário alcançado de bytes/s na HBM (pesos + <em>KV Cache</em> + ativações de fronteira) dividido pela largura de banda de pico da HBM ($\text{BW}_{\text{peak}}$).</li><li><strong>Alavancas de Otimização de Serviço:</strong> <em><strong>Chunked Prefill</strong></em> (dividir <em>prompts</em> longos em pedaços de tamanho fixo), <em><strong>CUDA Graphs</strong></em> (reexecutar sequências capturadas de <em>kernels</em> para eliminar latência de lançamento na CPU), <em><strong>Speculative Decoding</strong></em> (verificar múltiplos <em>tokens</em> rascunho em paralelo), <strong>PagedAttention</strong> (armazenar <em>KV Cache</em> em páginas de memória não contíguas) e <strong>Desagregação <em>Prefill</em>/<em>Decode</em></strong> (isolar <em>Prefill</em> e <em>Decode</em> em <em>pools</em> de GPUs separados).</li></ul>
+<hr />
+<h2>1. Anatomia das Operações por Camada: FLOPs Exatos e Bytes Movidos na HBM</h2>
+<p>Uma única camada <em>decoder</em> Transformer não é uma multiplicação matricial uniforme; é um <em>pipeline</em> de cinco estágios estruturalmente distintos cujas intensidades aritméticas diferem em <strong>três ordens de grandeza</strong>. Da perspectiva do PyTorch, embora <code>QKV</code>, <code>Attention</code>, <code>Out</code> e <code>FFN</code> executem todos dentro do mesmo método <code>forward()</code>, alguns estágios realizam multiplicações matriciais pesadas que reutilizam dados carregados centenas de vezes, enquanto outros (como <code>RMSNorm</code>, <code>RoPE</code> e Atenção do <em>Decode</em>) transmitem tensores enormes da HBM apenas para realizar poucas operações aritméticas por elemento. Seja:</p>
+<ul><li>$B$: <em>Batch size</em>; $S_p$: <em>tokens</em> de <em>Prefill</em> por sequência; $S_{\text{ctx}}$: comprimento de contexto KV em cache por sequência durante o <em>Decode</em>.</li><li>$M$: <em>Tokens</em> ativos no <em>forward pass</em> ($M = B \cdot S_p$ no <em>Prefill</em>; $M = B$ no <em>Decode</em>).</li><li>$d$: Dimensão oculta do modelo ($d_{\text{model}} = n_q \cdot d_h$).</li><li>$n_q, n_{kv}, d_h$: Cabeças <em>Query</em>, cabeças KV (GQA/MQA) e dimensão da cabeça.</li><li>$d_{\text{ffn}}$: Dimensão intermediária da MLP (para SwiGLU, tipicamente $\sim 2{,}67 d$ a $3{,}5 d$).</li><li>$b$: Precisão em bytes por elemento ($b = 2$ para BF16/FP16).</li></ul>
+<h3>1.1 Equações por Componente da Camada</h3>
+<ol><li><strong>Projeção Linear QKV ($W_Q \in \mathbb{R}^{d \times n_q d_h}$, $W_K, W_V \in \mathbb{R}^{d \times n_{kv} d_h}$):</strong><ul><li><strong>FLOPs:</strong> $2 M d \cdot (n_q + 2 n_{kv}) d_h$</li><li><strong>Bytes Movidos:</strong> $b \cdot \big[d(n_q + 2n_{kv})d_h + M d + M(n_q + 2n_{kv})d_h\big]$ <em>(assumindo leitura fusionada de $X$ uma vez no QKV; não fusionada lê $X$ 3 vezes)</em>.</li><li><strong>Regime:</strong> <em>Compute-bound</em> no <em>Prefill</em> ($M \gg M^*$); <em>Weight-bandwidth-bound</em> no <em>Decode</em> ($M \ll M^*$).</li></ul></li><li><strong>Núcleo de Atenção ($QK^T$, Máscara Causal + <em>Softmax</em>, $PV$) com FlashAttention:</strong><ul><li><strong><em>Prefill</em> ($M = B \cdot S_p$):</strong><ul><li><strong>FLOPs Causais:</strong> $2 \cdot B \cdot n_q \cdot S_p^2 \cdot d_h$ <em>(metade de $4 B n_q S_p^2 d_h$ devido ao mascaramento causal triangular inferior)</em>.</li><li><strong>Bytes na HBM (FlashAttention):</strong> Lê $Q, K, V$ e escreve $O$, evitando a materialização $O(S_p^2)$ na HBM: $\text{Bytes} = b \cdot B \cdot S_p \cdot d_h \cdot (2 n_q + 2 n_{kv})$.</li><li><strong>Intensidade Aritmética:</strong></li></ul></li></ul></li></ol>
+<div class="math-block">$$I_{\text{Attn, Prefill}} = \frac{2 B n_q S_p^2 d_h}{b \cdot B S_p d_h (2n_q + 2n_{kv})} = \frac{n_q}{b(n_q + n_{kv})} S_p$$</div>
+<p>Como $I \propto S_p$, a Atenção de <em>Prefill</em> com <em>prompt</em> longo torna-se rapidamente <em><strong>compute-bound</strong></em> (ex.: para Llama-3 8B com $n_q=32, n_{kv}=8, b=2, S_p=2048$: $I = \frac{32}{80} \times 2048 = \mathbf{819{,}2\text{ FLOPs/B}} &gt; 295{,}3$).</p>
+<ul><li><strong><em>Decode</em> ($M = B$, atendendo sobre $S_{\text{ctx}}$ <em>tokens</em> em cache por sequência):</strong><ul><li><strong>FLOPs:</strong> $4 \cdot B \cdot n_q \cdot S_{\text{ctx}} \cdot d_h$ <em>(nenhuma esparsidade causal necessária já que todos os $S_{\text{ctx}}$ <em>tokens</em> precedem o <em>token</em> atual)</em>.</li><li><strong>Bytes na HBM:</strong> Lê $Q$ ($B n_q d_h$), lê o <em>KV Cache</em> inteiro ($2 B S_{\text{ctx}} n_{kv} d_h$), escreve $O$ ($B n_q d_h$): $\text{Bytes} \approx 2 b \cdot B \cdot S_{\text{ctx}} \cdot n_{kv} \cdot d_h$ (para $S_{\text{ctx}} \gg 1$).</li><li><strong>Intensidade Aritmética:</strong></li></ul></li></ul>
+<div class="math-block">$$I_{\text{Attn, Decode}} \approx \frac{4 B n_q S_{\text{ctx}} d_h}{2 b B S_{\text{ctx}} n_{kv} d_h} = \frac{2}{b} \cdot \frac{n_q}{n_{kv}} = \frac{2 G}{b}$$</div>
+<p><strong>Invariância Crítica:</strong> O <em>batch size</em> $B$ e o comprimento de contexto $S_{\text{ctx}}$ <strong>cancelam-se completamente</strong>! Em BF16 ($b=2$), MHA ($G=1$) fica travado em $I = \mathbf{1{,}0\text{ FLOP/B}}$, e GQA do Llama-3 8B ($G=4$) fica travado em $I = \mathbf{4{,}0\text{ FLOPs/B}}$ — o que significa que <strong>a Atenção no <em>Decode</em> é permanentemente <em>memory-bandwidth-bound</em> em TODO <em>batch size</em></strong>!</p>
+<ol><li><strong>Projeção de Saída ($W_O \in \mathbb{R}^{n_q d_h \times d}$):</strong><ul><li><strong>FLOPs:</strong> $2 M d^2$</li><li><strong>Bytes Movidos:</strong> $b \cdot (d^2 + 2 M d)$</li><li><strong>Regime:</strong> <em>Compute-bound</em> no <em>Prefill</em>; <em>Weight-bandwidth-bound</em> no <em>Decode</em>.</li></ul></li><li><strong><em>SwiGLU Feed-Forward Network</em> ($W_{\text{gate}}, W_{\text{up}} \in \mathbb{R}^{d \times d_{\text{ffn}}}$, $W_{\text{down}} \in \mathbb{R}^{d_{\text{ffn}} \times d}$):</strong><ul><li><strong>FLOPs:</strong> $3 \times (2 M d \cdot d_{\text{ffn}}) = 6 M d \cdot d_{\text{ffn}}$ <em>(mais $O(M d_{\text{ffn}})$ desprezível para $\text{SiLU}(\cdot) \odot (\cdot)$)</em>.</li><li><strong>Bytes Movidos (BF16, <em>gate+up</em> não fusionado vs. fusionado):</strong> $\approx b \cdot (3 d \cdot d_{\text{ffn}} + 2 M d + 2 M d_{\text{ffn}})$.</li><li><strong>Variante <em>MoE</em>:</strong> FLOPs escalam pelos especialistas ativos $(N_s + K) \cdot 6 M d \cdot d_{\text{ffn}}^{\text{exp}}$; Bytes movidos escalam pelo número de <strong>especialistas distintos atingidos</strong> $\mathbb{E}[E_{\text{active}}(M)] \cdot 3 b d \cdot d_{\text{ffn}}^{\text{exp}}$.</li></ul></li><li><strong>Ops <em>Elementwise</em> e de Redução (RMSNorm, RoPE, Somas Residuais, SiLU):</strong><ul><li><strong>FLOPs:</strong> $\sim 4\text{--}8$ ops por elemento escalar ($O(M d)$).</li><li><strong>Bytes Movidos:</strong> Lê e escreve tensores completos de ativação ($2 b M d$ por <em>kernel</em> não fusionado).</li><li><strong>Intensidade Aritmética:</strong> <strong>$I \approx 0{,}5\text{ a }2{,}0\text{ FLOPs/B}$ tanto no <em>Prefill</em> quanto no <em>Decode</em>!</strong> Mesmo durante <em>Prefills</em> massivos, <em>kernels</em> não fusionados de RMSNorm/RoPE/Residual batem na parede de largura de banda da HBM porque leem um tensor de ativação inteiro da HBM, realizam apenas um punhado de operações <em>elementwise</em> em cada número e o escrevem logo de volta — motivo pelo qual a fusão de operadores (<em>operator fusion</em>, Estágio 8) os mescla aos <em>kernels</em> adjacentes para que os dados nunca saiam da SRAM rápida.</li></ul></li></ol>
+<div class="mermaid">
+flowchart LR
+    Sub["Operações da Camada Transformer"] --&gt; E1["RMSNorm, RoPE, Residual (AI = 0,5 a 2 FLOP/B)"]
+    Sub --&gt; QKV["Projeções QKV + O (Prefill AI &gt; 500, Decode AI ~ B)"]
+    Sub --&gt; Attn["Núcleo de Atenção (Prefill AI ~ 0,4*Sp, Decode AI = 2G/b)"]
+    Sub --&gt; FFN["SwiGLU FFN / MoE (Prefill AI &gt; 800, Decode AI ~ B ou B*K/E)"]
+
+    E1 --&gt;|"Sempre"| MemBound["REGIÃO MEMORY-BOUND: Abaixo do Ridge Point I* = 295,3 (Largura de Banda HBM / MBU)"]
+    QKV --&gt;|"Decode (B pequeno)"| MemBound
+    Attn --&gt;|"Decode (todo B)"| MemBound
+    FFN --&gt;|"Decode (B pequeno) ou MoE Esparso"| MemBound
+
+    QKV --&gt;|"Prefill (Sp grande)"| CompBound["REGIÃO COMPUTE-BOUND: Acima do Ridge Point I* = 295,3 (Tensor Cores / MFU)"]
+    Attn --&gt;|"Prefill (Sp &gt;= 740)"| CompBound
+    FFN --&gt;|"Prefill (Sp grande)"| CompBound
+</div>
+<hr />
+<h2>2. Definições Exatas: <em>MFU</em> vs. <em>MBU</em></h2>
+<h3>2.1 <em>Model FLOPs Utilization</em> (<em>MFU</em>)</h3>
+<p><em><strong>MFU</strong></em> (Chowdhery et al., PaLM 2022; adaptada para inferência) mede a fração do <em>throughput</em> teórico de computação de pico do hardware efetivamente entregue para <strong>FLOPs úteis do modelo</strong>:</p>
+<div class="math-block">$$\text{MFU} = \frac{\text{Model FLOP/s Alcançado}}{\text{Pico de FLOP/s do Hardware}} = \frac{\text{FLOPs}_{\text{model\_forward}}}{\Delta t_{\text{measured}} \times F_{\text{peak}}}$$</div>
+<ul><li><strong>Por que <em>"Model FLOPs"</em> em vez de <em>"Hardware FLOPs"</em> (<em>HFU</em>)?</strong> Se você preenche (<em>pad</em>) um <em>batch</em> de <em>prompts</em> de comprimentos desiguais para um tensor retangular uniforme (<code>torch.nn.utils.rnn.pad_sequence</code>), os <em>Tensor Cores</em> da GPU multiplicarão obedientemente todos aqueles <em>tokens</em> preenchidos com zero. Da mesma forma, um <em>kernel</em> de atenção ingênuo computa a matriz inteira de pontuações $N \times N$ e só mascara o triângulo superior depois. A <strong><em>Hardware FLOPs Utilization</em> (<em>HFU</em>)</strong> conta toda essa matemática desperdiçada como "produtiva", enquanto a <em><strong>MFU</strong></em> credita estritamente os FLOPs matemáticos mínimos exigidos pelos <em>tokens</em> reais sem <em>padding</em> e pelo triângulo causal.</li><li><strong>Casamento de Precisão em $F_{\text{peak}}$:</strong> Sempre case $F_{\text{peak}}$ com o tipo de dado ativo nos <em>Tensor Cores</em> (ex.: na H100 SXM5: $989{,}4\text{ TFLOP/s}$ para BF16/FP16; $1.978{,}9\text{ TFLOP/s}$ para FP8 — excluindo esparsidade estruturada 2:4 a menos que a esparsidade esteja realmente habilitada).</li></ul>
+<h3>2.2 <em>Model Bandwidth Utilization</em> (<em>MBU</em>)</h3>
+<p><em><strong>MBU</strong></em> mede a fração da largura de banda teórica de pico da HBM do hardware efetivamente utilizada para transferir o mínimo necessário de pesos do modelo, entradas do <em>KV Cache</em> e ativações de fronteira:</p>
+<div class="math-block">$$\text{MBU} = \frac{\text{Bytes/s HBM Alcançados}}{\text{Largura de Banda de Pico HBM}} = \frac{\text{Bytes}_{\text{weights}} + \text{Bytes}_{\text{KV\_cache}} + \text{Bytes}_{\text{activations}}}{\Delta t_{\text{measured}} \times \text{BW}_{\text{peak}}}$$</div>
+<ul><li>Para H100 SXM5, $\text{BW}_{\text{peak}} = 3{,}35\text{ TB/s}$ (para H200 com HBM3e, $\text{BW}_{\text{peak}} = 4{,}8\text{ TB/s}$).</li><li>Note que em um único passo de <em>Decode</em> <em>memory-bound</em> ($\Delta t_{\text{measured}}$), ler uma pegada de 14 GB de pesos + KV em $5{,}2\text{ ms}$ resulta em $\text{BW Alcançada} = 14\text{ GB} / 0{,}0052\text{ s} = 2{,}69\text{ TB/s} \implies \text{MBU} = 2{,}69 / 3{,}35 = \mathbf{80{,}3\%}$.</li></ul>
+<h3>2.3 Por que <em>MFU</em> Governa o <em>Prefill</em> Enquanto <em>MBU</em> Governa o <em>Decode</em></h3>
+<p>Pelo limite <em>Roofline</em>, o tempo mínimo possível de execução $\Delta t_{\min}$ é ditado por qualquer teto que for atingido primeiro:</p>
+<div class="math-block">$$\Delta t_{\min} = \max\!\left(\frac{\text{FLOPs}_{\text{model}}}{F_{\text{peak}}},\;\; \frac{\text{Bytes}_{\text{HBM}}}{\text{BW}_{\text{peak}}}\right)$$</div>
+<ul><li><strong>Durante o <em>Prefill</em>:</strong> $\frac{\text{FLOPs}_{\text{model}}}{F_{\text{peak}}} \gg \frac{\text{Bytes}_{\text{HBM}}}{\text{BW}_{\text{peak}}}$. $\text{MFU}$ ideal $\to 100\%$ (motores bem ajustados alcançam <strong>55%–75% MFU</strong>; perdas restantes vêm de ops não-<em>matmul</em>, desbalanceamento de <em>tiles</em> causais e lacunas de lançamento de <em>kernels</em>), enquanto a MBU ideal fica bem abaixo de $25\%$. <strong>MFU mede diretamente a eficiência do <em>Prefill</em>.</strong></li><li><strong>Durante o <em>Decode</em>:</strong> $\frac{\text{Bytes}_{\text{HBM}}}{\text{BW}_{\text{peak}}} \gg \frac{\text{FLOPs}_{\text{model}}}{F_{\text{peak}}}$. Mesmo em silício teoricamente infinitamente rápido rodando a $100\%$ MBU, a MFU do <em>Decode</em> é fisicamente limitada a:</li></ul>
+<div class="math-block">$$\text{MFU}_{\text{ceiling}} = \frac{I_{\text{decode}}}{I^*} = \frac{\text{FLOPs}_{\text{model}} / \text{Bytes}_{\text{HBM}}}{F_{\text{peak}} / \text{BW}_{\text{peak}}}$$</div>
+<p>Em $B = 1$ BF16, $I_{\text{decode}} \approx 1{,}1\text{ FLOP/B}$ vs. $I^* = 295{,}3\text{ FLOP/B}$, limitando rigidamente a MFU em <strong>$0{,}37\%$</strong>! Otimizar um <em>kernel</em> de <em>decode</em> de usuário único para MFU não faz sentido; <strong>MBU (mirando 70%–85%+)</strong> é a verdadeira estrela-guia de engenharia para o <em>Decode</em>.</p>
+<hr />
+<h2>3. Auditoria Completa Trabalhada: Llama-3 8B na H100 SXM5</h2>
+<p>Vamos realizar uma auditoria analítica exata de ponta a ponta do <strong>Llama-3 8B (BF16, $b=2$)</strong> em uma <strong>H100 SXM5</strong> ($F_{\text{peak}} = 989{,}4\text{ TFLOP/s}$, $\text{BW}_{\text{peak}} = 3{,}35\text{ TB/s}$, $I^* = 295{,}3\text{ FLOPs/B}$):</p>
+<ul><li><strong>Constantes arquiteturais:</strong> $L = 32$ camadas, $d = 4096$, $n_q = 32$, $n_{kv} = 8$, $d_h = 128$, $d_{\text{ffn}} = 14336$, vocabulário $V = 128.256$.</li><li><strong>Contagem de pesos lineares por camada:</strong><ul><li>$W_Q + W_O$: $2 \times 4096^2 = 33.554.432$ params ($67{,}11\text{ MB}$).</li><li>$W_K + W_V$: $2 \times 4096 \times 1024 = 8.388.608$ params ($16{,}78\text{ MB}$).</li><li>SwiGLU ($W_{\text{gate}}, W_{\text{up}}, W_{\text{down}}$): $3 \times 4096 \times 14336 = 176.160.768$ params ($352{,}32\text{ MB}$).</li><li><strong>Total por camada:</strong> $218.103.808$ params = <strong>$436{,}21\text{ MB}$</strong> em BF16.</li></ul></li><li><strong>LM Head:</strong> $4096 \times 128.256 = 525.336.576$ params = <strong>$1.050{,}67\text{ MB}$</strong> em BF16 (mais tabela de consulta de <em>embeddings</em> de $525{,}3\text{M}$, que lê apenas $M$ linhas de tamanho $d$, largura de banda desprezível).</li></ul>
+<h3>Cenário A: <em>Prefill</em> ($B = 1, S_p = 2048 \implies M = 2048$)</h3>
+<table><thead><tr><th>Componente da Camada (x32)</th><th>FLOPs / Camada</th><th>Bytes Mín. HBM / Camada</th><th>Intensidade Aritmética</th><th>Regime</th></tr></thead><tbody><tr><td><strong>Projeção QKV</strong></td><td>$103{,}08\text{ GFLOPs}$</td><td>$125{,}83\text{ MB}$</td><td>$819{,}2\text{ FLOP/B}$</td><td><em>Compute-Bound</em></td></tr><tr><td><strong>Atenção Causal (Flash)</strong></td><td>$34{,}36\text{ GFLOPs}$</td><td>$41{,}94\text{ MB}$</td><td>$819{,}2\text{ FLOP/B}$</td><td><em>Compute-Bound</em></td></tr><tr><td><strong>Projeção de Saída</strong></td><td>$68{,}72\text{ GFLOPs}$</td><td>$100{,}66\text{ MB}$</td><td>$682{,}7\text{ FLOP/B}$</td><td><em>Compute-Bound</em></td></tr><tr><td><strong>SwiGLU FFN</strong></td><td>$721{,}55\text{ GFLOPs}$</td><td>$486{,}54\text{ MB}$</td><td>$1.483{,}0\text{ FLOP/B}$</td><td><em>Compute-Bound</em></td></tr><tr><td><strong>RMSNorm + RoPE + Res</strong></td><td>$\sim 0{,}12\text{ GFLOPs}$</td><td>$\sim 117{,}44\text{ MB}$</td><td>$\sim 1{,}0\text{ FLOP/B}$</td><td><em>Memory-Bound</em></td></tr><tr><td><strong>Total de Uma Camada</strong></td><td><strong>$927{,}83\text{ GFLOPs}$</strong></td><td><strong>$872{,}41\text{ MB}$</strong></td><td><strong>$1.063{,}5\text{ FLOP/B}$</strong></td><td><em><strong>Compute-Bound</strong></em></td></tr></tbody></table>
+<ul><li><strong>Totais Completos 32 Camadas + LM Head:</strong><ul><li>$\text{FLOPs}_{\text{total}} = 32 \times 927{,}83\text{ GFLOPs} + (2 \times 2048 \times 4096 \times 128256) = 29{,}69 + 2{,}15 = \mathbf{31{,}84\text{ TFLOPs}}$.</li><li>$\text{Bytes}_{\text{total}} = 32 \times 872{,}41\text{ MB} + 2{,}12\text{ GB (LM head)} \approx \mathbf{30{,}0\text{ GB}}$.</li><li>Limite inferior <em>Roofline</em>: $\max\!\left(\frac{31{,}84\text{ TFLOPs}}{989{,}4\text{ TFLOP/s}},\; \frac{30{,}0\text{ GB}}{3{,}35\text{ TB/s}}\right) = \max(32{,}18\text{ ms},\; 8{,}96\text{ ms}) = \mathbf{32{,}18\text{ ms}}$.</li></ul></li><li><strong>Se o TTFT medido for $= 46{,}0\text{ ms}$:</strong><ul><li>$\text{MFU} = \frac{31{,}84\text{ TFLOPs}}{0{,}046\text{ s} \times 989{,}4\text{ TFLOP/s}} = \mathbf{69{,}96\%}$ <em>(KPI Primário: alta utilização de computação)</em>.</li><li>$\text{MBU} = \frac{30{,}0\text{ GB}}{0{,}046\text{ s} \times 3{,}35\text{ TB/s}} = \mathbf{19{,}47\%}$.</li></ul></li></ul>
+<h3>Cenário B: <em>Decode</em> de Requisição Única ($B = 1, M = 1, S_{\text{ctx}} = 4096$)</h3>
+<table><thead><tr><th>Componente da Camada (x32)</th><th>FLOPs / Camada</th><th>Bytes Mín. HBM / Camada</th><th>Intensidade Aritmética</th><th>Regime</th></tr></thead><tbody><tr><td><strong>Projeção QKV</strong></td><td>$50{,}33\text{ MFLOPs}$</td><td>$50{,}35\text{ MB}$</td><td>$1{,}00\text{ FLOP/B}$</td><td><em>Memory-Bound</em></td></tr><tr><td><strong>Atenção <em>Decode</em> ($S_{\text{ctx}}=4096$)</strong></td><td>$67{,}11\text{ MFLOPs}$</td><td>$16{,}80\text{ MB}$ (leitura KV)</td><td>$4{,}00\text{ FLOP/B}$</td><td><em>Memory-Bound</em></td></tr><tr><td><strong>Projeção de Saída</strong></td><td>$33{,}55\text{ MFLOPs}$</td><td>$33{,}57\text{ MB}$</td><td>$1{,}00\text{ FLOP/B}$</td><td><em>Memory-Bound</em></td></tr><tr><td><strong>SwiGLU FFN</strong></td><td>$352{,}32\text{ MFLOPs}$</td><td>$352{,}38\text{ MB}$</td><td>$1{,}00\text{ FLOP/B}$</td><td><em>Memory-Bound</em></td></tr><tr><td><strong>RMSNorm + RoPE + Res</strong></td><td>$\sim 0{,}06\text{ MFLOPs}$</td><td>$\sim 0{,}06\text{ MB}$</td><td>$\sim 1{,}00\text{ FLOP/B}$</td><td><em>Memory-Bound</em></td></tr><tr><td><strong>Total de Uma Camada</strong></td><td><strong>$503{,}37\text{ MFLOPs}$</strong></td><td><strong>$453{,}16\text{ MB}$</strong></td><td><strong>$1{,}11\text{ FLOP/B}$</strong></td><td><em><strong>Memory-Bound</strong></em></td></tr></tbody></table>
+<ul><li><strong>Totais Completos 32 Camadas + LM Head:</strong><ul><li>$\text{FLOPs}_{\text{total}} = 32 \times 503{,}37\text{ MFLOPs} + 1{,}051\text{ GFLOPs} = \mathbf{17{,}16\text{ GFLOPs}}$.</li><li>$\text{Bytes}_{\text{total}} = 32 \times 453{,}16\text{ MB} + 1{,}051\text{ GB} = \mathbf{15{,}55\text{ GB}}$.</li><li>Limite inferior <em>Roofline</em>: $\max\!\left(\frac{17{,}16\text{ GFLOPs}}{989{,}4\text{ TFLOP/s}},\; \frac{15{,}55\text{ GB}}{3{,}35\text{ TB/s}}\right) = \max(0{,}017\text{ ms},\; 4{,}64\text{ ms}) = \mathbf{4{,}64\text{ ms}}$.</li></ul></li><li><strong>Se o ITL medido for $= 5{,}80\text{ ms}$:</strong><ul><li>$\text{MBU} = \frac{15{,}55\text{ GB}}{0{,}0058\text{ s} \times 3{,}35\text{ TB/s}} = \mathbf{80{,}0\%}$ <em>(KPI Primário: saturação quase ótima de largura de banda)</em>.</li><li>$\text{MFU} = \frac{17{,}16\text{ GFLOPs}}{0{,}0058\text{ s} \times 989{,}4\text{ TFLOP/s}} = \mathbf{0{,}30\%}$ <em>(Fisicamente limitada a $0{,}37\%$ mesmo a 100% MBU)</em>.</li></ul></li></ul>
+<h3>Cenário C: <em>Decode</em> em <em>Batch</em> ($B = 64, M = 64, S_{\text{ctx}} = 4096$)</h3>
+<ul><li>Pesos lineares ($15{,}01\text{ GB}$ totais) são lidos <strong>uma vez</strong>, enquanto leituras do <em>KV Cache</em> crescem <strong>64x</strong> ($32 \times 64 \times 16{,}78\text{ MB} = \mathbf{34{,}36\text{ GB}}$)!</li><li>$\text{FLOPs}_{\text{total}} = 64 \times 17{,}16\text{ GFLOPs} = \mathbf{1{,}098\text{ TFLOPs}}$; $\text{Bytes}_{\text{total}} \approx \mathbf{50{,}0\text{ GB}}$ ($I = \mathbf{21{,}96\text{ FLOPs/B}}$).</li><li>Limite inferior <em>Roofline</em>: $\frac{50{,}0\text{ GB}}{3{,}35\text{ TB/s}} = \mathbf{14{,}93\text{ ms}}$ ($\implies 64 / 0{,}01493 = 4.287\text{ tok/s}$ de <em>throughput</em> de pico).</li><li>A $18{,}0\text{ ms}$ de ITL medido: <strong>$\text{MBU} = 82{,}9\%$</strong>, <strong>$\text{MFU} = 6{,}17\%$</strong>. Note que mesmo em $B=64$, <strong>a largura de banda do <em>KV Cache</em> é 2,3x maior que a largura de banda dos pesos</strong>, mantendo o passo firmemente <em>memory-bound</em> e a MBU como a métrica primária.</li></ul>
+<hr />
+<h2>4. Dinâmica Intra-Passagem de <em>MFU</em> e <em>MBU</em> em Uma Única Camada</h2>
+<p>O diagrama de sequência abaixo traça como a utilização de hardware vira dinamicamente dentro de um único <em>forward pass</em> entre as cinco suboperações de uma camada Transformer durante <strong><em>Prefill</em> ($M=2048$)</strong> versus <strong><em>Decode</em> ($M=64, S_{\text{ctx}}=4096$)</strong>:</p>
+<div class="mermaid">
+sequenceDiagram
+    participant Norm as "RMSNorm &amp; RoPE"
+    participant QKV as "Projeção Linear QKV"
+    participant Attn as "Núcleo de Atenção"
+    participant Out as "Projeção de Saída"
+    participant FFN as "SwiGLU FFN"
+
+    Note over Norm,FFN: PASSAGEM PREFILL (M = 2048 tokens)
+    Norm-&gt;&gt;QKV: Leitura/escrita de ativação (MBU alto ~75%, MFU &lt; 1%)
+    QKV-&gt;&gt;Attn: GEMM Denso (MFU ~70%, MBU ~25%, Compute-Bound)
+    Attn-&gt;&gt;Out: FlashAttention O(N) SRAM (MFU ~65%, MBU ~24%, Compute-Bound)
+    Out-&gt;&gt;FFN: GEMM Denso (MFU ~68%, MBU ~29%, Compute-Bound)
+    FFN--&gt;&gt;Norm: SwiGLU 3x GEMM (MFU ~75%, MBU ~15%, Compute-Bound)
+
+    Note over Norm,FFN: PASSAGEM DECODE (M = 64 tokens, S_ctx = 4096)
+    Norm-&gt;&gt;QKV: Ops vetoriais minúsculas (MBU baixo por latência de lançamento)
+    QKV-&gt;&gt;Attn: Skinny GEMM (MBU ~80%, MFU ~16%, Weight-Bound)
+    Attn-&gt;&gt;Out: Transmitir 64 x 4096 KV Cache (MBU ~85%, MFU ~1%, KV-Bound!)
+    Out-&gt;&gt;FFN: Skinny GEMM (MBU ~80%, MFU ~16%, Weight-Bound)
+    FFN--&gt;&gt;Norm: SwiGLU 3x Skinny GEMM (MBU ~85%, MFU ~17%, Weight-Bound)
+</div>
+<hr />
+<h2>5. Matriz Resumida de Decisão para Engenheiros de Inferência</h2>
+<table><thead><tr><th>Fase / Carga de Trabalho</th><th>Gargalo Primário</th><th>Métrica Alvo</th><th>Valor Típico Bem Ajustado</th><th>Alavancas Primárias de Otimização</th></tr></thead><tbody><tr><td><em><strong>Prefill</strong></em> (<em>prompts</em> longos)</td><td>FLOP/s MMA dos <em>Tensor Cores</em></td><td><strong>MFU</strong></td><td>$55\%\text{--}75\%$</td><td><em>Tensor Cores</em> FP8, FlashAttention-3, dimensionamento de <em>Chunked Prefill</em>, <em>Operator Fusion</em></td></tr><tr><td><em><strong>Decode</strong></em> (<em>batch</em> baixo $B \le 16$)</td><td>BW de Leitura de Pesos HBM</td><td><strong>MBU</strong></td><td>$70\%\text{--}85\%$</td><td>Quantização <em>weight-only</em> (FP4/W4A16/FP8), <em>CUDA Graphs</em>, <em>Speculative Decoding</em></td></tr><tr><td><em><strong>Decode</strong></em> (<em>batch</em> grande / ctx longo)</td><td>BW de Leitura de <em>KV Cache</em> HBM</td><td><strong>MBU</strong></td><td>$75\%\text{--}88\%$</td><td>GQA/MLA, quantização FP8 do <em>KV Cache</em>, PagedAttention, Desagregação <em>Prefill</em>/<em>Decode</em></td></tr></tbody></table>
+<hr />
+<p><strong>Navegação:</strong> <a href="04-mixture-of-experts-architectures.html">← 04. Arquiteturas Mixture-of-Experts</a> | <a href="README.html">Visão Geral do Estágio 3</a> | <a href="../../syllabus.html">Syllabus Completo</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

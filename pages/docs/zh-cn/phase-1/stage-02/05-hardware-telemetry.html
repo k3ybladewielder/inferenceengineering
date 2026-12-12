@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — 硬件遥测（nvidia-smi &amp; DCGM） — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-1/stage-02/05-hardware-telemetry.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-02/05-hardware-telemetry.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-02/05-hardware-telemetry.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-02/05-hardware-telemetry.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05 — 硬件遥测（<code>nvidia-smi</code> &amp; <em>DCGM</em>）</h1>
+<p><a href="README.html">关卡 2 目录</a> | <a href="../../syllabus.html">完整教学大纲</a> | 上一篇：<a href="04-occupancy-and-modern-architectures.html">04 — Occupancy 与现代架构</a></p>
+<hr />
+<p>本文档解释如何在生产环境中测量 GPU 究竟在做什么、为什么常见的表面指标会产生严重误导，以及如何根据硬件计数器诊断 LLM <em>serving</em> 瓶颈。掌握这些遥测层级可以避免 GPU 算力浪费与错误的自动扩缩容配置。</p>
+<h2>核心概念与术语</h2>
+<p>本指南中使用的所有技术术语、缩写、硬件计数器与推理概念均按依赖顺序定义如下：</p>
+<ul><li><strong>遥测与监控层级（<code>nvidia-smi</code>、<em>NVML</em>、<em>DCGM</em>、<code>ncu</code>）：</strong><ul><li><strong><em>NVML</em>（NVIDIA 管理库）与 <code>nvidia-smi</code>：</strong> 轻量级驱动 API 与命令行工具（<code>nvidia-smi dmon</code>），轮询粗粒度的操作系统/驱动状态，如温度、功耗、频率以及是否有 <em>kernel</em> 在运行。</li><li><strong><em>DCGM</em>（数据中心 GPU 管理器）与 <code>nv-hostengine</code>：</strong> NVIDIA 的生产级遥测守护进程（<code>nv-hostengine</code>）及命令行工具（<code>dcgmi dmon</code>），以极低开销（~0.2%–1%）采样真实的硅片活动计数器，常导出至 <em><strong>Prometheus</strong></em>（开源时序监控系统）。</li><li><strong><em>Nsight Compute</em>（<code>ncu</code>）：</strong> 离线 <em>kernel</em> 剖析器，通过重放 <em>kernels</em> 来检查 <em>warp</em> 停顿、缓存命中率与 <em><strong>Roofline</strong></em>（算力 vs. 显存带宽天花板）行为——开销过大（$10\times$–$50\times$ 减速），不能用于线上真实流量。</li></ul></li><li><strong><em>PMC</em>（性能监控计数器）/ <em>PMU</em> 与驱动 <em>IOCTL</em>：</strong> 位于 <em>SMs</em>、L2、<em>HBM</em> 与 <em>NVLink</em> 内部的专用硬件计数器——统称为 <strong><em>PMU</em>（性能监控单元）</strong>——<em>DCGM</em> 通过操作系统 <em><strong>IOCTL</strong></em>（向 GPU 驱动发出的输入/输出控制类系统调用）读取并重置它们。</li><li><strong><code>GPU-Util</code>（<code>sm</code>）vs. <em>DCGM</em> 剖析字段（<code>DCP</code> / <code>DCGM_FI_PROF_*</code>）：</strong> <code>GPU-Util</code> 仅测量 GPU 上存在<em>至少一个</em>活跃 <em>kernel</em> 的时间百分比（哪怕只有一个线程！）。真实的芯片利用率需要 <em>DCGM</em> 剖析（<code>DCP</code>）计数器：<ul><li><strong><code>sm_active</code>：</strong> 存在 $\ge 1$ 个驻留 <em>warp</em> 的周期占比，在所有 <em>SMs</em> 上取平均。</li><li><strong><code>sm_occupancy</code>：</strong> 跨所有 <em>SMs</em> 和周期的总 <em>warp</em> 槽位（例如每 <em>SM</em> 64 个）被占用的比例。</li><li><strong><code>tensor_active</code>：</strong> <em>Tensor Core</em> 矩阵流水线处于活跃状态的周期占比。</li><li><strong><code>dram_active</code>：</strong> <em>HBM</em> 读写总线实际传输数据的周期占理论峰值周期的比例。</li><li><strong><code>fp16/fp32/fp64_active</code>：</strong> 非 <em>Tensor</em> 的标量 <em>CUDA Core ALU</em> 流水线执行指令的周期占比。</li></ul></li><li><strong><em>PCIe Root Complex</em>、<em>H2D</em> 与 <em>P2P NVLink</em>：</strong> <em><strong>PCIe</strong></em>（<em>Peripheral Component Interconnect Express</em>）是连接 CPU 与 GPU 的主板总线；<em><strong>H2D</strong></em> 指主机到设备内存拷贝；<strong><em>P2P</em>（点对点）<em>NVLink</em></strong> 是绕过 <em>PCIe</em> 的直连高速 GPU 到 GPU 互联。</li><li><strong><em>TDP</em>、频率（<code>pclk</code>、<code>mclk</code>）、温度（<code>gtemp</code>、<code>mtemp</code>）与降频（<code>nvmlClocksThrottleReasons</code>）：</strong> **<em>TDP</em>（热设计功耗）**是最大功耗预算（H100 SXM5 为 700 W）。<code>pclk</code> 是 <em>SM</em> 处理器时钟频率；<code>mclk</code> 是 <em>HBM</em> 显存时钟频率；<code>gtemp</code>/<code>mtemp</code> 是 GPU 与 <em>HBM</em> 温度。**降频（<em>Clock Throttling</em>）**在触及功耗上限（<code>SwPowerCap</code>）、过热（<code>HwThermalSlowdown</code>）或外部 <strong>PSU</strong>（电源供应单元）紧急信号（<code>HwPowerBrakeSlowdown</code>）时自动降低频率；而 <code>SyncBoost</code> / <code>ApplicationsClocksSetting</code>（<code>nvidia-smi -ac</code>）用于手动锁定频率。</li><li><strong><em>ECC</em>、<em>SECDED</em>、<em>SBE/DBE</em>、<code>Xid</code>、<em>Row Remapping</em> 与 <em>RMA</em>：</strong> **<em>ECC</em>（纠错码）**使用 **<em>SECDED</em>（单错纠错、双错检出）**保护 <em>HBM3/HBM3e</em> 免受比特翻转影响。<em><strong>SBE</strong></em>（单比特错误）可自动纠正；<em><strong>DBE</strong></em>（双比特错误）不可纠正并会触发致命的 <strong><code>Xid</code></strong> 驱动错误。<em><strong>Row Remapping</strong></em> 在 GPU 重置时永久退役故障 <em>HBM</em> 行；若硬件备用行耗尽，则 GPU 需要 <em><strong>RMA</strong></em>（返厂换修）。</li><li><strong>LLM 推理与系统术语：</strong><ul><li><strong><em>Prefill</em> vs. <em>Decode</em>、<em>Chunked Prefill</em> 与 <em>P/D Disaggregation</em>：</strong> <em><strong>Prefill</strong></em> 并行处理 <em>prompt tokens</em>（<em><strong>GEMM</strong></em>：稠密矩阵-矩阵乘，<em>compute-bound</em>）；<em><strong>Decode</strong></em> 每步生成一个 <em>token</em>（低 <em>batch size</em> 下为 <em><strong>GEMV</strong></em>：矩阵-向量乘，<em>memory-bandwidth-bound</em>）。<em><strong>Chunked Prefill</strong></em> 将 <em>prefill</em> 分块与 <em>decode</em> 混合调度；<em><strong>P/D Disaggregation</strong></em> 将 <em>prefill</em> 和 <em>decode</em> 分离到不同的 GPU 上。</li><li><strong><em>TTFT</em> 与 <em>ITL</em>：</strong> <em><strong>TTFT</strong></em>（首字延迟）是 <em>prefill</em> 延迟；<em><strong>ITL</strong></em>（词元间延迟）是相邻两个生成 <em>token</em> 之间的间隔。</li><li><strong><em>Continuous Batching</em>、<em>Speculative Decoding</em> 与 <em>W4A16</em>：</strong> <em><strong>Continuous Batching</strong></em> 动态打包活跃请求；<em><strong>Speculative Decoding</strong></em> 在单步内并行验证多个草稿 <em>tokens</em>；<em><strong>W4A16</strong></em> 使用 4 位权重与 16 位激活值。</li><li><strong><em>CUDA Graphs</em>、Python <em>GIL</em>、算子融合与 <em>NCCL</em> 集合通信：</strong> <em><strong>CUDA Graphs</strong></em> 以极小 CPU 开销重放录制好的 <em>kernel</em> 序列；<strong>Python <em>GIL</em></strong> 可能成为 CPU 侧分派瓶颈；<strong>算子融合</strong>合并小型 <em>kernels</em>；<em><strong>NCCL</strong></em> 执行 <strong><code>AllReduce</code></strong>（用于<strong>张量并行 / <em>TP</em></strong>）与 <strong><code>AllToAll</code></strong>（用于 <strong><em>MoE</em> 专家并行 / <em>EP</em></strong>）。</li><li><strong><em>Serving Engines</em> 与 <em>Kernels</em>：</strong> <strong>vLLM / SGLang</strong>（LLM <em>serving</em> 框架）、<em><strong>FlashAttention</strong></em>、<em><strong>RoPE</strong></em>、<em><strong>Softmax</strong></em> 以及<strong>局部内存 / 32B <em>sector</em> 浪费</strong>（已在文档 02 中介绍）。</li></ul></li></ul>
+<hr />
+<h2>1. 遥测层级：<em>NVML</em>（<code>nvidia-smi</code>）vs. <em>DCGM</em> 剖析计数器</h2>
+<p>当 PyTorch 或 vLLM 服务变慢时，第一反应往往是运行 <code>nvidia-smi</code>。然而，<code>nvidia-smi</code> 仅查询高层次的操作系统驱动状态——它根本看不见 <em>SMs</em>、<em>Tensor Cores</em> 或 <em>HBM</em> 总线内部发生了什么。在生产环境中诊断 LLM <em>serving</em> 瓶颈，必须区分<strong>粗粒度的 OS/驱动存在性指标</strong>与<strong>周期精确的硅片性能监控计数器（<em>PMCs</em>）</strong>：</p>
+<table><thead><tr><th>工具 / 层级</th><th>底层机制</th><th>开销</th><th>关键信号</th><th>盲区</th></tr></thead><tbody><tr><td><strong><code>nvidia-smi dmon</code></strong></td><td><em>NVML</em> 轮询驱动状态</td><td>可忽略（$\ll 0.1\%$）</td><td><code>sm</code>（<code>GPU-Util</code>）、<code>mem</code>、<code>pwr</code>、<code>gtemp</code>、<code>mtemp</code>、<code>pclk</code>、<code>mclk</code>、<code>fb</code>、<code>rxpci</code>、<code>txpci</code>、<code>sbecc</code>、<code>dbecc</code></td><td><code>GPU-Util</code> 仅测量<em>是否存在 kernel</em>，<strong>不是</strong> <em>SM</em> 或 <em>Tensor</em> 饱和度；无法区分 <em>Prefill</em> 与 <em>Decode</em> 饱和。</td></tr><tr><td><strong><em>DCGM</em>（<code>dcgmi dmon</code>）</strong></td><td>硬件 <em>PMCs</em>（位于 <em>SMs</em>、L2、<em>HBM</em>、<em>NVLink</em> 内的性能监控单元）</td><td>极低（100ms–1s 采样时 $\sim 0.2$–$1\%$）</td><td><code>sm_active</code>、<code>sm_occupancy</code>、<code>tensor_active</code>、<code>dram_active</code>、<code>fp16/fp32</code>、<code>nvlink_tx/rx</code>、<code>throttle_reasons</code></td><td>跨采样窗口聚合（如 100ms–1s）；若 <em>prefill</em> 与 <em>decode</em> 在同一采样窗内交替运行，信号会混合。</td></tr><tr><td><strong><em>Nsight Compute</em>（<code>ncu</code>）</strong></td><td>每次 <em>kernel</em> 发射的全硬件 <em>PMC</em> 重放</td><td>极高（捕获期间 $10\times$–$50\times$ 减速）</td><td>逐 <em>kernel</em> <em>warp</em> 停顿原因、L1/L2 命中率、<em>bank conflicts</em>、<em>Roofline</em> FLOPs/Byte</td><td>仅限离线 <em>kernel</em> 调试；切勿在生产实时流量中运行。</td></tr></tbody></table>
+<hr />
+<h2>2. <code>nvidia-smi</code> 中的 <code>GPU-Util</code> 陷阱</h2>
+<p>运行 <code>nvidia-smi dmon -s pucvmet -d 1</code> 会输出如下实时表格：</p>
+<pre><code class="language-text"># gpu    pwr  gtemp  mtemp     sm    mem    enc    dec   mclk   pclk     fb   rxpci  txpci  sbecc  dbecc
+# Idx      W      C      C      %      %      %      %    MHz    MHz     MB    MB/s   MB/s    err    err
+    0    310     54     60    100     42      0      0   2619   1830  74210     120     45      0      0</code></pre>
+<p><strong>为何 <code>sm = 100%</code>（<code>GPU-Util</code>）对 LLM 工程师极具误导性：</strong> 在 <em>NVML</em> 中，<code>GPU-Util</code>（<code>dmon</code> 中的 <code>sm</code> 列）<strong>并不</strong>衡量 GPU 的 132 个 <em>SMs</em> 或 528 个 <em>Tensor Cores</em> 中有多少正在做有用功。它被严格定义为一个二值的时间存在性检查：</p>
+<div class="math-block">$$\text{GPU-Util} = \frac{\text{采样窗口内 GPU 上有 } \ge 1 \text{ 个活跃 kernel 的时间}}{\text{总采样窗口时长}} \times 100\%$$</div>
+<ul><li><strong>病态反例：</strong> 假设你编写了一个毫无优化的 Python <em>decode loop</em>，在一个 <code>while</code> 循环里连续不断地发射 <code>gridDim = 1, blockDim = 1</code> 的 <em>kernel</em>（$132$ 个 <em>SMs</em> 中仅占用 $1$ 个 <em>SM</em> 上的 $1$ 个线程——<strong>GPU 容量的 $0.0004\%$！</strong>）。<code>nvidia-smi</code> 依然会自豪地报告 <strong><code>GPU-Util = 100%</code></strong>！</li><li>相反，在真实的 <code>batch_size = 1</code> LLM <em>Decode</em> 中，<em>memory-bound</em> <em>kernels</em> 让 GPU 上 $98\%$ 的时间都至少有一个 <em>kernel</em> 在运行（<code>GPU-Util = 98%</code>），而 <em>Tensor Cores</em> 却有 $97\%$ 的时间处于空闲，功耗也徘徊在 $700\text{ W}$ TDP 中的区区 $280\text{ W}$！</li><li>同理，<code>mem</code>（<code>DCGM_FI_DEV_MEM_COPY_UTIL</code>）报告的是发生内存读写事务的时间占比——<strong>而非</strong>峰值 TB/s 带宽的利用率百分比！</li></ul>
+<p><strong>绝不要用 <code>nvidia-smi</code> 的 <code>GPU-Util</code> 来做自动扩缩容或宣称算力效率。</strong> 请改用 <em>DCGM</em> 硬件剖析计数器（<code>DCP</code> 字段）。</p>
+<hr />
+<h2>3. <em>DCGM</em> 剖析指标的精确定义（<code>dcgmi dmon</code>）</h2>
+<p>为了看清芯片硅片究竟在做什么，<em>Data Center GPU Manager</em>（<em>DCGM</em>）通过低开销的操作系统驱动 <em>IOCTL</em> 调用，读取直接布线在 <em>SMs</em>、<em>Tensor Cores</em>、<em>HBM</em> 内存控制器与 <em>NVLink</em> 端口中的硬件<strong>性能监控计数器（<em>PMCs</em>）</strong>。<em>DCGM</em> 通过 **剖析字段 ID（<code>1001+</code>）**暴露真实的硅片活动，可通过 <code>dcgmi dmon -e 1001,1002,1003,1004,1005,1009,1010,1011,1012 -d 500</code> 采样：</p>
+<table><thead><tr><th>指标名称</th><th><em>DCGM</em> 字段 ID 与符号</th><th>精确硬件公式</th><th>物理意义与诊断区间</th></tr></thead><tbody><tr><td><strong><code>sm_active</code></strong></td><td><code>1002</code>（<code>DCGM_FI_PROF_SM_ACTIVE</code>）</td><td>$\frac{\sum_{i=1}^{N_{\text{SM}}} \text{Cycles}(\ge 1 \text{ warp resident on SM}_i)}{N_{\text{SM}} \times \text{Total Elapsed Cycles}}$</td><td><strong>空间与时间 <em>SM</em> 覆盖率。</strong> $&lt; 0.5$ 表明网格规模过小（低 <em>batch size</em>、波次量化）或 <em>kernels</em> 之间存在 CPU/Python 发射间隙。</td></tr><tr><td><strong><code>sm_occupancy</code></strong></td><td><code>1003</code>（<code>DCGM_FI_PROF_SM_OCCUPANCY</code>）</td><td>$\frac{\sum_{i=1}^{N_{\text{SM}}} \text{Sum of Resident Warps on SM}_i}{N_{\text{SM}} \times \text{Max Warps/SM} \times \text{Total Elapsed Cycles}}$</td><td><strong><em>Warp</em> 槽位利用率</strong>（归一化至例如每 <em>SM</em> $64$ <em>warps</em>）。对于寄存器密集的 <em>FlashAttention</em>/<em>GEMM</em>，较低的 <em>occupancy</em>（$0.20$–$0.40$）是<strong>健康的</strong>；但在简单逐元素 <em>kernels</em> 中若伴随 <code>stall_long_scoreboard</code> 则属于异常。</td></tr><tr><td><strong><code>tensor_active</code></strong></td><td><code>1004</code>（<code>DCGM_FI_PROF_PIPE_TENSOR_ACTIVE</code>）</td><td>$\frac{\sum_{i=1}^{N_{\text{SM}}} \text{Cycles Tensor Core Pipe Active on SM}_i}{N_{\text{SM}} \times \text{Total Elapsed Cycles}}$</td><td><strong><em>Tensor Core</em> 算力饱和度。</strong> $&gt; 0.60$–$0.85$ = <em>Compute-Bound Prefill</em> / 大 <em>GEMM</em>。<em>Decode</em> 期间 $&lt; 0.15$ = <em>Memory-Bandwidth-Bound</em> 或非 <em>MMA</em> 开销。</td></tr><tr><td><strong><code>dram_active</code></strong></td><td><code>1005</code>（<code>DCGM_FI_PROF_DRAM_ACTIVE</code>）</td><td>$\frac{\text{Active HBM Read+Write Bus Cycles}}{\text{Theoretical Peak HBM Data Pin Cycles}}$</td><td><strong>真实的 <em>HBM</em> 带宽利用率。</strong> H100 上 <code>0.80</code> $= 0.80 \times 3.35\text{ TB/s} \approx 2.68\text{ TB/s}$ 持续带宽！$&gt; 0.65$ 且伴随低 <code>tensor_active</code> = <em>Memory-Bandwidth-Bound Decode</em>。</td></tr><tr><td><strong><code>fp16/fp32/fp64_active</code></strong></td><td><code>1006</code>–<code>1008</code></td><td>非 <em>Tensor</em> 标量 <em>CUDA Core ALU</em> 流水线（<code>FP32</code>/<code>FP16</code>/<code>FP64</code>）执行指令的周期占比</td><td>高 <code>fp32_active</code>（$&gt;0.30$）伴随低 <code>tensor_active</code>，发出了存在大量未融合 <em>Softmax</em>、<em>RoPE</em>、反量化或标量回退的信号！</td></tr><tr><td><strong><code>pcie_tx</code> / <code>pcie_rx</code></strong></td><td><code>1009</code> / <code>1010</code>（<code>DCGM_FI_PROF_PCIE_*_BYTES</code>）</td><td>经由 <em>PCIe Root Complex</em> 发送/接收的字节/秒</td><td>在 <em>H2D</em> 权重加载、CPU <em>KV-cache offloading</em> 或缺少 <em>P2P NVLink</em>（被迫回退到 <em>PCIe</em>）时飙升。</td></tr><tr><td><strong><code>nvlink_tx</code> / <code>nvlink_rx</code></strong></td><td><code>1011</code> / <code>1012</code>（<code>DCGM_FI_PROF_NVLINK_*_BYTES</code>）</td><td>跨所有活跃 <em>NVLink</em> 通道发送/接收的字节/秒</td><td>衡量张量并行（<code>AllReduce</code>）与 <em>MoE</em> 专家并行（<code>AllToAll</code>）交换矩阵的饱和度（H100 上限：单向 $450\text{ GB/s}$ / 双向 $900\text{ GB/s}$）。</td></tr></tbody></table>
+<blockquote><p><strong>重要的归一化细节：</strong> 注意只要每个 <em>SM</em> 上有<em>哪怕 1 个 warp</em> 活跃，<code>sm_active</code> 就是 $1.0$；而只有当每个 <em>SM</em> 的全部 $64$ 个 <em>warp</em> 槽位在 100% 的流逝周期内都被占满时，<code>sm_occupancy</code> 才为 $1.0$。因此，<strong><code>sm_occupancy</code> $\le$ <code>sm_active</code></strong> 恒成立！</p></blockquote>
+<hr />
+<h2>4. 降频、频率与 <em>ECC</em> 可靠性计数器</h2>
+<p>如果时钟频率被暗中锁死，或者 <em>HBM</em> 正在后台悄无声息地重试比特错误，硅片计数器就毫无意义：</p>
+<h3>1. 温度与功耗降频（<code>DCGM_FI_DEV_CLOCK_THROTTLE_REASONS</code>）</h3>
+<p>H100 SXM5 的最高功耗可达 <strong>$700\text{ W}$ TDP</strong>（$1830$–$1980\text{ MHz}$ <em>SM</em> 加速频率），并在 GPU 温度（<code>gtemp</code>）约 <strong>$83$–$85^\circ\text{C}$</strong> 或 <em>HBM</em> 结温（<code>mtemp</code>）<strong>$95^\circ\text{C}$</strong> 时触发降频。关键位掩码标志（<code>nvmlClocksThrottleReasons</code>）：</p>
+<ul><li><strong><code>SwPowerCap</code>（<code>0x0004</code>）：</strong> 在稠密 FP8/BF16 <em>Prefill</em> 期间触及 $700\text{ W}$ 功耗上限时的正常动态降频。如果 <code>pclk</code> 远低于标称加速频率，请对比功耗上限（<code>nvidia-smi -q -d POWER</code>）与最大 <em>TDP</em>。</li><li><strong><code>HwThermalSlowdown</code>（<code>0x0040</code>）：</strong> <strong>严重数据中心告警。</strong> 风扇/液冷故障或风道受阻导致硅片超出温度上限，频率被砍掉 $30\%$–$50\%$，引发整个 <em>TP</em> 组的 <em>TTFT</em>/<em>ITL</em> 剧烈飙升！</li><li><strong><code>HwPowerBrakeSlowdown</code>（<code>0x0080</code>）：</strong> 外部电源/机柜电源架触发了紧急降功耗信号；频率被钳位至最低安全频率。</li><li><strong><code>SyncBoost</code>（<code>0x0010</code>） / <code>ApplicationsClocksSetting</code>：</strong> 通过 <code>nvidia-smi -ac</code> 手动锁定频率（常用于基准测试以消除热漂移方差）。</li></ul>
+<h3>2. <em>ECC</em> 错误计数器（<em>HBM3/HBM3e</em> 健康状态）</h3>
+<p><em>HBM3/HBM3e</em> 实现了 **<em>SECDED</em>（单错纠错、双错检出）**以及片内 <em>ECC</em>：</p>
+<ul><li><strong><code>SBE</code>（<code>DCGM_FI_DEV_ECC_SBE_VOL_TOTAL</code> / <code>AGG_TOTAL</code>）：</strong> 硬件以可忽略的延迟自动纠正单比特翻转。特定 <em>HBM</em> 堆叠上 <em>SBE</em> 速率突然激增（例如每小时 $&gt;100$ 次）是 <em>HBM</em> 硬件即将失效的先兆。</li><li><strong><code>DBE</code>（<code>DCGM_FI_DEV_ECC_DBE_VOL_TOTAL</code>）：</strong> <strong>不可纠正的双比特错误。</strong> 会立即损坏张量显存或触发致命的 CUDA 异常（<code>Xid 48</code> / <code>Xid 63</code> / <code>Xid 95</code>）。现代 Ampere/Hopper/Blackwell GPU 会在下次 GPU 重置时触发 <em><strong>Row Remapping</strong></em>（<code>DCGM_FI_DEV_ROW_REMAP_PENDING</code>）以永久退役故障 <em>HBM</em> 行；若重映射行耗尽硬件备用槽位，则必须将该 GPU 排空下线并 <em>RMA</em> 返修。</li></ul>
+<hr />
+<h2>5. 从遥测特征诊断 LLM 推理工作负载</h2>
+<p>通过关联 <code>sm_active</code>、<code>sm_occupancy</code>、<code>tensor_active</code>、<code>dram_active</code>、<code>nvlink_tx/rx</code> 与 <code>power</code>，每一种 LLM 瓶颈都会产生 unmistakable（一目了然）的硬件特征指纹：</p>
+<table><thead><tr><th>工作负载状态</th><th><code>sm_active</code></th><th><code>sm_occupancy</code></th><th><code>tensor_active</code></th><th><code>dram_active</code></th><th><code>nvlink_tx/rx</code></th><th>根本原因与可落地修复手段</th></tr></thead><tbody><tr><td><strong>1. <em>Compute-Bound</em>（健康 <em>Prefill</em>）</strong></td><td>$0.95$–$1.00$</td><td>$0.25$–$0.60$</td><td><strong>$0.65$–$0.90$</strong></td><td>$0.20$–$0.50$</td><td>低–中</td><td><strong>最优 <em>Prefill</em>。</strong> <em>Tensor Cores</em> 饱和；功耗接近 <em>TDP</em>（$650$–$700\text{ W}$）。继续提速：量化为 FP8/FP4（$2\times$ FLOPs）或横向扩展 GPU。</td></tr><tr><td><strong>2. <em>Memory-BW-Bound</em>（健康 <em>Decode</em>）</strong></td><td>$0.85$–$0.99$</td><td>$0.30$–$0.70$</td><td><strong>$0.02$–$0.15$</strong></td><td><strong>$0.70$–$0.92$</strong></td><td>低–中</td><td><strong>经典 <em>GEMV Decode</em> 物理特征。</strong> <em>HBM3/e</em> 总线忙于流式读取权重与 <em>KV cache</em>。修复：增大 <em>batch size</em>（<em>Continuous Batching</em>）、量化权重/<em>KV</em>（W4A16/FP8）或 <em>Speculative Decoding</em>。</td></tr><tr><td><strong>3. <em>Launch</em> / CPU / <em>GIL</em>-Bound</strong></td><td><strong>$0.10$–$0.45$</strong></td><td>$0.05$–$0.25$</td><td>$&lt; 0.05$</td><td>$&lt; 0.20$</td><td>低</td><td><strong>GPU 饥饿！</strong> 微小的未批处理 <em>kernels</em>、Python 开销或主机 <code>.cpu()</code> 同步点导致 <em>kernels</em> 间存在大量空隙。修复：<em><strong>CUDA Graphs</strong></em>、算子融合、C++/Rust <em>tokenizer</em>。</td></tr><tr><td><strong>4. <em>Interconnect-Bound</em>（<em>TP</em> / <em>MoE EP</em>）</strong></td><td>$0.40$–$0.75$</td><td>$0.20$–$0.50$</td><td>$0.15$–$0.40$</td><td>$0.20$–$0.45$</td><td><strong>接近上限</strong></td><td><em>SMs</em> 在 <em>NCCL</em> <code>AllReduce</code> / <code>AllToAll</code> 屏障内空等。修复：将 <em>TP</em> 度数缩减至节点内 <em>NVLink</em>、重叠通信与计算，或使用 FP8/INT8 集合通信。</td></tr><tr><td><strong>5. 未合并访问 / 寄存器溢出停顿</strong></td><td>$0.90$–$0.99$</td><td><strong>$0.08$–$0.18$</strong></td><td>$&lt; 0.10$</td><td>$0.50$–$0.80$</td><td>低</td><td>高 <code>dram_active</code> 却伴随<em>极低有效吞吐量</em>，源于跨步 32B <em>sector</em> 浪费或局部内存寄存器溢出。修复：在 <code>ncu</code> 中审计 <em>kernel</em>、转置张量布局、降低寄存器压力。</td></tr><tr><td><strong>6. 过热 / 功耗降频</strong></td><td>高</td><td>正常</td><td>暴跌 $20$–$40\%$</td><td>暴跌 $20$–$40\%$</td><td>正常</td><td><code>pclk</code> 被钳位在加速频率之下；<code>throttle_reasons</code> 报告 <code>HwThermalSlowdown</code>。修复：立即检查机柜散热 / 液冷回路 / 风扇曲线。</td></tr></tbody></table>
+<div class="mermaid">
+flowchart TD
+    START["采集 DCGM 遥测 (100ms-1s 窗口): sm_active, tensor_active, dram_active, nvlink, throttle"] --&gt; THR{"检查频率与降频标志?"}
+    THR --&gt;|"HwThermalSlowdown 或 HwPowerBrake"| ACT_THR["硬件降频: 修复机柜散热 / PSU / 功耗上限"]
+    THR --&gt;|"频率正常"| SMA{"sm_active &gt; 0.70?"}
+
+    SMA --&gt;|"否 (&lt; 0.70)"| NVL{"nvlink_tx/rx 接近交换矩阵上限?"}
+    NVL --&gt;|"是"| ACT_NVL["Interconnect-Bound (TP AllReduce / MoE AllToAll): 降低 TP 度数或重叠通信"]
+    NVL --&gt;|"否"| ACT_CPU["Launch / CPU / 尾部受限: 启用 CUDA Graphs, 融合 Kernels, Split-K, 修复 Python GIL"]
+
+    SMA --&gt;|"是 (&gt;= 0.70)"| TENS{"tensor_active &gt; 0.55?"}
+    TENS --&gt;|"是"| ACT_COMP["Compute-Bound (健康 Prefill): 量化 FP8/FP4 或横向扩展"]
+    TENS --&gt;|"否 (&lt; 0.55)"| DRAM{"dram_active &gt; 0.65?"}
+    DRAM --&gt;|"是"| ACT_MEM["Memory-BW-Bound (Decode): 增大 Batch Size, W4A16/FP8 权重+KV, Speculative Decoding"]
+    DRAM --&gt;|"否"| ACT_LAT["延迟 / 依赖 / Bank-Conflict 停顿: 在 Nsight Compute (ncu) 中检查 Warp Stalls"]
+</div>
+<hr />
+<h2>6. 跨越 <em>Prefill</em> 与 <em>Decode</em> 的 <em>DCGM</em> 采样时序</h2>
+<p>在生产级 LLM <em>serving engines</em>（vLLM / SGLang）中，单张 GPU 会在 <em>compute-bound</em> 的 <em><strong>Prefill</strong></em> 批次与 <em>memory-bandwidth-bound</em> 的 <em><strong>Decode</strong></em> 步骤之间快速交替（或者通过 <em>Chunked Prefill</em> 混合执行）。理解 <em>DCGM</em> 如何采样硬件 <em>PMCs</em>，就能明白为什么亚秒级采样间隔（如 <code>100 ms</code>）或分阶段解耦指标如此关键：</p>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Engine as "Serving Engine (vLLM / SGLang)"
+    participant GPU as "H100 Silicon (132 SMs + PMU 计数器)"
+    participant HostD as "nv-hostengine (DCGM 守护进程)"
+    participant Prom as "Prometheus / dcgmi dmon"
+
+    Note over Engine,GPU: t = 0ms 到 80ms: Prefill 阶段 (4096-token prompt, 稠密 GEMM)
+    Engine-&gt;&gt;GPU: 发射 FlashAttention + FP8 GEMM Kernels
+    GPU-&gt;&gt;GPU: 硬件 PMU 累加 Tensor Pipe 与 SM Active 计数器 (tensor_active=0.82, dram_active=0.35)
+
+    Note over Engine,GPU: t = 80ms 到 200ms: Decode 阶段 (Batch=16, 12x 10ms GEMV 步)
+    Engine-&gt;&gt;GPU: 为 Decode 步重放 CUDA Graph
+    GPU-&gt;&gt;GPU: 硬件 PMU 累加 HBM DRAM 引脚计数器 (dram_active=0.84, tensor_active=0.07)
+
+    Note over HostD,Prom: t = 200ms: DCGM 剖析采样节拍
+    Prom-&gt;&gt;HostD: 轮询 DCGM_FI_PROF_* 字段 (200ms 窗口)
+    HostD-&gt;&gt;GPU: 通过驱动 IOCTL 读取并重置硬件 PMU 累加器
+    GPU--&gt;&gt;HostD: 返回增量计数 (40% Prefill + 60% Decode 混合)
+    HostD--&gt;&gt;Prom: 输出 sm_active=0.94, tensor_active=0.37, dram_active=0.64
+    Note over Prom: 注意: 粗粒度 1s 窗口会混合 Prefill 与 Decode - 请使用 50-100ms 节拍或 P/D 分离获取纯净信号
+</div>
+<h3>现场排查实用 CLI 参考</h3>
+<pre><code class="language-bash"># 1. 查看 GPU 0 上可用的 DCGM 剖析指标
+dcgmi dmon -l
+
+# 2. 以 500ms 分辨率流式查看真实硬件计数器 (SM Active, Occupancy, Tensor, DRAM, PCIe, NVLink)
+dcgmi dmon -i 0 -e 1002,1003,1004,1005,1009,1010,1011,1012 -d 500
+
+# 3. 检查时钟频率、功耗、温度降频原因以及 ECC 错误
+dcgmi dmon -i 0 -e 100,101,112,140,150,155,310,311 -d 1000
+# (100=SM 时钟, 101=显存时钟, 112=降频原因, 140=温度, 150=功耗, 155=总能耗, 310/311=SBE/DBE)</code></pre>
+<hr />
+<p><a href="README.html">关卡 2 目录</a> | <a href="../../syllabus.html">完整教学大纲</a> | 上一篇：<a href="04-occupancy-and-modern-architectures.html">04 — Occupancy 与现代架构</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

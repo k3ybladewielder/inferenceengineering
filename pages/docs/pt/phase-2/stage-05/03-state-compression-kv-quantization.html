@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Compressão de Estado: Quantização de KV Cache e Física dos Outliers — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-2/stage-05/03-state-compression-kv-quantization.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-05/03-state-compression-kv-quantization.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-05/03-state-compression-kv-quantization.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-05/03-state-compression-kv-quantization.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03 — Compressão de Estado: Quantização de <em>KV Cache</em> e Física dos <em>Outliers</em></h1>
+<p><a href="02-hybrid-scheduling-chunked-prefill.html">← Anterior: <em>Chunked Prefill</em></a> · <a href="README.html">Visão Geral do Estágio 5</a> · <a href="04-offloading-hierarchy.html">Próximo: Hierarquia de <em>Offloading</em> →</a></p>
+<hr />
+<p>Conforme conversas crescem para dezenas de milhares de <em>tokens</em>, o <em>Key-Value (KV) cache</em> pode consumir mais memória da GPU do que os próprios pesos do modelo e desacelerar cada <em>token</em> gerado. Esta lição explica como comprimir tensores <em>KV</em> em menos bits por número — e por que <em>Keys</em> e <em>Values</em> precisam ser comprimidos ao longo de eixos diferentes para preservar a acurácia.</p>
+<h2>Conceitos e Terminologia</h2>
+<ul><li><strong><em>KV Cache</em>, $L$, $H_{\text{kv}}$, $d_{\text{head}}$, $S$ e $B$:</strong> Durante a inferência, o modelo salva os vetores <strong><em>Key</em> ($K$)</strong> e <strong><em>Value</em> ($V$)</strong> de cada <em>token</em> ao longo de todas as $L$ camadas <em>Transformer</em> para que não sejam recomputados. O <em>KV cache</em> de uma camada armazena $H_{\text{kv}}$ cabeças de atenção, cada uma com $d_{\text{head}}$ dimensões de <em>features</em>, através do comprimento de sequência $S$ e <em>batch size</em> $B$.</li><li><strong><em>GQA</em> (<em>Grouped-Query Attention</em>):</strong> Um design de <em>Transformer</em> economizador de memória em que múltiplas cabeças de <em>Query</em> compartilham um número menor de cabeças de <em>Key</em>/<em>Value</em> ($H_{\text{kv}}$), como $8\times$ menos cabeças <em>KV</em> do que cabeças de <em>Query</em>.</li><li><strong><em>HBM</em>, <em>Decode</em> e <em>ITL</em>:</strong> <strong><em>HBM</em> (<em>High Bandwidth Memory</em>)</strong> é a <em>VRAM</em> principal da GPU. Durante o <em><strong>decode</strong></em> (gerando um <em>token</em> por vez), a GPU fica limitada por quão rápido consegue ler pesos e <em>KV cache</em> da <em>HBM</em>, o que define diretamente a <strong><em>ITL</em> (<em>Inter-Token Latency</em>)</strong> — o atraso entre <em>tokens</em> transmitidos.</li><li><strong>Quantização e Formatos de Precisão (<em>FP16</em>, <em>BF16</em>, <em>FP8 E4M3</em>/<em>E5M2</em>, <em>INT8</em>, <em>INT4</em>, <em>INT2</em>):</strong> <strong>Quantização</strong> reduz o número de bits usados para armazenar cada número ($b_{\text{elem}}$). Os formatos padrão <strong><em>FP16</em>/<em>BF16</em></strong> usam 16 bits ($2\text{ B}$). <em><strong>FP8</strong></em> usa 8 bits ($1\text{ B}$): <em><strong>E4M3</strong></em> tem 1 bit de sinal, 4 bits de expoente e 3 bits de mantissa (precisão) (intervalo $\pm 448$, com <code>0x7F</code>/<code>0xFF</code> reservados para <code>NaN</code>, <em>not-a-number</em>, e sem <code>Inf</code>, infinito), ao passo que <em><strong>E5M2</strong></em> troca um bit de mantissa por um intervalo de expoente mais amplo ($\pm 57344$). <em><strong>INT8</strong></em>, <em><strong>INT4</strong></em> e <em><strong>INT2</strong></em> armazenam inteiros de 8, 4 ou 2 bits.</li><li><strong>Quantização Simétrica vs. Assimétrica, <em>Scale</em> ($s$) e <em>Zero-Point</em> ($z$):</strong> <strong>Quantização simétrica</strong> mapeia valores em ponto flutuante em torno de zero usando um único fator de <strong>escala</strong> $s$ (<code>round(x / s)</code>, limitado a $[-Q_{\max}, Q_{\max}]$). <strong>Quantização assimétrica (afim)</strong> adiciona um deslocamento <em><strong>zero-point</strong></em> $z$ (<code>round((x - z) / s)</code>) para que distribuições enviesadas (todas positivas ou todas negativas) aproveitem o intervalo inteiro completo $[0, 2^b - 1]$.</li><li><strong>Quantização Estática vs. Dinâmica e Calibração:</strong> <strong>Quantização estática</strong> pré-computa escalas fixas <em>offline</em> usando um pequeno <strong>conjunto de calibração</strong> (registrando <code>absmax</code>, o valor absoluto máximo, ou um percentil <strong>ótimo em <em>MSE</em></strong> que minimiza o erro quadrático médio). <strong>Quantização dinâmica</strong> computa $s$ e $z$ <em>on-the-fly</em> em tempo de execução usando reduções rápidas em <em>warp</em> na GPU (<code>max</code>/<code>min</code> em paralelo entre 32 <em>threads</em>).</li><li><strong>Granularidade de Escala (<em>Per-Tensor</em>, <em>Per-Head</em>, <em>Per-Token</em>, <em>Per-Channel</em>, Tamanho de Grupo $G_s$):</strong> Define quais elementos compartilham uma escala $s$: <em><strong>per-tensor</strong></em> (um $s$ para toda a camada), <em><strong>per-head</strong></em> (um por cabeça <em>KV</em>), <em><strong>per-token</strong></em> (por linha ao longo de $d_{\text{head}}$ ou subgrupos $g$ de um único <em>token</em>), ou <em><strong>per-channel</strong></em> (por coluna ao longo de um grupo de $G_s$ <em>tokens</em> para um único canal de <em>feature</em>).</li><li><strong><em>Outliers</em>, <em>Attention Sinks</em>, Norma <em>L2</em>, <em>KIVI</em> e <em>KVQuant</em>:</strong> <em><strong>Outliers</strong></em> são valores raros $10\times$–$100\times$ maiores que vizinhos típicos. <em><strong>Attention sink tokens</strong></em> (como o <em>token</em> 0) atraem pesos de atenção elevados e frequentemente possuem uma grande <strong>norma <em>L2</em></strong> (magnitude global do vetor). <em><strong>KIVI</strong></em> e <em><strong>KVQuant</strong></em> são métodos de compressão de <em>KV</em> projetados em torno da descoberta de que <em>Keys</em> têm <em>outliers</em> persistentes <em>por canal</em>, enquanto <em>Values</em> têm picos <em>por token</em>.</li><li><strong><em>RoPE</em> (<em>Pre-RoPE</em> vs. <em>Post-RoPE</em>):</strong> <strong><em>RoPE</em> (<em>Rotary Position Embeddings</em>)</strong> rotaciona pares de canais de <em>Key</em> $(2i, 2i+1)$ por um ângulo dependente da posição $\theta_i(t)$ — oscilando rapidamente em <strong>pares de alta frequência</strong> e mudando lentamente em <strong>pares de baixa frequência</strong>. <em><strong>Pre-RoPE</strong></em> quantiza $K$ antes da rotação; <em><strong>Post-RoPE</strong></em> quantiza $K$ depois da rotação.</li><li><strong><em>Streaming Residual Buffer</em>:</strong> Um pequeno <em>buffer</em> <em>FP16</em>/<em>BF16</em> não quantizado que retém os $r &lt; G$ <em>tokens</em> de <em>decode</em> mais recentes até que $G$ <em>tokens</em> de <em>Key</em> se acumulem e possam ser quantizados juntos <em>per-channel</em>.</li><li><strong><em>Bit-Packing</em> e Transações de Memória Coalescidas:</strong> Empacotar múltiplos inteiros pequenos em uma palavra <code>uint8</code> (dois <em>INT4</em>) ou <code>uint32</code> (oito <em>INT4</em>), organizados de forma que <em>threads</em> adjacentes da GPU leiam pedaços contíguos de 128 bits da memória (<strong>transações coalescidas</strong>).</li><li><strong>Dequantização <em>On-the-Fly</em>, <em>SM</em>, <em>Shared Memory</em> (<em>SRAM</em>), Registradores, <em>PTX</em>, <em>ALU</em>, <code>lop3</code>, <code>fma</code> e <em>Online Softmax</em>:</strong> Dentro de um <strong><em>SM</em> (<em>Streaming Multiprocessor</em>)</strong> da GPU, <em>kernels</em> de atenção carregam <em>bytes</em> empacotados da <em>HBM</em> para a <strong><em>Shared Memory</em> (<em>SRAM</em>)</strong> <em>on-chip</em> e <strong>registradores</strong> da <em>thread</em>, desempacotam-nos usando instruções de <em><strong>ALU</strong></em> (unidade lógico-aritmética) — como o <em>assembly</em> <em><strong>PTX</strong></em> de <em>Hopper</em> (<strong>SM90</strong>) / <em>Ada</em> (<strong>SM89</strong>) <code>cvt.rn.f16x2.e4m3x2</code>, <code>wgmma.mma_async</code> de <em>Hopper</em>, ou <strong><code>lop3</code></strong> (lógica bit a bit de 3 entradas) + <strong><code>fma</code></strong> (<em>fused multiply-add</em>) manipulando <strong>bits de mantissa <em>FP16</em> <em>IEEE</em></strong> — e os incorporam ao <em><strong>online softmax</strong></em> (calculando probabilidades de atenção bloco a bloco sem materializar a matriz completa de pontuações).</li><li><strong><em>Register Pressure</em>, <em>Warp Occupancy</em>, <em>Needle-in-a-Haystack</em> e <em>Perplexity Delta</em>:</strong> Usar registradores demais por <em>thread</em> (<em><strong>register pressure</strong></em>) reduz a <em><strong>warp occupancy</strong></em> (quantos <em>warps</em> um <em>SM</em> consegue manter ativos para esconder a latência da <em>HBM</em>). <em><strong>Perplexity delta</strong></em> mede o quanto a qualidade de predição do próximo <em>token</em> degrada, enquanto <em><strong>Needle-in-a-Haystack</strong></em> testa a recuperação exata de um fato oculto dentro de um contexto longo.</li></ul>
+<hr />
+<h2>1. Por que Comprimir o <em>KV Cache</em>?</h2>
+<p>Mesmo com <em>Grouped-Query Attention</em> (<em>GQA</em>), o <em>KV cache</em> cresce linearmente com o <em>batch size</em> $B$ e o comprimento de sequência $S$:</p>
+<div class="math-block">$$\text{KV Bytes} = 2 \cdot L \cdot H_{\text{kv}} \cdot d_{\text{head}} \cdot S \cdot B \cdot b_{\text{elem}}$$</div>
+<p>Onde $2$ contabiliza <em>Key</em> + <em>Value</em>, $L$ é a contagem de camadas, $H_{\text{kv}}$ é a contagem de cabeças <em>KV</em>, $d_{\text{head}}$ é a dimensão da cabeça e $b_{\text{elem}}$ são os <em>bytes</em> por elemento armazenado ($2$ para <em>FP16</em>/<em>BF16</em>, $1$ para <em>FP8</em>/<em>INT8</em>, $0.5$ para <em>INT4</em>).</p>
+<h3>Impacto Exato na Pegada de Memória e Largura de Banda (Exemplo Resolvido: Llama-3.1-70B)</h3>
+<p>Parâmetros: $L = 80$, $H_{\text{kv}} = 8$ (<em>GQA</em> $8\times$), $d_{\text{head}} = 128$, contexto $S = 32{,}768$ <em>tokens</em>, <em>batch</em> $B = 32$:</p>
+<table><thead><tr><th>Precisão <em>KV</em></th><th>Bits/Elem ($b_{\text{elem}}$)</th><th>Bytes / <em>Token</em></th><th><em>KV</em> Total ($B=32, S=32\text{K}$)</th><th>Leitura <em>KV</em> no <em>Decode</em> / Passo ($B=32, S=32\text{K}$)</th><th>Economia vs. <em>BF16</em></th></tr></thead><tbody><tr><td><strong><em>BF16</em> / <em>FP16</em></strong></td><td>16 bits ($2.0\text{ B}$)</td><td>$327{,}680\text{ B}$ ($320\text{ KiB}$)</td><td><strong>$320.0\text{ GiB}$</strong></td><td>$320.0\text{ GiB}$</td><td>$1.0\times$ (<em>Baseline</em>)</td></tr><tr><td><strong><em>FP8 E4M3</em> / <em>INT8</em></strong></td><td>8 bits ($1.0\text{ B}$)</td><td>$163{,}840\text{ B}$ ($160\text{ KiB}$)</td><td><strong>$160.0\text{ GiB}$</strong> (+~1–3% meta de escala)</td><td>$160.0\text{ GiB}$</td><td><strong>$\sim 2.0\times$</strong></td></tr><tr><td><strong><em>INT4</em> (Grupo 128, <em>scale</em>+<em>zp</em> <em>FP16</em>)</strong></td><td>4 bits ($0.5\text{ B}$ + meta)</td><td>$81{,}920\text{ B} + 5{,}120\text{ B}$ ($85\text{ KiB}$)</td><td><strong>$85.0\text{ GiB}$</strong> ($4.25\text{ bits ef.}$)</td><td>$85.0\text{ GiB}$</td><td><strong>$\sim 3.76\times$</strong></td></tr><tr><td><strong><em>INT2</em> (Grupo 64, <em>scale</em>+<em>zp</em> <em>FP16</em>)</strong></td><td>2 bits ($0.25\text{ B}$ + meta)</td><td>$40{,}960\text{ B} + 10{,}240\text{ B}$ ($50\text{ KiB}$)</td><td><strong>$50.0\text{ GiB}$</strong> ($2.5\text{ bits ef.}$)</td><td>$50.0\text{ GiB}$</td><td><strong>$\sim 6.40\times$</strong></td></tr></tbody></table>
+<p>Como o <em>decode</em> é estritamente limitado por largura de banda da <em>HBM</em>, comprimir <em>KV</em> de <em>BF16</em> para <em>FP8</em> ou <em>INT4</em> não apenas permite <em>batches</em> ($B$) ou contextos ($S$) $2\times$–$3.8\times$ maiores; em contextos longos onde leituras do <em>KV cache</em> dominam as leituras de pesos, isso <strong>acelera diretamente a <em>Inter-Token Latency</em> (<em>ITL</em>) do <em>decode</em></strong> ao cortar o tráfego da <em>HBM</em> pela metade (ou por $3.8\times$).</p>
+<hr />
+<h2>2. Formatos Numéricos e Granularidades de Escala</h2>
+<h3>2.1 Tipos de Dados Candidatos</h3>
+<ol><li><strong><em>FP8 E4M3</em> (<code>1 sinal, 4 expoente, 3 mantissa</code>):</strong> Intervalo dinâmico $\pm 448$ (sem <code>Inf</code>; <code>0x7F</code>/<code>0xFF</code> reservados para <code>NaN</code>), precisão varia suavemente com a magnitude (espaçamento logarítmico). Ideal para tensores <em>Key</em>/<em>Value</em> cujas magnitudes variam em $10\times$–$50\times$ entre <em>tokens</em> ou canais, pois valores pequenos retêm 3 bits de precisão de mantissa enquanto <em>outliers</em> grandes cabem sem <em>clipping</em> severo. (<em>FP8</em> <em><strong>E5M2</strong></em> tem intervalo mais amplo $\pm 57344$, mas apenas 2 bits de mantissa — grosso demais para pontuações sensíveis de atenção <em>KV</em>; <em>E4M3</em> é o padrão para <em>KV cache</em>.)</li><li><strong>Inteiro Uniforme Simétrico / Assimétrico (<em>INT8</em> / <em>INT4</em>):</strong><ul><li><strong>Quantização Simétrica (usada para <em>INT8</em> / <em>FP8</em>):</strong></li></ul></li></ol>
+<div class="math-block">$$q = \text{clamp}\left(\text{round}\left(\frac{x}{s}\right), -Q_{\max}, Q_{\max}\right), \quad s = \frac{\max(|X|)}{Q_{\max}}, \quad \hat{x} = q \cdot s$$</div>
+<p>Para <em>INT8</em>, $Q_{\max} = 127$. Rápida (<code>x_fp = q * s</code>), requer apenas 1 escala $s$ <em>FP16</em>/<em>FP32</em> por grupo.</p>
+<ul><li><strong>Quantização Assimétrica (Afim) (essencial para <em>INT4</em>):</strong></li></ul>
+<div class="math-block">$$q = \text{clamp}\left(\text{round}\left(\frac{x - z}{s}\right), 0, 2^b - 1\right), \quad s = \frac{\max(X) - \min(X)}{2^b - 1}, \quad z = \min(X), \quad \hat{x} = q \cdot s + z$$</div>
+<p>(Alternativamente, <em>zero-point</em> inteiro $z_{\text{int}} = \text{round}(-\min(X)/s)$.) A quantização assimétrica evita desperdiçar metade dos 16 compartimentos discretos de <em>INT4</em> quando a distribuição de um canal é fortemente enviesada para positivo ou negativo (comum em canais de <em>Key</em>!).</p>
+<h3>2.2 Escalonamento Estático vs. Dinâmico</h3>
+<ul><li><strong>Quantização Estática (<code>k_scale</code>, <code>v_scale</code> calibrados <em>offline</em>):</strong> Usando um conjunto de calibração (ex.: 512 amostras do Pile/WikiText), registra <code>absmax</code> corrente por camada ou por cabeça (ou percentil ótimo em <em>MSE</em>, ex.: $99.9\%$) para pré-computar escalas <em>FP32</em> fixas <code>k_scale[L, H_kv]</code>, <code>v_scale[L, H_kv]</code>.<ul><li><em>Prós:</em> Zero <em>overhead</em> de redução (<code>max/min</code>) em tempo de execução durante a escrita; funciona perfeitamente com escalonamento <em>per-tensor</em>/<em>per-head</em> de <code>FP8 E4M3</code> no vLLM (<code>--kv-cache-dtype fp8</code>).</li><li><em>Contras:</em> Não consegue se adaptar a <em>prompts</em> fora da distribuição ou picos acentuados <em>per-token</em>/<em>per-channel</em> sem <em>clipping</em> excessivo. Falha muito mal em <em>INT4</em>!</li></ul></li><li><strong>Quantização Dinâmica (Cálculo <em>Online</em> de Escala):</strong> Computa <code>s</code> (e <code>z</code>) <em>on-the-fly</em> durante a escrita no <em>KV cache</em> sobre cada vetor/<em>tile</em> à medida que os <em>tokens</em> são produzidos.<ul><li><em>Prós:</em> Acompanha o intervalo dinâmico exato de cada <em>token</em>/canal em tempo de execução; obrigatória para <em>INT4</em> e <em>INT8</em> de alta acurácia.</li><li><em>Contras:</em> Requer redução <em>online</em> (<code>warp reduce max/min</code>) e armazenamento extra de metadados na <em>VRAM</em> para escalas/<em>zero-points</em>.</li></ul></li></ul>
+<h3>2.3 Hierarquia de Granularidade de Escala</h3>
+<p>Seja um tensor de <em>KV cache</em> para uma camada com formato <code>[H_kv, S, d_head]</code>. Em termos de PyTorch, a granularidade de escala determina sobre qual eixo (<code>dim</code>) você reduz ao computar <code>amax</code> ou <code>min</code>/<code>max</code>:</p>
+<ol><li><strong><em>Per-Tensor</em>:</strong> 1 escala escalar <code>s</code> para todas as cabeças, <em>tokens</em> e canais na camada (<code>X.abs().max()</code>). (Metadados mais rápidos, pior acurácia se qualquer cabeça/canal tiver <em>outliers</em>.)</li><li><strong><em>Per-Head</em>:</strong> <code>[H_kv]</code> escalas (1 escala por cabeça <em>KV</em>, reduzindo sobre <code>(S, d_head)</code>). Usado pela quantização estática <em>FP8</em> de <em>KV</em> no vLLM (<code>k_scale</code>, <code>v_scale</code> por camada/cabeça).</li><li><strong><em>Per-Token</em> (Por linha ao longo de <code>d_head</code>, ou <em>Group-wise</em> ao longo de <code>d_head</code>):</strong> Escala computada através dos $d_{\text{head}}$ (ou subgrupo $g=64/128$) canais de um <em>único</em> <em>token</em> $t$ (<code>X.abs().amax(dim=-1)</code>), resultando em formato <code>[H_kv, S, d_head / g]</code>. Captura mudanças de amplitude <em>token-to-token</em> imediatamente conforme cada novo <em>token</em> chega!</li><li><strong><em>Per-Channel</em> (Por coluna ao longo da sequência <code>S</code>, ou <em>Group-wise</em> ao longo de <code>S</code>):</strong> Escala computada através de uma janela de <em>tokens</em> $G_s$ (ex.: $G_s = 32$ ou $64$ <em>tokens</em>) para um <em>único</em> canal de <em>feature</em> $d \in [0, d_{\text{head}}-1]$ (<code>X.view(..., S // G_s, G_s, d_head).abs().amax(dim=-2)</code>), resultando em formato <code>[H_kv, S / G_s, d_head]</code>.</li></ol>
+<hr />
+<h2>3. Por que <em>Keys</em> e <em>Values</em> Têm Geometrias de <em>Outliers</em> Ortogonais</h2>
+<p>O <em>profiling</em> empírico nas famílias Llama, Mistral, Qwen e Gemma revela uma assimetria estrutural marcante entre as matrizes $K$ e $V$ — descoberta e explorada pelo <strong>KIVI</strong> (Liu et al., 2024) e pelo <strong>KVQuant</strong> (Hooper et al., 2024):</p>
+<h3>3.1 Matriz <em>Key</em> ($K$): <em>Outliers</em> Afiados e Persistentes por Canal (e a Reviravolta do <em>RoPE</em>!)</h3>
+<p>Na atenção de <em>Transformers</em>, certas dimensões fixas de <em>feature</em> $d \in [0, d_{\text{head}}-1]$ da projeção <em>Key</em> carregam sistematicamente magnitudes $10\times$–$100\times$ maiores do que canais vizinhos ao longo de <strong>quase todos os <em>tokens</em></strong> (atuando como vieses estruturais massivos ou âncoras de <em>sink-token</em> para o roteamento por produto escalar $QK^\top$).</p>
+<ul><li><strong>Consequência para Quantização <em>Per-Token</em> de <em>Key</em>:</strong> Se você quantizar vetores <em>Key</em> <em>per-token</em> (computando uma escala $s_t$ ao longo de todos os $d_{\text{head}} = 128$ canais do <em>token</em> $t$), um único canal <em>outlier</em> com magnitude $40.0$ força $s_t = 40.0 / 7.5 \approx 5.3$ em <em>INT4</em>. Todo canal normal em $[-0.5, 0.5]$ colapsa para <strong>zero</strong> (<code>round(0.3 / 5.3) = 0</code>), destruindo a precisão da atenção!</li><li><strong>Consequência para Quantização <em>Per-Channel</em> de <em>Key</em>:</strong> Se você quantizar <em>Key</em> <em>per-channel</em> (computando $s_d$ ao longo do eixo de sequência $S$ para o canal $d$), o canal <em>outlier</em> ganha sua própria escala grande $s_{d_{\text{out}}}$, enquanto canais normais mantêm escalas apertadas $s_{d_{\text{norm}}} \approx 0.05$, preservando resolução completa de 4 bits em todo lugar!</li></ul>
+<h4>Quantização de <em>Key</em> <em>Pre-RoPE</em> vs. <em>Post-RoPE</em></h4>
+<p>Existe uma interação sutil com <strong><em>Rotary Position Embeddings</em> (<em>RoPE</em>)</strong>: O <em>RoPE</em> pareia canais $(2i, 2i+1)$ e os rotaciona pelo ângulo dependente da posição do <em>token</em> $\theta_i(t) = t \cdot \text{base}^{-2i/d}$:</p>
+<div class="math-block">$$\begin{pmatrix} k'_{2i}(t) \\ k'_{2i+1}(t) \end{pmatrix} = \begin{pmatrix} \cos\theta_i(t) &amp; -\sin\theta_i(t) \\ \sin\theta_i(t) &amp; \cos\theta_i(t) \end{pmatrix} \begin{pmatrix} k_{2i}(t) \\ k_{2i+1}(t) \end{pmatrix}$$</div>
+<ol><li><strong>Antes do <em>RoPE</em> (<em>Pre-RoPE</em>):</strong> O canal $2i$ pode ter um <em>outlier</em> constante massivo ($+40$) enquanto o canal $2i+1$ é minúsculo ($\pm 0.2$). A variância do canal <em>pre-RoPE</em> é estritamente estacionária ao longo de $S$. Entretanto, armazenar em <em>cache</em> <em>Keys</em> <em><strong>Pre-RoPE</strong></em> significa que o <em>kernel</em> de atenção precisa aplicar <em>RoPE</em> <em>on-the-fly</em> a todo bloco $K$ em <em>cache</em> durante cada passo de <em>decode</em> — adicionando computação trigonométrica e impedindo reuso direto do <em>PagedAttention</em> fusionado padrão!</li><li><strong>Depois do <em>RoPE</em> (<em>Post-RoPE</em>):</strong> Rotacionar $(k_{2i}, k_{2i+1})$ mistura o <em>outlier</em> entre os dois canais pareados à medida que $\cos(t \cdot \omega_i)$ e $\sin(t \cdot \omega_i)$ oscilam ao longo de $t$!<ul><li><strong>Pares de alta frequência ($i \approx 0$):</strong> $\theta_0(t) = t\text{ rad}$ rotaciona rapidamente a cada <em>token</em>, de modo que o <em>outlier</em> oscila fortemente entre $-40$ e $+40$ dentro de uma janela curta de <em>tokens</em> — ainda gerenciável via <strong>agrupamento simétrico/assimétrico <em>per-channel</em> sobre pequenos <em>chunks</em> de <em>tokens</em> ($G_s = 32$ ou $64$)</strong> porque ambos os canais do par simplesmente adotam a envoltória $\sqrt{k_{2i}^2 + k_{2i+1}^2}$, embora o intervalo dinâmico dobre para o parceiro não <em>outlier</em>.</li><li><strong>Pares de baixa frequência ($i \approx d/2 - 1$):</strong> $\theta_i(t)$ muda lentamente ao longo de milhares de <em>tokens</em>, de modo que os <em>outliers</em> de canal permanecem quase constantes dentro de um grupo de $64$ <em>tokens</em>.</li><li><strong>Nuance (<em>KVQuant</em> vs. <em>KIVI</em>):</strong> O <em><strong>KVQuant</strong></em> quantiza explicitamente <em>Keys</em> <em><strong>pre-RoPE</strong></em> <em>per-channel</em> para isolar completamente o <em>outlier</em> não misturado (e funde o <em>RoPE</em> na dequantização), ao passo que o <em><strong>KIVI</strong></em> quantiza <em>Keys</em> <em><strong>post-RoPE</strong></em> <em>per-channel</em> ao longo de grupos residuais de tamanho $G$ (ex.: $G=32$) para evitar <em>overhead</em> de <em>RoPE</em> em tempo de execução enquanto ainda isola pares de canais dos outros 126 canais.</li></ul></li></ol>
+<h3>3.2 Matriz <em>Value</em> ($V$): Variância <em>Token-Wise</em>, <em>Outliers</em> de Canal Mínimos</h3>
+<p>Diferente de <em>Keys</em> — que são casadas via produtos escalares contra <em>Queries</em> e desenvolvem âncoras fixas de canal — <em>Values</em> representam cargas úteis de soma ponderada ($\sum \alpha_{ij} V_j$). Empiricamente:</p>
+<ul><li><em>Values</em> exibem <strong>nenhum <em>outlier</em> persistente forte por canal</strong>, <strong>mas</strong> exibem picos acentuados <strong>de magnitude por <em>token</em></strong> (ex.: <em>attention sink token</em> $0$, pontuação ou <em>tokens</em> de entidades-chave têm norma <em>L2</em> global $5\times$–$15\times$ maior que <em>tokens</em> de preenchimento).</li><li><strong>Estratégia Ótima:</strong> Quantizar <em>Values</em> <em><strong>per-token</strong></em> (ao longo de <code>d_head</code> ou subgrupos de <code>d_head</code>). Além disso, como cada passo de <em>decode</em> produz imediatamente um vetor $V_t \in \mathbb{R}^{d_{\text{head}}}$ completo, a quantização <em>per-token</em> requer <strong>zero espera</strong> por <em>tokens</em> futuros!</li></ul>
+<hr />
+<h2>4. Arquitetura Assimétrica de Quantização <em>K</em>/<em>V</em> (<em>KIVI</em> e <em>Streaming Residual Buffers</em>)</h2>
+<p>Juntando a física, chegamos ao <strong>esquema assimétrico <em>K</em>/<em>V</em></strong> (exemplificado pelo <em><strong>KIVI</strong></em>):</p>
+<ul><li><strong><em>Keys</em> (<code>K</code>):</strong> Quantizadas <em><strong>per-channel</strong></em> ao longo de um grupo de $G$ <em>tokens</em> (ex.: $G = 32$ ou $64$).<ul><li><em>O Problema de Streaming:</em> Durante o <em>decode</em> autorregressivo, os <em>tokens</em> chegam <strong>1 por vez</strong> (formato <code>[H_kv, 1, d_head]</code>). Você não pode calcular uma escala <em>per-channel</em> <code>min</code>/<code>max</code> ao longo de $32$ <em>tokens</em> no eixo de sequência <code>S</code> quando apenas $1$ novo <em>token</em> existe!</li><li><em>Solução — Buffer Residual Não Quantizado:</em> Mantenha um pequeno <em><strong>streaming residual buffer</strong></em> em <em>FP16</em>/<em>BF16</em> de capacidade $R = G$ <em>tokens</em> (guardando no máximo $31$ <em>tokens</em> não quantizados por sequência ativa — memória desprezível, $&lt;0.1\%$ de um contexto $32\text{K}$!). Assim que o <em>buffer</em> residual acumula $G$ <em>tokens</em>, um <em>kernel</em> de passo empacota todos os $G$ <em>tokens</em> de <em>Key</em> juntos <em>per-channel</em> em <em>INT4</em>/<em>INT2</em> e os descarrega (<em>flush</em>) no <em>pool</em> <em>KV</em> comprimido, resetando o comprimento $r$ do <em>buffer</em> residual para $0$.</li></ul></li><li><strong><em>Values</em> (<code>V</code>):</strong> Quantizados <em><strong>per-token</strong></em> (ao longo de <code>d_head</code>, ou grupos de <code>d_head</code>). Como todos os $d_{\text{head}}$ elementos de $V_t$ ficam prontos imediatamente no <em>token</em> $t$, $V_t$ pode ser quantizado na hora (ou agrupado junto com o <em>flush</em> residual de $K$ para escalonamento uniforme de <em>kernels</em>).</li></ul>
+<h3>Fluxograma de Arquitetura: Eixos de <em>Outliers</em> e Granularidades Assimétricas</h3>
+<div class="mermaid">
+flowchart TD
+    KV["Projeção KV da Camada l (Formato: H_kv x S x d_head)"] --&gt; SplitK["Tensor Key K (Roteamento por Produto Escalar)"]
+    KV --&gt; SplitV["Tensor Value V (Soma Ponderada de Conteúdo)"]
+
+    SplitK --&gt; KPhysics["Eixo de Outlier: Índices Fixos de Canal d (picos 10x-100x, estacionário Pre-RoPE / pareado Post-RoPE)"]
+    KPhysics --&gt; KStrat{"Eixo de Quantização para K"}
+    KStrat --&gt;|"Errado: Per-Token"| KFail["Único canal outlier infla escala s_t -&gt; canais normais colapsam para 0"]
+    KStrat --&gt;|"Ótimo: Per-Channel (Grupo G ao longo de S)"| KGood["Isola canais outliers; requer Buffer Residual FP16 (tamanho &lt; G) durante decode"]
+
+    SplitV --&gt; VPhysics["Eixo de Outlier: Tokens Específicos t (Attention Sinks / Anchor Tokens)"]
+    VPhysics --&gt; VStrat{"Eixo de Quantização para V"}
+    VStrat --&gt;|"Errado: Per-Channel"| VFail["Token sink t=0 infla escala ao longo de toda a janela da sequência"]
+    VStrat --&gt;|"Ótimo: Per-Token (ao longo de d_head)"| VGood["Quantização instantânea na escrita (0 buffering residual necessário)"]
+</div>
+<hr />
+<h2>5. Mecânica de <em>Kernel</em>: <em>Quantize-on-Write</em> e <em>Dequantize-on-Attention</em></h2>
+<p>Armazenar valores <em>KV</em> empacotados em <em>INT4</em> ou <em>FP8</em> economiza capacidade e largura de banda de <em>HBM</em>, <strong>mas <em>Tensor Cores</em> da GPU na atenção padrão não conseguem multiplicar diretamente <em>Queries</em> <em>BF16</em> por <em>Keys</em> <em>INT4</em></strong> (especialmente com <em>zero-points</em> assimétricos/<em>per-channel</em>). Se uma implementação ingênua em PyTorch dequantizasse todo o tensor comprimido <code>[H_kv, S, d_head]</code> de volta para <em>BF16</em> na <em>HBM</em> antes de chamar <code>F.scaled_dot_product_attention</code>, ainda escreveria e releria o tensor <em>BF16</em> completo — destruindo os ganhos de largura de banda. Em vez disso, <em>kernels</em> fusionados de atenção precisam executar <strong>dequantização <em>on-the-fly</em> em registradores/<em>SRAM</em></strong> logo antes do produto escalar.</p>
+<h3>5.1 <em>Layout</em> de Memória e <em>Bit-Packing</em> (<em>INT4</em>)</h3>
+<p>Em CUDA/<em>Triton</em>, dois elementos <em>INT4</em> são empacotados em um único <em>byte</em> <code>uint8</code> (ou oito elementos <em>INT4</em> em uma palavra <code>uint32</code>):</p>
+<pre><code class="language-c">// Empacotando 8 x inteiros de 4 bits sem sinal em uma palavra uint32 em registradores
+uint32_t packed = (q0) | (q1 &lt;&lt; 4) | (q2 &lt;&lt; 8) | (q3 &lt;&lt; 12)
+                | (q4 &lt;&lt; 16) | (q5 &lt;&lt; 20) | (q6 &lt;&lt; 24) | (q7 &lt;&lt; 28);</code></pre>
+<p>Para o <strong><em>layout</em> de <em>Key</em> <em>per-channel</em></strong> dentro de um bloco <em>PagedAttention</em> de $B = 32$ <em>tokens</em> (<code>G = 32</code>), armazenar <code>[H_kv, d_head, B/8]</code> (<code>uint32</code>) em vez de <code>[H_kv, B, d_head/8]</code> garante transações de memória coalescidas de 128 bits quando as <em>threads</em> carregam todos os $32$ <em>tokens</em> de um grupo de canal simultaneamente.</p>
+<h3>5.2 <em>Overhead</em> de Dequantização Rápida em Registradores</h3>
+<p>Dentro de um <em>loop</em> de <em>tile</em> do <em>FlashAttention</em> / <em>PagedAttention</em>:</p>
+<ol><li><strong>Carregar <em>Tile</em> Comprimido:</strong> O <em>warp</em> carrega pesos empacotados <code>uint8</code>/<code>uint32</code> + <code>scale</code> e <code>zero_point</code> <em>FP16</em> da <em>HBM</em>/<em>shared memory</em> para registradores (<strong>2x–4x menos <em>bytes</em> transferidos da <em>HBM</em></strong>).</li><li><strong>Desempacotar e Dequantizar em Registradores:</strong><ul><li><strong>Para <em>FP8 E4M3</em> -&gt; <em>BF16</em>/<em>FP16</em>:</strong> Em <em>Hopper</em> (<em>SM90</em>) / <em>Ada</em> (<em>SM89</em>), a instrução <em>PTX</em> <code>cvt.rn.f16x2.e4m3x2</code> converte 2 valores <em>FP8</em> em <code>half2</code> em uma única instrução rápida de <em>ALU</em>, ou <em>Tensor Cores</em> <em>FP8</em> (<code>wgmma.mma_async</code> com <code>e4m3</code>) podem consumir <em>FP8</em> diretamente se $Q$ for convertido dinamicamente para <em>FP8</em>!</li><li><strong>Para <em>INT4</em> -&gt; <em>FP16</em>:</strong> Usar truques de manipulação de bits (ex.: truque de <em>magic-bias</em> <code>lop3</code> + <code>fma</code> do FasterTransformer / Marlin / FlashInfer, convertendo inteiros de 4 bits diretamente para bits de mantissa <em>IEEE FP16</em> sem travamentos de <em>cast</em> inteiro-para-float) custa ~2–4 instruções de <em>ALU</em> a cada 4 elementos:</li></ul></li></ol>
+<pre><code class="language-c">     // Dequantiza em registradores: x_fp16 = fma(q_fp16, scale_fp16, -zp_times_scale_fp16)</code></pre>
+<ol><li><strong>Computar $QK^\top$ e $PV$:</strong> Executa instruções padrão <em>MMA</em>/<em>FMA</em> em <em>FP16</em>/<em>BF16</em> em <em>SRAM</em>/registradores. Nunca materializa o tensor $K/V$ <em>FP16</em> dequantizado de volta para a <em>HBM</em>!</li></ol>
+<h3>5.3 Diagrama de Sequência de Inferência Ponta a Ponta</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Model as "Camada Transformer l"
+    participant Resid as "Buffer Residual FP16 (cap G=32)"
+    participant Quant as "Kernel KV Quantize"
+    participant HBM as "Pool KV Paginado (INT4/FP8 + Escalas)"
+    participant Attn as "Kernel de Atenção Fusionada (SRAM)"
+
+    Note over Model,Attn: Passo A: Escrever K_t, V_t Recém-Computados
+    Model-&gt;&gt;Quant: Emite K_t, V_t (BF16) para tokens atuais de decode/chunk
+    Quant-&gt;&gt;HBM: Quantiza V_t Per-Token -&gt; grava V_t empacotado + (s_v, z_v)
+    Quant-&gt;&gt;Resid: Anexa K_t ao Buffer Residual FP16 (len = r)
+    alt Buffer Residual Cheio (r == 32)
+        Resid-&gt;&gt;Quant: Descarrega (flush) 32 tokens K
+        Quant-&gt;&gt;HBM: Quantiza K[0..31] Per-Channel -&gt; grava K empacotado + (s_k, z_k)
+        Resid-&gt;&gt;Resid: Reseta r = 0
+    end
+
+    Note over Model,Attn: Passo B: Leitura de Atenção Fusionada &amp; Dequantização On-the-Fly
+    Model-&gt;&gt;Attn: Passa Q_t (BF16) + Block Table
+    loop Sobre Páginas KV Comprimidas na HBM
+        Attn-&gt;&gt;HBM: Carga Coalescida de K_page, V_page empacotados + (scales, zero_points)
+        HBM--&gt;&gt;Attn: 2x-4x menos bytes da HBM para Shared Mem / Registradores
+        Attn-&gt;&gt;Attn: Bit-unpack &amp; dequantização FMA de K, V em registradores (nunca grava FP16 na HBM)
+        Attn-&gt;&gt;Attn: Computa Q_t * K_hat^T -&gt; online softmax -&gt; acumula * V_hat
+    end
+    Attn-&gt;&gt;HBM: Carrega minúsculo Buffer Residual FP16 K[0..r-1] diretamente (sem dequant)
+    Attn-&gt;&gt;Attn: Incorpora tokens residuais no acumulador de online softmax
+    Attn--&gt;&gt;Model: Retorna Saída O_t (BF16)
+</div>
+<h3>5.4 Modos de Falha e Limites de <em>Overhead</em></h3>
+<ul><li><strong><em>Register Pressure</em> e Queda de <em>Occupancy</em>:</strong> Desempacotar 8× valores <em>INT4</em> por <code>uint32</code> junto com <code>scale</code>, <code>zero_point</code> e acumuladores de atenção <em>FP32</em> aumenta a contagem de registradores por <em>thread</em>. Se a contagem de registradores exceder $64$–$128$ por <em>thread</em> em um <em>SM</em>, a <em>warp occupancy</em> cai — significando que você precisa manter os <em>tiles</em> dequantizados estreitos (ex.: <code>BLOCK_N = 32</code> ou <code>64</code>) para que a matemática fique oculta atrás da latência da <em>HBM</em>.</li><li><strong><em>Overhead</em> em Contexto Curto:</strong> Quando $S$ é pequeno ($S &lt; 512$) e $B = 1$, o tempo de leitura <em>KV</em> na <em>HBM</em> é minúsculo comparado às leituras dos pesos do modelo; a latência de <em>ALU</em> do <em>bit-unpacking</em> <em>INT4</em> pode na verdade tornar o <em>decode</em> ligeiramente <em>mais lento</em> que <em>BF16</em>, ao passo que <em><strong>FP8 E4M3</strong></em> em <em>Hopper</em>/<em>Ada</em> tem <em>overhead</em> de conversão próximo de zero e mantém paridade ou velocidade maior em todos os comprimentos.</li><li><strong>Colapso de Precisão em <em>Needle-in-a-Haystack</em> / Raciocínio Matemático:</strong> Quantização agressiva <em>INT4</em> <em>per-tensor</em> ou <em>INT2</em> não agrupada degrada recuperação exata de longo alcance e aritmética multi-dígito. A melhor prática é <em><strong>FP8 E4M3</strong></em> como padrão seguro (economia de $2\times$, <em>perplexity delta</em> $&lt;0.1\%$) e <strong><em>INT4</em> agrupado estilo <em>KIVI</em> + <em>buffer</em> residual <em>FP16</em></strong> ao buscar $3.5\times+$ de compressão sob orçamentos apertados de <em>VRAM</em>.</li></ul>
+<hr />
+<h2>Navegação</h2>
+<ul><li><a href="02-hybrid-scheduling-chunked-prefill.html">← Anterior: <em>Chunked Prefill</em></a></li><li><a href="README.html">Visão Geral do Estágio 5</a></li><li><a href="04-offloading-hierarchy.html">Próximo: Hierarquia de <em>Offloading</em> →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

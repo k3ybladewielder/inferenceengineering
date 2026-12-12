@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01. Anatomia das Fases de Inferência: Prefill vs. Decode — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-1/stage-03/01-inference-phase-anatomy-prefill-vs-decode.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-03/01-inference-phase-anatomy-prefill-vs-decode.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-03/01-inference-phase-anatomy-prefill-vs-decode.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-03/01-inference-phase-anatomy-prefill-vs-decode.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01. Anatomia das Fases de Inferência: <em>Prefill</em> vs. <em>Decode</em></h1>
+<p><a href="README.html">← Visão Geral do Estágio 3</a> | <a href="../../syllabus.html">Syllabus Completo</a> | <a href="02-kv-cache-mathematics.html">Próximo: 02. Matemática do KV Cache →</a></p>
+<p>Toda requisição a um modelo de linguagem moderno divide-se em duas etapas fisicamente opostas: uma etapa inicial que lê todo o seu <em>prompt</em> de uma vez, e um <em>loop</em> mais lento que gera sua resposta um pedaço por vez. Entender por que a mesma GPU roda a quase 100% da capacidade de computação na primeira etapa e trava abaixo de 1% na segunda exige começar exatamente pelos blocos básicos de hardware e matemática matricial.</p>
+<hr />
+<h2>Conceitos e Terminologia Central</h2>
+<p>Cada termo abaixo é ordenado de modo que definições posteriores dependam apenas das anteriores:</p>
+<ul><li><strong><em>Token</em>:</strong> A unidade básica de texto (uma palavra, subpalavra ou sinal de pontuação) que um modelo de linguagem lê e escreve. Internamente, cada <em>token</em> é mapeado para um vetor de números.</li><li><strong><em>Large Language Model</em> (<em>LLM</em>) e Transformer:</strong> Uma arquitetura de rede neural (o <em>Transformer</em>) usada por <em>LLMs</em> modernos que processa uma sequência de <em>tokens</em> através de camadas empilhadas de <em>Self-Attention</em> (comparando <em>tokens</em> entre si) e <em>Feed-Forward Networks</em> (transformando o vetor de cada <em>token</em> independentemente).</li><li><strong><em>Forward Pass</em>:</strong> Uma passagem completa dos vetores de <em>tokens</em> de entrada por todas as camadas da rede neural para computar probabilidades de saída para o próximo <em>token</em>.</li><li><strong>Geração Autorregressiva (<em>Autoregressive Generation</em>):</strong> Produzir texto um <em>token</em> por vez, onde cada <em>token</em> recém-escolhido é anexado à sequência e realimentado no próximo <em>forward pass</em> para prever o <em>token</em> seguinte.</li><li><strong>Mascaramento Causal (<em>Causal Masking</em>):</strong> Uma regra dentro de Transformers <em>decoder-only</em> que garante que a posição de <em>token</em> $i$ só possa ler informações das posições $1 \dots i$, nunca de posições futuras $&gt; i$.</li><li><strong>Projeção Linear, Pesos e Ativações:</strong> Uma projeção linear multiplica uma matriz de <em>ativações</em> (vetores temporários por <em>token</em> fluindo pelo modelo) por uma matriz de <em>pesos</em> aprendida (parâmetros fixos do modelo). Em um Transformer, $W_Q, W_K, W_V, W_O$ são os pesos de projeção da Atenção, e $W_{\text{gate}}, W_{\text{up}}, W_{\text{down}}$ são os pesos de uma <strong>SwiGLU MLP / FFN</strong> (um bloco <em>Feed-Forward Network</em> com <em>gating</em>).</li><li><strong><em>KV (Key-Value) Cache</em>:</strong> Vetores intermediários <em>Key</em> e <em>Value</em> computados para cada <em>token</em> processado e salvos na memória da GPU para que não precisem ser recomputados em passos futuros de geração.</li><li><strong><em>Prefill</em> (Fase de Processamento de <em>Prompt</em>):</strong> A primeira fase da inferência, onde todos os $S_p$ <em>tokens</em> do <em>prompt</em> do usuário são processados juntos em paralelo em um único <em>forward pass</em> para popular o <em>KV Cache</em> inicial e produzir o primeiro <em>token</em> de saída.</li><li><strong><em>Decode</em> (Fase de Geração de <em>Tokens</em>):</strong> A segunda fase da inferência, onde o modelo executa um <em>forward pass</em> por passo para gerar <strong>1 novo <em>token</em></strong> por requisição ativa, lendo todas as <em>Keys</em> e <em>Values</em> anteriores do <em>KV Cache</em> e anexando a <em>Key</em> e o <em>Value</em> do novo <em>token</em>.</li><li><strong>TTFT, ITL, TPOT e Latência E2E:</strong> Métricas de velocidade percebidas pelo usuário:<ul><li><strong>TTFT (<em>Time to First Token</em>):</strong> Tempo decorrido desde quando uma requisição começa a executar (após a fila) até o primeiro <em>token</em> de saída ser produzido.</li><li><strong>ITL (<em>Inter-Token Latency</em>):</strong> Tempo decorrido entre <em>tokens</em> de saída consecutivos durante o <em>Decode</em>.</li><li><strong>TPOT (<em>Time Per Output Token</em>):</strong> Tempo médio gasto gerando cada <em>token</em> de saída subsequente.</li><li><strong>Latência E2E (<em>End-to-End</em>):</strong> Tempo total desde a chegada da requisição até o <em>token</em> de parada <strong>EOS (<em>End-of-Sequence</em>)</strong> ou o limite de comprimento encerrar o fluxo.</li></ul></li><li><strong>GEMM vs. GEMV:</strong> <strong>GEMM (<em>General Matrix-Matrix Multiplication</em>)</strong> multiplica duas matrizes 2D ($M \times K$ por $K \times N$) com $M &gt; 1$, permitindo que cada peso seja reutilizado entre $M$ <em>tokens</em>. <strong>GEMV (<em>General Matrix-Vector Multiplication</em>)</strong> é o caso degenerado $M = 1$ (um único vetor vezes uma matriz), onde os pesos são lidos uma única vez para um único <em>token</em> sem reuso.</li><li><strong>Precisão Numérica (BF16, FP16, FP8, INT4):</strong> Formatos para armazenar números na memória. <strong>BF16</strong> (<em>Brain Float 16</em>) e <strong>FP16</strong> (<em>IEEE Half-Precision</em>) usam $b = 2$ bytes por número. <strong>FP8</strong> (<em>float</em> de 8 bits, $b = 1$ byte) e <strong>INT4</strong> (inteiro de 4 bits, $b = 0{,}5$ bytes) são formatos comprimidos (<em>quantizados</em>). <em><strong>Weight-only quantization</strong></em> armazena pesos em FP8/INT4 compacto mantendo ativações em BF16/FP16.</li><li><strong>HBM (<em>High Bandwidth Memory</em>, ex.: HBM3 / HBM3e) e VRAM:</strong> A memória principal grande e fora do chip empilhada ao lado de uma GPU (frequentemente chamada de VRAM; ex.: 80 GB em uma NVIDIA H100 SXM5 com taxa de transferência de pico de $3{,}35\text{ TB/s}$). Pesos, <em>KV Caches</em> e ativações ficam armazenados aqui.</li><li><strong>SRAM (<em>On-Chip Shared Memory</em>) e <em>Tiling</em>:</strong> Memória minúscula e ultrarrápida construída diretamente dentro dos <em>cores</em> de computação da GPU. <em><strong>Tiling</strong></em> carrega pequenos blocos retangulares de matrizes da HBM para a SRAM para que a GPU possa reutilizá-los repetidamente sem reler a HBM. (<em>Cache misses</em> ou <em>split-$K$ writebacks</em> ocorrem quando resultados parciais precisam ser escritos de volta na HBM.)</li><li><strong><em>Tensor Cores</em> e MMA:</strong> Unidades de hardware especializadas dentro de GPUs NVIDIA construídas especificamente para executar operações <strong>MMA (<em>Matrix Multiply-Accumulate</em>)</strong> em velocidade extrema.</li><li><strong>FLOP, FLOPs, FLOP/s e FMA:</strong> Um <strong>FLOP</strong> é uma operação aritmética de ponto flutuante (adição ou multiplicação); <strong>FLOPs</strong> é uma contagem total de operações; <strong>FLOP/s</strong> (ex.: $\text{TFLOP/s} = 10^{12}\text{ FLOP/s}$) é a velocidade de execução. Um <strong>FMA (<em>Fused Multiply-Add</em>)</strong> computa $a \times b + c$ em uma instrução de hardware, equivalendo a $2\text{ FLOPs}$.</li><li><strong>Intensidade Aritmética ($I$):</strong> A razão entre operações matemáticas realizadas e bytes de HBM transferidos: $I = \text{FLOPs} / \text{Bytes}_{\text{HBM}}$ (em $\text{FLOPs/Byte}$).</li><li><strong>Modelo <em>Roofline</em>, <em>Ridge Point</em> ($I^*$), <em>Compute-Bound</em> vs. <em>Memory-Bandwidth-Bound</em>:</strong> O modelo <em>Roofline</em> afirma que a velocidade de computação alcançada não pode exceder nem a taxa matemática de pico da GPU ($F_{\text{peak}}$) nem seu teto de largura de banda de memória ($I \times \text{BW}_{\text{peak}}$). O <em>Ridge Point</em> ($I^* = F_{\text{peak}} / \text{BW}_{\text{peak}}$) é a intensidade aritmética onde ambos os tetos se cruzam:<ul><li><strong><em>Memory-Bandwidth-Bound</em> ($I &lt; I^*$):</strong> Unidades de computação ficam parcialmente ociosas esperando dados da HBM.</li><li><strong><em>Compute-Bound</em> ($I \ge I^*$):</strong> A HBM alimenta dados rápido o suficiente para saturar os <em>Tensor Cores</em>.</li></ul></li><li><strong>GQA, <em>Continuous Batching</em>, <em>Speculative Decoding</em> e SLA:</strong><ul><li><strong>GQA (<em>Grouped-Query Attention</em>):</strong> Um design de atenção onde múltiplas cabeças <em>Query</em> compartilham menos cabeças <em>Key/Value</em>, encolhendo a projeção e o cache KV.</li><li><strong><em>Continuous Batching</em>:</strong> Uma política de escalonamento de motor que adiciona novas requisições e remove as concluídas a cada passo de <em>decode</em> em vez de esperar um <em>batch</em> estático inteiro terminar.</li><li><strong><em>Speculative Decoding</em>:</strong> Adivinhar múltiplos <em>tokens</em> futuros de forma barata e verificá-los em paralelo em um <em>forward pass</em> para aumentar $M$ durante o <em>Decode</em>.</li><li><strong>SLA (<em>Service Level Agreement</em>):</strong> Metas de latência ou <em>throughput</em> (ex.: TTFT ou TPOT máximo permitido) prometidas aos usuários.</li></ul></li></ul>
+<hr />
+<h2>1. As Duas Fases Físicas da Inferência Autorregressiva</h2>
+<p>Um Transformer autorregressivo <em>decoder-only</em> modela a probabilidade conjunta de uma sequência $x = (x_1, x_2, \dots, x_T)$ através da regra da cadeia:</p>
+<div class="math-block">$$P(x_1, \dots, x_T) = \prod_{t=1}^{T} P(x_t \mid x_1, \dots, x_{t-1})$$</div>
+<p>No PyTorch, isso significa que gerar uma resposta é inerentemente um <em>loop</em> <code>for</code> sequencial: você não consegue prever o <em>token</em> $x_{t+1}$ até ter terminado de rodar o modelo no <em>token</em> $x_t$ e feito o <em>sample</em> dele a partir dos <em>logits</em> de saída. Contudo, o <em>prompt</em> de entrada do usuário $(x_1, \dots, x_{S_p})$ já é completamente conhecido no momento em que a requisição chega. Por causa do <strong>mascaramento causal</strong> — que garante que o <em>token</em> $i$ só leia <em>Keys</em> e <em>Values</em> das posições $1 \dots i$ e nunca espie adiante em $j &gt; i$ — o modelo pode computar os estados ocultos para todos os $S_p$ <em>tokens</em> do <em>prompt</em> em uma única operação matricial em lote, exatamente como durante o treinamento.</p>
+<p>Essa assimetria estrutural divide toda requisição de <em>LLM</em> em duas fases distintas de execução. Embora ambas as fases executem exatamente as mesmas camadas <code>nn.Linear</code> e pesos do Transformer, suas formas de tensores — e portanto seus gargalos de hardware — são completamente opostas:</p>
+<ol><li><strong><em>Prefill</em> (Fase de Processamento de <em>Prompt</em>):</strong><ul><li><strong>O que acontece:</strong> Todos os $S_p$ <em>tokens</em> do <em>prompt</em> são empilhados em um tensor de forma <code>[B, S_p, d_model]</code> (achatado para <code>[M, d_model]</code> onde $M = B \cdot S_p$) e empurrados através de todas as camadas Transformer em um único <em>forward pass</em>.</li><li><strong>Por que funciona em paralelo:</strong> O mascaramento causal garante que o <em>token</em> $i$ atenda apenas aos <em>tokens</em> $1 \dots i$, permitindo que todas as $S_p$ posições executem simultaneamente ao longo da dimensão de sequência. Essa passagem única popula o <em><strong>KV Cache</strong></em> inicial para todo o <em>prompt</em> e gera os <em>logits</em> para o primeiro <em>token</em> gerado $x_{S_p+1}$.</li><li><strong>Métrica de latência percebida pelo usuário:</strong> <strong>TTFT (<em>Time to First Token</em>)</strong> — tempo decorrido desde quando uma requisição começa a executar (após qualquer espera em fila) até o primeiro <em>token</em> de saída $x_{S_p+1}$ ser produzido.</li><li><strong>Regime de hardware:</strong> Como $M = B \cdot S_p$ é grande (centenas ou milhares de <em>tokens</em>), cada projeção linear é uma grande Multiplicação Matriz-Matriz (<strong>GEMM</strong>). Cada peso carregado da memória da GPU é reutilizado entre todos os $M$ <em>tokens</em>, rendendo alta intensidade aritmética e saturando os <em>Tensor Cores</em> da GPU (<em><strong>compute-bound</strong></em>).</li></ul></li><li><strong><em>Decode</em> (Fase de Geração Autorregressiva de <em>Tokens</em>):</strong><ul><li><strong>O que acontece:</strong> O modelo entra em um <em>loop</em> sequencial, gerando <strong>1 novo <em>token</em> por <em>forward pass</em></strong> ($x_{S_p+1}, x_{S_p+2}, \dots$) por requisição ativa. O tensor de entrada encolhe de <code>[B, S_p, d_model]</code> para <code>[B, 1, d_model]</code> ($M = B$). Em vez de recomputar <em>Keys</em> e <em>Values</em> para todos os <em>tokens</em> anteriores, cada camada projeta apenas o 1 novo <em>token</em>, anexa sua <em>Key</em> e seu <em>Value</em> ao <em><strong>KV Cache</strong></em> e atende sobre todas as <em>Keys</em> e <em>Values</em> prévias em cache.</li><li><strong>Métrica de latência percebida pelo usuário:</strong> <strong>ITL (<em>Inter-Token Latency</em>)</strong> ou <strong>TPOT (<em>Time Per Output Token</em>)</strong> — tempo decorrido entre <em>tokens</em> emitidos consecutivos. A latência total da requisição é:</li></ul></li></ol>
+<div class="math-block">$$\text{Latência E2E} = \text{TTFT} + (S_g - 1) \times \text{TPOT}$$</div>
+<p>onde $S_g$ é o número de <em>tokens</em> gerados.</p>
+<ul><li><strong>Regime de hardware:</strong> Para uma única requisição ($B=1$), $M = 1$, então toda projeção <code>nn.Linear</code> degenera em uma Multiplicação Matriz-Vetor (<strong>GEMV</strong>). A GPU precisa transmitir toda a matriz de pesos da memória fora do chip (<strong>HBM3/HBM3e</strong>) apenas para multiplicá-la contra um único vetor, deixando os <em>Tensor Cores</em> famintos e ociosos (<em><strong>memory-bandwidth-bound</strong></em>).</li></ul>
+<div class="mermaid">
+flowchart TD
+    Req["Requisição Entrante: Prompt de Sp tokens"] --&gt; PhaseSplit{"Fase de Execução"}
+
+    PhaseSplit --&gt;|"Passo 0: Paralelo"| Prefill["FASE PREFILL: Entrada B x Sp x d_model (M = B * Sp)"]
+    Prefill --&gt; P_Op["Projeções Lineares: GEMM Denso (M x K vezes K x N)"]
+    P_Op --&gt; P_Attn["Causal Self-Attention: Escreve KV Cache inicial (Sp entradas)"]
+    P_Attn --&gt; P_Regime["Alta Intensidade Aritmética: Satura Tensor Cores (COMPUTE-BOUND)"]
+    P_Regime --&gt; FirstTok["Sample Primeiro Token (Mede TTFT)"]
+
+    FirstTok --&gt; DecodeLoop{"Stop Token ou Compr. Máx?"}
+    DecodeLoop --&gt;|"Não"| Decode["PASSO DECODE t: Entrada B x 1 x d_model (M = B)"]
+    Decode --&gt; D_Op["Projeções Lineares: GEMV ou GEMM Fino (M x K vezes K x N)"]
+    D_Op --&gt; D_Attn["Causal Attention: Lê Sp + t - 1 entradas KV, anexa 1"]
+    D_Attn --&gt; D_Regime["Baixa Intensidade Aritmética: Travado em Leituras HBM (MEMORY-BOUND)"]
+    D_Regime --&gt; NextTok["Sample Token t (Mede ITL / TPOT)"]
+    NextTok --&gt; DecodeLoop
+    DecodeLoop --&gt;|"Sim"| Done["Stream Concluído (Latência E2E)"]
+</div>
+<hr />
+<h2>2. Física Exata da Camada Linear: FLOPs, Bytes Movidos e Intensidade Aritmética</h2>
+<p>Mais de 90% dos parâmetros e operações em um Transformer padrão residem em projeções lineares densas (<code>torch.nn.Linear</code> sem <em>bias</em>): $W_Q, W_K, W_V, W_O$ dentro da Atenção, e $W_{\text{gate}}, W_{\text{up}}, W_{\text{down}}$ dentro da <em>Feed-Forward Network</em> (SwiGLU MLP). No PyTorch, você escreve <code>Y = X @ W</code>, onde as dimensões de <em>batch</em> e sequência são achatadas em uma única dimensão de linha $M$:</p>
+<div class="math-block">$$Y = X W, \quad X \in \mathbb{R}^{M \times K}, \quad W \in \mathbb{R}^{K \times N}, \quad Y \in \mathbb{R}^{M \times N}$$</div>
+<p>onde:</p>
+<ul><li><strong>$M$</strong>: Total de <em>tokens</em> processados concorrentemente no <em>batch</em> ($M = B \cdot S_p$ no <em>Prefill</em>; $M = B \cdot 1 = B$ no <em>Decode</em>).</li><li><strong>$K$</strong>: Dimensão de características de entrada (ex.: $d_{\text{model}} = 4096$ ou $d_{\text{ffn}} = 14336$).</li><li><strong>$N$</strong>: Dimensão de características de saída (ex.: $d_{\text{ffn}} = 14336$ ou $d_{\text{model}} = 4096$).</li></ul>
+<h3>2.1 Contagem Exata de FLOPs</h3>
+<p>Computar cada entrada escalar de saída $Y_{i,j} = \sum_{k=1}^{K} X_{i,k} W_{k,j}$ exige $K$ multiplicações e $K-1 \approx K$ adições (executadas pelos <em>Tensor Cores</em> da GPU como $K$ instruções <em>Fused Multiply-Add</em> ou FMA, onde $1\text{ FMA} = 2\text{ FLOPs}$). Através de todos os $M \cdot N$ elementos de saída:</p>
+<div class="math-block">$$\text{FLOPs}(M, N, K) = 2 \cdot M \cdot N \cdot K$$</div>
+<p><em>(Nota: Estritamente, o somatório leva $K-1$ somas, dando $M N (2K - 1)$ FLOPs; para dimensões de Transformer $K \ge 1024$, a discrepância é $&lt; 0{,}05\%$ e $2MNK$ é o padrão analítico universal.)</em></p>
+<h3>2.2 Bytes Exatos Transferidos da HBM</h3>
+<p>Quando você aloca um <code>torch.Tensor</code> com <code>.to(&quot;cuda&quot;)</code>, ele reside na <strong>HBM (<em>High Bandwidth Memory</em>)</strong> — a grande VRAM fora do chip (ex.: 80 GB em uma H100). Contudo, os <em>Tensor Cores</em> da GPU não conseguem fazer matemática diretamente na HBM; dados precisam primeiro ser buscados através do barramento de memória para uma <strong>SRAM</strong> <em>on-chip</em> minúscula e ultrarrápida (<em>shared memory</em> dentro de cada bloco de computação), multiplicados e escritos de volta na HBM.</p>
+<p>Como a SRAM é minúscula (centenas de kilobytes por unidade de computação), <em>kernels</em> de multiplicação matricial na GPU usam <em><strong>tiling</strong></em>: eles carregam um pequeno bloco retangular de $X$ e um pequeno bloco retangular de $W$ na SRAM, computam todos os produtos entre esses blocos enquanto eles estão na SRAM rápida e só escrevem o bloco finalizado de $Y$ de volta na HBM.</p>
+<p>Assuma que ativações e pesos estão armazenados em <strong>BF16 ou FP16</strong> ($b = 2\text{ bytes/parâmetro}$), e ignore <em>cache misses on-chip</em> ou <em>split-$K$ writebacks</em> (o tráfego mínimo teórico de HBM fora do chip assumindo <em>tiling</em> perfeito em SRAM):</p>
+<ul><li>Ler matriz de ativação de entrada $X$ (<code>[M, K]</code>): $b \cdot M \cdot K$ bytes</li><li>Ler matriz de pesos $W$ (<code>[K, N]</code>): $b \cdot K \cdot N$ bytes</li><li>Escrever matriz de saída $Y$ (<code>[M, N]</code>): $b \cdot M \cdot N$ bytes</li></ul>
+<p>Tráfego mínimo total na HBM em precisão geral de $b$ bytes (e especificamente para BF16/FP16 onde $b = 2$):</p>
+<div class="math-block">$$\text{Bytes}_{\text{HBM}}(M, N, K) = b \cdot (M K + K N + M N)$$</div>
+<div class="math-block">$$\text{Bytes}_{\text{HBM, BF16}}(M, N, K) = 2 \cdot (M K + K N + M N)$$</div>
+<p><em>(Ressalva para quantização weight-only FP8/INT4: Se os pesos $W$ usam $b_W = 0{,}5\text{ B}$ ou $1\text{ B}$ enquanto as ativações $X, Y$ permanecem em $b_A = 2\text{ B}$, o tráfego total torna-se $b_A (MK + MN) + b_W KN$. Note que quantizar pesos encolhe o termo $K \cdot N$ sem alterar as $2MNK$ operações matemáticas — motivo pelo qual a quantização weight-only acelera diretamente o Decode memory-bound sem alterar os FLOPs de computação.)</em></p>
+<h3>2.3 Derivação Exata da Intensidade Aritmética</h3>
+<p>A <strong>Intensidade Aritmética</strong> ($I$, medida em $\text{FLOPs/Byte}$) mede quanta matemática a GPU executa para cada byte que ela precisa buscar da HBM. Pense nela como a "razão computação-para-dados":</p>
+<div class="math-block">$$I(M, N, K) = \frac{\text{FLOPs}}{\text{Bytes}_{\text{HBM}}} = \frac{2 M N K}{b \cdot (M K + K N + M N)}$$</div>
+<p>Para <strong>BF16 / FP16</strong> ($b = 2$), o fator $2$ cancela de forma limpa:</p>
+<div class="math-block">$$I_{\text{BF16}}(M, N, K) = \frac{M \cdot N \cdot K}{M K + K N + M N}$$</div>
+<p>Dividir numerador e denominador por $M N K$ revela a estrutura harmônica exata:</p>
+<div class="math-block">$$I_{\text{BF16}}(M, N, K) = \frac{1}{\frac{1}{N} + \frac{1}{M} + \frac{1}{K}}$$</div>
+<p>Essa única equação explica toda a física do comportamento de fases na inferência de <em>LLMs</em>:</p>
+<ul><li>$I_{\text{BF16}}$ é limitada superiormente pela <strong>menor</strong> das três dimensões da matriz: $I_{\text{BF16}} &lt; \min(M, N, K)$.</li><li>Como $N$ e $K$ são constantes arquiteturais fixas do modelo (tipicamente $4096$ a $32768$), <strong>$M$ é a única variável em tempo de execução que determina se a GPU roda no pico de computação ou passa fome na largura de banda HBM</strong>. Quando $M = 1$, $\frac{1}{M} = 1$ domina o denominador, prendendo $I_{\text{BF16}} \approx 1$. Quando $M = 2048$, $\frac{1}{M}$ torna-se minúsculo, permitindo que $I_{\text{BF16}}$ suba acima de $1.000$.</li></ul>
+<hr />
+<h2>3. Por que $M = 1$ Bate na Parede de Memória (E Como o <em>Batching</em> Recupera Intensidade)</h2>
+<p>Uma GPU tem dois limites físicos de velocidade independentes: quão rápido seus <em><strong>Tensor Cores</strong></em> conseguem executar matemática ($F_{\text{peak}}$ em FLOP/s), e quão rápido seu <strong>barramento de memória HBM</strong> consegue entregar números a esses <em>Tensor Cores</em> ($\text{BW}_{\text{peak}}$ em Bytes/s). O <strong>Modelo <em>Roofline</em></strong> captura isso com um teto simples:</p>
+<div class="math-block">$$\text{Throughput Alcançável} = \min\!\left(F_{\text{peak}},\;\; I \times \text{BW}_{\text{peak}}\right)$$</div>
+<p>Se cada byte entregue pela HBM alimenta apenas $I$ operações matemáticas, então o barramento de memória pode sustentar no máximo $I \times \text{BW}_{\text{peak}}$ FLOP/s. O <strong><em>Ridge Point</em> ($I^*$)</strong> é a intensidade aritmética exata de cruzamento onde $I \times \text{BW}_{\text{peak}} = F_{\text{peak}}$ — significando que o barramento de memória finalmente alimenta dados rápido o bastante para manter 100% dos <em>Tensor Cores</em> ocupados.</p>
+<p>Considere uma <strong>NVIDIA H100 SXM5 (80 GB HBM3)</strong> rodando uma camada SwiGLU FFN do <strong>Llama-3 8B</strong> ($K = 4096, N = 14336$) em BF16 ($b = 2$):</p>
+<ul><li><strong>Pico dos <em>Tensor Cores</em> BF16 da H100:</strong> $F_{\text{peak}} = 989{,}4\text{ TFLOP/s} = 9{,}894 \times 10^{14}\text{ FLOP/s}$ <em>(denso, não esparso)</em>.</li><li><strong>Largura de Banda de Pico HBM3 da H100:</strong> $\text{BW}_{\text{peak}} = 3{,}35\text{ TB/s} = 3{,}35 \times 10^{12}\text{ B/s}$.</li><li><strong><em>Ridge Point</em> BF16 da H100 ($I^*$):</strong></li></ul>
+<div class="math-block">$$I^*_{\text{H100, BF16}} = \frac{F_{\text{peak}}}{\text{BW}_{\text{peak}}} = \frac{989{,}4 \times 10^{12}\text{ FLOP/s}}{3{,}35 \times 10^{12}\text{ B/s}} \approx 295{,}3\text{ FLOPs/Byte}$$</div>
+<p>Uma operação precisa realizar pelo menos $295{,}3\text{ FLOPs}$ para cada byte lido da HBM ($I \ge 295{,}3$) para manter todos os <em>Tensor Cores</em> ocupados; qualquer coisa abaixo de $295{,}3$ é estritamente <em><strong>memory-bandwidth-bound</strong></em> porque as unidades matemáticas terminam seu trabalho e ficam ociosas esperando os próximos bytes chegarem da HBM.</p>
+<h3>Caso A: <em>Decode</em> de Requisição Única ($M = 1$, GEMV)</h3>
+<p>Substitua $M = 1, K = 4096, N = 14336$ em nossas equações BF16:</p>
+<ul><li><strong>FLOPs:</strong> $2 \times 1 \times 14336 \times 4096 = 117.440.512\text{ FLOPs} \approx 117{,}4\text{ MFLOPs}$.</li><li><strong>Bytes Lidos/Escritos:</strong> $2 \times (4096 + 4096 \times 14336 + 14336) = 117.477.376\text{ B} \approx 117{,}5\text{ MB}$.</li><li><strong>Intensidade Aritmética:</strong></li></ul>
+<div class="math-block">$$I_{\text{BF16}}(1) = \frac{1}{\frac{1}{14336} + \frac{1}{1} + \frac{1}{4096}} = \frac{1}{1{,}000314} \approx 0{,}9997\text{ FLOPs/Byte}$$</div>
+<p>Observe a lacuna no <em>Roofline</em>:</p>
+<ul><li><em>Throughput</em> de computação alcançável = $I \times \text{BW}_{\text{peak}} = 0{,}9997 \times 3{,}35\text{ TB/s} = 3{,}35\text{ TFLOP/s}$.</li><li><strong>Utilização dos <em>Tensor Cores</em>:</strong> $\frac{3{,}35}{989{,}4} = \mathbf{0{,}34\%}$! <strong>99,66% da capacidade dos <em>Tensor Cores</em> da GPU fica ociosa</strong> esperando a matriz de pesos de $117{,}4\text{ MB}$ $W$ fluir da HBM3 para um único <em>token</em>.</li><li>Em geral, para $M = 1$ em precisão $b$:</li></ul>
+<div class="math-block">$$I(1) \approx \frac{2 N K}{b \cdot N K} = \frac{2}{b} \quad \Longrightarrow \quad 1{,}0\text{ FLOP/B (BF16)}, \; 2{,}0\text{ FLOP/B (FP8)}, \; 4{,}0\text{ FLOP/B (INT4)}$$</div>
+<h3>Caso B: <em>Prefill</em> ($S_p = 2048, B = 1 \implies M = 2048$, GEMM)</h3>
+<p>Agora substitua $M = 2048, K = 4096, N = 14336$:</p>
+<ul><li><strong>FLOPs:</strong> $2 \times 2048 \times 14336 \times 4096 \approx 240{,}5\text{ GFLOPs}$.</li><li><strong>Bytes Lidos/Escritos:</strong> $2 \times (2048 \times 4096 + 4096 \times 14336 + 2048 \times 14336) \approx 192{,}9\text{ MB}$.</li><li><strong>Intensidade Aritmética:</strong></li></ul>
+<div class="math-block">$$I_{\text{BF16}}(2048) = \frac{1}{\frac{1}{14336} + \frac{1}{2048} + \frac{1}{4096}} \approx \mathbf{1246{,}5\text{ FLOPs/Byte}}$$</div>
+<p>Como $1246{,}5 \gg 295{,}3\text{ FLOPs/Byte}$, o <em>Prefill</em> senta-se <strong>4,2x além do <em>ridge point</em></strong>, claramente <em><strong>compute-bound</strong></em>.</p>
+<h3>Caso C: <em>Batch Size</em> Crítico $M^*$ para Alcançar o <em>Ridge Point</em></h3>
+<p>Durante o <em>Decode</em>, $M = B$ (com 1 <em>token</em> por sequência). Quão grande precisa ser o <em>batch size</em> $B$ para que as camadas lineares alcancem o <em>ridge point</em> $I^*$ da GPU? Resolvendo $I_{\text{BF16}}(M^*) = I^*$:</p>
+<div class="math-block">$$\frac{1}{\frac{1}{M^*} + \frac{1}{N} + \frac{1}{K}} = I^* \implies M^* = \frac{1}{\frac{1}{I^*} - \frac{1}{N} - \frac{1}{K}}$$</div>
+<p>Para H100 ($I^* = 295{,}3$) e Llama-3 8B FFN ($K = 4096, N = 14336$):</p>
+<div class="math-block">$$M^* = \frac{1}{\frac{1}{295{,}3} - \frac{1}{14336} - \frac{1}{4096}} = \frac{1}{0{,}003386 - 0{,}000070 - 0{,}000244} = \frac{1}{0{,}003072} \approx \mathbf{325{,}5\text{ tokens}}$$</div>
+<p>Observe uma consequência importante de hardware:</p>
+<ul><li>Em uma <strong>H100</strong> ($I^* = 295{,}3$), uma FFN densa do Llama-3 8B precisa de <strong>$M \ge 326$ <em>tokens</em> no <em>batch</em></strong> apenas para empatar no <em>Roofline</em> BF16!</li><li>Para projeções menores como $W_Q$ ($K=4096, N=4096$), $M^* = \frac{1}{1/295{,}3 - 2/4096} \approx \mathbf{345}$, e para GQA $W_K/W_V$ ($K=4096, N=1024$), $M^* = \frac{1}{1/295{,}3 - 1/1024 - 1/4096} \approx \mathbf{462}$.</li><li>Mais criticamente ainda, mover para <strong>FP8</strong> na H100 dobra o pico de FLOP/s dos <em>Tensor Cores</em> ($1979\text{ TFLOP/s}$) mantendo a largura de banda HBM3 fixa ($3{,}35\text{ TB/s}$), empurrando $I^*_{\text{FP8}} \approx \mathbf{591\text{ FLOPs/Byte}}$ — o que significa que se tanto pesos quanto ativações forem FP8 ($b=1$), $I_{\text{FP8}}(M) = \frac{2MNK}{MK+KN+MN}$, então o ponto de equilíbrio $M^*$ permanece em torno de $\sim 320\text{--}450$ <em>tokens</em>! Na <strong>Blackwell B200</strong> (FP4 / FP8 com razão FLOP-para-largura-de-banda ainda maior), o <em>batch size</em> crítico necessário cresce ainda mais a menos que quantização de pesos ou <em>speculative decoding</em> sejam usados.</li></ul>
+<table><thead><tr><th>Contagem de <em>Batch</em> / <em>Tokens</em> $M$</th><th>$I_{\text{BF16}}$ (FLOP/B) em $4096 \times 14336$</th><th>Regime H100</th><th>Teto <em>Roofline</em> Atingido</th><th>Gargalo</th></tr></thead><tbody><tr><td><strong>1</strong> (<em>Decode</em> Único)</td><td>$1{,}00$</td><td><em>Memory-Bound</em></td><td>$3{,}35\text{ TFLOP/s}$ ($0{,}34\%$)</td><td>Leituras de Pesos da HBM</td></tr><tr><td><strong>16</strong> (<em>Decode</em> <em>Batch</em> Pequeno)</td><td>$15{,}9$</td><td><em>Memory-Bound</em></td><td>$53{,}3\text{ TFLOP/s}$ ($5{,}4\%$)</td><td>Leituras de Pesos da HBM</td></tr><tr><td><strong>64</strong> (<em>Decode</em> <em>Batch</em> Médio)</td><td>$62{,}7$</td><td><em>Memory-Bound</em></td><td>$210{,}0\text{ TFLOP/s}$ ($21{,}2\%$)</td><td>Leituras de Pesos da HBM</td></tr><tr><td><strong>256</strong> (<em>Decode</em> <em>Batch</em> Grande)</td><td>$237{,}0$</td><td><em>Memory-Bound</em> (Perto do <em>Ridge</em>)</td><td>$794{,}0\text{ TFLOP/s}$ ($80{,}2\%$)</td><td>Tráfego de Pesos + Ativações</td></tr><tr><td><strong>326</strong> ($M^*$ Crítico)</td><td>$295{,}3$</td><td><em><strong>Ridge Point</strong></em></td><td>$989{,}4\text{ TFLOP/s}$ ($100\%$)</td><td>Balanceado</td></tr><tr><td><strong>2048</strong> (<em>Prefill</em>, $S_p=2048$)</td><td>$1246{,}5$</td><td><em>Compute-Bound</em></td><td>$989{,}4\text{ TFLOP/s}$ ($100\%$)</td><td><em>Throughput</em> MMA dos <em>Tensor Cores</em></td></tr></tbody></table>
+<div class="mermaid">
+xychart-beta
+    title "Intensidade Aritmetica BF16 vs Tokens no Batch M (K=4096, N=14336)"
+    x-axis "Tokens Ativos M" [1, 16, 64, 128, 256, 326, 512, 1024, 2048]
+    y-axis "Intensidade Aritmetica (FLOPs/Byte)" 0 --&gt; 1300
+    line [1.0, 15.9, 62.7, 123.1, 237.0, 295.3, 441.2, 774.9, 1246.5]
+    line [295.3, 295.3, 295.3, 295.3, 295.3, 295.3, 295.3, 295.3, 295.3]
+</div>
+<p><em>(No gráfico acima, a curva ascendente acompanha $I_{\text{BF16}}(M)$ e a linha horizontal plana marca o ridge point BF16 da H100 em $295{,}3\text{ FLOPs/Byte}$.)</em></p>
+<h3>Por que o <em>Decode</em> Não Pode Simplesmente Fazer <em>Batch</em> Até $M = 512$ Sem Restrições</h3>
+<p>Se agrupar em <em>batch</em> até $M \ge 326$ restaura a eficiência de computação, por que nem todos os servidores de inferência simplesmente agrupam 512 requisições de <em>decode</em> juntas? Três restrições físicas impedem o <em>batching</em> ilimitado no <em>decode</em>:</p>
+<ol><li><strong>Parede de Capacidade do <em>KV Cache</em>:</strong> Cada sequência ativa no <em>batch</em> carrega seu próprio <em>KV Cache</em> através de todas as camadas e <em>tokens</em> de contexto (Tópico 02). Em comprimentos longos de contexto (32k–128k), a VRAM enche em $B = 4\text{ a }32$ muito antes de atingir $M^* = 326$.</li><li><strong>O Núcleo da Atenção Permanece <em>Memory-Bound</em> Independentemente de $B$:</strong> Diferente dos pesos das projeções lineares $W$ (que são <strong>compartilhados</strong> entre todas as $B$ requisições em um <em>batch</em>, permitindo reuso dos pesos), cada requisição no <em>batch</em> tem seu <strong>próprio <em>KV Cache</em> distinto</strong>. Portanto, agrupar $B$ requisições multiplica as leituras KV da atenção por $B$ junto aos FLOPs da atenção por $B$ — mantendo a Atenção do <em>Decode</em> travada em uma intensidade aritmética de $\approx 1\text{ FLOP/Byte}$ (em BF16, 1 <em>token</em> de <em>query</em> por entrada KV) independentemente do <em>batch size</em>!</li><li><strong>Degradação da Latência ITL:</strong> Mesmo enquanto <em>memory-bound</em>, uma vez que o tráfego de ativações e as leituras do <em>KV Cache</em> crescem com $B$, o total de bytes lidos por passo de <em>decode</em> aumenta ($\text{Bytes}_{\text{weights}} + B \cdot \text{Bytes}_{\text{KV\_per\_seq}}$), aumentando o TPOT e arriscando violações de SLA.</li></ol>
+<hr />
+<h2>4. Ciclo de Vida Ponta a Ponta da Requisição: TTFT Seguido de <em>Decode</em> Autorregressivo</h2>
+<p>Para conectar a física das fases à telemetria de serviço, considere um cliente enviando um <em>prompt</em> de 1.024 <em>tokens</em> e recebendo uma resposta de 4 <em>tokens</em>. Observe como a GPU transiciona bruscamente de uma única passagem de <em>Prefill</em> de alta intensidade (que define o <strong>TTFT</strong>) para passos sequenciais de <em>Decode</em> de baixa intensidade (cada um definindo o <strong>ITL/TPOT</strong>).</p>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as "Aplicação Cliente"
+    participant Sched as "Engine Scheduler"
+    participant HBM as "Memória GPU HBM3"
+    participant TC as "Tensor Cores da GPU"
+
+    Client-&gt;&gt;Sched: Enviar Prompt (Sp = 1024 tokens)
+    Sched-&gt;&gt;HBM: Preparar IDs de Entrada (M = 1024)
+    Note over HBM,TC: FASE PREFILL (GEMM, Compute-Bound)
+    HBM-&gt;&gt;TC: Transmitir Pesos da Camada (1x leitura reutilizada em 1024 tokens)
+    TC-&gt;&gt;TC: Executar QKV, Causal Attention, O, SwiGLU (I &gt; 295 FLOP/B)
+    TC-&gt;&gt;HBM: Escrever KV Cache Inicial (1024 entradas por camada)
+    TC-&gt;&gt;Sched: Fazer Sample do Primeiro Token x_1025
+    Sched--&gt;&gt;Client: Transmitir Token 1 (Decorrido = TTFT)
+
+    Note over HBM,TC: PASSO DECODE 1 (GEMV, Memory-Bound)
+    Sched-&gt;&gt;HBM: Preparar Token x_1025 (M = 1)
+    HBM-&gt;&gt;TC: Transmitir Pesos Completos + Ler 1024 entradas KV
+    TC-&gt;&gt;TC: Computar projeções (I ~ 1 FLOP/B, 99% TC ocioso)
+    TC-&gt;&gt;HBM: Anexar entrada KV 1025
+    TC-&gt;&gt;Sched: Fazer Sample do Token x_1026
+    Sched--&gt;&gt;Client: Transmitir Token 2 (Decorrido = ITL 1)
+
+    Note over HBM,TC: PASSO DECODE 2 (GEMV, Memory-Bound)
+    Sched-&gt;&gt;HBM: Preparar Token x_1026 (M = 1)
+    HBM-&gt;&gt;TC: Transmitir Pesos Completos + Ler 1025 entradas KV
+    TC-&gt;&gt;TC: Computar projeções (I ~ 1 FLOP/B, travado na HBM)
+    TC-&gt;&gt;HBM: Anexar entrada KV 1026
+    TC-&gt;&gt;Sched: Fazer Sample do Token x_1027
+    Sched--&gt;&gt;Client: Transmitir Token 3 (Decorrido = ITL 2)
+
+    Note over HBM,TC: PASSO DECODE 3 (EOS amostrado)
+    Sched-&gt;&gt;HBM: Preparar Token x_1027 (M = 1)
+    HBM-&gt;&gt;TC: Transmitir Pesos Completos + Ler 1026 entradas KV
+    TC-&gt;&gt;HBM: Anexar entrada KV 1027
+    TC-&gt;&gt;Sched: Fazer Sample do Token EOS
+    Sched--&gt;&gt;Client: Transmitir Token Final + Concluir (E2E = TTFT + Soma dos ITLs)
+</div>
+<hr />
+<h2>5. Verificação Analítica em Python</h2>
+<p>O <em>script</em> autossuficiente a seguir calcula FLOPs exatos, bytes na HBM, intensidade aritmética e utilização <em>Roofline</em> para uma camada linear variando $M$ em uma H100 SXM5:</p>
+<pre><code class="language-python">def analyze_linear_layer(
+    M: int,
+    K: int = 4096,
+    N: int = 14336,
+    bytes_per_elem: int = 2,      # 2 para BF16/FP16, 1 para FP8
+    peak_tflops: float = 989.4,   # H100 SXM5 BF16 denso
+    peak_bw_tbs: float = 3.35,    # H100 SXM5 HBM3
+) -&gt; dict:
+    flops = 2 * M * N * K
+    bytes_moved = bytes_per_elem * (M * K + K * N + M * N)
+    arith_intensity = flops / bytes_moved
+    ridge_point = (peak_tflops * 1e12) / (peak_bw_tbs * 1e12)
+
+    # Desempenho alcançável no Roofline (FLOP/s) e latência teórica mínima
+    attainable_tflops = min(peak_tflops, arith_intensity * peak_bw_tbs)
+    min_time_us = (flops / (attainable_tflops * 1e12)) * 1e6
+    regime = "Compute-Bound" if arith_intensity &gt;= ridge_point else "Memory-Bound"
+
+    return {
+        "M": M,
+        "GFLOPs": round(flops / 1e9, 3),
+        "MB_moved": round(bytes_moved / 1e6, 2),
+        "AI_FLOPs_per_B": round(arith_intensity, 2),
+        "ridge_point": round(ridge_point, 1),
+        "attainable_TFLOPs": round(attainable_tflops, 2),
+        "tc_utilization_pct": round(100.0 * attainable_tflops / peak_tflops, 2),
+        "min_time_us": round(min_time_us, 2),
+        "regime": regime,
+    }
+
+for m in [1, 16, 64, 256, 326, 2048]:
+    print(analyze_linear_layer(M=m))</code></pre>
+<p>Observe o que acontece com <code>min_time_us</code> no regime <em>memory-bound</em> ($M = 1$ vs. $M = 64$):</p>
+<ul><li>Em $M = 1$: $\text{Bytes} \approx 117{,}5\text{ MB} \implies t_{\min} = \frac{117{,}5\text{ MB}}{3{,}35\text{ TB/s}} \approx 35{,}1\ \mu\text{s}$.</li><li>Em $M = 64$: $\text{Bytes} \approx 119{,}8\text{ MB} \implies t_{\min} = \frac{119{,}8\text{ MB}}{3{,}35\text{ TB/s}} \approx 35{,}8\ \mu\text{s}$.</li></ul>
+<p>Aumentar o <em>batch size</em> de $1$ para $64$ computa <strong>64x mais <em>tokens</em></strong> em praticamente o <strong>exato mesmo tempo físico de execução ($35{,}1\ \mu\text{s} \to 35{,}8\ \mu\text{s}$)</strong> porque a leitura da matriz de pesos ($117{,}4\text{ MB}$) é amortizada entre todos os 64 <em>tokens</em>. Essa invariância física é o fundamento matemático do <em><strong>Continuous Batching</strong></em> e do escalonamento de <em>throughput</em> de inferência.</p>
+<hr />
+<p><strong>Navegação:</strong> <a href="README.html">← Visão Geral do Estágio 3</a> | <a href="../../syllabus.html">Syllabus Completo</a> | <a href="02-kv-cache-mathematics.html">Próximo: 02. Matemática do KV Cache →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

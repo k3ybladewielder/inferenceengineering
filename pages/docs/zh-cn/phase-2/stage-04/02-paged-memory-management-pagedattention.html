@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — 分页内存管理与 PagedAttention — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-2/stage-04/02-paged-memory-management-pagedattention.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-04/02-paged-memory-management-pagedattention.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-04/02-paged-memory-management-pagedattention.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-04/02-paged-memory-management-pagedattention.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02 — 分页内存管理与 <em>PagedAttention</em></h1>
+<p><a href="01-dynamic-scheduling-continuous-batching.html">上一篇：01 — 动态调度与 <em>Continuous Batching</em></a> | <a href="README.html">关卡 4 概览</a> | <a href="03-engine-architectures.html">下一篇：03 — Engine 架构解析</a></p>
+<hr />
+<p><em>Continuous batching</em> 让 GPU 计算单元保持繁忙，但如果将每条请求的注意力历史存放在一整块连续内存缓冲区中，仍会浪费掉 GPU 的绝大部分显存。本模块将阐述 <em>serving engine</em> 如何借鉴操作系统的虚拟内存分页技术，彻底消除内存碎片，并以零拷贝的方式共享提示词前缀。</p>
+<h2>核心概念与基础术语</h2>
+<p>本模块中使用的所有硬件、操作系统与 GPU <em>kernel</em> 概念均按依赖顺序定义如下：</p>
+<ul><li><strong>Continuous Batching 与 KV Cache：</strong> <em><strong>Continuous batching</strong></em> 在每一个 <em>token</em> 生成步重新调度请求。<em><strong>KV Cache</strong></em> 存储注意力层为序列中所有先前 <em>token</em> 计算出的中间 Key 与 Value 向量。</li><li><strong>HBM / VRAM 与 OOM：</strong> <strong>HBM</strong>（<em>High Bandwidth Memory</em>，亦称 <strong>VRAM</strong>）是片上高速 GPU 显存，用于保存权重与 <em>KV Cache</em>。<strong>OOM</strong>（<em>Out-of-Memory</em>）指分配请求超出可用 VRAM 时触发的致命崩溃。</li><li><strong>连续缓冲区（Contiguous Buffer）、<code>cudaMalloc</code> 与 Caching Allocator：</strong> <strong>连续缓冲区</strong>指一段不间断、地址相邻的内存区间。<strong><code>cudaMalloc</code></strong> 是 CUDA 底层的 GPU 显存分配器，而 PyTorch 的 <em><strong>caching allocator</strong></em> 则维护着一个连续 GPU 显存分配池。</li><li><strong><code>max_model_len</code>、<code>max_tokens</code> 与 <code>&lt;EOS&gt;</code>：</strong> <strong><code>max_model_len</code></strong> 是模型支持的最大上下文长度；<strong><code>max_tokens</code></strong> 是单条请求的输出长度上限；<strong><code>&lt;EOS&gt;</code></strong>（<em>End-of-Sequence</em>）是终止生成的停止 <em>token</em>。</li><li><strong>预留浪费（Reservation Waste）、内部碎片（Internal Fragmentation）与外部碎片（External Fragmentation）：</strong> <strong>预留浪费</strong>指为提前结束的请求预先分配了完整的 <code>max_model_len</code> 槽位。<strong>内部碎片</strong>指被困在已分配内存块<em>内部</em>的未使用空间。<strong>外部碎片</strong>指空闲显存被活跃分配切割成互不相邻的空洞，导致即便总空闲显存充足，大尺寸新请求仍会分配失败。</li><li><strong>操作系统虚拟内存分页（Virtual Address Space、Page、Frame、Page Table、Page Fault）：</strong> 操作系统为每个进程提供连续的<strong>虚拟地址空间</strong>，并将其划分为固定大小的<strong>虚拟页（<em>virtual pages</em>）</strong>（如 4 KB），再通过<strong>页表（<em>page table</em>，<code>VPN -&gt; PFN</code>）<strong>映射到 CPU <strong>DRAM</strong>（主存）中互不相邻的</strong>物理页帧（<em>physical page frames</em>）</strong>。**缺页异常 / 延迟分配（<em>page fault / lazy allocation</em>）**仅在程序首次写入某虚拟页时才分配物理页帧。</li><li><strong>PagedAttention（逻辑 KV 块、物理 KV 块、块表）：</strong> <em><strong>PagedAttention</strong></em> 将操作系统分页机制应用于 <em>KV Cache</em>：一条序列的 <em>token</em> 被切分为固定大小的<strong>逻辑 <em>KV</em> 块</strong>（每块 $B$ 个 <em>token</em>），并由每条请求专属的<strong>块表（<em>block table</em>）<strong>映射到预先分配的 HBM 大池中互不相邻的</strong>物理 <em>KV</em> 块</strong>。</li><li><strong>模型与数据类型参数（<code>n_layers</code>、<code>n_kv_heads</code>、<code>d_head</code>、GQA、FP16/BF16/FP8/INT8）：</strong> <em>Transformer</em> 层数（<strong><code>n_layers</code></strong>）、Key/Value 头数（<strong><code>n_kv_heads</code></strong>，可通过 <strong>GQA</strong> / <em>Grouped-Query Attention</em> 缩减）、单头向量维度（<strong><code>d_head</code></strong>）以及数值格式（<strong>FP16/BF16</strong> = 2 字节；<strong>FP8/INT8</strong> = 1 字节）。</li><li><strong>GPU 执行层级（CUDA Kernel、SM、Thread Block、Warp、Registers、Shared Memory、Global/L2）：</strong> <strong>CUDA <em>kernel</em></strong> 是并行运行的 GPU 函数。<strong>SM</strong>（<em>Streaming Multiprocessor</em>，流式多处理器）是独立的 GPU 核心簇（如 H100 拥有 132 个 SM）。<strong>Thread block</strong>（线程块）在单个 SM 上运行，共享片上高速 <strong>Shared Memory（<code>__shared__</code>）</strong> 与私有<strong>寄存器（<em>registers</em>）</strong>，而 <em><strong>warps</strong></em>（32 个锁步执行的线程）则穿过 <strong>L2 缓存</strong>从**全局显存（HBM）**读取数据。</li><li><strong>合并加载（<code>LDG.E.128</code>、<code>int4</code>/<code>uint4</code>）与 Tensor Core MMA Tile（<code>NHD</code>/<code>HND</code>）：</strong> <strong>合并加载（<em>Coalesced loads</em>）<strong>将 <em>warp</em> 内相邻线程的读取合并为宽 128 位（16 字节）的 HBM 突发传输（<code>LDG.E.128</code>）。</strong><code>NHD</code>/<code>HND</code></strong> 是与 <strong>Tensor Core MMA</strong>（<em>Matrix Multiply-Accumulate</em>）硬件 <em>tile</em> 对齐的张量维度排列方式（<code>[num_blocks, block_size, heads, dim]</code> vs. <code>[..., heads, block_size, dim]</code>）。</li><li><strong>Parallel Sampling（<code>n &gt; 1</code>）、Beam Search（<code>beam_width &gt; 1</code>）、引用计数与 Copy-on-Write（CoW）：</strong> <em><strong>Parallel sampling</strong></em> 从同一提示词生成 $n$ 条独立补全；<em><strong>beam search</strong></em> 追踪前 $k$ 条候选路径。**引用计数（<code>ref_count</code>）**追踪有多少条序列共享同一物理块；**<em>Copy-on-Write</em>（<code>fork()</code>，<em>CoW</em>）**以零拷贝方式共享只读块（<code>ref_count &gt; 1</code>），直到某条序列写入该块时才按需复制该块。</li><li><strong>Online Softmax、Split-KV（PagedAttention v2）、<code>reshape_and_cache</code>、<code>slot_mapping</code> 与 32 位溢出：</strong> <em><strong>Online Softmax</strong></em> 在寄存器中增量计算精确的注意力概率（<code>max_logit</code>、<code>exp_sum</code>），无需物化 $O(L)$ 的分数矩阵。<em><strong>Split-KV</strong></em> 将长上下文切分到多个线程块上，并通过 <em>log-sum-exp</em> 重缩放合并部分输出。<strong><code>reshape_and_cache</code></strong> 使用 <strong><code>slot_mapping</code></strong> 将新的 K/V 向量写入 HBM。<strong>32 位索引溢出</strong>指在大显存 GPU 上字节/元素偏移量超过 $2^{31}$ 时发生的整数回绕错误。</li></ul>
+<hr />
+<h2>1. 连续 <em>KV Cache</em> 碎片化问题</h2>
+<p><em>Continuous batching</em> 消除了计算气泡，但若缺乏虚拟化内存管理，系统很快就会撞上 <strong>VRAM 容量墙</strong>。</p>
+<p>在 <em>PagedAttention</em> 出现之前的 <em>serving engine</em>（如 FasterTransformer、Orca、早期 HuggingFace TGI）中，每条序列的 Key 和 Value 张量都作为<strong>一整块连续缓冲区</strong>存放在 GPU HBM 中：</p>
+<pre><code class="language-text">Key Cache Tensor:   [batch_slot, num_kv_heads, max_model_len, head_dim]
+Value Cache Tensor: [batch_slot, num_kv_heads, max_model_len, head_dim]</code></pre>
+<p>由于 GPU 分配器（<code>cudaMalloc</code> / PyTorch <em>caching allocator</em>）要求固定步长（<em>fixed-stride</em>）张量索引必须对应连续的虚拟/物理地址范围——正如 <code>torch.empty((B, n_kv_heads, max_model_len, head_dim))</code> 假设每个元素都位于 <code>base + b * stride_b + h * stride_h + t * stride_t</code>——你无法在原地动态扩展序列的缓冲区，只能要么预先分配 <code>max_model_len</code>，要么分配更大的张量并拷贝全部历史数据（<code>torch.cat</code>）。因为序列的真实输出长度 $L_{\text{out}}$ 在接纳时尚未可知，连续式引擎会遭受<strong>三种不同形式的显存浪费</strong>：</p>
+<ol><li><strong>预留浪费（未来槽位过度分配）：</strong> 分配器必须为每条活跃请求预先保留 <code>max_model_len</code>（例如 $4{,}096$ 或 $32{,}768$ 个 <em>token</em>），哪怕该请求实际上在 $120$ 个 <em>token</em> 后就终止了。对于一条位于 4,096 槽位缓冲区中的 120-<em>token</em> 序列，<strong>其预留 VRAM 中有 97.1% 处于空置状态</strong>。</li><li><strong>内部碎片：</strong> 即使请求指定了更紧凑的 <code>max_tokens</code> 上限（比如 512），实际 <code>&lt;EOS&gt;</code> 位置与 <code>max_tokens</code> 之间的所有空闲槽位在请求完成前仍被死死锁在该序列的连续分配区间内。</li><li><strong>外部碎片：</strong> 随着不同 <code>max_tokens</code> 尺寸的请求不断进出，空闲 VRAM 被切割成互不连续的空洞（<code>[free 256] [used 1024] [free 512] [used 512]</code>）。即便总共还有 $768$ 个空闲 <em>token</em> 槽位，一条请求分配 $600$ <em>token</em> 连续缓冲区的新请求仍会因 <code>OOM</code> 而失败，或触发代价高昂的碎片整理拷贝。</li></ol>
+<p>vLLM 论文（Kwon 等人，SOSP 2023）中的实证测量表明，在连续内存系统中，<strong>已分配的 <em>KV Cache</em> 显存中仅有 20.4% 到 38.2% 真正存放着活跃 <em>token</em></strong>——这意味着昂贵的 HBM 有 $60\%\text{–}80\%$ 被白白浪费，直接限制了最大批大小 $B_{\max}$ 与 <em>decode</em> <em>throughput</em>。</p>
+<hr />
+<h2>2. <em>PagedAttention</em>：面向 <em>KV Cache</em> 的虚拟内存</h2>
+<p><em><strong>PagedAttention</strong></em> 将经典的操作系统<strong>虚拟内存分页</strong>机制引入了 <em>Transformer</em> 的 <em>KV Cache</em> 管理。</p>
+<h3>2.1 操作系统虚拟内存 $\leftrightarrow$ <em>PagedAttention</em> 映射关系</h3>
+<table><thead><tr><th>操作系统虚拟内存概念</th><th><em>PagedAttention</em> 等价概念</th></tr></thead><tbody><tr><td><strong>进程虚拟地址空间</strong></td><td>单条请求的逻辑 <em>token</em> 序列（$0, 1, \dots, L-1$）</td></tr><tr><td><strong>虚拟页（Virtual Page）</strong>（例如 4 KB）</td><td><strong>逻辑 <em>KV</em> 块</strong>，固定容纳 $B$ 个 <em>token</em>（例如 $B = 16$ 或 $32$）</td></tr><tr><td><strong>DRAM 中的物理页帧（Physical Page Frame）</strong></td><td>在连续 GPU HBM 大池中预先分配的<strong>物理 <em>KV</em> 块</strong></td></tr><tr><td><strong>页表（Page Table）</strong>（<code>VPN -&gt; PFN</code>）</td><td><strong>块表（Block Table）</strong>（<code>block_table[seq_id][logical_idx] -&gt; physical_block_id</code>）</td></tr><tr><td><strong>缺页异常 / 延迟分配（Page Fault / Lazy Allocation）</strong></td><td>当 <code>seq_len % B == 0</code> 时按需分配物理块</td></tr><tr><td><strong>写时复制（Copy-on-Write / <code>fork()</code>）</strong></td><td>面向 <code>n &gt; 1</code> 采样、<em>beam search</em> 与共享前缀的引用计数共享 <em>KV</em> 块</td></tr></tbody></table>
+<h3>2.2 预分配物理 <em>KV</em> 大池布局</h3>
+<p>在引擎启动时（加载完模型权重并运行一次最坏情况的虚拟 <em>forward pass</em> 以测量中间层所需的峰值临时激活显存后），引擎将剩余的 GPU HBM（例如 <code>gpu_memory_utilization = 0.90</code>）分配为<strong>一整块预先划定的 <em>KV</em> 池</strong>，并将其切分为 $N_{\text{blocks}}$ 个尺寸完全相同的固定物理块：</p>
+<div class="math-block">$$\text{Bytes per Physical Block} = 2 \times n_{\text{layers}} \times n_{\text{kv\_heads}} \times B \times d_{\text{head}} \times \text{sizeof(dtype)}$$</div>
+<h4>显存容量计算示例（Llama-3-8B，BF16，H100 80 GB）</h4>
+<ul><li>参数：$n_{\text{layers}} = 32$，$n_{\text{kv\_heads}} = 8$（GQA），$d_{\text{head}} = 128$，$\text{dtype} = \text{BF16}$（$2\text{ bytes}$），$B = 16\text{ tokens/block}$。</li><li>每 <em>token</em> <em>KV</em> 字节数 $= 2 \times 32 \times 8 \times 128 \times 2 = 131{,}072\text{ bytes} = 128\text{ KB/token}$。</li><li>每块 <em>KV</em> 字节数（$B=16$）$= 16 \times 128\text{ KB} = 2\text{ MB/block}$。</li><li>若 $16\text{ GB}$ 用于存放权重与激活值，将 $56\text{ GB}$ 专用于 <em>KV</em> 池：</li></ul>
+<div class="math-block">$$N_{\text{blocks}} = \frac{56\text{ GB}}{2\text{ MB/block}} = 28{,}672\text{ 个物理块} \implies \text{共可缓存 } 458{,}752\text{ 个 *token*。}$$</div>
+<p>在 HBM 内部，Key 和 Value 缓存通常按 <strong>128 位合并 CUDA 加载</strong>（<code>LDG.E.128</code>，每线程 16 字节）进行排布。当一个 GPU <em>warp</em>（32 个锁步执行的线程）中的相邻线程在单次宽 16 字节突发读取中访问相邻地址（每线程读取 <code>x = 8</code> 个 BF16 值），而非分散的小粒度读取时，即可达到峰值 HBM 带宽：</p>
+<pre><code class="language-text">Key Cache Pool:   [num_layers, num_physical_blocks, num_kv_heads, head_dim // x, block_size, x]
+                  其中 x = 16 / sizeof(dtype)   (FP16/BF16 时 x = 8，FP8/INT8 时 x = 16)
+Value Cache Pool: [num_layers, num_physical_blocks, num_kv_heads, head_dim, block_size]</code></pre>
+<p><em>（注：FlashAttention / FlashInfer 的分页布局常使用 <code>[num_physical_blocks, block_size, num_kv_heads, head_dim]</code>（<code>NHD</code> 或 <code>HND</code>），以便单个张量切片直接与 <em>Tensor Core MMA tile</em> 片段对齐。）</em></p>
+<hr />
+<h2>3. 消除碎片化与块大小 $B$ 的权衡</h2>
+<h3>3.1 精确碎片边界</h3>
+<p>由于物理块随着序列增长<strong>每次按需分配一个</strong>——且单条逻辑序列对应的物理块<strong>在 HBM 中无需彼此相邻</strong>：</p>
+<ul><li><strong>外部碎片 $= 0$：</strong> 池中任意位置的任何空闲物理块都可以服务于任何请求在任意逻辑块偏移上的需求。一个简单的空闲块 ID 栈/队列（<code>free_blocks: deque[int]</code>）即可在 $O(1)$ 时间内完成所有分配，完全无需内存整理（<em>compaction</em>）。</li><li><strong>预留浪费 $= 0$：</strong> 长度为 $L$ 的序列仅持有 $\lceil L / B \rceil$ 个物理块——绝不会预先占用 <code>max_model_len</code>。</li><li><strong>内部碎片 $\le B - 1$ 个 <em>token</em>：</strong> 浪费严格局限在<strong>最后一个</strong>逻辑块尚未填满的尾部槽位：</li></ul>
+<div class="math-block">$$\text{Wasted Slots} = \left(B - (L \bmod B)\right) \bmod B \in [0, B - 1]$$</div>
+<p>在均匀分布的序列长度与 $B = 16$ 下，期望内部浪费仅为 $\frac{15}{2} = 7.5\text{ tokens/sequence}$。当平均上下文长度达到 $L = 1{,}000$ 时，内部碎片率仅为 <strong>$\mathbf{0.75\%}$</strong>。</p>
+<h3>3.2 选择块大小 $B$ 的工程权衡</h3>
+<table><thead><tr><th>块大小 $B$</th><th>内部浪费（均值）</th><th><code>block_table</code> 查找与 <em>Kernel</em> 开销</th><th><em>CoW</em> / 前缀共享粒度</th><th>HBM 合并访问与 <em>Tensor Core</em> 对齐</th></tr></thead><tbody><tr><td><strong>$B = 1$</strong>（<em>Token</em> 级，如 SGLang <code>TokenToKVPool</code>）</td><td><strong>0 tokens</strong> (0%)</td><td>高：<code>block_table</code> 长度为 $L$；除非成段批处理，否则每个 <em>token</em> 都需要间接寻址</td><td>精确的 1-<em>token</em> 共享</td><td>跨 <em>token</em> 的突发合并性较差，除非聚集为 FlashInfer <code>page_size=1</code> 或连续大块</td></tr><tr><td><strong>$B = 16$</strong>（vLLM 默认）</td><td>$7.5$ tokens</td><td>低：<code>block_table</code> 缩小 $16\times$</td><td>16-<em>token</em> 分块</td><td>良好：16 <em>tokens</em> $\times 128\text{ dims} \times 2\text{B}$ 与 <em>warp</em> 级访存事务对齐良好</td></tr><tr><td><strong>$B = 32$ / $64$</strong></td><td>$15.5$ / $31.5$ tokens</td><td>极低</td><td>更粗粒度的 32/64-<em>token</em> 边界</td><td>最适合 FlashAttention-2/3 的 <code>BlockN = 64</code> 或 <code>128</code> <em>tile</em> 尺寸（内层循环中块表间接寻址更少）</td></tr></tbody></table>
+<p><strong>经验法则：</strong> $B = 16$ 或 $B = 32$ 是通用 <em>PagedAttention kernel</em> 的甜点区间；TensorRT-LLM 与 FlashAttention-3 分页 <em>kernel</em> 常偏向 $B = 32$ 或 $B = 64$，以匹配 Hopper <em>Tensor Core MMA tile</em> 宽度（<code>64x128</code>）并最小化每个注意力 <em>tile</em> 内的指针追踪（<em>pointer-chasing</em>）指令。</p>
+<hr />
+<h2>4. 引用计数与 <em>Copy-on-Write</em>（<em>CoW</em>）</h2>
+<p>许多 LLM 工作负载会在多条活跃输出轨迹之间共享完全相同的前缀：</p>
+<ol><li><strong><em>Parallel Sampling</em>（<code>n &gt; 1</code>）：</strong> 从单条 2,000 <em>token</em> 的提示词并行生成 $n=4$ 个候选补全。</li><li><strong><em>Beam Search</em>（<code>beam_width &gt; 1</code>）：</strong> 维护前 $k$ 条候选路径，它们从共同前缀分叉并在每一步剪除劣势分支。</li><li><strong>共享系统提示词 / 少样本模板：</strong> 多个请求共享同一段系统指令前缀。</li></ol>
+<h3>4.1 物理块引用计数</h3>
+<p>与其为 $n$ 个并行采样对共享提示词的 <em>KV Cache</em> 调用 <code>.clone()</code>（这会瞬间复制数 GB 的 HBM），不如让所有 $n$ 条序列直接指向完全相同的物理块 ID。每个物理块 $P_k$ 维护一个整数引用计数 <code>ref_count[P_k]</code>：</p>
+<ul><li><code>ref_count == 0</code>：该块处于空闲状态，位于 <code>free_block_queue</code> 中。</li><li><code>ref_count == 1</code>：该块由单条逻辑序列槽位独占；<strong>允许就地追加写入（<em>in-place append</em>）</strong>。</li><li><code>ref_count &gt; 1</code>：该块被多条序列<strong>共享</strong>（只读不变量！）。对该块的任何写入<strong>都必须触发 <em>Copy-on-Write</em>（<em>CoW</em>）</strong>。</li></ul>
+<h3>4.2 精确的 <em>Copy-on-Write</em>（<em>CoW</em>）分叉与分支机制</h3>
+<p>考虑一条长度为 $L = 37$ 个 <em>token</em> 的提示词，块大小 $B = 16$，分叉成 $n = 2$ 条并行采样序列（<code>Seq A</code> 与 <code>Seq B</code>）：</p>
+<ol><li><strong>Prefill（提示词 = 37 个 <em>token</em>）：</strong><ul><li>需要 $\lceil 37 / 16 \rceil = 3$ 个逻辑块：<ul><li>逻辑块 0（<em>token</em> $0\dots 15$，满：16/16）$\to P_{10}$</li><li>逻辑块 1（<em>token</em> $16\dots 31$，满：16/16）$\to P_{24}$</li><li>逻辑块 2（<em>token</em> $32\dots 36$，未满：5/16）$\to P_{7}$</li></ul></li></ul></li><li><strong>Fork（<code>n = 2</code>）：</strong><ul><li><code>Seq A</code> 与 <code>Seq B</code> 初始化出相同的块表 <code>[P10, P24, P7]</code>。</li><li>引用计数变为：<code>ref[P10] = 2</code>，<code>ref[P24] = 2</code>，<code>ref[P7] = 2</code>。</li><li><strong>分叉过程中实现了零额外 <em>KV</em> 显存拷贝！</strong></li></ul></li><li><strong>首个 <em>Decode</em> 步（位置 37 $\to$ 逻辑块 2，偏移量 5）：</strong><ul><li><strong><code>Seq A</code> 追加 <em>token</em> $y_{A,0}$：</strong> 目标为逻辑块 2，当前映射到 $P_7$。<ul><li>检查 <code>ref[P7]</code>：结果为 $2 &gt; 1$（共享中！）。若直接写入 $P_7[5]$，将会破坏 <code>Seq B</code> 后续的注意力计算！</li><li><strong>触发 <em>CoW</em>：</strong><ol><li>弹出空闲块 $P_{31}$（<code>ref[P31] = 1</code>）。</li><li>发起 GPU 设备内拷贝，将已有 5 个 <em>token</em> 从 $P_7[0..4] \to P_{31}[0..4]$（通过 <code>copy_blocks</code> <em>kernel</em> 批量完成）。</li><li>递减 <code>ref[P7]</code>（$2 \to 1$）。</li><li>更新 <code>Seq A</code> 的块表：<code>block_table[SeqA][2] = P31</code>。</li><li>将 $y_{A,0}$ 的 K/V 写入 $P_{31}[5]$。</li></ol></li></ul></li><li><strong><code>Seq B</code> 追加 <em>token</em> $y_{B,0}$：</strong> 目标同样为逻辑块 2，仍映射到 $P_7$。<ul><li>检查 <code>ref[P7]</code>：现在为 <strong>$1$</strong>（独占！）。</li><li><strong>无需拷贝！</strong> <code>Seq B</code> 直接就地将 $y_{B,0}$ 写入 $P_7[5]$！</li></ul></li></ul></li><li><strong>后续 <em>Decode</em> 步（位置 $38\dots 47$）：</strong><ul><li><code>Seq A</code>（<code>P31</code>，<code>ref=1</code>）与 <code>Seq B</code>（<code>P7</code>，<code>ref=1</code>）均就地追加，直至位置 $48$ 时各自申请全新的块（<code>P42</code>、<code>P45</code>）。</li><li>在整个生成过程中，<code>P10</code> 和 <code>P24</code>（前 32 个前缀 <em>token</em>）始终保持<strong>只读共享且 <code>ref=2</code></strong>，将前缀 <em>KV</em> VRAM 占用降低 50%（一般情形下降低 $\frac{n-1}{n}$）。</li></ul></li><li><strong>完成 / <em>Beam</em> 剪枝：</strong><ul><li>当 <code>Seq A</code> 命中 <code>&lt;EOS&gt;</code> 时，引擎递减 <code>Seq A</code> 块表中每个块的 <code>ref_count</code>：<ul><li><code>ref[P10]: 2 -&gt; 1</code>（为 <code>Seq B</code> 保留！）</li><li><code>ref[P24]: 2 -&gt; 1</code>（为 <code>Seq B</code> 保留！）</li><li><code>ref[P31]: 1 -&gt; 0</code> $\implies$ 立即放回 <code>free_block_queue</code>。</li><li><code>ref[P42]: 1 -&gt; 0</code> $\implies$ 立即放回 <code>free_block_queue</code>。</li></ul></li></ul></li></ol>
+<h3>4.3 逻辑-物理块表与 <em>CoW</em> 结构图</h3>
+<div class="mermaid">
+flowchart LR
+    subgraph SeqA["Sequence A 块表 (Sample 0)"]
+        A0["逻辑块 0 (tok 0-15)"]
+        A1["逻辑块 1 (tok 16-31)"]
+        A2["逻辑块 2 (tok 32-37)"]
+    end
+
+    subgraph SeqB["Sequence B 块表 (Sample 1)"]
+        B0["逻辑块 0 (tok 0-15)"]
+        B1["逻辑块 1 (tok 16-31)"]
+        B2["逻辑块 2 (tok 32-37)"]
+    end
+
+    subgraph Pool["物理 KV 块池 (GPU HBM)"]
+        P10["物理块 10\nref_count = 2 (共享前缀)"]
+        P24["物理块 24\nref_count = 2 (共享前缀)"]
+        P7["物理块 7\nref_count = 1 (Seq B 独占)"]
+        P31["物理块 31\nref_count = 1 (Seq A 的 CoW 副本)"]
+        PFree["物理块 99\nref_count = 0 (空闲栈)"]
+    end
+
+    A0 --&gt; P10
+    B0 --&gt; P10
+    A1 --&gt; P24
+    B1 --&gt; P24
+    A2 --&gt;|"CoW 分配并拷贝 tok 32-36"| P31
+    B2 --&gt;|"就地写入 tok 37"| P7
+</div>
+<h3>4.4 块生命周期时序图（<em>Prefill</em>、<em>CoW Fork</em>、<em>EOS</em> 释放）</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Sched as 调度器 (Scheduler)
+    participant BM as 块管理器 (BlockManager)
+    participant GPU as GPU KV 池
+
+    Note over Sched,GPU: 1. 37-token 提示词 Prefill (Block Size = 16)
+    Sched-&gt;&gt;BM: allocate_prefill(Prompt, len=37)
+    BM-&gt;&gt;BM: 弹出 P10, P24, P7 (各 ref=1)
+    BM--&gt;&gt;Sched: block_table = [P10, P24, P7]
+    Sched-&gt;&gt;GPU: 执行 Prefill 并将 KV 写入 P10, P24, P7[0..4]
+
+    Note over Sched,GPU: 2. Fork n=2 并行采样 (SeqA, SeqB)
+    Sched-&gt;&gt;BM: fork(parent, children=[SeqA, SeqB])
+    BM-&gt;&gt;BM: 拷贝块表引用 -&gt; ref[P10]=2, ref[P24]=2, ref[P7]=2
+    Note right of BM: fork 期间零 HBM 字节拷贝
+
+    Note over Sched,GPU: 3. Decode 第 1 步 (在偏移 5 处写入 token 37)
+    Sched-&gt;&gt;BM: append_slot(SeqA)
+    BM-&gt;&gt;BM: ref[P7] == 2 (&gt;1) -&gt; 触发 CoW!
+    BM-&gt;&gt;BM: 弹出 P31 (ref=1), ref[P7] 减一 (2-&gt;1), 映射 SeqA[2]=P31
+    BM-&gt;&gt;GPU: copy_blocks(src=P7, dst=P31, len=5)
+    Sched-&gt;&gt;BM: append_slot(SeqB)
+    BM-&gt;&gt;BM: ref[P7] == 1 (独占) -&gt; 在 P7[5] 就地写入
+    Sched-&gt;&gt;GPU: Decode 第 1 步写入 SeqA-&gt;P31[5] 与 SeqB-&gt;P7[5]
+
+    Note over Sched,GPU: 4. SeqA 命中 EOS -&gt; 释放块
+    Sched-&gt;&gt;BM: free(SeqA)
+    BM-&gt;&gt;BM: ref[P10] 减为 1, ref[P24] 减为 1 (为 SeqB 保留)
+    BM-&gt;&gt;BM: ref[P31] 减为 0 -&gt; 将 P31 归还空闲栈
+</div>
+<hr />
+<h2>5. 注意力 <em>Kernel</em> 内部的虚拟到物理块映射</h2>
+<p>GPU 如何在不把非连续物理块拷贝成连续临时缓冲区的前提下，直接对它们计算注意力？</p>
+<p><strong>注意力 <em>kernel</em> 直接在寄存器中完成虚拟地址到物理地址的转换。</strong></p>
+<h3>5.1 <em>CUDA Kernel</em> 内的地址转换公式</h3>
+<p>在 <em>decode</em> 期间，每个 CUDA <strong>Thread Block</strong>（或 <em>Warp Group</em>）负责计算单个 <code>(seq_idx, query_head_idx)</code> 组合（或共享 <code>kv_head_idx = query_head_idx / group_size</code> 的一个 GQA 分组）的注意力输出。</p>
+<p>给定：</p>
+<ul><li><code>seq_idx</code>：当前 <em>batch</em> 中的序列索引</li><li><code>seq_len</code>：<code>seq_idx</code> 当前的总序列长度（$L$）</li><li><code>block_size</code>：固定常数 $B$（编译期模板参数，例如 <code>16</code>）</li><li><code>block_tables</code>：位于 GPU 上的二维 <code>int32</code> 张量，形状为 <code>[num_seqs, max_num_blocks_per_seq]</code></li></ul>
+<p>要读取历史 <em>token</em> 位置 $t \in [0, L - 1]$ 的 Key 与 Value 向量（例如当 <code>BLOCK_SIZE = 16</code> 时，<em>token</em> $t = 37$ 映射到 <code>logical_block_idx = 37 // 16 = 2</code> 和 <code>block_offset = 37 % 16 = 5</code>）：</p>
+<pre><code class="language-cpp">// 1. 虚拟地址分解（当 B 为 2 的幂时，编译期可优化为位移操作）
+const int logical_block_idx = t / BLOCK_SIZE;   // B=16 时等价于 t &gt;&gt; 4
+const int block_offset      = t % BLOCK_SIZE;   // B=16 时等价于 t &amp; 15
+
+// 2. 在 Global/Shared Memory 中查询页表
+const int physical_block_id = block_tables[seq_idx * max_num_blocks_per_seq + logical_block_idx];
+
+// 3. K 与 V 的物理 HBM 指针算术
+// K 布局: [num_blocks, num_kv_heads, head_dim / x, block_size, x]
+// V 布局: [num_blocks, num_kv_heads, head_dim, block_size]
+const int64_t k_offset = (int64_t)physical_block_id * k_block_stride
+                       + (int64_t)kv_head_idx * k_head_stride
+                       + (int64_t)block_offset * x;
+
+const int64_t v_offset = (int64_t)physical_block_id * v_block_stride
+                       + (int64_t)kv_head_idx * v_head_stride
+                       + (int64_t)block_offset;</code></pre>
+<h3>5.2 <em>Kernel</em> 执行流程（<em>PagedAttention</em> v1 vs. v2）</h3>
+<p>在 <em>kernel</em> 遍历 <code>logical_block_idx</code> 的内层循环中：</p>
+<ol><li><strong>预取 <code>block_table</code>：</strong> 在 <em>kernel</em> 启动时，由一个 <em>warp</em> 一次性将 <code>block_tables[seq_idx, 0 ... num_blocks - 1]</code> 加载到 <strong>Shared Memory（<code>__shared__</code>）</strong>——这是由线程块内所有线程共享的极小（每 SM 约 228 KB）超高速片上暂存区——从而避免内层循环每次迭代都支付缓慢的 HBM 页表访存延迟。</li><li><strong>合并向量化加载：</strong> 对于给定的 <code>block_offset</code> 与 <code>physical_block_id</code>，<em>warp</em> 内的每个线程沿 <code>head_dim</code> 读取连续的 <code>x</code> 个元素（通过 <code>int4</code> / <code>uint4</code> 一次读取 <code>16 bytes</code>）。由于单个块内的 <em>token</em> 在 HBM 中<em>是</em>连续存放的，因此<strong>每个块内部的内存事务保持 100% 合并访问</strong>。</li><li><strong>点积 $q \cdot K_j^T$ 与 <em>Online Softmax</em>：</strong> 线程计算 $\frac{q \cdot K_j}{\sqrt{d}}$，维护运行时的 <code>max_logit</code> 与 <code>exp_sum</code>（<em>Online Softmax</em>），并在寄存器中立即累加 $p_j \cdot V_j$，全程无需在 HBM 中物化 $O(L)$ 的注意力矩阵。</li><li><strong><em>PagedAttention v2</em>（<em>Split-KV</em> / <em>FlashDecoding</em> 分区）：</strong> 当 $B_{\text{batch}}$ 较小（例如 4）而上下文长度 $L$ 极大（例如 32,768）时，仅启动 <code>batch_size * num_heads</code> 个线程块会让 H100 的 132 个 SM 处于未饱和状态！ <em>PagedAttention v2</em> 将序列的逻辑块划分为大小为 <code>PARTITION_SIZE</code>（例如 512 个 <em>token</em>）的片段：<ul><li><strong>Kernel 1（并行分区注意力）：</strong> 启动 <code>batch_size * num_heads * num_partitions</code> 个线程块，写出局部结果 <code>tmp_out[seq, head, part]</code>、<code>max_logits[seq, head, part]</code> 以及 <code>exp_sums[seq, head, part]</code>。</li><li><strong>Kernel 2（跨分区归约）：</strong> 通过精确的 <em>log-sum-exp</em> 重缩放将 <code>num_partitions</code> 份局部结果合并为最终的 <code>[batch_size, num_heads, head_dim]</code> 输出。</li></ul></li></ol>
+<h3>5.3 隐蔽的边界情况与失效模式</h3>
+<ol><li><strong>KV Cache 写入 <em>Kernel</em>（<code>reshape_and_cache</code>）：</strong> 每步运行 Attention 之前，一个极小的融合 <em>kernel</em> 会依据 <code>slot_mapping[total_tokens]</code> 向量（<code>slot_id = physical_block_id * block_size + block_offset</code>）将新算出的 <code>key[tok]</code> 与 <code>value[tok]</code> 向量写入指定物理槽位。<code>slot_mapping</code> 中哪怕一个差一错误（<em>off-by-one bug</em>），都会静默覆盖相邻 <em>token</em> 或相邻请求的 <em>KV Cache</em>！</li><li><strong>极小块引发的指针追踪延迟：</strong> 若 $B$ 过小（例如 $B=1$），在 128k 上下文下仅 <code>block_table</code> 本身每条序列就会膨胀到 $128\text{K} \times 4\text{B} = 512\text{ KB}$——超出单 SM 的 Shared Memory 容量（H100 为 $228\text{ KB}$）——迫使系统反复从全局显存 / L2 读取块 ID。采用 $B=16$ 或 $32$ 可将 128k 页表压缩至区区 $16\text{–}32\text{ KB}$，轻松驻留在 L1 / Shared Memory 中。</li><li><strong>32 位索引溢出：</strong> 注意上面 C++ 片段中的 <code>(int64_t)physical_block_id * k_block_stride</code>！在 80 GB、141 GB（H200）或 192 GB（B200）GPU 上，<em>KV Cache</em> 池的元素总数超过 $2^{31}$（即超过 $8\text{ GB}$ 的 FP16/BF16 元素）。若使用 32 位 <code>int</code> 进行偏移量乘法，在高 VRAM 利用率下会引发静默的整数回绕与非法内存访问崩溃。</li></ol>
+<hr />
+<h2>导航</h2>
+<ul><li><strong>上一篇：</strong> <a href="01-dynamic-scheduling-continuous-batching.html">01 — 动态调度与 <em>Continuous Batching</em></a></li><li><a href="README.html">关卡 4 概览</a></li><li><strong>下一篇：</strong> <a href="03-engine-architectures.html">03 — Engine 架构解析</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

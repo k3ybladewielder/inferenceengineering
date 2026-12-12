@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04. Mixture-of-Experts（MoE）架构 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-1/stage-03/04-mixture-of-experts-architectures.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-03/04-mixture-of-experts-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-03/04-mixture-of-experts-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-03/04-mixture-of-experts-architectures.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04. <em>Mixture-of-Experts</em>（<em>MoE</em>）架构</h1>
+<p><a href="03-attention-memory-and-long-contexts.html">← 03. 注意力显存与长上下文</a> | <a href="README.html">关卡 3 概览</a> | <a href="05-efficiency-metrics-mfu-and-mbu.html">下一篇：05. 效率指标：MFU 与 MBU →</a></p>
+<p>混合专家（<em>Mixture-of-Experts</em>）模型在显存中装入数千亿个参数，但在处理每个词时却只运行其中极小的一部分。本文档解释稀疏路由如何工作、为什么它在提示词处理期间大幅削减计算量，以及为什么它在逐词元生成期间却意外撞上显存带宽墙。</p>
+<hr />
+<h2>核心概念与术语</h2>
+<p>以下概念按依赖顺序排列，确保后面的定义仅建立在前面的基础之上：</p>
+<ul><li><strong><em>Token</em>、隐藏状态（$x_t$）与 <em>Transformer</em> 模块：</strong> <em><strong>token</strong></em> 是文本的基本单元，在层内部表示为长度为 $d_{\text{model}}$ 的向量 $x_t$。每个 <em>Transformer</em> 模块依次应用<strong>注意力（<em>Attention</em>）</strong>、<em><strong>RMSNorm</strong></em>（均方根归一化）、<strong>残差连接（<em>residual connection</em>）</strong>（将输入 $x_t$ 加回子层输出）以及<strong>前馈网络（<em>FFN</em>）</strong>。</li><li><strong>稠密 <em>Transformer</em> vs. 混合专家（<em>MoE</em>）：</strong> 在<strong>稠密</strong> <em>Transformer</em> 中，每个 <em>token</em> 都会穿过每一层 100% 的权重。<em><strong>MoE</strong></em> 将每个模块中单一的大型 <em>FFN</em> 替换为 $E$ 个更小的并行 <em>FFN</em> 子网络（称为<strong>专家 <em>experts</em></strong>），每个 <em>token</em> 仅激活其中 $K \ll E$ 个专家。</li><li><strong>总参数量（$P_{\text{total}}$）vs. 激活参数量（$P_{\text{active}}$）：</strong> $P_{\text{total}}$ 是存储在 GPU 显存中的全部权重（embeddings、最终词表 <strong>LM head</strong>、注意力层、归一化层、路由器以及所有 $E$ 个专家）。$P_{\text{active}}$ 是处理单个 <em>token</em> 时实际执行的那部分权重子集。</li><li><strong>门控（路由）网络、<em>Logits</em>（$h_t$）与 <em>Top-$K$</em> 路由：</strong> 一个小型线性层（$W_g$），为 <em>token</em> $x_t$ 对每个专家打分（产生名为 <em><strong>logits</strong></em> $h_t$ 的原始得分）并选出得分最高的 <em><strong>Top-$K$</strong></em> 个专家。</li><li><strong><em>Softmax</em> vs. <em>Sigmoid</em> 门控：</strong> <em><strong>Softmax</strong></em> 将 <em>logits</em> 转换为总和为 $1$ 的概率（迫使专家之间互相竞争）；<em><strong>Sigmoid</strong></em>（$\sigma(h) = 1 / (1 + e^{-h})$）在 <em>Top-$K$</em> 选择与归一化之前，独立地将每个专家评分在 $0$ 到 $1$ 之间。</li><li><strong>路由坍塌（<em>Routing Collapse</em>）、负载均衡与 <em>Perplexity</em>：</strong> 当少数专家在训练期间吸走了几乎所有 <em>tokens</em> 而其他专家无人问津时，就会发生<strong>路由坍塌</strong>，从而制造出<strong>掉队节点（<em>stragglers</em>）</strong>（过载的 GPU）。**辅助损失（<em>Auxiliary loss</em>, $\mathcal{L}_{\text{aux}}$）<strong>与 <strong>router z-loss</strong> 对不均衡路由施加惩罚，而</strong>无辅助损失的偏置均衡（<em>auxiliary-loss-free bias balancing</em>）**通过调整每专家选择偏置 $b_i$ 来均衡负载，且不损害 <em><strong>perplexity</strong></em>（文本预测误差）。</li><li><strong>共享专家（<em>Shared Experts</em>, $N_s$）vs. 路由专家（<em>Routed Experts</em>, $N_r$ / $E$）：</strong> <strong>共享专家</strong>在每个 <em>token</em> 上无条件执行，用于捕捉通用语言模式；<strong>路由专家</strong>是由路由器条件性选中的细粒度专家。</li><li><strong>专家容量（<em>Expert Capacity</em>, $C$）、容量因子（<em>Capacity Factor</em>, $\text{CF}$）与 <em>Token</em> 丢弃（<em>Token Dropping</em>）：</strong> 早期的 <em>MoE</em> 系统为每个专家分配固定容量 $C$ 个 <em>tokens</em> 的缓冲区；若选择某专家的 <em>tokens</em> 超过 $C$ 个，多余的 <em>tokens</em> 就会被<strong>丢弃（<em>dropped</em>）</strong>（跳过），而未填满的专家则在零填充上浪费算力。</li><li><strong><em>Grouped GEMM</em>（无丢弃 <em>Dropless MoE</em>）：</strong> 一种 GPU 矩阵乘法，按专家 ID 对 <em>tokens</em> 分组，并在单次发射中运行变长矩阵乘（$M_i \times K \times N$），无需零填充也不丢弃任何 <em>token</em>。</li><li><strong><em>HBM</em>、<em>SRAM</em>、数值精度（<em>FP32</em>、<em>BF16</em>、<em>FP8</em>、<em>FP4</em>）与 <em>FLOPs</em>：</strong> <em><strong>HBM</strong></em> 是片外 GPU 显存（<em>VRAM</em>）；<em><strong>SRAM</strong></em> 是高速片上内存。<em><strong>FP32</strong></em>（4 B）、<em><strong>BF16</strong></em>（2 B）、<em><strong>FP8</strong></em>（1 B）与 <em><strong>FP4</strong></em>（0.5 B）是数值格式。<em><strong>FLOPs</strong></em> 统计浮点运算次数。</li><li><strong><em>GEMV</em>、算术强度（$I$）、脊点（$I^*$）与 <em>Memory-Bound</em> vs. <em>Compute-Bound</em>：</strong> <em><strong>GEMM</strong></em> 乘两个矩阵（$M &gt; 1$）；<em><strong>GEMV</strong></em> 将单个向量乘以矩阵（$M = 1$）。<strong>算术强度</strong>（$I = \text{FLOPs} / \text{Bytes}_{\text{HBM}}$）低于 GPU <strong>脊点</strong>（$I^*$）时处于 <em><strong>memory-bound</strong></em>（计算单元停顿等待 <em>HBM</em> 读取）；达到或高于 $I^*$ 时处于 <em><strong>compute-bound</strong></em>。</li><li><strong><em>Prefill</em>、<em>Decode</em>、<em>ITL</em> 与 <em>Prefill/Decode Disaggregation</em>：</strong> <em><strong>Prefill</strong></em> 并行处理 <em>prompt tokens</em>；<em><strong>Decode</strong></em> 每步为每个请求生成 1 个 <em>token</em>（以 <em><strong>ITL</strong></em> 词元间延迟衡量）。**分离（<em>Disaggregation</em>）**将 <em>Prefill</em> 和 <em>Decode</em> 隔离到独立的 GPU 资源池上。</li><li><strong>数据并行（<em>DP</em>）、专家并行（<em>EP</em>）与 <em>All-to-All</em> 分发：</strong> <em><strong>DP</strong></em> 在不同 GPU 上运行不同的请求 <em>batches</em>；<em><strong>EP</strong></em> 将不同的专家放置在不同的 GPU（<em>ranks</em>）上。<em><strong>All-to-All</strong></em> 是一种集合网络通信，每张 GPU 将 <em>tokens</em> 路由到持有其选中专家的对应 GPU。</li></ul>
+<hr />
+<h2>1. 稀疏缩放：总参数量 vs. 每 <em>Token</em> 激活参数量</h2>
+<p>在稠密 <em>Transformer</em> 中，每个 <em>token</em> 都穿过完全相同的 <code>nn.Linear</code> <em>FFN</em> 层，将模型容量（存储在权重中的知识）与每 <em>token</em> 计算量 <em>FLOPs</em> 刚性绑定在一起（每 <em>token</em> $\text{FLOPs} \approx 2 \cdot P_{\text{total}}$）。<strong>混合专家（<em>MoE</em>）<strong>打破了这种绑定：它将每个 <em>Transformer</em> 模块中单一的大型前馈网络（<em>FFN</em>）替换为包含 $E$ 个更小并行 <em>FFN</em> <strong>专家</strong>的 <code>nn.ModuleList</code>，外加一个轻量级</strong>门控（路由）网络</strong>（<code>nn.Linear(d_model, E)</code>），每个 <em>token</em> 仅激活其中 $K \ll E$ 个专家。</p>
+<p>尽管每个 <em>token</em> 只运行 $K$ 个专家，<strong>全部 $E$ 个专家都必须常驻在 GPU <em>VRAM</em> 中</strong>，因为一个 <em>batch</em> 内的不同 <em>tokens</em>——或者单个序列中前后相邻的 <em>tokens</em>——会路由到不同的专家。这就造成了两个参数计数之间的鲜明分化：</p>
+<ul><li><strong>总参数量（$P_{\text{total}}$）：</strong> 驻留在 <em>HBM</em> 中的全部权重（embeddings、注意力投影、归一化、路由器、共享专家以及全部 $E$ 个路由专家）。它决定了<strong>静态 <em>VRAM</em> 容量</strong>与所需的最少 GPU 数量。</li><li><strong>每 <em>Token</em> 激活参数量（$P_{\text{active}}$）：</strong> 为单个 <em>token</em> 的前向传播实际执行的权重参数（注意力投影、共享专家以及每层选中的 $K$ 个路由专家）。它决定了<strong>每 <em>token</em> 的 <em>FLOPs</em></strong>。</li></ul>
+<div class="math-block">$$P_{\text{total}} = P_{\text{shared\_backbone}} + L_{\text{moe}} \cdot E \cdot P_{\text{expert}}, \qquad P_{\text{active}} = P_{\text{shared\_backbone}} + L_{\text{moe}} \cdot K \cdot P_{\text{expert}}$$</div>
+<p><em>（注：注意力投影与 embeddings 对每个 <em>token</em> 始终激活，因此 $P_{\text{shared\_backbone}}$ 包含所有注意力层、共享专家（若有）、归一化层、路由器以及未共享的 embeddings/LM head。）</em></p>
+<h3>代表性前沿 <em>MoE</em> 架构</h3>
+<table><thead><tr><th>模型</th><th>总参数（$P_{\text{total}}$）</th><th>每 <em>Token</em> 激活参数（$P_{\text{active}}$）</th><th>路由专家数（$E$）</th><th><em>Top-$K$</em></th><th>共享专家数（$N_s$）</th><th>BF16 权重 <em>VRAM</em></th></tr></thead><tbody><tr><td><strong>Mixtral 8x7B</strong></td><td>$46.7\text{B}$</td><td>$12.9\text{B}$</td><td>$8$</td><td>$2$</td><td>$0$</td><td>$\sim 93.4\text{ GB}$</td></tr><tr><td><strong>Mixtral 8x22B</strong></td><td>$141\text{B}$</td><td>$39\text{B}$</td><td>$8$</td><td>$2$</td><td>$0$</td><td>$\sim 282\text{ GB}$</td></tr><tr><td><strong>Qwen2.5 / Qwen3-235B-A22B</strong></td><td>$235\text{B}$</td><td>$22\text{B}$</td><td>$128$</td><td>$8$</td><td>$0$</td><td>$\sim 470\text{ GB}$</td></tr><tr><td><strong>DeepSeek-V3 / R1</strong></td><td>$671\text{B}$</td><td>$37\text{B}$</td><td>$256$</td><td>$8$</td><td>$1$</td><td>$\sim 1{,}342\text{ GB}$（FP8 为 $671\text{ GB}$）</td></tr></tbody></table>
+<p>注意这里的缩放杠杆：DeepSeek-V3 拥有 <strong>671B 参数</strong>的模型知识，而每个 <em>token</em> 仅执行 <strong>37B 激活参数</strong>（仅占总权重的 ~5.5%），使其在 <em>compute-bound</em> 的训练与 <em>Prefill</em> 期间拥有类似 ~37B 稠密模型的 <em>FLOP</em> 开销。</p>
+<hr />
+<h2>2. 门控网络、路由函数与负载均衡</h2>
+<p>给定从 <em>Attention</em> + <em>Post-Attention RMSNorm</em> 子层流出的输入 <em>token</em> 隐藏状态 $x_t \in \mathbb{R}^{d_{\text{model}}}$，路由器通过一个小型线性投影 $W_g \in \mathbb{R}^{d_{\text{model}} \times E}$（为保证数值稳定性几乎总是保持在 FP32）计算标量亲和度 <em>logits</em> $h_t \in \mathbb{R}^E$：</p>
+<div class="math-block">$$h_t = x_t W_g$$</div>
+<h3>2.1 <em>Top-$K$</em> <em>Softmax</em> vs. <em>Sigmoid</em> 门控</h3>
+<p>有两种主流归一化方案将原始 <em>logits</em> $h_{t,i}$ 转换为专家混合权重 $g_{t,i}$：</p>
+<ol><li><strong><em>Top-$K$</em> <em>Softmax</em> 门控（Switch Transformer、Mixtral）：</strong><ul><li><em>Pre-TopK Softmax</em> 先在所有 $E$ 个专家上计算 $p_t = \text{softmax}(h_t)$，然后选出 <em>Top-$K$</em>（并可选地重归一化）。</li><li><em>Top-$K$-then-Softmax</em>（Mixtral 8x7B）先选出 $K$ 个最高 <em>logits</em>，然后严格仅在这 $K$ 个胜出者上应用 <em>softmax</em>：</li></ul></li></ol>
+<div class="math-block">$$g_{t,i} = \begin{cases} \dfrac{\exp(h_{t,i})}{\sum_{j \in \text{TopK}(h_t)} \exp(h_{t,j})} &amp; \text{若 } i \in \text{TopK}(h_t) \\ 0 &amp; \text{否则} \end{cases}$$</div>
+<ul><li><strong>行为：</strong> <em>Softmax</em> 迫使专家之间互相竞争（$\sum g_{t,i} = 1$）。当 $E$ 极其庞大（如 $E = 256$）时，跨全 $E$ 个专家的竞争性 <em>softmax</em> 可能遭受梯度消失与概率稀释。</li></ul>
+<ol><li><strong>带 <em>Top-$K$</em> 归一化的 <em>Sigmoid</em> 门控（DeepSeek-V3）：</strong><ul><li>每个专家的亲和度通过逻辑 <em>sigmoid</em> 独立计算：</li></ul></li></ol>
+<div class="math-block">$$s_{t,i} = \sigma(h_{t,i}) = \frac{1}{1 + e^{-h_{t,i}}}$$</div>
+<ul><li>选出 $\mathcal{T}_t = \text{TopK}(s_t, K)$，然后仅在选中的这 $K$ 个权重间归一化：</li></ul>
+<div class="math-block">$$g_{t,i} = \frac{s_{t,i}}{\sum_{j \in \mathcal{T}_t} s_{t,j}} \quad \text{对 } i \in \mathcal{T}_t$$</div>
+<p>路由 <em>FFN</em> 的输出即为所选专家输出的加权和：</p>
+<div class="math-block">$$y_{\text{routed}}(x_t) = \sum_{i \in \mathcal{T}_t} g_{t,i} \cdot \text{FFN}_i(x_t)$$</div>
+<h3>2.2 负载均衡：辅助损失 vs. 无辅助损失的偏置均衡</h3>
+<p>若没有显式正则化，路由器会陷入<strong>路由坍塌（<em>routing collapse</em>）</strong>：一个正反馈循环，训练初期少数专家多收到了一点 <em>tokens</em>、因而学得更快、获得更高的路由器 <em>logits</em>，并迅速垄断全部 <em>tokens</em> 的 99%——让其余专家变成死权重，并在专家并行下制造严重的 GPU 掉队节点。</p>
+<ol><li><strong>经典辅助负载均衡损失（Switch / GShard / Mixtral）：</strong> 在包含 $T$ 个 <em>tokens</em> 的 <em>batch</em> 上向训练损失添加一个可微惩罚项：</li></ol>
+<div class="math-block">$$\mathcal{L}_{\text{aux}} = \alpha \cdot E \sum_{i=1}^{E} f_i \cdot P_i$$</div>
+<p>其中 $f_i = \frac{1}{T K} \sum_{t=1}^{T} \mathbb{I}(i \in \mathcal{T}_t)$ 是实际路由给专家 $i$ 的选择比例，而 $P_i = \frac{1}{T} \sum_{t=1}^{T} p_{t,i}$ 是分配给专家 $i$ 的平均路由概率（常搭配一个小型 <em><strong>router z-loss</strong></em> $\mathcal{L}_z = \frac{1}{T} \sum_t (\log \sum_i e^{h_{t,i}})^2$ 以防 <em>logit</em> 爆炸）。</p>
+<ul><li><strong>缺陷：</strong> 调节 $\alpha$ 会产生对抗性权衡：太小会导致路由坍塌；太大则强迫路由器纯粹为了凑均匀负载而把 <em>tokens</em> 塞给次优专家，直接拉低 <em>perplexity</em>。</li></ul>
+<ol><li><strong>无辅助损失的偏置均衡（<em>Auxiliary-Loss-Free Bias Balancing</em>，DeepSeek-V3）：</strong> 彻底从梯度目标中移除 $\mathcal{L}_{\text{aux}}$（$\alpha = 0$），转而引入一个<strong>仅在 <em>Top-$K$</em> 索引选择期间使用</strong>的不可微每专家动态偏置项 $b_i$：</li></ol>
+<div class="math-block">$$\mathcal{T}_t = \text{TopK}\!\left(\{s_{t,i} + b_i\}_{i=1}^E,\; K\right), \qquad g_{t,i} = \frac{s_{t,i}}{\sum_{j \in \mathcal{T}_t} s_{t,j}}$$</div>
+<p>注意偏置 $b_i$ 仅改变<em>哪个</em>专家赢得 <em>Top-$K$</em> 席位，而输出缩放权重 $g_{t,i}$ 依然使用<strong>纯净、无偏的</strong>亲和度 $s_{t,i}$。每一步训练结束后，如果专家 $i$ 收到的 <em>tokens</em> 多于平均值，则 $b_i \leftarrow b_i - \gamma$；如果负载不足，则 $b_i \leftarrow b_i + \gamma$（更新速率 $\gamma \approx 10^{-3}$）。在推理阶段，$b_i$ 被冻结为一个静态的路由器偏置向量，从而在不牺牲语言建模质量的前提下实现近乎完美的负载均衡。</p>
+<hr />
+<h2>3. 共享专家 vs. 路由专家（<em>DeepSeekMoE</em>）</h2>
+<p>传统的粗粒度 <em>MoE</em>（如 Mixtral $E=8, K=2$）存在<strong>知识冗余</strong>：通用句法与基础能力（如标点符号、基础语法、常见实体）必须在多个路由专家之间各自重复学习一份，因为没有任何单个专家能看到所有 <em>tokens</em>。</p>
+<p><em><strong>DeepSeekMoE</strong></em> 通过两项架构机制解决这一问题：</p>
+<ol><li><strong>共享专家（$N_s$）：</strong> 一组专用的 $N_s$ 个专家（例如 $N_s = 1$ 或 $2$），<strong>每个 <em>token</em> 都会以权重 $1.0$ 无条件执行它们</strong>，绕过路由器。它们专门捕捉通用的跨领域表征。</li><li><strong>细粒度专家切分（$N_r$）：</strong> 不再设置 8 个巨大的专家，而是将剩余的 <em>FFN</em> 中间宽度切分为 $N_r$ 个窄专家（例如 DeepSeek-V3 中 $N_r = 64$ 或 $256$，每个专家 $d_{\text{ffn}}^{\text{expert}} = 2048$，对比 Mixtral 的 $14336$），并激活其中 $K = 8$ 个。<ul><li>组合数量从 $\binom{8}{2} = 28$ 暴涨至 $\binom{256}{8} \approx 4.2 \times 10^{14}$，极大地提升了专业化分工能力。</li></ul></li></ol>
+<div class="math-block">$$y_{\text{MoE}}(x_t) = x_t + \sum_{s=1}^{N_s} \text{FFN}_s^{\text{shared}}(x_t) + \sum_{i \in \mathcal{T}_t} g_{t,i} \cdot \text{FFN}_i^{\text{routed}}(x_t)$$</div>
+<div class="mermaid">
+flowchart TD
+    In["Attention + RMSNorm 之后的隐藏状态 x_t"] --&gt; Shared["共享专家 (N_s 始终激活, 绕过路由器)"]
+    In --&gt; Router["路由器线性投影: h = x_t * W_g"]
+    Router --&gt; Gate["门控: Sigmoid/Softmax + 偏置 + Top-K 选择"]
+    Gate --&gt;|"分发 token 至 K 个激活专家"| Exp0["专家 0 (对 x_t 未激活)"]
+    Gate --&gt;|"权重 g_1"| Exp1["专家 1 (已选中)"]
+    Gate --&gt;|"权重 g_k"| ExpK["专家 i (已选中)"]
+    Gate --&gt; ExpN["专家 E-1 (未激活)"]
+    Shared --&gt; Sum["残差求和: x_t + y_shared + Sum(g_i * y_i)"]
+    Exp1 --&gt; Sum
+    ExpK --&gt; Sum
+    Exp0 -.-&gt;|"跳过"| Sum
+    ExpN -.-&gt;|"跳过"| Sum
+</div>
+<hr />
+<h2>4. 专家容量、<em>Token</em> 丢弃与 <em>Grouped GEMM</em> 执行</h2>
+<p>由于 GPU 在规整张量形状上效率最高，早期的 <em>MoE</em> 框架（GShard、Switch Transformer）为包含 $T$ 个 <em>tokens</em> 的 <em>batch</em> 规定了每专家固定容量 **Expert Capacity（$C$）**缓冲区：</p>
+<div class="math-block">$$C = \left\lceil \frac{T \cdot K}{E} \cdot \text{CF} \right\rceil$$</div>
+<p>其中 $\text{CF} \ge 1.0$ 为<strong>容量因子（<em>Capacity Factor</em>）</strong>（通常为 $1.0\text{--}1.5$）。</p>
+<ul><li><strong>缓冲区分配：</strong> 每个专家获得形状为 <code>[C, d_model]</code> 的静态输入张量，从而允许跨越全部 <code>E</code> 个专家执行单次统一的批处理矩阵乘（<code>torch.bmm</code>）：<code>[E, C, d_model] @ [E, d_model, d_ffn]</code>。</li><li><strong><em>Token</em> 丢弃：</strong> 如果超过 $C$ 个 <em>tokens</em> 路由到了某个热门（“<em>hot</em>”）专家，超出容量 $C$ 的多余 <em>tokens</em> 就会被<strong>丢弃</strong>——完全跳过专家 <em>FFN</em>，仅通过残差连接向后传播（$x_t + 0$）。反之，负载不足的专家则会在零填充槽位上白白浪费算力与 <em>HBM</em> 带宽。</li><li><strong>无丢弃 <em>MoE</em> 推理（<em>MegaBlocks</em> / <em>Grouped GEMM</em>）：</strong> 现代推理引擎（vLLM、SGLang、TensorRT-LLM）在 <em>serving</em> 期间完全避免丢弃 <em>tokens</em>（$\text{CF} = \infty$）。引擎既不将每个专家填充到固定长度 $C$，也不用缓慢的 Python <code>for</code> 循环发射 $E$ 次独立 <em>kernel</em>，而是在内存中对 <em>tokens</em> 进行排序/重排，使分配给同一专家的 <em>tokens</em> 紧挨在一起，然后发射单次 <em><strong>Grouped GEMM</strong></em> <em>kernel</em>。这在单次 GPU 发射中跨越所有激活专家执行变长 $M_i$ 矩阵乘（$M_i \times K \times N$），既无零填充也不丢弃任何 <em>token</em>。</li></ul>
+<hr />
+<h2>5. <em>Decode</em> 期间的 <em>HBM</em> 权重读取瓶颈</h2>
+<p>一个普遍的误解是：拥有 $37\text{B}$ 激活参数的 <em>MoE</em> 模型在 <em>Decode</em> 期间跑得和 $37\text{B}$ 稠密模型一样快。现实恰恰相反：<strong>在中小 <em>batch size</em> 下，<em>MoE</em> 会因 <em>HBM</em> 权重读取带宽而丧失其激活参数带来的加速。</strong></p>
+<p>原因很简单：在稠密模型中，包含 $B$ 个请求的 <em>batch</em> 里的每一个 <em>token</em> 使用的是<strong>同一份</strong>权重，因此 GPU 只需从 <em>HBM</em> 读取一次这些权重并复用 $B$ 次。而在 <em>MoE</em> 模型中，<em>batch</em> 中的不同请求会路由到<strong>不同的</strong>专家——因此尽管每个单独的 <em>token</em> 只触碰 $K$ 个专家，整个 <em>batch</em> 所需专家的<em>并集</em>却迅速逼近全部 $E$ 个专家，迫使 GPU 从 <em>HBM</em> 流式读取几乎全部 $P_{\text{total}}$ 权重，而每个专家却只分到区区几个 <em>tokens</em>。</p>
+<h3>5.1 数学证明：期望激活专家数 vs. <em>Batch Size</em> $B$</h3>
+<p>在 <em>Decode</em> 期间，包含 $B$ 个独立请求的 <em>batch</em> 每步提供 $M = B$ 个 <em>tokens</em>（每个序列 1 个 <em>token</em>）。假设路由器将 <em>tokens</em> 近似均匀地分布到 $E$ 个专家，且每个 <em>token</em> 选中 $K$ 个不同的专家。任意<strong>单个</strong>专家 $i$ <strong>没有</strong>被给定 <em>token</em> 选中的概率是 $1 - \frac{K}{E}$。跨越 $B$ 个独立 <em>tokens</em>，专家 $i$ 被 <em>batch</em> 中<strong>至少一个</strong> <em>token</em> 选中的概率为：</p>
+<div class="math-block">$$P(\text{expert } i \text{ hit}) = 1 - \left(1 - \frac{K}{E}\right)^B$$</div>
+<p>由期望的线性性质，单步 <em>Decode</em> 中必须从 <em>HBM</em> 加载并执行的期望不同专家数为：</p>
+<div class="math-block">$$\mathbb{E}[E_{\text{active}}(B)] = E \cdot \left[1 - \left(1 - \frac{K}{E}\right)^B\right]$$</div>
+<p>与此同时，<strong>每个激活专家</strong>平均处理的 <em>token</em> 数仅仅只有：</p>
+<div class="math-block">$$\bar{M}_{\text{expert}}(B) = \frac{B \cdot K}{\mathbb{E}[E_{\text{active}}(B)]} \xrightarrow{\text{大 } B} \frac{B \cdot K}{E}$$</div>
+<h3>5.2 具体数值塌缩：Mixtral 8x7B vs. DeepSeek-V3</h3>
+<p>在一张 H100（BF16 脊点 $I^* = 295.3\text{ FLOPs/B}$，或 FP8 $I^* = 591\text{ FLOPs/B}$）上评估两款模型：</p>
+<table><thead><tr><th><em>Batch Size</em> $B$</th><th>Mixtral 8x7B（$E=8, K=2$）：$\mathbb{E}[E_{\text{active}}]$</th><th>Mixtral：平均 <em>Tokens</em> / 专家</th><th>DeepSeek-V3（$E=256, K=8$）：$\mathbb{E}[E_{\text{active}}]$</th><th>DeepSeek-V3：平均 <em>Tokens</em> / 专家</th><th>算术强度区间</th></tr></thead><tbody><tr><td><strong>$B = 1$</strong></td><td>$2.0$（$25\%$）</td><td>$1.00$</td><td>$8.0$（$3.1\%$）</td><td>$1.00$</td><td><strong>极度 <em>GEMV</em></strong>（$I \approx 1$ FLOP/B）</td></tr><tr><td><strong>$B = 4$</strong></td><td>$5.47$（$68.4\%$）</td><td>$1.46$</td><td>$30.5$（$11.9\%$）</td><td>$1.05$</td><td><em><strong>GEMV</strong></em>（$I \approx 1\text{--}1.5$ FLOP/B）</td></tr><tr><td><strong>$B = 16$</strong></td><td>$7.92$（$99.0\%$）</td><td>$4.04$</td><td>$102.0$（$39.8\%$）</td><td>$1.25$</td><td><em><strong>Memory-Bound</strong></em>（$I \approx 1.3\text{--}4$ FLOP/B）</td></tr><tr><td><strong>$B = 64$</strong></td><td>$8.00$（$100\%$）</td><td>$16.0$</td><td>$222.5$（$86.9\%$）</td><td>$2.30$</td><td><em><strong>Memory-Bound</strong></em>（$I \approx 2.3\text{--}16$ FLOP/B）</td></tr><tr><td><strong>$B = 256$</strong></td><td>$8.00$（$100\%$）</td><td>$64.0$</td><td>$255.9$（$99.97\%$）</td><td>$8.00$</td><td><strong>依然 <em>Memory-Bound</em>！</strong>（$I \approx 8\text{--}63$ FLOP/B）</td></tr></tbody></table>
+<p>仔细看 <strong>$B = 64$</strong> 时的 DeepSeek-V3（$671\text{B}$ 总参数 / $37\text{B}$ 激活）：</p>
+<ul><li>一款 <strong>稠密 37B</strong> 模型在 $B = 64$ 时仅从 <em>HBM</em> <strong>读取一次 $37\text{B}$ 权重</strong>（$M = 64 \implies I_{\text{BF16}} \approx 62\text{ FLOPs/B}$）。</li><li><strong>DeepSeek-V3</strong> 在 $B = 64$ 时每层会命中 <strong>$256$ 个专家中的 $222.5$ 个</strong>，迫使 GPU 集群在每一步 <em>decode</em> 都从 <em>HBM</em> 流式读取 <strong>$\sim 585\text{B}$ 参数</strong>——<strong>是 37B 稠密模型 <em>HBM</em> 权重流量的 15.8 倍</strong>——而每个专家仅仅执行一次平均<strong>只有 $2.3$ 个 <em>tokens</em></strong> 的超瘦长 <em>GEMM</em>（$I_{\text{BF16}} \approx 2.3\text{ FLOPs/B}$）！</li></ul>
+<p>为了把 DeepSeek-V3（$E=256, K=8$）上的每个路由专家推到 H100 BF16 的脊点（每个专家 $M^*_{\text{expert}} \approx 326$ 个 <em>tokens</em>），总的 <em>decode batch size</em> 必须达到：</p>
+<div class="math-block">$$B^*_{\text{MoE}} \approx \frac{E}{K} \cdot M^* = \frac{256}{8} \times 326 = \mathbf{10{,}432\text{ 个并发 tokens}}$$</div>
+<p>即便在 $B = 1$（单用户 <em>decode</em>）时，虽然 <em>MoE</em> 只读取 $P_{\text{active}}$（$37\text{B}$）而非 $P_{\text{total}}$（$671\text{B}$），<strong><em>Prefill</em> 与 <em>Decode</em> 依然剧烈分化</strong>：</p>
+<div class="mermaid">
+sequenceDiagram
+    participant Batch as "输入 Token Batch"
+    participant Router as "Top-K 路由器"
+    participant HBM as "HBM3 专家权重"
+    participant TC as "Tensor Cores"
+
+    Note over Batch,TC: PREFILL (M = 4096 tokens, E = 256, K = 8 -&gt; ~128 tokens/专家)
+    Batch-&gt;&gt;Router: 为 4096 个 tokens 计算 logits
+    Router--&gt;&gt;Batch: 按专家 ID 分组 tokens (M_i ~ 128)
+    HBM-&gt;&gt;TC: 每组流式读取一次专家权重
+    TC-&gt;&gt;TC: 稠密 Grouped GEMM (M_i = 128, 高复用率)
+
+    Note over Batch,TC: DECODE (M = 64 tokens, E = 256, K = 8 -&gt; ~2.3 tokens/专家)
+    Batch-&gt;&gt;Router: 为 64 个 tokens 计算 logits
+    Router--&gt;&gt;Batch: 256 个专家中有 222 个各自收到 1 到 3 个 tokens
+    HBM-&gt;&gt;TC: 从 HBM 流式读取全部 671B 专家权重的 87%
+    TC-&gt;&gt;TC: 瘦长 GEMV (M_i ~ 2.3, 停顿于 HBM 带宽)
+</div>
+<h3>对 <em>MoE Serving</em> 的工程推论</h3>
+<ol><li><strong>通过数据并行注意力 + 专家并行（<em>EP</em>）放大 <em>Batch-Size</em>：</strong> 由于单张 GPU <em>rank</em> 既装不下 671B 权重也装不下 10,432 个 <em>KV caches</em>，前沿 <em>MoE</em> 模型跨例如 32–64 张 GPU 运行<strong>数据并行注意力</strong>（每张卡持有一个较小的本地 <em>decode batch</em> $B_{\text{local}}$），并通过 <strong><em>All-to-All</em> 分发</strong>将全部 <em>tokens</em> 送入共享的**专家并行（<em>Expert Parallel</em>）**池，使得 $B_{\text{global}} = 64 \times B_{\text{local}}$ 为每个专家汇聚足够多的 <em>tokens</em>，从而摊销 <em>HBM</em> 权重读取。</li><li><strong>权重量化（<em>FP8</em> / <em>FP4</em>）对 <em>MoE Decode</em> 具有双倍价值：</strong> 将专家权重从 BF16 减半至 FP8 或 FP4，直接按比例将 <em>HBM</em> 权主流式读取墙砍半，直接降低 <em>ITL</em>。</li><li><strong><em>Prefill/Decode</em> 分离：</strong> 将 <em>Prefill</em>（$M_{\text{expert}} \gg 100$）与 <em>Decode</em> 隔离开，既能防止大 <em>Prefill batches</em> 阻塞延迟敏感的 <em>Decode</em> 步，又允许 <em>Decode</em> 资源池独立地扩展批大小与 <em>EP</em>。</li></ol>
+<hr />
+<p><strong>页面导航：</strong> <a href="03-attention-memory-and-long-contexts.html">← 03. 注意力显存与长上下文</a> | <a href="README.html">关卡 3 概览</a> | <a href="05-efficiency-metrics-mfu-and-mbu.html">下一篇：05. 效率指标：MFU 与 MBU →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

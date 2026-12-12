@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — Gerenciamento Paginado de Memória e PagedAttention — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-2/stage-04/02-paged-memory-management-pagedattention.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-04/02-paged-memory-management-pagedattention.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-04/02-paged-memory-management-pagedattention.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-04/02-paged-memory-management-pagedattention.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02 — Gerenciamento Paginado de Memória e <em>PagedAttention</em></h1>
+<p><a href="01-dynamic-scheduling-continuous-batching.html">Anterior: 01 — Escalonamento Dinâmico e <em>Continuous Batching</em></a> | <a href="README.html">Visão Geral do Estágio 4</a> | <a href="03-engine-architectures.html">Próximo: 03 — Arquiteturas de <em>Engines</em></a></p>
+<hr />
+<p>O <em>continuous batching</em> mantém a computação da GPU ocupada, mas armazenar o histórico de atenção de cada requisição em um único <em>buffer</em> contíguo desperdiça a maior parte da memória da GPU. Este módulo explica como os <em>serving engines</em> pegam emprestada a paginação de memória virtual dos sistemas operacionais para eliminar a fragmentação de memória e compartilhar prefixos de <em>prompt</em> com zero cópia.</p>
+<h2>Conceitos e Terminologia</h2>
+<p>Todos os conceitos de hardware, sistema operacional e <em>kernel</em> de GPU usados neste módulo são definidos abaixo em ordem de dependência:</p>
+<ul><li><strong><em>Continuous Batching</em> e <em>KV Cache</em>:</strong> <em><strong>Continuous batching</strong></em> escalona requisições a cada passo individual de geração de <em>token</em>. O <em><strong>KV Cache</strong></em> armazena os vetores intermediários de <em>Key</em> e <em>Value</em> computados pelas camadas de Atenção para todos os <em>tokens</em> anteriores de uma sequência.</li><li><strong><em>HBM</em> / <em>VRAM</em> e <em>OOM</em>:</strong> <em><strong>HBM</strong></em> (<em>High Bandwidth Memory</em>, também chamada de <em><strong>VRAM</strong></em>) é a memória rápida no pacote da GPU que armazena pesos e <em>KV caches</em>. <em><strong>OOM</strong></em> (<em>Out-of-Memory</em>) é uma falha fatal quando uma alocação excede a <em>VRAM</em> disponível.</li><li><strong><em>Contiguous Buffer</em>, <code>cudaMalloc</code> e <em>Caching Allocator</em>:</strong> Um <em><strong>contiguous buffer</strong></em> é um intervalo ininterrupto e adjacente de endereços de memória. <strong><code>cudaMalloc</code></strong> é o alocador de memória de GPU de baixo nível do CUDA, e o <em><strong>caching allocator</strong></em> do PyTorch gerencia um <em>pool</em> de alocações contíguas na GPU.</li><li><strong><code>max_model_len</code>, <code>max_tokens</code> e <code>&lt;EOS&gt;</code>:</strong> <strong><code>max_model_len</code></strong> é o comprimento máximo de contexto suportado pelo modelo; <strong><code>max_tokens</code></strong> é o limite de saída de uma requisição; <strong><code>&lt;EOS&gt;</code></strong> (<em>End-of-Sequence</em>) é o <em>token</em> de parada que encerra a geração.</li><li><strong><em>Reservation Waste</em>, <em>Internal Fragmentation</em> e <em>External Fragmentation</em>:</strong> <em><strong>Reservation waste</strong></em> é pré-alocar <code>max_model_len</code> <em>slots</em> para uma requisição que termina cedo. <em><strong>Internal fragmentation</strong></em> é o espaço não utilizado preso <em>dentro</em> de um bloco alocado. <em><strong>External fragmentation</strong></em> ocorre quando a memória livre se divide em lacunas não adjacentes entre alocações ativas, fazendo com que novas requisições grandes falhem mesmo quando a memória livre total é suficiente.</li><li><strong>Paginação de Memória Virtual de SO (<em>Virtual Address Space</em>, <em>Page</em>, <em>Frame</em>, <em>Page Table</em>, <em>Page Fault</em>):</strong> Sistemas operacionais dão a cada processo um <em><strong>virtual address space</strong></em> contíguo dividido em <em><strong>virtual pages</strong></em> de tamanho fixo (por exemplo, 4 KB), mapeadas por uma <em><strong>page table</strong></em> (<code>VPN -&gt; PFN</code>) para <em><strong>physical page frames</strong></em> não adjacentes na <em><strong>DRAM</strong></em> da CPU (memória principal). Um <strong><em>page fault</em> / <em>lazy allocation</em></strong> atribui um <em>frame</em> físico apenas quando o programa escreve pela primeira vez em uma página virtual.</li><li><strong><em>PagedAttention</em> (<em>Logical KV Block</em>, <em>Physical KV Block</em>, <em>Block Table</em>):</strong> <em><strong>PagedAttention</strong></em> aplica paginação de SO aos <em>KV caches</em>: os <em>tokens</em> de uma sequência são divididos em <em><strong>logical KV blocks</strong></em> de tamanho fixo ($B$ <em>tokens</em> cada) e mapeados por uma <em><strong>block table</strong></em> por requisição para <em><strong>physical KV blocks</strong></em> não adjacentes em um <em>slab</em> pré-alocado na <em>HBM</em>.</li><li><strong>Parâmetros do Modelo e <em>Dtype</em> (<code>n_layers</code>, <code>n_kv_heads</code>, <code>d_head</code>, <em>GQA</em>, <em>FP16</em>/<em>BF16</em>/<em>FP8</em>/<em>INT8</em>):</strong> Profundidade do <em>Transformer</em> (<strong><code>n_layers</code></strong>), contagem de cabeças <em>Key</em>/<em>Value</em> (<strong><code>n_kv_heads</code></strong>, reduzida via <em><strong>GQA</strong></em> / <em>Grouped-Query Attention</em>), tamanho do vetor por cabeça (<strong><code>d_head</code></strong>) e formatos numéricos (<strong><em>FP16</em>/<em>BF16</em></strong> = 2 bytes; <strong><em>FP8</em>/<em>INT8</em></strong> = 1 byte).</li><li><strong>Hierarquia de Execução da GPU (<em>CUDA Kernel</em>, <em>SM</em>, <em>Thread Block</em>, <em>Warp</em>, <em>Registers</em>, <em>Shared Memory</em>, <em>Global</em>/<em>L2</em>):</strong> Um <em><strong>CUDA kernel</strong></em> é uma função paralela de GPU. Um <em><strong>SM</strong></em> (<em>Streaming Multiprocessor</em>) é um agrupamento independente de núcleos da GPU (por exemplo, 132 <em>SMs</em> na H100). Um <em><strong>thread block</strong></em> roda em um <em>SM</em>, compartilhando <em><strong>Shared Memory (<code>__shared__</code>)</strong></em> rápida no <em>chip</em> e <em><strong>registers</strong></em> privados, enquanto <em><strong>warps</strong></em> (32 <em>threads</em> em passo síncrono) leem da <strong><em>Global Memory</em> (<em>HBM</em>)</strong> através da <em><strong>L2 cache</strong></em>.</li><li><strong><em>Coalesced Loads</em> (<code>LDG.E.128</code>, <code>int4</code>/<code>uint4</code>) e <em>Tensor Core MMA Tiles</em> (<code>NHD</code>/<code>HND</code>):</strong> <em><strong>Coalesced loads</strong></em> fundem leituras de <em>threads</em> adjacentes de um <em>warp</em> em rajadas largas de 128 bits (16 bytes) da <em>HBM</em> (<code>LDG.E.128</code>). <strong><code>NHD</code>/<code>HND</code></strong> são ordenações de dimensões do tensor (<code>[num_blocks, block_size, heads, dim]</code> vs. <code>[..., heads, block_size, dim]</code>) alinhadas aos blocos de hardware (<em>tiles</em>) de <em><strong>Tensor Core MMA</strong></em> (<em>Matrix Multiply-Accumulate</em>).</li><li><strong><em>Parallel Sampling</em> (<code>n &gt; 1</code>), <em>Beam Search</em> (<code>beam_width &gt; 1</code>), <em>Reference Counting</em> e <em>Copy-on-Write</em> (<em>CoW</em>):</strong> <em><strong>Parallel sampling</strong></em> gera $n$ completações independentes a partir de um <em>prompt</em>; <em><strong>beam search</strong></em> acompanha os top-$k$ caminhos candidatos. <strong><em>Reference counting</em> (<code>ref_count</code>)</strong> rastreia quantas sequências compartilham um bloco físico; <strong><em>Copy-on-Write</em> (<code>fork()</code>, <em>CoW</em>)</strong> compartilha blocos somente leitura (<code>ref_count &gt; 1</code>) com zero cópia até que uma sequência escreva em um deles, copiando apenas aquele bloco sob demanda.</li><li><strong><em>Online Softmax</em>, <em>Split-KV</em> (<em>PagedAttention v2</em>), <code>reshape_and_cache</code>, <code>slot_mapping</code> e <em>32-bit Overflow</em>:</strong> <em><strong>Online Softmax</strong></em> calcula probabilidades exatas de atenção incrementalmente em registradores (<code>max_logit</code>, <code>exp_sum</code>) sem armazenar a matriz de pontuações $O(L)$. <em><strong>Split-KV</strong></em> divide contextos longos entre múltiplos <em>thread blocks</em> e combina saídas parciais via reescalonamento <em>log-sum-exp</em>. <strong><code>reshape_and_cache</code></strong> grava novos vetores <em>K</em>/<em>V</em> na <em>HBM</em> usando <strong><code>slot_mapping</code></strong>. <em><strong>32-bit index overflow</strong></em> é o estouro de inteiro quando deslocamentos de bytes/elementos excedem $2^{31}$ em GPUs de grande <em>VRAM</em>.</li></ul>
+<hr />
+<h2>1. O Problema da Fragmentação do <em>KV Cache</em> Contíguo</h2>
+<p>O <em>continuous batching</em> elimina bolhas de computação, mas sem gerenciamento virtualizado de memória ele bate imediatamente em uma <strong>parede de capacidade de <em>VRAM</em></strong>.</p>
+<p>Em <em>serving engines</em> anteriores ao <em>PagedAttention</em> (por exemplo, FasterTransformer, Orca, versões iniciais do HuggingFace TGI), os tensores de <em>Key</em> e <em>Value</em> de cada sequência eram armazenados como um <strong>único <em>buffer</em> contíguo</strong> na <em>HBM</em> da GPU:</p>
+<pre><code class="language-text">Key Cache Tensor:   [batch_slot, num_kv_heads, max_model_len, head_dim]
+Value Cache Tensor: [batch_slot, num_kv_heads, max_model_len, head_dim]</code></pre>
+<p>Como alocadores de GPU (<code>cudaMalloc</code> / <em>caching allocator</em> do PyTorch) exigem intervalos de endereços virtuais/físicos contíguos para indexação de tensores com <em>stride</em> fixo — assim como <code>torch.empty((B, n_kv_heads, max_model_len, head_dim))</code> assume que cada elemento fica em <code>base + b * stride_b + h * stride_h + t * stride_t</code> — não é possível crescer dinamicamente o <em>buffer</em> de uma sequência no lugar sem pré-alocar <code>max_model_len</code> ou alocar um tensor maior e copiar todo o histórico (<code>torch.cat</code>). Como o comprimento real de saída $L_{\text{out}}$ de uma sequência é desconhecido no momento da admissão, <em>engines</em> contíguos sofrem de <strong>três formas distintas de desperdício de memória</strong>:</p>
+<ol><li><strong><em>Reservation Waste</em> (Superalocação de <em>Slots</em> Futuros):</strong> O alocador precisa pré-reservar <code>max_model_len</code> (por exemplo, $4{,}096$ ou $32{,}768$ <em>tokens</em>) para cada requisição ativa, mesmo que a requisição termine de fato após $120$ <em>tokens</em>. Para uma sequência de 120 <em>tokens</em> em um <em>buffer</em> de 4.096 <em>slots</em>, <strong>97,1% da <em>VRAM</em> reservada fica vazia</strong>.</li><li><strong><em>Internal Fragmentation</em>:</strong> Mesmo que uma requisição especifique um limite <code>max_tokens</code> mais apertado (digamos 512), quaisquer <em>slots</em> não utilizados entre a posição real de <code>&lt;EOS&gt;</code> e <code>max_tokens</code> permanecem presos dentro da alocação contígua daquela sequência até sua conclusão.</li><li><strong><em>External Fragmentation</em>:</strong> Conforme requisições de diferentes tamanhos de <code>max_tokens</code> entram e saem continuamente, a <em>VRAM</em> livre se divide em lacunas não contíguas (<code>[free 256] [used 1024] [free 512] [used 512]</code>). Mesmo que $768$ <em>slots</em> de <em>tokens</em> estejam livres no agregado, uma nova requisição pedindo um <em>buffer</em> contíguo de $600$ <em>tokens</em> falha com <em>Out-of-Memory</em> (<code>OOM</code>) ou dispara cópias custosas de desfragmentação.</li></ol>
+<p>Medições empíricas do artigo do vLLM (Kwon et al., SOSP 2023) mostraram que, em sistemas contíguos, <strong>apenas 20,4% a 38,2% da memória alocada de <em>KV Cache</em> realmente continha <em>tokens</em> ativos</strong> — o que significa que $60\%\text{–}80\%$ da cara <em>HBM</em> era desperdiçada, limitando diretamente o <em>batch size</em> máximo $B_{\max}$ e o <em>throughput</em> de <em>decode</em>.</p>
+<hr />
+<h2>2. <em>PagedAttention</em>: Memória Virtual para <em>KV Caches</em></h2>
+<p>O <em><strong>PagedAttention</strong></em> adapta o mecanismo clássico de <strong>paginação de memória virtual</strong> dos sistemas operacionais para <em>KV caches</em> de <em>Transformers</em>.</p>
+<h3>2.1 Mapeamento Memória Virtual de SO $\leftrightarrow$ <em>PagedAttention</em></h3>
+<table><thead><tr><th>Conceito de Memória Virtual de SO</th><th>Equivalente no <em>PagedAttention</em></th></tr></thead><tbody><tr><td><em><strong>Process Virtual Address Space</strong></em></td><td>Sequência lógica de <em>tokens</em> de uma requisição ($0, 1, \dots, L-1$)</td></tr><tr><td><em><strong>Virtual Page</strong></em> (ex.: 4 KB)</td><td><em><strong>Logical KV Block</strong></em> armazenando um número fixo de $B$ <em>tokens</em> (ex.: $B = 16$ ou $32$)</td></tr><tr><td><em><strong>Physical Page Frame</strong></em> na <em>DRAM</em></td><td><em><strong>Physical KV Block</strong></em> pré-alocado em um <em>slab</em> contíguo na <em>HBM</em> da GPU</td></tr><tr><td><em><strong>Page Table</strong></em> (<code>VPN -&gt; PFN</code>)</td><td><em><strong>Block Table</strong></em> (<code>block_table[seq_id][logical_idx] -&gt; physical_block_id</code>)</td></tr><tr><td><strong><em>Page Fault</em> / <em>Lazy Allocation</em></strong></td><td>Alocação de bloco físico sob demanda quando <code>seq_len % B == 0</code></td></tr><tr><td><strong><em>Copy-on-Write</em> (<code>fork()</code>)</strong></td><td>Blocos <em>KV</em> compartilhados por contagem de referências para <em>sampling</em> <code>n &gt; 1</code>, <em>beam search</em> e prefixos compartilhados</td></tr></tbody></table>
+<h3>2.2 <em>Layout</em> do <em>Slab</em> Físico Pré-Alocado de <em>KV</em></h3>
+<p>Na inicialização do <em>engine</em> (após carregar os pesos do modelo e executar um <em>forward pass</em> fictício de pior caso para medir o pico temporário de memória de ativação exigido pelas camadas intermediárias), o <em>engine</em> aloca a <em>HBM</em> restante da GPU (por exemplo, <code>gpu_memory_utilization = 0.90</code>) como <strong>um <em>pool</em> gigante pré-alocado de <em>KV</em></strong> dividido em $N_{\text{blocks}}$ blocos físicos idênticos de tamanho fixo:</p>
+<div class="math-block">$$\text{Bytes por Bloco Físico} = 2 \times n_{\text{layers}} \times n_{\text{kv\_heads}} \times B \times d_{\text{head}} \times \text{sizeof(dtype)}$$</div>
+<h4>Exemplo Resolvido de Dimensionamento de Memória (Llama-3-8B, <em>BF16</em>, H100 80 GB)</h4>
+<ul><li>Parâmetros: $n_{\text{layers}} = 32$, $n_{\text{kv\_heads}} = 8$ (<em>GQA</em>), $d_{\text{head}} = 128$, $\text{dtype} = \text{BF16}$ ($2\text{ bytes}$), $B = 16\text{ tokens/bloco}$.</li><li>Bytes de <em>KV</em> por <em>token</em> $= 2 \times 32 \times 8 \times 128 \times 2 = 131{,}072\text{ bytes} = 128\text{ KB/token}$.</li><li>Bytes de <em>KV</em> por bloco ($B=16$) $= 16 \times 128\text{ KB} = 2\text{ MB/bloco}$.</li><li>Se $16\text{ GB}$ guardam pesos + ativações e $56\text{ GB}$ são dedicados ao <em>pool</em> de <em>KV</em>:</li></ul>
+<div class="math-block">$$N_{\text{blocks}} = \frac{56\text{ GB}}{2\text{ MB/bloco}} = 28{,}672\text{ blocos físicos} \implies 458{,}752\text{ tokens em cache no total.}$$</div>
+<p>Dentro da <em>HBM</em>, os <em>caches</em> de <em>Key</em> e <em>Value</em> são tipicamente organizados para <strong>leituras CUDA coalescidas de 128 bits</strong> (<code>LDG.E.128</code>, 16 bytes por <em>thread</em>). Um <em>warp</em> da GPU (32 <em>threads</em> executando em passo síncrono) atinge o pico de largura de banda da <em>HBM</em> quando <em>threads</em> adjacentes leem endereços adjacentes em uma única rajada larga de 16 bytes (<code>x = 8</code> valores <em>BF16</em> por <em>thread</em>) em vez de pequenas leituras espalhadas:</p>
+<pre><code class="language-text">Key Cache Pool:   [num_layers, num_physical_blocks, num_kv_heads, head_dim // x, block_size, x]
+                  onde x = 16 / sizeof(dtype)   (x = 8 para FP16/BF16, x = 16 para FP8/INT8)
+Value Cache Pool: [num_layers, num_physical_blocks, num_kv_heads, head_dim, block_size]</code></pre>
+<p><em>(Observação: layouts paginados do FlashAttention / FlashInfer frequentemente usam <code>[num_physical_blocks, block_size, num_kv_heads, head_dim]</code> (<code>NHD</code> ou <code>HND</code>) para que uma única fatia de tensor se alinhe diretamente aos fragmentos de <em>tile</em> de <em>MMA</em> dos <em>Tensor Cores</em>.)</em></p>
+<hr />
+<h2>3. Eliminação da Fragmentação e <em>Trade-Offs</em> do Tamanho de Bloco</h2>
+<h3>3.1 Limites Exatos de Fragmentação</h3>
+<p>Como blocos físicos são alocados <strong>um bloco por vez sob demanda</strong> à medida que a sequência cresce — e blocos físicos de uma mesma sequência lógica <strong>não precisam ser adjacentes na <em>HBM</em></strong>:</p>
+<ul><li><strong><em>External Fragmentation</em> $= 0$:</strong> Qualquer bloco físico livre em qualquer lugar do <em>pool</em> pode atender qualquer requisição em qualquer deslocamento de bloco lógico. Uma simples pilha/fila de IDs de blocos livres (<code>free_blocks: deque[int]</code>) lida com todas as alocações em tempo $O(1)$ com zero compactação necessária.</li><li><strong><em>Reservation Waste</em> $= 0$:</strong> Uma sequência de comprimento $L$ retém apenas $\lceil L / B \rceil$ blocos físicos — nunca <code>max_model_len</code>.</li><li><strong><em>Internal Fragmentation</em> $\le B - 1$ <em>tokens</em>:</strong> O desperdício fica estritamente confinado aos <em>slots</em> finais não preenchidos do <strong>último</strong> bloco lógico:</li></ul>
+<div class="math-block">$$\text{Slots Desperdiçados} = \left(B - (L \bmod B)\right) \bmod B \in [0, B - 1]$$</div>
+<p>Para uma distribuição uniforme de comprimentos de sequência com $B = 16$, o desperdício interno esperado é $\frac{15}{2} = 7.5\text{ tokens/sequência}$. Em um comprimento médio de contexto $L = 1{,}000$, a fragmentação interna é de apenas $\mathbf{0.75\%}$.</p>
+<h3>3.2 <em>Trade-Offs</em> de Engenharia na Escolha do Tamanho de Bloco $B$</h3>
+<table><thead><tr><th>Tamanho de Bloco $B$</th><th>Desperdício Interno (Méd.)</th><th><em>Lookup</em> de <code>block_table</code> e <em>Overhead</em> de <em>Kernel</em></th><th>Granularidade de <em>CoW</em> / Compartilhamento de Prefixo</th><th>Coalescência na <em>HBM</em> e Alinhamento a <em>Tensor Cores</em></th></tr></thead><tbody><tr><td><strong>$B = 1$</strong> (Nível de <em>token</em>, ex.: <code>TokenToKVPool</code> do SGLang)</td><td><strong>0 <em>tokens</em></strong> (0%)</td><td>Alto: <code>block_table</code> tem comprimento $L$; cada <em>token</em> exige <em>lookup</em> indireto, a menos que agrupado em intervalos</td><td>Compartilhamento exato de 1 <em>token</em></td><td>Coalescência de rajada ruim entre <em>tokens</em>, salvo se reunido em <code>page_size=1</code> do FlashInfer ou <em>slabs</em> contíguos</td></tr><tr><td><strong>$B = 16$</strong> (Padrão do vLLM)</td><td>$7.5$ <em>tokens</em></td><td>Baixo: <code>block_table</code> $16\times$ menor</td><td>Pedaços de 16 <em>tokens</em></td><td>Bom: 16 <em>tokens</em> $\times 128\text{ dims} \times 2\text{B}$ alinha-se de forma limpa às transações de memória em nível de <em>warp</em></td></tr><tr><td><strong>$B = 32$ / $64$</strong></td><td>$15.5$ / $31.5$ <em>tokens</em></td><td>Muito Baixo</td><td>Fronteiras mais grossas de 32/64 <em>tokens</em></td><td>Ótimo para tamanhos de <em>tile</em> <code>BlockN = 64</code> ou <code>128</code> do FlashAttention-2/3 (menos indireções na <em>block-table</em> dentro do <em>loop</em> interno)</td></tr></tbody></table>
+<p><strong>Regra Prática:</strong> $B = 16$ ou $B = 32$ é o ponto ideal para <em>kernels</em> gerais de <em>PagedAttention</em>; <em>kernels</em> paginados do TensorRT-LLM e do FlashAttention-3 frequentemente favorecem $B = 32$ ou $B = 64$ para casar com as larguras de <em>tile</em> de <em>MMA</em> dos <em>Tensor Cores</em> <em>Hopper</em> (<code>64x128</code>) e minimizar instruções de perseguição de ponteiros (<em>pointer-chasing</em>) por <em>tile</em> de atenção.</p>
+<hr />
+<h2>4. Contagem de Referências e <em>Copy-on-Write</em> (<em>CoW</em>)</h2>
+<p>Muitas cargas de trabalho de LLMs compartilham prefixos idênticos entre múltiplas trajetórias de saída ativas:</p>
+<ol><li><strong><em>Parallel Sampling</em> (<code>n &gt; 1</code>):</strong> Gerar $n=4$ completações candidatas a partir de um único <em>prompt</em> de 2.000 <em>tokens</em>.</li><li><strong><em>Beam Search</em> (<code>beam_width &gt; 1</code>):</strong> Manter os top-$k$ caminhos candidatos que se bifurcam de prefixos comuns e podam ramos perdedores a cada passo.</li><li><strong><em>System Prompts</em> Compartilhados / <em>Templates</em> <em>Few-Shot</em>:</strong> Múltiplas requisições compartilhando um prefixo de instrução de sistema idêntico.</li></ol>
+<h3>4.1 Contagem de Referências de Blocos Físicos</h3>
+<p>Em vez de chamar <code>.clone()</code> no <em>KV cache</em> de um <em>prompt</em> compartilhado para $n$ amostras paralelas — o que duplicaria imediatamente gigabytes de <em>HBM</em> — todas as $n$ sequências apontam exatamente para os mesmos IDs de blocos físicos. Cada bloco físico $P_k$ mantém um contador inteiro de referências <code>ref_count[P_k]</code>:</p>
+<ul><li><code>ref_count == 0</code>: O bloco está livre e reside em <code>free_block_queue</code>.</li><li><code>ref_count == 1</code>: O bloco pertence exclusivamente a um único <em>slot</em> de sequência lógica; <strong>escritas <em>append</em> <em>in-place</em> são seguras</strong>.</li><li><code>ref_count &gt; 1</code>: O bloco é <strong>compartilhado</strong> entre múltiplas sequências (invariante somente leitura!). Qualquer escrita neste bloco <strong>precisa disparar <em>Copy-on-Write</em> (<em>CoW</em>)</strong>.</li></ul>
+<h3>4.2 Mecânica Exata de <em>Fork</em> e Divergência em <em>Copy-on-Write</em> (<em>CoW</em>)</h3>
+<p>Considere um <em>prompt</em> de $L = 37$ <em>tokens</em> com tamanho de bloco $B = 16$, bifurcado (<em>forked</em>) em $n = 2$ sequências de <em>parallel sampling</em> (<code>Seq A</code> e <code>Seq B</code>):</p>
+<ol><li><strong><em>Prefill</em> (<em>Prompt</em> = 37 <em>tokens</em>):</strong><ul><li>Requer $\lceil 37 / 16 \rceil = 3$ blocos lógicos:<ul><li>Bloco Lógico 0 (<em>tokens</em> $0\dots 15$, cheio: 16/16) $\to P_{10}$</li><li>Bloco Lógico 1 (<em>tokens</em> $16\dots 31$, cheio: 16/16) $\to P_{24}$</li><li>Bloco Lógico 2 (<em>tokens</em> $32\dots 36$, parcial: 5/16) $\to P_{7}$</li></ul></li></ul></li><li><strong><em>Fork</em> (<code>n = 2</code>):</strong><ul><li><code>Seq A</code> e <code>Seq B</code> inicializam tabelas de blocos idênticas <code>[P10, P24, P7]</code>.</li><li>As contagens de referência tornam-se: <code>ref[P10] = 2</code>, <code>ref[P24] = 2</code>, <code>ref[P7] = 2</code>.</li><li><strong>Zero memória <em>KV</em> extra foi copiada durante o <em>fork</em>!</strong></li></ul></li><li><strong>Primeiro Passo de <em>Decode</em> (Posição 37 $\to$ Bloco Lógico 2, Deslocamento 5):</strong><ul><li><strong><code>Seq A</code> anexa o <em>token</em> $y_{A,0}$:</strong> Ele mira o Bloco Lógico 2, atualmente mapeado para $P_7$.<ul><li>Verifica <code>ref[P7]</code>: é $2 &gt; 1$ (compartilhado!). Escrever diretamente em $P_7[5]$ corromperia a atenção futura de <code>Seq B</code>!</li><li><strong><em>CoW</em> Disparado:</strong><ol><li>Retira o bloco livre $P_{31}$ (<code>ref[P31] = 1</code>).</li><li>Emite cópia GPU <em>device-to-device</em> dos 5 <em>tokens</em> existentes de $P_7[0..4] \to P_{31}[0..4]$ (em <em>batch</em> via <em>kernel</em> <code>copy_blocks</code>).</li><li>Decrementa <code>ref[P7]</code> ($2 \to 1$).</li><li>Atualiza a tabela de blocos de <code>Seq A</code>: <code>block_table[SeqA][2] = P31</code>.</li><li>Grava <em>K</em>/<em>V</em> de $y_{A,0}$ em $P_{31}[5]$.</li></ol></li></ul></li><li><strong><code>Seq B</code> anexa o <em>token</em> $y_{B,0}$:</strong> Ele mira o Bloco Lógico 2, ainda mapeado para $P_7$.<ul><li>Verifica <code>ref[P7]</code>: agora é <strong>$1$</strong> (exclusivo!).</li><li><strong>Nenhuma cópia necessária!</strong> <code>Seq B</code> escreve $y_{B,0}$ diretamente <em>in-place</em> em $P_7[5]$!</li></ul></li></ul></li><li><strong>Passos de <em>Decode</em> Subsequentes (Posições $38\dots 47$):</strong><ul><li>Tanto <code>Seq A</code> (<code>P31</code>, <code>ref=1</code>) quanto <code>Seq B</code> (<code>P7</code>, <code>ref=1</code>) anexam <em>in-place</em> até a posição $48$, quando cada uma aloca seu próprio novo bloco (<code>P42</code>, <code>P45</code>).</li><li>Durante toda a geração, <code>P10</code> e <code>P24</code> (os 32 <em>tokens</em> de prefixo) permanecem <strong>compartilhados somente leitura com <code>ref=2</code></strong>, reduzindo a <em>VRAM</em> do prefixo <em>KV</em> em 50% (ou $\frac{n-1}{n}$ em geral).</li></ul></li><li><strong>Conclusão / Poda de <em>Beam</em>:</strong><ul><li>Quando <code>Seq A</code> atinge <code>&lt;EOS&gt;</code>, o <em>engine</em> decrementa <code>ref_count</code> em cada bloco da tabela de blocos de <code>Seq A</code>:<ul><li><code>ref[P10]: 2 -&gt; 1</code> (permanece vivo para <code>Seq B</code>!)</li><li><code>ref[P24]: 2 -&gt; 1</code> (permanece vivo para <code>Seq B</code>!)</li><li><code>ref[P31]: 1 -&gt; 0</code> $\implies$ empurrado imediatamente para <code>free_block_queue</code>.</li><li><code>ref[P42]: 1 -&gt; 0</code> $\implies$ empurrado imediatamente para <code>free_block_queue</code>.</li></ul></li></ul></li></ol>
+<h3>4.3 Diagrama Estrutural de Tabelas de Blocos Lógicos para Físicos e <em>CoW</em></h3>
+<div class="mermaid">
+flowchart LR
+    subgraph SeqA["Block Table da Sequência A (Amostra 0)"]
+        A0["Lógico 0 (tok 0-15)"]
+        A1["Lógico 1 (tok 16-31)"]
+        A2["Lógico 2 (tok 32-37)"]
+    end
+
+    subgraph SeqB["Block Table da Sequência B (Amostra 1)"]
+        B0["Lógico 0 (tok 0-15)"]
+        B1["Lógico 1 (tok 16-31)"]
+        B2["Lógico 2 (tok 32-37)"]
+    end
+
+    subgraph Pool["Pool de Blocos KV Físicos (HBM da GPU)"]
+        P10["Bloco Físico 10\nref_count = 2 (Prefixo Compartilhado)"]
+        P24["Bloco Físico 24\nref_count = 2 (Prefixo Compartilhado)"]
+        P7["Bloco Físico 7\nref_count = 1 (Exclusivo Seq B)"]
+        P31["Bloco Físico 31\nref_count = 1 (Cópia CoW para Seq A)"]
+        PFree["Bloco Físico 99\nref_count = 0 (Pilha Livre)"]
+    end
+
+    A0 --&gt; P10
+    B0 --&gt; P10
+    A1 --&gt; P24
+    B1 --&gt; P24
+    A2 --&gt;|"CoW Alocado + Copiado tok 32-36"| P31
+    B2 --&gt;|"Escrita In-Place tok 37"| P7
+</div>
+<h3>4.4 Diagrama de Sequência do Ciclo de Vida do Bloco (<em>Prefill</em>, <em>Fork</em> <em>CoW</em>, Liberação no <em>EOS</em>)</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Sched as Escalonador
+    participant BM as BlockManager
+    participant GPU as Pool KV da GPU
+
+    Note over Sched,GPU: 1. Prefill de Prompt de 37 tokens (Block Size = 16)
+    Sched-&gt;&gt;BM: allocate_prefill(Prompt, len=37)
+    BM-&gt;&gt;BM: Retira P10, P24, P7 (ref=1 cada)
+    BM--&gt;&gt;Sched: block_table = [P10, P24, P7]
+    Sched-&gt;&gt;GPU: Executa Prefill &amp; grava KV em P10, P24, P7[0..4]
+
+    Note over Sched,GPU: 2. Fork de n=2 Amostras Paralelas (SeqA, SeqB)
+    Sched-&gt;&gt;BM: fork(parent, children=[SeqA, SeqB])
+    BM-&gt;&gt;BM: Copia refs da block_table -&gt; ref[P10]=2, ref[P24]=2, ref[P7]=2
+    Note right of BM: Zero bytes de HBM copiados no fork
+
+    Note over Sched,GPU: 3. Passo 1 de Decode (Gravar token 37 no offset 5)
+    Sched-&gt;&gt;BM: append_slot(SeqA)
+    BM-&gt;&gt;BM: ref[P7] == 2 (&gt;1) -&gt; Dispara CoW!
+    BM-&gt;&gt;BM: Retira P31 (ref=1), dec ref[P7] (2-&gt;1), mapeia SeqA[2]=P31
+    BM-&gt;&gt;GPU: copy_blocks(src=P7, dst=P31, len=5)
+    Sched-&gt;&gt;BM: append_slot(SeqB)
+    BM-&gt;&gt;BM: ref[P7] == 1 (exclusivo) -&gt; Escrita in-place em P7[5]
+    Sched-&gt;&gt;GPU: Passo 1 de Decode grava SeqA-&gt;P31[5] e SeqB-&gt;P7[5]
+
+    Note over Sched,GPU: 4. SeqA Atinge EOS -&gt; Liberar Blocos
+    Sched-&gt;&gt;BM: free(SeqA)
+    BM-&gt;&gt;BM: dec ref[P10]=1, dec ref[P24]=1 (mantidos para SeqB)
+    BM-&gt;&gt;BM: dec ref[P31]=0 -&gt; Devolve P31 para Pilha Livre
+</div>
+<hr />
+<h2>5. Mapeamento de Bloco Virtual para Físico Dentro do <em>Kernel</em> de Atenção</h2>
+<p>Como a GPU calcula a atenção sobre blocos físicos não contíguos sem copiá-los para um <em>buffer</em> temporário contíguo?</p>
+<p><strong>O <em>kernel</em> de atenção executa a tradução de virtual para físico diretamente em registradores.</strong></p>
+<h3>5.1 Fórmula de Tradução de Endereço dentro do <em>Kernel</em> CUDA</h3>
+<p>Durante o <em>decode</em>, cada <strong>Thread Block</strong> CUDA (ou <em>Warp Group</em>) computa a saída de atenção para um único par <code>(seq_idx, query_head_idx)</code> (ou um grupo <em>GQA</em> compartilhando <code>kv_head_idx = query_head_idx / group_size</code>).</p>
+<p>Dados:</p>
+<ul><li><code>seq_idx</code>: índice da sequência no <em>batch</em> atual</li><li><code>seq_len</code>: comprimento total atual da sequência ($L$) de <code>seq_idx</code></li><li><code>block_size</code>: constante fixa $B$ (parâmetro de <em>template</em> em tempo de compilação, ex.: <code>16</code>)</li><li><code>block_tables</code>: tensor 2D <code>int32</code> na GPU de formato <code>[num_seqs, max_num_blocks_per_seq]</code></li></ul>
+<p>Para ler os vetores <em>Key</em> e <em>Value</em> da posição histórica de <em>token</em> $t \in [0, L - 1]$ (por exemplo, o <em>token</em> $t = 37$ com <code>BLOCK_SIZE = 16</code> mapeia para <code>logical_block_idx = 37 // 16 = 2</code> e <code>block_offset = 37 % 16 = 5</code>):</p>
+<pre><code class="language-cpp">// 1. Decomposição de endereço virtual (bitshift em tempo de compilação quando B é potência de 2)
+const int logical_block_idx = t / BLOCK_SIZE;   // t &gt;&gt; 4 para B=16
+const int block_offset      = t % BLOCK_SIZE;   // t &amp; 15 para B=16
+
+// 2. Consulta à page table na Global/Shared Memory
+const int physical_block_id = block_tables[seq_idx * max_num_blocks_per_seq + logical_block_idx];
+
+// 3. Aritmética de ponteiro físico na HBM para K e V
+// Layout de K: [num_blocks, num_kv_heads, head_dim / x, block_size, x]
+// Layout de V: [num_blocks, num_kv_heads, head_dim, block_size]
+const int64_t k_offset = (int64_t)physical_block_id * k_block_stride
+                       + (int64_t)kv_head_idx * k_head_stride
+                       + (int64_t)block_offset * x;
+
+const int64_t v_offset = (int64_t)physical_block_id * v_block_stride
+                       + (int64_t)kv_head_idx * v_head_stride
+                       + (int64_t)block_offset;</code></pre>
+<h3>5.2 Fluxo de Execução do <em>Kernel</em> (<em>PagedAttention</em> v1 vs. v2)</h3>
+<p>Dentro do <em>loop</em> interno do <em>kernel</em> sobre <code>logical_block_idx</code>:</p>
+<ol><li><strong><em>Prefetch</em> de <code>block_table</code>:</strong> Um <em>warp</em> carrega <code>block_tables[seq_idx, 0 ... num_blocks - 1]</code> para a <strong><em>Shared Memory</em> (<code>__shared__</code>)</strong> — um <em>scratchpad</em> minúsculo (~228 KB/<em>SM</em>), ultrarrápido e <em>on-chip</em>, compartilhado por todas as <em>threads</em> em um <em>thread block</em> — uma vez no início do <em>kernel</em> para que as iterações do <em>loop</em> interno não paguem latência lenta repetida da <em>HBM</em> pela <em>page table</em>.</li><li><strong>Leituras Vetorizadas Coalescidas:</strong> Cada <em>thread</em> em um <em>warp</em> lê <code>x</code> elementos consecutivos (<code>16 bytes</code> via <code>int4</code> / <code>uint4</code>) ao longo de <code>head_dim</code> para um dado <code>block_offset</code> dentro de <code>physical_block_id</code>. Como os <em>tokens</em> dentro de um único bloco <em>são</em> contíguos na <em>HBM</em>, as transações de memória permanecem <strong>100% coalescidas dentro de cada bloco</strong>.</li><li><strong>Produto Escalar $q \cdot K_j^T$ e <em>Online Softmax</em>:</strong> As <em>threads</em> calculam $\frac{q \cdot K_j}{\sqrt{d}}$, mantêm <code>max_logit</code> e <code>exp_sum</code> correntes (<em>Online Softmax</em>) e acumulam imediatamente $p_j \cdot V_j$ em registradores sem nunca materializar a matriz de atenção $O(L)$ na <em>HBM</em>.</li><li><strong><em>PagedAttention</em> v2 (Particionamento <em>Split-KV</em> / <em>FlashDecoding</em>):</strong> Quando $B_{\text{batch}}$ é pequeno (ex.: 4) e o comprimento de contexto $L$ é enorme (ex.: 32.768), lançar apenas <code>batch_size * num_heads</code> <em>thread blocks</em> subocupa os 132 <em>SMs</em> de uma H100! O <em>PagedAttention</em> v2 particiona os blocos lógicos da sequência em pedaços de tamanho <code>PARTITION_SIZE</code> (ex.: 512 <em>tokens</em>):<ul><li><strong><em>Kernel</em> 1 (Atenção por Partição em Paralelo):</strong> Lança <code>batch_size * num_heads * num_partitions</code> <em>thread blocks</em>, gravando saídas parciais <code>tmp_out[seq, head, part]</code>, <code>max_logits[seq, head, part]</code> e <code>exp_sums[seq, head, part]</code>.</li><li><strong><em>Kernel</em> 2 (Redução Entre Partições):</strong> Funde os <code>num_partitions</code> resultados parciais via reescalonamento exato <em>log-sum-exp</em> na saída final <code>[batch_size, num_heads, head_dim]</code>.</li></ul></li></ol>
+<h3>5.3 Casos Extremos Sutis e Modos de Falha</h3>
+<ol><li><strong><em>Kernel</em> de Escrita no <em>KV Cache</em> (<code>reshape_and_cache</code>):</strong> Antes de a Atenção rodar em cada passo, um pequeno <em>kernel</em> fusionado grava os vetores <code>key[tok]</code> e <code>value[tok]</code> recém-computados em seus <em>slots</em> físicos designados usando um vetor <code>slot_mapping[total_tokens]</code> (<code>slot_id = physical_block_id * block_size + block_offset</code>). Um único erro de <em>off-by-one</em> em <code>slot_mapping</code> sobrescreve silenciosamente <em>tokens</em> vizinhos ou <em>KV caches</em> de requisições vizinhas!</li><li><strong>Latência de <em>Pointer-Chasing</em> em Blocos Minúsculos:</strong> Se $B$ for pequeno demais (ex.: $B=1$) em contexto 128k, o próprio <code>block_table</code> cresce para $128\text{K} \times 4\text{B} = 512\text{ KB}$ por sequência — excedendo a <em>Shared Memory</em> por <em>SM</em> ($228\text{ KB}$ na H100) — forçando leituras repetidas na memória global/<em>L2</em> para IDs de blocos. Usar $B=16$ ou $32$ encolhe a <em>page table</em> de 128k para apenas $16\text{–}32\text{ KB}$, cabendo facilmente na <em>L1</em>/<em>Shared Memory</em>.</li><li><strong>Estouro de Índice de 32 bits (<em>32-bit Index Overflow</em>):</strong> Observe <code>(int64_t)physical_block_id * k_block_stride</code> no trecho C++ acima! Em GPUs de 80 GB, 141 GB (H200) ou 192 GB (B200), o <em>pool</em> do <em>KV cache</em> excede $2^{31}$ elementos ($&gt;8\text{ GB}$ de elementos <em>FP16</em>/<em>BF16</em>). Usar <code>int</code> de 32 bits para multiplicação de deslocamento causa <em>wraparound</em> silencioso de inteiros e falhas de acesso ilegal à memória em alta utilização de <em>VRAM</em>.</li></ol>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Anterior:</strong> <a href="01-dynamic-scheduling-continuous-batching.html">01 — Escalonamento Dinâmico e <em>Continuous Batching</em></a></li><li><a href="README.html">Visão Geral do Estágio 4</a></li><li><strong>Próximo:</strong> <a href="03-engine-architectures.html">03 — Arquiteturas de <em>Engines</em></a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

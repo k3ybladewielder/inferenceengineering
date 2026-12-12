@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Controle de Tráfego e Confiabilidade — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-4/stage-11/04-traffic-control-and-reliability.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-11/04-traffic-control-and-reliability.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-11/04-traffic-control-and-reliability.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-11/04-traffic-control-and-reliability.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04 — Controle de Tráfego e Confiabilidade</h1>
+<p><a href="03-session-aware-and-prefix-routing.html">← Anterior: 03 — Roteamento <em>Session-Aware</em> e <em>Prefix-Aware</em></a> | <a href="README.html">Visão Geral do Estágio 11</a> | <a href="05-observability-and-chaos-engineering.html">Próximo: 05 — Observabilidade e <em>Chaos Engineering</em> →</a></p>
+<hr />
+<p>Requisições de <em>LLMs</em> variam em ordens de grandeza quanto ao custo de GPU e tempo de execução, e respostas em <em>streaming</em> não podem ser retentadas como requisições web comuns uma vez que os <em>tokens</em> começam a fluir. Este documento explica <em>rate limiting</em> ciente de <em>tokens</em>, <em>circuit breakers</em> cientes de <em>SLO</em>, <em>hedged requests</em> e <em>failover</em> de continuação no meio do <em>stream</em> para <em>AI gateways</em> resilientes.</p>
+<h2>Conceitos e Terminologia Fundamentais</h2>
+<ul><li><strong><em>RPM</em> vs. <em>TPM</em> (<em>ITPM</em> e <em>OTPM</em>):</strong> <strong><em>RPM</em> (<em>Requests Per Minute</em>)</strong> conta chamadas HTTP independentemente do tamanho. <strong><em>TPM</em> (<em>Tokens Per Minute</em>)</strong> governa a admissão por volume de <em>tokens</em>, dividido em <strong><em>ITPM</em> (<em>Input TPM</em>)</strong> para <em>tokens</em> de <em><strong>prefill</strong></em> limitados por computação e <strong><em>OTPM</em> (<em>Output TPM</em>)</strong> para <em>tokens</em> de <em><strong>decode</strong></em> limitados por largura de banda de memória.</li><li><strong><em>KV Cache</em>, <em>HBM</em>, <em>FP8</em>, <code>EOS</code> e <code>max_tokens</code>:</strong> <em><strong>KV Cache</strong></em> armazena estado intermediário de atenção na <em><strong>HBM</strong></em> (<em>High-Bandwidth Memory</em>) da GPU. <em><strong>FP8</strong></em> é precisão de ponto flutuante de 8 bits. A geração para quando o modelo emite um <em>token</em> <strong><code>EOS</code> (<em>End-of-Sequence</em>)</strong> ou atinge o limite <strong><code>max_tokens</code></strong> do cliente.</li><li><strong><em>Rate Limiting</em> em <em>Token-Bucket</em> vs. <em>Sliding-Window</em>:</strong> Um <em><strong>Token Bucket</strong></em> rastreia a cota restante e reabastece continuamente à taxa $R = \text{TPM}/60$ até a capacidade de rajada $B$, frequentemente executado atomicamente via um <strong><em>script Lua</em> do Redis</strong>. Uma <em><strong>Sliding-Window</strong></em> (usando um <em>Sorted Set</em> <code>ZSET</code> do Redis ou contadores de subjanelas) rastreia um histórico móvel de 60 segundos para evitar gasto duplo de rajadas na fronteira dos minutos.</li><li><strong>Reserva e Reconciliação em Duas Fases (<code>RESERVE</code> / <code>REFUND</code>):</strong> Como o comprimento de saída é desconhecido na admissão, a Fase 1 (<code>RESERVE</code>) conta os <em>tokens</em> de entrada (via <em>tokenizers</em> rápidos como <code>tiktoken</code>) e debita uma estimativa conservadora de <code>max_tokens</code> (retornando <strong>HTTP <code>429 Too Many Requests</code></strong> com <code>Retry-After</code> se esgotado). A Fase 2 (<code>REFUND</code>) credita de volta <em>tokens</em> não usados após a conclusão do <em>stream</em> (<code>[DONE]</code>, <em><strong>EOF</strong></em> / <em>End-of-File</em>, ou erro), enquanto a <strong>proteção contra <em>leases</em> órfãos</strong> impede cotas vazadas se um <em>pod</em> cair (<code>SIGKILL</code>).</li><li><strong><em>TTFT</em>, <em>ITL</em> e <em>SLO</em>:</strong> <strong><em>TTFT</em> (<em>Time to First Token</em>)</strong> é a espera até o <em>token</em> 1 chegar; <strong><em>ITL</em> (<em>Inter-Token Latency</em>)</strong> é o intervalo entre <em>tokens</em> de saída consecutivos. Um <strong><em>SLO</em> (<em>Service Level Objective</em>)</strong> define limiares aceitáveis de latência/erro.</li><li><strong><em>Gray Failure</em> e <em>KV-Block Swapping</em>:</strong> Uma <em><strong>gray failure</strong></em> (falha cinzenta) ocorre quando um <em>backend</em> continua retornando <strong><code>HTTP 200 OK</code></strong> enquanto está severamente degradado (ex.: <em>thermal throttling</em> ou <em>swapping</em> de blocos <em>KV</em> para CPU), travando o <em>TTFT</em> e o <em>ITL</em>.</li><li><strong><em>Circuit Breaker</em> (<code>Closed</code>, <code>Open</code>, <code>Half-Open</code>) e Semáforo de Sonda:</strong> Uma máquina de estados de saúde móvel por <code>(provider, region, model)</code> que isola <em>backends</em> com falhas ou violando <em>SLO</em>. <em><strong>Closed</strong></em> permite tráfego normal; <em><strong>Open</strong></em> falha rápido para um <em>fallback</em> durante um período de resfriamento; <em><strong>Half-Open</strong></em> admite algumas sondas de teste protegidas por um <strong>semáforo atômico de sonda</strong> para evitar um <em><strong>thundering herd</strong></em> de retentativas concorrentes.</li><li><strong><em>SSE</em> (<em>Server-Sent Events</em>):</strong> Um protocolo de <em>streaming</em> HTTP (<code>Content-Type: text/event-stream</code>) que empurra quadros incrementais <code>data:</code> de <em>tokens</em> para o cliente.</li><li><strong><em>Exponential Backoff</em> com <em>Full Jitter</em> e <em>Retry Budget</em>:</strong> Randomizar atrasos de retentativa uniformemente dentro de $[0, \min(T_{\max}, T_{\text{base}} \cdot 2^a)]$ elimina <strong>tempestades de retentativas</strong> sincronizadas. Um <em><strong>retry budget</strong></em> limita a amplificação total de retentativas (ex.: $\le 15\%$ do <em><strong>RPS</strong></em> / <em>Requests Per Second</em> ativo) limitada por <code>x-request-deadline-ms</code>.</li><li><strong><em>Hedged Requests</em> e <em>HTTP/2 <code>RST_STREAM</code></em>:</strong> Despachar uma requisição de respaldo para uma réplica secundária se a primária não emitir o <em>token</em> #1 dentro de um temporizador de <em>P95 TTFT</em>, cancelando então a réplica mais lenta via <em><strong>HTTP/2 <code>RST_STREAM</code> / <code>CANCEL</code></strong></em>.</li><li><strong>Falha no Meio do <em>Stream</em> e <em>Continuation Stitching</em>:</strong> Uma vez que cabeçalhos <em>SSE</em> <code>HTTP 200 OK</code> e <em>tokens</em> parciais foram enviados, o <em>gateway</em> não pode reproduzir do <em>token</em> 0. <em><strong>Continuation stitching</strong></em> armazena <code>partial_assistant_text</code> em <em>buffer</em> e retoma em um modelo de <em>fallback</em> via <em>assistant-prefill</em> (<code>continue_final_message: true</code>).</li></ul>
+<hr />
+<h2>1. Por que o <em>Rate Limiting</em> de Requisições HTTP (<em>RPM</em>) Falha para <em>LLMs</em></h2>
+<p>Em <em>APIs REST</em> convencionais, cada requisição consome trabalho de CPU/BD aproximadamente comparável, tornando <strong>Requisições Por Minuto (<em>RPM</em>)</strong> uma unidade de admissão eficaz. Na inferência de <em>LLMs</em>, o custo da requisição varia em <strong>4 a 5 ordens de grandeza</strong>:</p>
+<ul><li><strong>Requisição A (Classificador de Intenção):</strong> $50$ <em>tokens</em> de entrada, $5$ <em>tokens</em> de saída ($0,5\text{ ms}$ de <em>prefill</em>, $40\text{ ms}$ de <em>decode</em>, $\sim 8\text{ MB}$ de <em>KV Cache</em>).</li><li><strong>Requisição B (Síntese de Base de Código de Contexto Longo):</strong> $100.000$ <em>tokens</em> de entrada, $4.000$ <em>tokens</em> de saída ($\sim 12\text{ s}$ de <em>prefill</em> em 70B <em>FP8</em>, $\sim 60\text{ s}$ de <em>decode</em>, <strong>$16,6\text{ GB}$ de <em>KV Cache</em></strong>).</li></ul>
+<p>Um <em>tenant</em> limitado a <code>1,000 RPM</code> enviando a Requisição B consome <strong>$104.000.000\text{ TPM}$</strong> e esgota toda a <em>HBM</em> e o orçamento de computação do <em>cluster</em> de GPUs em segundos, enquanto limitar a <code>100 RPM</code> deixa aplicações leves de <em>autocomplete</em> famintas. <em>AI Gateways</em> em produção devem, portanto, governar a admissão em <strong><em>Tokens Per Minute</em> (<em>TPM</em>)</strong> — e separar especificamente <strong><em>Input TPM</em> (<em>ITPM</em>)</strong> de <strong><em>Output TPM</em> (<em>OTPM</em>)</strong> — porque <em>tokens</em> de <em>prefill</em> limitados por computação e <em>tokens</em> de <em>decode</em> limitados por largura de banda de memória têm perfis de custo de GPU radicalmente diferentes ($1\text{ token de saída} \approx 3\times\text{–}10\times$ o tempo/custo de GPU de $1\text{ token de entrada}$).</p>
+<hr />
+<h2>2. Admissão em <em>Token-Bucket</em> e <em>Sliding-Window</em> com Reconciliação Pós-Conclusão</h2>
+<p>Como o comprimento de saída $N_{\text{out}}$ é desconhecido no momento da admissão (a geração termina imprevisivelmente em <code>EOS</code> ou <code>max_tokens</code>), o <em>rate limiting</em> baseado em <em>tokens</em> exige um <strong>Protocolo de Reserva e Reconciliação em Duas Fases</strong> — reservando o orçamento de pior caso <code>max_tokens</code> antecipadamente e reembolsando <em>tokens</em> não utilizados assim que a geração para:</p>
+<h3>2.1 Algoritmos <em>Token-Bucket</em> vs. <em>Sliding-Window</em></h3>
+<table><thead><tr><th>Algoritmo</th><th>Estado Matemático</th><th>Comportamento de Rajada</th><th>Precisão</th><th><em>Overhead</em> de Implementação</th></tr></thead><tbody><tr><td><strong><em>Token Bucket</em> (Reabastecimento Contínuo)</strong></td><td><code>(tokens_remaining, last_refill_ts)</code> com capacidade $B$ e taxa de reabastecimento $R = \text{TPM}/60$ tok/s.</td><td>Permite rajadas curtas controladas até a capacidade $B$ enquanto impõe a média de longo prazo $R$.</td><td>Tempo contínuo exato; $O(1)$ de RAM por <em>tenant</em> (2 <em>floats</em>).</td><td>1 <em>script Lua</em> atômico no Redis (<code>HMGET</code> + <code>HMSET</code>).</td></tr><tr><td><strong><em>Sliding-Window Log</em> / Contador</strong></td><td><em>Sorted Set</em> (<code>ZSET</code>) de reservas de <em>tokens</em> com <em>timestamp</em> podadas via <code>ZREMRANGEBYSCORE</code>, ou subjanelas em balde duplo ponderadas.</td><td>Previne <strong>gasto duplo na fronteira de rajada</strong> (ex.: gastar 100k em <code>:59s</code> e 100k em <code>:01s</code> em janelas fixas).</td><td>Janela móvel exata de 60s (<code>ZSET</code>), ou ~1% de erro com contadores de subjanela.</td><td>Maior RAM no Redis para <code>ZSET</code> se o <em>RPM</em> for enorme; limpeza $O(\log K)$.</td></tr></tbody></table>
+<h3>2.2 Contabilização em Duas Fases: Reserva <em>Pre-Flight</em> + Reconciliação Pós-Conclusão</h3>
+<ol><li><strong>Fase 1 — Estimativa <em>Pre-Flight</em> (<code>RESERVE</code>):</strong><ul><li>Conte <em>tokens</em> de entrada exatos $N_{\text{in}}$ usando um <em>tokenizer</em> rápido em Rust (<code>tiktoken</code> / HuggingFace <code>tokenizers</code> em $&lt;0,5\text{ ms}$) ou uma heurística conservadora rápida por bytes (<code>ceil(bytes / 3.0)</code>) para <em>prompts</em> massivos.</li><li>Estime <em>tokens</em> de saída como $N_{\text{out\_est}} = \min(\text{request.max\_tokens} \text{ ou } \text{default\_max}, \text{cap})$.</li><li>Calcule o débito ponderado de admissão:</li></ul></li></ol>
+<div class="math-block">$$W_{\text{est}} = N_{\text{in}} + w_{\text{out}} \cdot N_{\text{out\_est}}$$</div>
+<p>(onde $w_{\text{out}} = 1$ para <em>TPM</em> unificado, ou $w_{\text{out}} = 4$ para <em>TPM</em> normalizado por computação; alternativamente imponha dois baldes independentes: <code>ITPM</code> e <code>OTPM</code>).</p>
+<ul><li>Teste e deduza atomicamente $W_{\text{est}}$ no Redis. Se <code>tokens_remaining &lt; W_est</code>, rejeite imediatamente com <strong>HTTP <code>429 Too Many Requests</code></strong> e <code>Retry-After: ceil((W_est - tokens_remaining) / refill_rate)</code>.</li></ul>
+<ol><li><strong>Fase 2 — Reconciliação Pós-Conclusão (<code>REFUND</code>):</strong><ul><li>Suponha que um usuário defina <code>max_tokens=4096</code> (parâmetro padrão de <em>SDK</em>) mas o modelo pare após emitir $N_{\text{out\_actual}} = 120$ <em>tokens</em> (ou o cliente desconecte cedo no <em>token</em> $50$).</li><li>Após o encerramento do <em>stream</em> (<code>[DONE]</code>, <em>EOF</em> do cliente ou erro a montante), calcule o delta reservado em excesso:</li></ul></li></ol>
+<div class="math-block">$$\Delta_{\text{refund}} = w_{\text{out}} \cdot (N_{\text{out\_est}} - N_{\text{out\_actual}})$$</div>
+<ul><li>Credite $\min(B, \text{tokens\_remaining} + \Delta_{\text{refund}})$ de volta no balde do <em>tenant</em>!</li><li><strong>Proteção contra <em>Leases</em> Órfãos:</strong> Se um <em>pod</em> do <em>gateway</em> sofre <code>SIGKILL</code> no meio do <em>stream</em>, a Fase 2 nunca executa. Usar um teto limitado de <code>max_tokens</code> (ex.: limitar reservas não verificadas em <code>4096</code>) e reabastecimento contínuo do <em>token-bucket</em> garante que reservas vazadas se recuperem em segundos sem travar permanentemente a cota de um <em>tenant</em>.</li></ul>
+<pre><code class="language-lua">-- Script Lua Atômico Redis: Fase 1 Reserva Pre-Flight Token-Bucket
+-- KEYS[1] = "ratelimit:tpm:{tenant_id}"
+-- ARGV[1] = capacity (máximo de tokens em rajada)
+-- ARGV[2] = refill_rate_per_sec (TPM / 60.0)
+-- ARGV[3] = now_ms
+-- ARGV[4] = estimated_cost (N_in + w_out * N_out_est)
+local bucket = redis.call("HMGET", KEYS[1], "tokens", "last_ts")
+local cap = tonumber(ARGV[1])
+local rate = tonumber(ARGV[2])
+local now = tonumber(ARGV[3])
+local cost = tonumber(ARGV[4])
+
+local tokens = tonumber(bucket[1]) or cap
+local last_ts = tonumber(bucket[2]) or now
+
+local elapsed_sec = math.max(0, (now - last_ts) / 1000.0)
+tokens = math.min(cap, tokens + elapsed_sec * rate)
+
+if tokens &lt; cost then
+    local wait_sec = math.ceil((cost - tokens) / rate)
+    redis.call("HMSET", KEYS[1], "tokens", tokens, "last_ts", now)
+    redis.call("PEXPIRE", KEYS[1], 120000)
+    return {0, math.floor(tokens), wait_sec}  -- Rejeitar 429
+end
+
+tokens = tokens - cost
+redis.call("HMSET", KEYS[1], "tokens", tokens, "last_ts", now)
+redis.call("PEXPIRE", KEYS[1], 120000)
+return {1, math.floor(tokens), 0}  -- Admitir</code></pre>
+<hr />
+<h2>3. <em>Circuit Breakers</em>: Tratando Falhas Rígidas e Falhas Cinzentas de <em>SLO</em></h2>
+<p>Quando um <em>pool</em> de réplicas de inferência a montante ou uma API externa de <em>LLM</em> falha ou entra em congestionamento severo, retentar às cegas transforma uma queda localizada em uma <strong>cascata de esgotamento de <em>threads</em>/conexões em todo o <em>gateway</em></strong>. Um <em><strong>Circuit Breaker</strong></em> monitora telemetria móvel de saúde por <em>endpoint</em> <code>(provider, region, model)</code> e coloca em curto-circuito <em>backends</em> com falha imediatamente.</p>
+<h3>3.1 Por que <em>Circuit Breakers</em> de <em>LLM</em> Precisam Desarmar em Violações de <em>SLO</em>, Não Apenas 5xx</h3>
+<p>Frotas de <em>serving</em> de GPU frequentemente sofrem <em><strong>gray failures</strong></em>:</p>
+<ul><li>Uma GPU sofre <em>thermal-throttling</em> ou entra em <em>swapping</em> pesado de blocos <em>KV</em> (<em>thrashing</em> de <em>offload</em> para CPU no <code>vllm</code>), continuando a retornar <strong><code>HTTP 200 OK</code></strong> — mas o <strong><em>TTFT</em> degrada de $250\text{ ms}$ para $18\text{ s}$</strong> e o <strong><em>ITL</em> trava em $400\text{ ms/token}$</strong>.</li><li>Um <em>circuit breaker</em> ingênuo baseado apenas em HTTP 5xx mantém o <em>endpoint</em> quebrado <em><strong>Closed</strong></em>, prendendo milhares de conexões <em>SSE</em> em <em>streaming</em> abertas até que <em>timeouts</em> nos clientes entrem em cascata!</li></ul>
+<p>Portanto, <em>circuit breakers</em> de <em>LLM</em> em produção avaliam um predicado composto de saúde em janela móvel (sobre ex. últimos $W = 30\text{ s}$ ou $N_{\min} = 20$ requisições):</p>
+<ul><li><strong>Taxa de Falha Rígida:</strong> <code>5xx_rate + connect_timeout_rate + mid_stream_reset_rate &gt; 15%</code></li><li><strong>Taxa de Violação de <em>SLO</em>:</strong> <code>fraction(TTFT &gt; ttft_slo_ms OR P95_ITL &gt; itl_slo_ms) &gt; 25%</code></li></ul>
+<h3>3.2 Máquina de Estados do <em>Circuit Breaker</em> e Fluxo de Admissão <em>Token-Bucket</em></h3>
+<div class="mermaid">
+stateDiagram-v2
+    [*] --&gt; AdmissionCheck
+
+    state AdmissionCheck {
+        [*] --&gt; RateLimit
+        RateLimit: "Reserva Token Bucket (N_in + N_out_est)"
+        RateLimit --&gt; Reject429 : "tokens &lt; cost"
+        RateLimit --&gt; CircuitEval : "tokens reservados"
+    }
+
+    state CircuitEval {
+        [*] --&gt; Closed
+        Closed --&gt; Open : "5xx/Timeout &gt; 15% OU Violação SLO &gt; 25% (mín 20 reqs)"
+        Open --&gt; HalfOpen : "Timer de Cooldown Expirado (ex. 15-30 s)"
+        Open --&gt; FallbackRoute : "Fail-Fast (&lt;0.1 ms) para Região / Provedor Secundário"
+        HalfOpen --&gt; Closed : "K Requisições Sonda Têm Sucesso Dentro do SLO TTFT/ITL"
+        HalfOpen --&gt; Open : "Qualquer Sonda Falha ou Viola SLO (Reiniciar Cooldown)"
+    }
+
+    Reject429 --&gt; [*]
+    FallbackRoute --&gt; Reconcile : "Reembolso de Tokens Pós-Conclusão"
+    Closed --&gt; Reconcile : "Stream Primário Conclui"
+    Reconcile --&gt; [*]
+</div>
+<ul><li><strong>Prevenção de <em>Thundering Herd</em> em <code>Half-Open</code>:</strong> Nunca deixe todas as requisições concorrentes entrarem em <code>Half-Open</code> simultaneamente quando o <em>cooldown</em> expirar. Proteja o estado <code>Half-Open</code> com um <strong>semáforo atômico de sonda</strong> (<code>max_probes = 3</code>). Enquanto 3 requisições sonda testam o <em>endpoint</em> em recuperação, todas as outras requisições concorrentes continuam falhando rápido para o <em>pool</em> de <em>fallback</em> até que as sondas confirmem <em>TTFT</em> saudável e conclusão sem erros.</li></ul>
+<hr />
+<h2>4. <em>Hedged Requests</em> e <em>Exponential Backoff</em> com <em>Full Jitter</em></h2>
+<h3>4.1 <em>Exponential Backoff</em> com <em>Full Jitter</em> e <em>Retry Budgets</em></h3>
+<p>Quando um <em>upstream</em> retorna um <code>429</code> ou <code>503</code> transitório antes de o <em>streaming</em> começar, retentativas determinísticas (<code>1s, 2s, 4s</code>) sincronizam todos os clientes com falha em <strong>tempestades periódicas de retentativas</strong> que derrubam repetidamente o <em>cluster</em> de GPUs em recuperação.</p>
+<p>Usando <strong><em>Exponential Backoff</em> com <em>Full Jitter</em></strong> (Brooker, Arquitetura AWS):</p>
+<div class="math-block">$$t_{\text{cap}}(a) = \min\big(T_{\max},\; T_{\text{base}} \cdot 2^{a}\big)$$</div>
+<div class="math-block">$$\text{sleep}(a) = \text{Uniform}\big(0,\; t_{\text{cap}}(a)\big)$$</div>
+<p>Para $T_{\text{base}} = 100\text{ ms}$, $T_{\max} = 5\text{ s}$, a tentativa $a \in \{0, 1, 2\}$ espalha retentativas uniformemente ao longo de <code>[0, 100ms]</code>, <code>[0, 200ms]</code>, <code>[0, 400ms]</code>, eliminando completamente picos sincronizados.</p>
+<ul><li><strong>Teto de <em>Retry Budget</em>:</strong> Retentativas amplificam a carga durante <em>brownouts</em>. Imponha um <em><strong>retry budget</strong></em> no nível do <em>gateway</em> (ex.: máx. $15\%$ do <em>RPS</em> ativo total a montante podem ser retentativas, além de <code>max_attempts = 2–3</code> por requisição limitado por um cabeçalho de prazo total da requisição <code>x-request-deadline-ms</code>). Se um <em>cluster</em> está $100\%$ saturado, retentativas são suprimidas em favor de <em>fallback</em> imediato ou <em>load shedding</em> <code>503</code>.</li></ul>
+<h3>4.2 <em>Hedged Requests</em> (Corte de Latência de Cauda)</h3>
+<p>Para tráfego interativo crítico em latência (sem efeitos colaterais), <em><strong>Hedged Requests</strong></em> eliminam a latência de cauda <em>P99</em> causada por <em>garbage collection</em> súbita de réplica, <em>head-of-line blocking</em> de <em>prefill</em> ou microrrajadas de rede:</p>
+<ol><li>Despache a Requisição #1 para a Réplica Primária $A$.</li><li>Inicie um temporizador de <em>hedge</em> definido para o <em><strong>P95 TTFT</strong></em> esperado da camada (ex.: $t_{\text{hedge}} = 350\text{ ms}$).</li><li>Se a Réplica $A$ emitir o primeiro <em>token</em> não vazio antes de $350\text{ ms}$ ($95\%$ das requisições), cancele o temporizador de <em>hedge</em> — <strong>zero trabalho extra de GPU</strong>.</li><li>Se $350\text{ ms}$ passarem sem nenhum primeiro <em>token</em> de $A$, despache imediatamente a Requisição #2 (o <em>hedge</em>) para a Réplica Secundária $B$ (ou uma região secundária).</li><li>A réplica que emitir o <em>token</em> #1 primeiro vence a corrida! Envie imediatamente um <strong>HTTP/2 <code>RST_STREAM</code> / <code>CANCEL</code></strong> para a réplica perdedora para que a <em>engine</em> aborte seu trabalho restante de <em>prefill</em>/<em>decode</em> imediatamente.</li></ol>
+<ul><li><strong><em>Guardrail</em> de Custo:</strong> Faça <em>hedge</em> <strong>apenas antes do <em>token</em> #1</strong>, e imponha um <strong>orçamento de <em>tokens</em> de <em>hedging</em></strong> (ex.: desabilite <em>hedging</em> sempre que a utilização de <em>KV</em> da frota $&gt; 75\%$ para que o <em>hedging</em> nunca acelere a saturação do <em>cluster</em>!).</li></ul>
+<hr />
+<h2>5. Cadeias de <em>Fallback</em> Multi-Provedor / Multi-Região e Recuperação no Meio do <em>Stream</em></h2>
+<p>Um <em>AI Gateway</em> resiliente encadeia <em>backends</em> heterogêneos em ordem de prioridade: <code>Primário (H100 Self-Hosted us-east) -&gt; Secundário (Self-Hosted us-west) -&gt; Terciário (API Gerenciada Externa / Modelo Quantizado Menor)</code>.</p>
+<h3>5.1 Falha Pré-Primeiro-<em>Token</em> vs. Falha no Meio do <em>Stream</em></h3>
+<ul><li><strong>Falha Pré-Primeiro-<em>Token</em>:</strong> Se o Primário retornar <code>503</code>, <code>429</code>, <em>reset</em> de <em>TCP</em> ou exceder o <em>timeout</em> de <em>TTFT</em> <em>antes</em> de qualquer bloco de dados <em>SSE</em> ter sido enviado ao cliente, o <em>fallback</em> é <strong>100% transparente</strong>: o cliente vê um <em>TTFT</em> ligeiramente maior e recebe um <em>stream SSE</em> limpo <code>200 OK</code> do Secundário.</li><li><strong>Falha no Meio do <em>Stream</em> (O Dilema do <em>Streaming</em>):</strong> Uma vez que o <em>gateway</em> envia <code>HTTP/1.1 200 OK</code> + <code>Content-Type: text/event-stream</code> e transmite 180 <em>tokens</em> ao usuário, <strong>é impossível pela semântica HTTP retratar o código de status <code>200</code> e reproduzir do <em>token</em> 0 sem duplicar texto já renderizado!</strong></li></ul>
+<h4>Protocolo de Recuperação no Meio do <em>Stream</em> em Produção (<em>Continuation Stitching</em>)</h4>
+<ol><li><strong><em>Buffer</em> de Acumulação de Delta:</strong> Conforme o <em>gateway</em> encaminha blocos <em>SSE</em> ao cliente, ele armazena em <em>buffer</em> o <code>partial_assistant_text</code> emitido (e conta os <em>tokens</em> de completação emitidos $N_{\text{emitted}}$).</li><li><strong>Detecção de Falha no Meio do <em>Stream</em>:</strong> Suponha que no <em>token</em> 180 o Primário sofra um <em>OOM</em> de GPU / <code>SIGKILL</code> ou exceda um <strong><em>timeout</em> de travamento inter-<em>token</em></strong> (ex.: <code>itl_stall_timeout = 5.0 s</code> com zero bytes <em>SSE</em>).</li><li><strong>Reescrita Transparente de Continuação:</strong> Em vez de derrubar o <em>socket TCP</em> ou emitir JSON quebrado, o <em>gateway</em> constrói uma <strong>requisição de continuação</strong> para o Secundário anexando a geração parcial exata como um turno de assistente pré-preenchido:</li></ol>
+<pre><code class="language-json">   {
+     "model": "secondary-70b",
+     "messages": [
+       {"role": "system", "content": "..."},
+       {"role": "user", "content": "Explique o consenso Raft."},
+       {"role": "assistant", "content": "&lt;exatos 180 tokens de partial_assistant_text&gt;"}
+     ],
+     "continue_final_message": true
+   }</code></pre>
+<p><em>(Observação: Engines como vLLM/SGLang suportam nativamente <code>continue_final_message: true</code> / <code>add_generation_prompt: false</code>, forçando o modelo secundário a tratar o texto em buffer como seu próprio prefixo sem inserir um delimitador artificial de turno! Para APIs externas sem suporte a assistant-prefill, injete uma instrução de sistema leve de continuação: <code>&quot;Continue seamlessly from the exact character where your previous response stopped, without repeating anything.&quot;</code>)</em></p>
+<ol><li><strong>Quadro de Erro Terminal (Último Recurso):</strong> Se todas as camadas de <em>fallback</em> se esgotarem no meio do <em>stream</em>, emita um evento <em>SSE</em> bem formado (<code>event: error</code>, <code>data: {&quot;error&quot;: &quot;upstream_interrupted&quot;, &quot;tokens_emitted&quot;: 180, &quot;recoverable&quot;: true}</code>) seguido por <code>data: [DONE]\n\n</code> para que os <em>SDKs</em> clientes analisem o truncamento parcial deterministicamente em vez de quebrar com <em>chunked encoding</em> malformado.</li></ol>
+<h3>5.2 Linha do Tempo Ponta a Ponta de Falha, Abertura de Circuito e <em>Fallback</em></h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as "App Cliente"
+    participant GW as "AI Gateway"
+    participant Redis as "Limitador TPM Redis"
+    participant P1 as "Região Primária (us-east)"
+    participant P2 as "Região Secundária (us-west)"
+
+    Client-&gt;&gt;GW: "POST /v1/chat/completions (max_tokens=2048, stream=true)"
+    GW-&gt;&gt;Redis: "RESERVE 1500 + 2048 = 3548 tokens"
+    Redis--&gt;&gt;GW: "Admitido (restante=46,452)"
+
+    GW-&gt;&gt;GW: "Checar Circuit(us-east) == CLOSED"
+    GW-&gt;&gt;P1: "Encaminhar requisição (TTFT timeout = 2.0 s)"
+    P1--&gt;&gt;GW: "HTTP 503 Service Unavailable (ou timeout TTFT de 2.0 s)"
+    GW-&gt;&gt;GW: "Registrar falha -&gt; Taxa de erro móvel = 18% &gt; 15%"
+    GW-&gt;&gt;GW: "Transicionar Circuit(us-east): CLOSED -&gt; OPEN (cooldown 20 s)"
+
+    Note over GW,P2: "Fallback automático pré-primeiro-token (zero impacto ao cliente)"
+    GW-&gt;&gt;P2: "Requisição fallback para Secundária (us-west)"
+    P2--&gt;&gt;GW: "Transmitir chunks SSE (310 tokens reais de completação)"
+    GW--&gt;&gt;Client: "Transmitir chunks SSE transparentemente (HTTP 200 OK)"
+
+    GW-&gt;&gt;Redis: "Reembolso RECONCILE (2048 - 310 = +1738 tokens)"
+    Redis--&gt;&gt;GW: "Balde creditado (restante=48,190)"
+</div>
+<hr />
+<p><a href="03-session-aware-and-prefix-routing.html">← Anterior: 03 — Roteamento <em>Session-Aware</em> e <em>Prefix-Aware</em></a> | <a href="README.html">Visão Geral do Estágio 11</a> | <a href="05-observability-and-chaos-engineering.html">Próximo: 05 — Observabilidade e <em>Chaos Engineering</em> →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

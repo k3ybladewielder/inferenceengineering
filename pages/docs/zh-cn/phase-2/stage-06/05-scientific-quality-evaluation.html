@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — 科学质量评估 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-2/stage-06/05-scientific-quality-evaluation.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-06/05-scientific-quality-evaluation.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-06/05-scientific-quality-evaluation.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-06/05-scientific-quality-evaluation.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05 — 科学质量评估</h1>
+<p><a href="04-sparsity-and-pruning.html">← 04 — 稀疏性与 <em>Pruning</em></a> · <a href="README.html">关卡 6 索引</a></p>
+<hr />
+<p>一个经过压缩的语言模型依然可以写出流利的英文，却在数学计算、代码生成、工具调用或长上下文检索上静默失效。以科学方法评估压缩效果，要求针对未压缩基线同时测量细微的概率分布偏移与具体的任务准确率。</p>
+<h2>核心概念与基础术语</h2>
+<p>本文中使用的所有技术术语、评估指标、基准测试套件与模型机制均按依赖顺序定义如下：</p>
+<ol><li><strong>模型格式、架构与推理机制：</strong><ul><li><strong><code>FP16</code>、<code>BF16</code>、<code>FP32</code>、<code>FP8</code>、<code>FP4</code>、<code>INT4</code>、<code>W4A16</code>、<code>W8A8</code> 与 <code>2:4</code>：</strong> 数值精度格式（16 位、8 位、4 位、32 位）、权重/激活位宽方案（<em>W4A16</em>、<em>W8A8</em>）以及 <code>2:4</code> 结构化稀疏（50% 符合硬件模式的零值）。</li><li><strong>KV Cache、<code>Q</code>/<code>K</code>/<code>V</code> 投影、<code>RoPE</code> 与 Attention Sink：</strong> <em>KV Cache</em> 存储过去的 Key 与 Value 向量；<code>Q</code>/<code>K</code>/<code>V</code> 是 Query、Key 与 Value 线性投影；<code>RoPE</code>（旋转位置编码）通过向量旋转编码 <em>token</em> 位置；<em>attention sinks</em> 是吸引大量注意力质量的前导/锚点 <em>token</em>。</li><li><strong><code>GPTQ</code>、<code>AWQ</code>、<code>SmoothQuant</code>、组大小（Group Size）、$\alpha$ 与 Hessian（$H$）：</strong> 训练后校准算法、其超参数（组大小、平滑系数 $\alpha$）与校准统计量（$s_X, H$）。</li><li><strong><code>SFT</code>、<code>RLHF</code>、<code>DPO</code> 与对话模板 <em>Tokens</em>（<code>&lt;|start_header_id|&gt;</code>、<code>&lt;|eot_id|&gt;</code>）：</strong> 训练后对齐方法——监督微调（<code>SFT</code>）、基于人类反馈的强化学习（<code>RLHF</code>）与直接偏好优化（<code>DPO</code>）——它们依赖特殊的对话分隔 <em>token</em>。</li><li><strong>文法受限解码（<code>FSM</code> / <code>XGrammar</code>）：</strong> 有限状态机（<code>FSM</code>）解码引擎（如 <code>XGrammar</code>），在每一步屏蔽非法 <em>token</em> 使输出严格匹配 JSON 或 API <em>schema</em>。</li><li><strong>Speculative Decoding：</strong> 一种加速技术，由小草稿模型提议多个 <em>token</em>，再由较大的目标模型并行验证。</li><li><strong>Pareto 基准测试（<code>TTFT</code>、<code>ITL</code>）：</strong> 描绘模型质量与 <em>serving</em> 速度之间权衡前沿的测试——特别是首字延迟（<em>TTFT</em>）与 <em>token</em> 间延迟（<em>ITL</em>）。</li></ul></li><li><strong>概率、损失与分布指标：</strong><ul><li><strong>Logits、<code>softmax</code>、<code>argmax</code>、<code>temperature</code>、<code>top_p</code> 与 Beam Search：</strong> <em>Logits</em> 是词表 $V$ 上的原始未归一化分数；<code>softmax</code> 将 <em>logits</em> 转为概率。贪心 <code>argmax</code> 选出最高分 <em>token</em>，而 <code>temperature &gt; 0</code> / <code>top_p</code>（<em>nucleus</em>）采样与 <em>beam search</em> 则依赖于完整的概率分布。</li><li><strong>负对数似然（<code>NLL</code>）、<code>CrossEntropyLoss</code>（<code>-100</code> 掩码）与 Perplexity（<code>PPL</code>）：</strong> NLL 为 $-\log P(x_t \mid x_{&lt;t})$；PyTorch 的 <code>CrossEntropyLoss</code> 在忽略设为 <code>-100</code> 的掩码标签的同时对 NLL 求平均。<em><strong>Perplexity</strong></em>（<code>PPL</code>）等于 $\exp(\text{mean NLL})$（越低越好）。</li><li><strong>滑动窗口协议（<code>max_length</code> $L$、<code>stride</code> $S$、Teacher Forcing）：</strong> 以步长 $S$ 推进长度为 $L$ 的重叠窗口来评估长文本，并屏蔽前缀上下文使每个 <em>token</em> 仅被评分一次。<em>Teacher forcing</em> 喂入真实前缀 $x_{&lt;t}$，而非模型自己生成的 <em>token</em>。</li><li><strong><code>WikiText-2</code>、<code>C4</code>、<code>PG-19</code> 与 <code>The Stack</code>：</strong> 标准评估语料——维基百科散文（<code>WikiText-2</code>）、网页文本（<code>C4</code>）、长篇书籍（<code>PG-19</code>）与源代码（<code>The Stack</code>）。</li><li><strong>KL 散度（$D_{\text{KL}}$）、<code>nats</code>、<code>P99</code> $D_{\text{KL}}$ 与 Top-1 翻转率：</strong> Kullback–Leibler 散度（$D_{\text{KL}}$）衡量量化后的概率分布 $Q$ 偏离 <code>FP16</code> 基线 $P$ 的程度（使用自然对数时单位为 <code>nats</code>）。<code>P99</code> 是跨 <em>token</em> 的第 99 百分位尖峰；Top-1 翻转率是 $\arg\max P \neq \arg\max Q$ 出现的频率。</li><li><strong>总变差距离（<code>TVD</code>）与 Pinsker 不等式：</strong> $\text{TVD}(P, Q) = \frac{1}{2}\sum_v |P(v)-Q(v)|$ 主导着 <em>speculative decoding</em> 接受率，并由 Pinsker 不等式界定为 $\sqrt{\frac{1}{2} D_{\text{KL}}(P \| Q)}$。</li></ul></li><li><strong>下游与长上下文基准测试：</strong><ul><li><strong><code>lm-evaluation-harness</code> 与 <code>evalplus</code>：</strong> 标准开源 LLM 评估套件。</li><li><strong><code>MMLU</code>（5-shot）：</strong> 大规模多任务语言理解——涵盖 57 个学科的多选题，在给出 5 个示例（“5-shot”）的条件下依据 <code>{A, B, C, D}</code> 的对数似然打分。</li><li><strong><code>GSM8K</code>（CoT）：</strong> 小学数学 8K——多步数学题，通过生成式思维链（<code>CoT</code>）推理与精确数值匹配评分。</li><li><strong><code>HumanEval</code> / <code>MBPP</code>（<code>pass@1</code>）：</strong> Python 编程基准，通过在沙盒中针对单元测试运行生成的函数评分（<code>pass@1</code> = 首次尝试即通过）。</li><li><strong><code>IFEval</code>：</strong> 可验证指令遵循评估——检查可程序化验证的格式规则（字数限制、合法 JSON、禁用字符）。</li><li><strong>Needle-in-a-Haystack（<code>NIAH</code>）与 <code>RULER</code>：</strong> 长上下文检索测试，将目标事实（“针”）隐藏在 32K–128K <em>token</em> 的干扰文本（“干草堆”）中。</li></ul></li></ol>
+<hr />
+<h2>1. 为何压缩评估必须是科学的，而非凭感觉</h2>
+<p>随便找三条提示词和量化后的模型聊几句（“写一首关于 GPU 的俳句”）<strong>不是</strong>质量验证。压缩伪影极其隐蔽：一个损坏的 <code>INT4</code> 或 <code>FP8</code> <em>checkpoint</em> 完全可以写出流畅的散文，却在多步数学上静默算错、输出畸形的工具调用参数、无视否定约束，或在超过 16K <em>token</em> 后彻底丢失大海捞针检索能力。</p>
+<p>严谨的推理工程将量化视为一场受控科学实验，跨越四个正交信号层级对比<strong>量化处理组（$Q$）<strong>与</strong>未量化对照组（$P_{\text{fp16/bf16}}$）</strong>：</p>
+<ol><li><strong>内在语言建模密度：</strong> WikiText-2 / C4 上的滑动窗口 <strong><em>Perplexity</em>（PPL）</strong>。</li><li><strong>分布保真度：</strong> 输出 <em>logit</em> 分布上的全词表 <em><strong>KL Divergence</strong></em>（$D_{\text{KL}}$）。</li><li><strong>下游能力套件（<code>lm-evaluation-harness</code>）：</strong> 知识（<code>MMLU</code>）、算术推理（<code>GSM8K</code>）、语法严格编程（<code>HumanEval</code>）与约束遵循（<code>IFEval</code>）。</li><li><strong>长上下文与智能体压力测试：</strong> Needle-in-a-Haystack（<code>NIAH</code>）、<code>RULER</code> 与结构化工具调用准确率。</li></ol>
+<hr />
+<h2>2. <em>Perplexity</em>（PPL）：精确数学与滑动窗口协议</h2>
+<h3>2.1 定义</h3>
+<p>给定长度为 $N$ 的分词序列 $X = (x_1, x_2, \dots, x_N)$，自回归语言模型将序列概率分解为 $\prod_{t=1}^N P_\theta(x_t \mid x_{&lt;t})$。<em><strong>Perplexity</strong></em> 是每 <em>token</em> 平均负对数似然（交叉熵）的指数：</p>
+<div class="math-block">$$\text{PPL}(X) = \exp\!\left( -\frac{1}{N} \sum_{t=1}^{N} \log P_\theta(x_t \mid x_{&lt;t}) \right)$$</div>
+<p>直观而言，$\text{PPL} = 5.60$ 意味着模型平均而言的不确定性相当于在 $5.60$ 个等概率候选 <em>token</em> 中均匀挑选下一个 <em>token</em>。越低越好。</p>
+<h3>2.2 为何非重叠分块会破坏 <em>Perplexity</em>（以及滑动窗口如何修复）</h3>
+<p>诸如 <strong>WikiText-2 测试集</strong>（拼接后约 280K–340K <em>token</em>）或 <strong>C4 验证切片</strong> 等标准语料远长于模型的评估窗口 $L$（如 $L = 2048$ 或 $4096$）。两类常见实现错误会让对比失去意义：</p>
+<ul><li><strong>错误 1——非重叠分块（<code>stride = L</code>）：</strong> 将文本硬切成互不相交的块 $[0, L), [L, 2L), \dots$，迫使每个块最开头的几个 <em>token</em>（块内 <code>t = 0, 1, 2, ...</code>）在几乎没有任何前文上下文的情况下被预测！这会人为虚高 <em>perplexity</em> 并引入任意的边界噪声。</li><li><strong>错误 2——未掩码的重叠滑动窗口：</strong> 如果你以步长 <code>stride</code> $S &lt; L$（例如 $L = 2048, S = 512$）推进长度为 $L$ 的窗口，却对窗口内<em>全部</em> $L$ 个 <em>token</em> 求平均损失，内部 <em>token</em> 就会被重复评分高达 $L/S = 4\times$ 次，而边缘 <em>token</em> 只评分一次——违背了 $\frac{1}{N}\sum_{t=1}^N$ 的数学定义。</li></ul>
+<h4>精确滑动窗口协议（<code>stride = S</code>，标签掩码）</h4>
+<p>对于每个起始于 <code>begin_loc</code> 的窗口，在单次 <em>teacher-forced forward pass</em> 中喂入 <code>input_ids[:, begin_loc : end_loc]</code>（长度至多为 $L$），<strong>将前缀上下文 <em>token</em> 掩码（<code>target_ids[:, :-trg_len] = -100</code>）</strong>，使 PyTorch 的 <code>nn.CrossEntropyLoss(ignore_index=-100)</code> 从分子与分母中同时排除它们，并<strong>仅在末尾 <code>trg_len</code> 个新揭露的 <em>token</em> 上</strong>累积精确负对数似然（保证语料中的每个 <em>token</em> 在至少拥有 $L - S$ 个前驱上下文 <em>token</em> 的前提下恰好被评分一次）：</p>
+<pre><code class="language-python">import math, torch
+
+def compute_sliding_window_ppl(model, encodings, max_length=2048, stride=512):
+    input_ids = encodings.input_ids  # 形状: [1, seq_len]
+    seq_len = input_ids.size(1)
+    nlls = []
+    total_eval_tokens = 0
+    prev_end_loc = 0
+
+    for begin_loc in range(0, seq_len, stride):
+        end_loc = min(begin_loc + max_length, seq_len)
+        trg_len = end_loc - prev_end_loc  # 需要评分的未见过 token 精确数量
+        window_ids = input_ids[:, begin_loc:end_loc].to(model.device)
+        target_ids = window_ids.clone()
+        target_ids[:, :-trg_len] = -100  # 从 NLL 损失中屏蔽上下文前缀
+
+        with torch.no_grad():
+            outputs = model(window_ids, labels=target_ids)
+            # outputs.loss 为非 -100 token 的平均 NLL；注意 HF 内部会将 logits 平移 1 位
+            num_valid = (target_ids[:, 1:] != -100).sum().item()
+            nlls.append(outputs.loss.float() * num_valid)
+            total_eval_tokens += num_valid
+
+        prev_end_loc = end_loc
+        if end_loc == seq_len:
+            break
+
+    return math.exp(torch.stack(nlls).sum().item() / total_eval_tokens)</code></pre>
+<p><strong>关键实验卫生准则：</strong></p>
+<ul><li>务必同时报告 <code>(dataset, split, max_length, stride, tokenizer)</code>——拿 <code>WikiText-2 (L=2048, S=512)</code> 去对比 <code>L=4096, S=4096</code> 完全是关公战秦琼！</li><li><strong>警惕校准泄露：</strong> 如果你在 <code>WikiText-2 train</code> 或 <code>C4</code> 上校准了 <em>GPTQ</em>/<em>AWQ</em>，请<em>同时</em>在 <code>WikiText-2 test</code> 与一个未参与校准的留出领域（例如 <code>PG-19</code> 或 <code>The Stack</code> 代码）上评估 PPL，以检测校准过拟合！</li></ul>
+<hr />
+<h2>3. 输出 <em>Logit</em> 分布上的 <em>KL Divergence</em></h2>
+<p>即便 WikiText-2 PPL 仅上升 <code>+0.04</code>（例如 <code>5.62</code> $\to$ <code>5.66</code>）且贪心 <code>argmax</code> 在 97% 的 <em>token</em> 上一致，量化仍可能严重扭曲整个词表 $V$（例如 Llama-3 中 $|V| = 128{,}256$）上的<strong>概率质量分布</strong>。</p>
+<h3>3.1 精确公式</h3>
+<p>在每个 <em>token</em> 位置 $t$，分别从 <code>FP16</code> 基线模型与量化模型捕获 <em>softmax</em> 前的完整 <em>logits</em> $z^{(P)}_t, z^{(Q)}_t \in \mathbb{R}^{|V|}$（使用完全相同的 <code>FP16</code> <em>teacher-forced</em> 输入前缀 $x_{&lt;t}$，以免分布对比期间误差跨步累积）：</p>
+<div class="math-block">$$P(v \mid x_{&lt;t}) = \text{softmax}(z^{(P)}_t)_v, \qquad Q(v \mid x_{&lt;t}) = \text{softmax}(z^{(Q)}_t)_v$$</div>
+<p>从基线 $P$ 到量化 $Q$ 的<strong>前向 Kullback–Leibler（KL）散度</strong>衡量用 $Q$ 近似 $P$ 时期望损失的额外信息量（单位为 <code>nats</code>）：</p>
+<div class="math-block">$$D_{\text{KL}}\!\left(P_{\text{fp16}} \,\|\, Q_{\text{quant}}\right) = \sum_{v \in V} P_{\text{fp16}}(v \mid x_{&lt;t}) \log \frac{P_{\text{fp16}}(v \mid x_{&lt;t})}{Q_{\text{quant}}(v \mid x_{&lt;t})}$$</div>
+<p>在 PyTorch 中，这通过 <code>FP32</code> 下的 <code>F.kl_div(log_probs_Q, log_probs_P, log_target=True, reduction=&quot;batchmean&quot;)</code> 数值稳定地计算，其中两个张量均为 <code>F.log_softmax(logits.float(), dim=-1)</code>，使极小的尾部概率在取对数前绝不会下溢为 <code>0.0</code>。</p>
+<h3>3.2 <code>argmax</code> 与汇总 PPL 漏掉而 <em>KL Divergence</em> 能抓出的问题</h3>
+<ol><li><strong>次优反转与采样坍塌：</strong> 假设 <code>FP16</code> 为 <em>token</em> <code>(A, B, C)</code> 分配的概率为 <code>[0.51, 0.45, 0.04]</code>，而量化将其偏移为 <code>[0.52, 0.10, 0.38]</code>。贪心 <code>argmax</code> 依然选出 <code>A</code>（<code>0%</code> Top-1 翻转！），且真实 <em>token</em> <code>A</code> 的概率几乎没动（<code>PPL</code> 看起来完全一样！）。但 <code>D_KL</code> 会立即飙升，因为概率质量灾难性地从 <code>B</code> 转移到了 <code>C</code>，直接毁掉 <code>temperature &gt; 0</code> / <code>top_p</code> 采样、<em>beam search</em> 与基于对数概率的校准。</li><li><strong><em>Speculative Decoding</em> 接受率退化：</strong> 在第 7 关（<em>Speculative Decoding</em>）中，草稿 <em>token</em> $x$ 的接受概率受总变差距离 $\text{TVD}(P, Q) = \frac{1}{2}\sum_v |P(v) - Q(v)|$ 支配（通过 Pinsker 不等式界定：$\text{TVD}(P, Q) \le \sqrt{\frac{1}{2} D_{\text{KL}}(P \| Q)}$）。只要量化后的草稿或目标模型分布发生哪怕轻微偏移，<code>D_KL</code> 就能在跑完完整 <em>serving</em> 基准前提前预警 <em>token</em> 接受率 $\alpha$ 的下滑。</li><li><strong>Top-1 翻转率与 <em>Softmax</em> 温度敏感性：</strong> 将 <code>mean D_KL</code> 与跨 <em>token</em> 的 <strong>Top-1 翻转率</strong>（$\mathbb{P}[\arg\max P \neq \arg\max Q]$）及 <strong>第 99 百分位（P99）$D_{\text{KL}}$</strong> 搭配监测。通常均值 $D_{\text{KL}}$ 很小（<code>0.015 nats</code>），但 P99 $D_{\text{KL}}$ 会专门在数字、JSON 语法 <em>token</em> 或 <em>attention-sink</em> 位置飙升至 <code>1.8 nats</code>！</li></ol>
+<hr />
+<h2>4. 下游推理、编程与指令套件（<code>lm-evaluation-harness</code>）</h2>
+<p>开源评估标准（主要是 EleutherAI 的 <code>lm-evaluation-harness</code> 与 <code>evalplus</code>）跨 <em>Transformer</em> 不同的认知模式测量具体任务准确率：</p>
+<table><thead><tr><th>基准测试</th><th>任务类别</th><th>评分机制</th><th>为何量化会破坏它</th></tr></thead><tbody><tr><td><strong><code>MMLU</code></strong>（5-shot）</td><td>广泛事实与 STEM 知识（57 学科）</td><td>选项 <code>{A, B, C, D}</code> 上的<strong>对数似然</strong>（或生成式 CoT）</td><td>对前两名多选字母间的概率差缩窄（<code>log P(A) - log P(B)</code>）敏感。</td></tr><tr><td><strong><code>GSM8K</code></strong>（5-shot / 8-shot CoT）</td><td>小学多步数学推理</td><td><strong>生成式</strong>贪心 <em>decode</em> + 正则精确数值匹配</td><td><strong>自回归误差累积：</strong> 思维链第 2 步中哪怕单个量化数字翻转，即便 PPL 持平也会导致最终答案全错！</td></tr><tr><td><strong><code>HumanEval</code> / <code>MBPP</code></strong></td><td>Python 函数合成</td><td><strong>生成式</strong> + 沙盒单元测试执行（<code>pass@1</code>）</td><td><strong>零语法容错：</strong> 1 个缩进空格错误、漏掉冒号或变量名翻转，直接令该题通过率为 <code>0%</code>。</td></tr><tr><td><strong><code>IFEval</code></strong></td><td>可验证指令遵循</td><td><strong>生成式</strong> + 确定性程序化约束检查器</td><td>考察僵硬的结构约束（“用合法 JSON 回复”、“使用 &lt;= 300 词”、“禁用字母 'e'”）——极易被激进的 <code>&lt;4-bit</code> 或校准不良的 <em>W8A8</em> 摧毁。</td></tr></tbody></table>
+<h3>关键评估陷阱：对数似然评分 vs. 生成式评分</h3>
+<p>在 <code>lm-evaluation-harness</code> 中，标准 <code>MMLU</code> 仅评估 <strong>1 次 <em>forward pass</em></strong> 来比较 <em>token</em> <code>A, B, C, D</code> 的对数概率——它从不生成多 <em>token</em> 链条！因此，一个带有损坏的自回归 <em>KV Cache</em> 量化或深层漂移的量化模型，完全可能在基于对数似然的 <code>MMLU</code> 上保持在 <code>FP16</code> 的 <code>0.5%</code> 以内，却在生成式的 <code>GSM8K</code>、<code>HumanEval</code> 与 <code>IFEval</code> 上暴跌 <strong><code>-8%</code> 到 <code>-20%</code></strong>！务必在你的准出闸门中包含<strong>生成式</strong>基准测试。</p>
+<hr />
+<h2>5. 为何仅靠 <em>Perplexity</em> 会掩盖灾难性失效</h2>
+<p>回顾部署 <em>W4A16</em>、<code>FP8</code> 或 <code>2:4</code> 模型时反复出现的一个工业界现实：<strong>WikiText-2 PPL 涨幅不到 1%（例如 <code>5.12 -&gt; 5.17</code>），但生产环境错误率却直冲云霄。</strong> 四种具体机制解释了为何 PPL 对灾难性失效视而不见：</p>
+<h3>5.1 指令遵循与格式坍塌</h3>
+<p>WikiText-2 由维基百科散文构成，其自然续写语法宽容且高度冗余。而指令微调（<code>SFT</code> / <code>RLHF</code> / <code>DPO</code>）将对齐行为高度集中在跨对话模板特殊 <em>token</em>（<code>&lt;|start_header_id|&gt;</code>、<code>&lt;|eot_id|&gt;</code>）与约束追踪注意力头的精细、高精度决策边界上。激进的量化（尤其是 <code>2:4 + INT4</code> 或未校准的 <code>FP4</code>）会模糊这些窄边际边界，导致模型无视系统提示词、泄露拒答模板或破坏 JSON/Markdown 分隔符（<code>IFEval</code> 大跌而维基百科 PPL 纹丝不动）。</p>
+<h3>5.2 工具调用与结构化输出语义漂移</h3>
+<p>即便搭配了<strong>第 4 关的文法受限解码（FSM/XGrammar）</strong>——它能保证 JSON 语法 100% 合法——量化仍会损害工具 <em>schema</em> 内部的<strong>语义参数选择</strong>（选错枚举项、编造参数 ID、截断 SQL/API 载荷中的数字精度）。<code>tool_call</code> JSON 载荷中只要错 1 个 <em>token</em>，生产环境就会直接 API 调用失败，而在 100K-<em>token</em> 的 PPL 均值里，100,000 个 <em>token</em> 中错 1 个仅让 NLL 偏移 $0.00001$——彻底隐形！</p>
+<h3>5.3 长上下文检索失效（<code>Needle-in-a-Haystack</code> 与 <code>RULER</code>）</h3>
+<p>在 <code>L = 2048</code> 或 <code>4096</code> 上评估的标准 PPL 仅测试了<strong>局部</strong>短程流利度。当服务 32K–128K 上下文时：</p>
+<ul><li>量化 <code>Q</code>/<code>K</code>/<code>V</code> 投影（和/或 <em>KV Cache</em>）会在 <strong>旋转位置编码（RoPE）</strong> 与 <strong>attention sink</strong> 幅值上引入微小角度扰动。</li><li>跨越 64K 个 <em>token</em> 时，64,000 个 Key 上的 <em>softmax</em> 分数变得异常尖锐和激烈：干扰项 Key 上区区 <code>0.05</code> 的 <em>logit</em> 误差就可能让注意力权重彻底错过真正藏有答案的“针”分块！</li><li>结果：<code>WikiText-2 PPL</code> 仅变化 <code>+0.03</code>，而 64K–128K 上下文下的 <code>NIAH</code> / <code>RULER</code> 检索准确率却从 <code>98%</code> 断崖跌至 <code>&lt;60%</code>。</li></ul>
+<h3>5.4 校准数据集失配（领域盲区）</h3>
+<p>如果 <em>GPTQ</em> 或 <em>SmoothQuant</em> 仅在<strong>英文维基百科/C4</strong> 上校准，激活 <em>outlier</em> 统计量（$s_X, H$）就只反映英文散文句法。当该量化 <em>checkpoint</em> 随后在生产中遇到 <strong>Python/Rust 代码</strong>、<strong>中日韩/葡萄牙语文本</strong>或 <strong>LaTeX 数学</strong>时，未曾见过的特征通道会在没有校准保护的情况下剧烈激活——在代码/非英语 <em>token</em> 上引发严重的局部 <em>perplexity</em> 尖峰，而这在英文 WikiText-2 测试中永远不会暴露！</p>
+<hr />
+<h2>6. 多层级量化评估流水线与执行流</h2>
+<h3>6.1 生产准入闸门流水线</h3>
+<div class="mermaid">
+flowchart TD
+    CKPT["量化模型候选 (例如 AWQ INT4 / FP8 / 2:4)"] --&gt; T1["第一层健全性闸门: NaN/Inf 检查、对话模板 Token、Logit 范围"]
+    T1 --&gt; T2["第二层内在信号: 滑动窗口 PPL (WikiText-2 + 代码) 与 Logit D_KL"]
+    T2 --&gt; GATE1{"Delta PPL &lt;= 1.5% 且均值 D_KL &lt;= 0.03 nats?"}
+    GATE1 -- 否 --&gt; REJECT["拒绝配置: 调整组大小、Alpha，或将敏感层保留 FP16"]
+    GATE1 -- 是 --&gt; T3["第三层 Harness 基准: MMLU、GSM8K、HumanEval、IFEval"]
+    T3 --&gt; T4["第四层生产压测: 工具调用准确率 + 64K/128K NIAH 检索"]
+    T4 --&gt; GATE2{"所有任务跌幅 &lt;= 1-2% 且 NIAH &gt;= 95%?"}
+    GATE2 -- 否 --&gt; REJECT
+    GATE2 -- 是 --&gt; DEPLOY["批准进入 Pareto 基准测试 (TTFT, ITL, 每百万 Token 成本)"]
+</div>
+<h3>6.2 基线 vs. 量化模型评估时序</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Runner as "评估编排器"
+    participant FP16 as "基线模型 (FP16/BF16)"
+    participant Quant as "量化模型 (W4A16 / FP8)"
+    participant Judge as "指标与 Harness 汇总器"
+
+    Note over Runner,Judge: 阶段 1 - 滑动窗口 Perplexity 与 Logit KL 散度
+    Runner-&gt;&gt;FP16: Teacher-forced 滑动窗口 (L=2048, S=512, 屏蔽前缀=-100)
+    FP16--&gt;&gt;Judge: 返回基线 NLL + 全词表 log_probs_P
+    Runner-&gt;&gt;Quant: 完全相同的滑动窗口 (L=2048, S=512, 屏蔽前缀=-100)
+    Quant--&gt;&gt;Judge: 返回量化 NLL + 全词表 log_probs_Q
+    Judge-&gt;&gt;Judge: 计算 Delta PPL、均值/P99 KL 散度与 Top-1 翻转率
+
+    Note over Runner,Judge: 阶段 2 - 生成式与推理 Harness (lm-evaluation-harness)
+    Runner-&gt;&gt;FP16: 运行 MMLU (5-shot), GSM8K (CoT), HumanEval (pass@1), IFEval
+    FP16--&gt;&gt;Judge: 记录基线任务得分
+    Runner-&gt;&gt;Quant: 通过 serving engine kernel 运行相同提示词与随机种子
+    Quant--&gt;&gt;Judge: 记录量化任务得分 + 工具调用与 NIAH 通过率
+    Judge--&gt;&gt;Runner: 输出通过/失败报告与质量-吞吐 Pareto 点
+</div>
+<hr />
+<p><a href="04-sparsity-and-pruning.html">← 04 — 稀疏性与 <em>Pruning</em></a> · <a href="README.html">关卡 6 索引</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

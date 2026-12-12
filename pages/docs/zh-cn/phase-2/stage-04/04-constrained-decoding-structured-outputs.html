@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Constrained Decoding 与结构化输出 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-2/stage-04/04-constrained-decoding-structured-outputs.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-04/04-constrained-decoding-structured-outputs.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-04/04-constrained-decoding-structured-outputs.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-04/04-constrained-decoding-structured-outputs.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04 — <em>Constrained Decoding</em> 与结构化输出</h1>
+<p><a href="03-engine-architectures.html">上一篇：03 — Engine 架构解析</a> | <a href="README.html">关卡 4 概览</a> | <a href="05-logit-masking-and-jump-forward-decoding.html">下一篇：05 — <em>Logit Masking</em> 与 <em>Jump-Forward Decoding</em></a></p>
+<hr />
+<p>仅靠提示词要求大语言模型“只输出合法 JSON”，始终存在一定的语法出错概率，进而破坏下游软件流水线。本模块将阐述 <em>serving engine</em> 如何将形式文法识别器直接嵌入 <em>token</em> 生成过程，从构造上保证 100% 合法的结构化输出。</p>
+<h2>核心概念与基础术语</h2>
+<p>本模块中使用的所有形式语言、分词与受限解码术语均按依赖顺序定义如下：</p>
+<ul><li><strong>词表（Vocabulary，$V$）与 Token（$t \in V$）：</strong> <strong>词表</strong>是模型所能输出的全部文本片段（<em><strong>tokens</strong></em>，通常 $|V| \approx 32{,}000\text{–}152{,}000$）构成的固定字典。</li><li><strong>BPE（Byte-Pair Encoding）、SentencePiece 与 Byte-Fallback UTF-8：</strong> <strong>BPE</strong> 与 <strong>SentencePiece</strong> 是将高频字符序列合并为单个多字符 <em>token</em>（$s_t = c_1 \dots c_m$）的子词分词方法。<em><strong>Byte-fallback BPE</strong></em> 将罕见或多字节 <strong>UTF-8</strong> 字符（例如 <code>é</code> = <code>0xC3 0xA9</code>）表示为独立的原始字节 <em>token</em>（<code>0x00..0xFF</code>）。</li><li><strong>TTFT、KV Cache 与 <code>&lt;EOS&gt;</code>（<code>EOS_TOKEN_ID</code>）：</strong> <strong>TTFT</strong>（<em>Time To First Token</em>）是等待首个输出 <em>token</em> 的时间；<em><strong>KV Cache</strong></em> 存储注意力历史；<strong><code>&lt;EOS&gt;</code></strong>（<em>End-of-Sequence</em>）是终止生成的停止 <em>token</em>。</li><li><strong>结构化契约（Pydantic、JSON Schema、<code>$ref</code>、SQL、XML、DSL、AST）：</strong> <strong>Pydantic</strong> 与 <strong>JSON Schema</strong> 精确定义数据类型与字段（其中 <strong><code>$ref</code></strong> 支持递归嵌套对象）。<strong>SQL</strong>、<strong>XML</strong> 与 <strong>DSL</strong>（<em>Domain-Specific Languages</em>）是形式语法语言；<strong>AST</strong>（<em>Abstract Syntax Tree</em>，抽象语法树）是代码/数据解析后的层级树结构。</li><li><strong>Constrained Decoding 与 Logit Masking（$-\infty$）：</strong> <em><strong>Constrained decoding</strong></em> 通过在采样前将非法 <em>token</em> 的原始分数（<em><strong>logits</strong></em>）设为 $-\infty$，把模型每一步允许选择的 <em>token</em> 限制在合法子集 $V_{\text{valid}} \subseteq V$ 内。</li><li><strong>乔姆斯基层级（Chomsky Hierarchy：Type 3 正则语言 vs. Type 2 上下文无关语言）：</strong> 按识别所需内存能力对形式语言进行分类的体系。**Type 3（正则语言）**仅需有限内存；**Type 2（上下文无关语言）**允许无界嵌套递归。</li><li><strong>Regex、Thompson 构造法、NFA、子集构造法与 DFA（$M = (Q, \Sigma, \delta, q_0, F)$）：</strong> <strong>Regex</strong>（正则表达式）定义正则模式。<strong>Thompson 构造法</strong>将 Regex 转为 <strong>NFA</strong>（非确定性有限自动机），<strong>子集构造法</strong>再将其转为 <strong>DFA</strong>（确定性有限自动机）：一种由状态集合 $Q$、字母表 $\Sigma$、确定性转移函数 $\delta: Q \times \Sigma \to Q$、起始状态 $q_0$ 以及接受状态集合 $F$（允许在此输出 <code>&lt;EOS&gt;</code>）构成的有限状态机。</li><li><strong>泵引理（Pumping Lemma）：</strong> 一项数学定理，证明有限状态的 DFA 无法追踪无界嵌套深度（例如任意层级的 <code>{{{...}}}</code> JSON 对象）。</li><li><strong>CFG、EBNF、产生式规则、非终结符与左递归：</strong> <strong>CFG</strong>（<em>Context-Free Grammar</em>，上下文无关文法，通常用 <strong>EBNF</strong> <em>Extended Backus-Naur Form</em> 书写）是一个四元组 $G = (V_{\text{nt}}, \Sigma, R, S)$，包含<strong>非终结符</strong>占位符（$V_{\text{nt}}$）、终结字符（$\Sigma$）、<strong>产生式规则</strong>（$A \to \alpha$）与起始符号（$S$）。<strong>左递归</strong>指规则右侧最左符号即为自身的规则（$A \to A b$）。</li><li><strong>PDA（下推自动机）与持久化栈（Persistent Stack）：</strong> <strong>PDA</strong>（<em>Pushdown Automaton</em>）是在有限状态机基础上增加了一个无界活动文法规则<strong>栈</strong>的模型，用于处理递归。<strong>持久化（写时压栈复制 / <em>copy-on-push</em>）栈</strong>可在分支假设间共享父栈帧，无需完整拷贝整个栈。</li><li><strong>词法分析（Lexing）vs. 语法分析（Parsing）与 Earley 解析器：</strong> <strong>Lexing</strong> 通过 DFA 将原始字节组合为终结符 <em>token</em>；<strong>parsing</strong> 检查结构化的 CFG 规则。<strong>Earley 解析器</strong>是一种通用 CFG 图表解析器，在每个位置追踪 <code>(rule, dot_pos, origin)</code> 项，最坏复杂度为 $O(n^3)$（在无歧义文法上为 $O(n)$）。</li><li><strong>Token 边界对齐问题（Token-Boundary Alignment Problem）：</strong> 单个多字符 BPE <em>token</em> 横跨多个字节级文法状态（或跨越规则边界）所引发的隐患，因此必须对整个多字节串执行顺序校验 $\delta^*(q, s_t)$，而不能只检查首字符。</li><li><strong>词表前缀树（Vocabulary Prefix Trie）与剪枝：</strong> 按共享前缀组织全部 $|V|$ 个 <em>token</em> 字节串的树结构，一旦某个字节前缀被判定非法，便可立即剪除其下数千个 <em>token</em> 构成的整棵子树。</li><li><strong>Bitmask（<code>uint32</code>）与 H2D 拷贝：</strong> 将 1 比特有效性标志（<code>1</code> = 允许，<code>0</code> = 屏蔽）打包进 32 位无符号整数（<code>uint32</code>）的紧凑数组，并从 CPU Host 拷贝至 GPU Device（<strong>H2D</strong>）。</li><li><strong>Outlines、XGrammar（上下文无关 vs. 上下文相关 <em>Token</em>）与 <code>llguidance</code>（LRU 缓存）：</strong> <strong>Outlines</strong> 预先计算完整的 DFA <em>bitmask</em>；<strong>XGrammar</strong> 为约 99% 的<strong>上下文无关 <em>token</em></strong>（停留在当前 PDA 规则内）预计算掩码，仅对不到 1% 的<strong>上下文相关 <em>token</em></strong>（跨越规则边界）模拟栈；<strong><code>llguidance</code></strong> 结合 Earley 解析器在运行时按需遍历 <em>token</em> 前缀树，并将 <em>bitmask</em> 缓存在 <strong>LRU</strong>（最近最少使用）缓存中。</li></ul>
+<hr />
+<h2>1. 为何 <em>Prompt Engineering</em> 无法保障确定性契约</h2>
+<p>在智能体流水线、函数调用（<em>function calling</em>）与结构化数据抽取中，LLM 必须输出可被机器解析的语法（符合 Pydantic <em>schema</em> 的 JSON、SQL、XML 或自定义 DSL）。单纯依赖提示词（“仅返回合法 JSON”）在规模化下从数学上注定会失败：</p>
+<ul><li>即便单次输出出现结构错误的概率仅有 $\epsilon = 0.5\%$（多余的 markdown 代码块标记 ```<code> </code>`<code>json </code>```、尾部多余逗号、未转义引号或幻觉枚举键），在一个 20 步的多智能体工作流中，至少发生一次解析失败的概率为：</li></ul>
+<div class="math-block">$$P(\text{failure}) = 1 - (1 - 0.005)^{20} \approx 9.54\%$$</div>
+<ul><li>重试循环会成倍拉高 <em>TTFT</em>、浪费 <em>KV Cache</em> 计算，并恶化用户体验。</li></ul>
+<p><strong><em>Constrained Decoding</em>（文法引导生成）<strong>通过在 <em>token</em> 采样循环内部嵌入一个</strong>形式语言识别器</strong>（DFA 或 PDA / Earley 解析器），彻底消除了结构性错误。在采样每个 <em>token</em> 之前，识别器都会精确计算出使输出前缀保持在目标文法合法部分推导中的所有词表 <em>token</em> 子集 $V_{\text{valid}} \subseteq V$，从而<strong>按构造保证 100% 的语法合法性</strong>。</p>
+<hr />
+<h2>2. 形式语言层级：<em>Regex</em>/<em>DFA</em> vs. <em>CFG</em>/<em>PDA</em></h2>
+<p>根据形式语言理论（乔姆斯基层级），有两类语言主导着 LLM 的结构化生成：</p>
+<h3>2.1 正则语言（Type 3）：Regex $\to$ NFA $\to$ DFA</h3>
+<p><strong>正则表达式（Regex）<strong>定义了一种正则语言，可通过 Thompson 构造法转换为非确定性有限自动机（NFA），再通过子集构造法转换为</strong>确定性有限自动机（DFA）</strong> $M = (Q, \Sigma, \delta, q_0, F)$：</p>
+<ul><li>$Q$：有限状态集合。</li><li>$\Sigma$：输入字母表（ASCII/UTF-8 字节或 Unicode 字符）。</li><li>$\delta: Q \times \Sigma \to Q$：确定性转移函数（每个字符仅需 $O(1)$ 数组/哈希查找）。</li><li>$q_0 \in Q$：初始状态；$F \subseteq Q$：接受状态集合（允许输出 <code>&lt;EOS&gt;</code> 的状态）。</li></ul>
+<p><strong>优势：</strong></p>
+<ul><li>有界的有限状态集 $Q$ 使得运行时每 <em>token</em> 推进成本为 <strong>$O(1)$</strong>，并支持<strong>完整的提前掩码预计算</strong>（<code>state_id -&gt; allowed_token_ids</code>）。</li><li>足以覆盖枚举值、日期、电话号码、标识符以及<strong>非递归（或深度有界）的 JSON Schema</strong>。</li></ul>
+<p><strong>根本局限（泵引理）：</strong> DFA 只有固定大小的有限内存——运行时它仅追踪来自固定集合 $|Q|$ 的单个整数 <code>state_id</code>。若要匹配任意深度的平衡分隔符，如嵌套 JSON 对象 <code>{&quot;a&quot;: {&quot;b&quot;: ...}}</code>、嵌套数组 <code>[[[1]]]</code>、算术表达式 <code>((1+2)*3)</code> 或递归 AST（JSON Schema 中的 <code>$ref</code>），识别器就需要为每一种可能的嵌套深度分配独立状态（<code>depth_1</code>, <code>depth_2</code>, ..., <code>depth_N</code>）。由于 $|Q|$ 有限，DFA <strong>无法</strong>追踪无界嵌套深度；要做到这一点必须引入显式计数器或栈。</p>
+<h3>2.2 上下文无关语言（Type 2）：CFG / EBNF $\to$ PDA / Earley 解析器</h3>
+<p><strong>上下文无关文法（CFG）</strong>——通常以**扩展巴科斯范式（EBNF）**表达——是一个四元组 $G = (V_{\text{nt}}, \Sigma, R, S)$，其中产生式规则 $A \to \alpha$ 允许自嵌入递归（$A \Rightarrow^* \dots A \dots$）。</p>
+<p>识别任意 CFG 需要<strong>下推自动机（PDA）</strong>（带有显式文法符号<strong>栈</strong>的有限状态机）或通用的 CFG 图表/解析算法：</p>
+<ul><li><strong>Earley 解析器（如 Lark、<code>llguidance</code>）：</strong> 在每个输入位置维护一组动态的 Earley 项 <code>(rule, dot_pos, origin)</code>。能够处理<strong>全部</strong> CFG——包括歧义文法与左递归——最坏复杂度为 $O(n^3)$，对于无歧义确定性文法为 $O(n)$。</li><li><strong>持久化栈 PDA（如 XGrammar）：</strong> 维护一个记录活动非终结符的显式调用栈，采用写时复制（<em>copy-on-push</em>）持久化栈节点，使分支中的候选 <em>token</em> 假设能够共享栈前缀，无需拷贝整条栈。</li></ul>
+<table><thead><tr><th>属性</th><th>Regex / DFA</th><th>CFG (EBNF) / PDA / Earley</th></tr></thead><tbody><tr><td><strong>表达能力</strong></td><td>正则语言（扁平 / 有界深度的 JSON）</td><td>任意递归嵌套（完整 JSON、SQL、Python、XML）</td></tr><tr><td><strong>状态表示</strong></td><td>单个整数 <code>state_id</code> $\in Q$</td><td>无界栈 / Earley 图表状态</td></tr><tr><td><strong>单字符步进代价</strong></td><td>$O(1)$ 查表</td><td>摊还 $O(1)$（LL/LR/PDA）至 $O(</td></tr><tr><td><strong>完整掩码预计算</strong></td><td>在中等 $</td><td>Q</td></tr></tbody></table>
+<hr />
+<h2>3. 将 JSON / Pydantic <em>Schema</em> 编译为文法</h2>
+<p>当用户提供一个 Pydantic 模型或 OpenAPI JSON Schema 时，<em>constrained decoding</em> 编译器会将 <em>schema</em> 约束翻译为产生式规则（要么是 EBNF CFG，要么是展开后的 Regex）。</p>
+<h3>3.1 <em>Schema</em> 转 EBNF 的具体示例</h3>
+<p>考虑以下 Pydantic 模型：</p>
+<pre><code class="language-python">from typing import Literal
+from pydantic import BaseModel
+
+class UserAction(BaseModel):
+    user_id: int
+    role: Literal["admin", "viewer"]
+    tags: list[str]</code></pre>
+<p>其对应的 JSON Schema 强制要求：</p>
+<ul><li><code>type: &quot;object&quot;</code> 且严格遵循键顺序（规范顺序消除了组合级 $k!$ 键排列带来的状态爆炸！），</li><li><code>user_id</code>：匹配 <code>-?(0|[1-9][0-9]*)</code> 的整数，</li><li><code>role</code>：封闭枚举 <code>&quot;admin&quot;</code> 或 <code>&quot;viewer&quot;</code>，</li><li><code>tags</code>：包含转义 JSON 字符串的递归 JSON 数组。</li></ul>
+<p>编译器会生成如下 EBNF CFG：</p>
+<pre><code class="language-ebnf">root      ::= "{" ws "\"user_id\"" ws ":" ws integer "," ws
+              "\"role\"" ws ":" ws role_enum "," ws
+              "\"tags\"" ws ":" ws string_array ws "}"
+role_enum ::= "\"admin\"" | "\"viewer\""
+integer   ::= "-"? ("0" | [1-9] [0-9]*)
+string_array ::= "[" ws (string (ws "," ws string)*)? ws "]"
+string    ::= "\"" ([^"\\] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4}))* "\""
+ws        ::= [ \t\n\r]*</code></pre>
+<p><strong>工程优化——固定键顺序（Fixed Key Ordering）：</strong> 由于 JSON 对象在形式上允许键以任意顺序出现，支持 $K$ 个键的任意排列会在 DFA 中产生 $K!$ 个状态（当 $K=10$ 时，$10! = 3{,}628{,}800$ 个状态！）。生产级编译器（Outlines、XGrammar、OpenAI Structured Outputs）强制要求按 <em>schema</em> 声明的属性顺序输出（对非必填字段附加可选存在标志），从而将状态增长控制在 $O(K)$ 线性规模，而非 $O(K!)$。</p>
+<hr />
+<h2>4. <em>Token</em> 边界对齐问题（核心系统陷阱）</h2>
+<p>一位缺乏经验的开发者在实现 <em>constrained decoding</em> 时往往会想：<em>“在文法状态 $q$ 下，哪些字符是合法的？允许所有以这些字符开头的 token 就行了。”</em> <strong>这种做法是致命错误的。</strong></p>
+<h3>4.1 为何字符级文法与 <em>BPE Token</em> 会发生错位</h3>
+<p>形式文法是在<strong>单字符或 UTF-8 字节</strong>（$c \in \Sigma_{\text{char}}$）上定义转移的，而 LLM 生成的却是由 Byte-Pair Encoding（BPE）或 SentencePiece 产出的<strong>变长子词 <em>token</em></strong> $t \in V$（$|V| \approx 32{,}000\text{–}152{,}000$）。在 PyTorch 中，<code>LM Head</code> 对整数 <em>token</em> ID <code>0..|V|-1</code> 打分，每个 <em>token</em> ID $t$ 解码（<code>tokenizer.decode([t])</code>）后对应一个多字符字符串 $s_t = c_1 c_2 \dots c_m$（$m \ge 1$）。</p>
+<p>当 <em>token</em> 跨越文法状态边界时，会出现三种具体的失效模式：</p>
+<ol><li><strong>跨越多重状态的单 <em>Token</em> 结构片段：</strong> 假设目前已生成的 JSON 为 <code>{&quot;role</code>，文法接下来依次期望 <code>&quot;</code>、<code>:</code>、空格以及 <code>&quot;</code>。 在 Llama-3 / GPT-4o 的 BPE 词表中，<code>&quot;: &quot;</code> 是<strong>单个 <em>token</em></strong>（$m = 3$ 个字符）。<ul><li>如果你只检查单字符转移，<code>&quot;</code> 是合法的，放行 <code>&quot;</code> 本身没错——但 <code>&quot;: &quot;</code> 会一次性推进<strong>三个文法状态</strong>（<code>expect_quote</code> $\to$ <code>expect_colon</code> $\to$ <code>expect_ws</code> $\to$ <code>expect_value</code>）。</li><li>反过来，像 <code>&quot;: null</code> 这样的 <em>token</em> 虽然以合法的 <code>&quot;: </code> 开头，却违反了 <em>schema</em>，因为 <code>role</code> 只能是 <code>&quot;admin&quot;</code> 或 <code>&quot;viewer&quot;</code>，而不能是 <code>null</code>！你必须让<strong>整个字符串 $s_t$</strong> 依次穿过自动机进行校验：$\delta^*(q, s_t) = \delta(\dots\delta(\delta(q, c_1), c_2)\dots, c_m)$。</li></ul></li><li><strong>字面量边界切分：</strong> 如果 <em>schema</em> 期望 <code>&quot;admin&quot;</code>，模型可能会选择输出 <code>&quot;</code> + <code>admin</code> + <code>&quot;</code>（3 个 <em>token</em>），或者 <code>&quot;</code> + <code>adm</code> + <code>in&quot;</code>（其中 <code>in&quot;</code> 跨越了字符串字面量结尾与右引号！），又或者 <code>&quot;</code> + <code>admin&quot;,</code>（跨越到了分隔下一个字段的逗号！）。 必须确保上述每一种分词方式都保持合法，否则模型就会被强迫走上反常的低概率分词路径，从而严重损害输出质量。</li><li><strong>残缺的 UTF-8 字节序列（Byte-Fallback BPE）：</strong> 多字节 UTF-8 字符（例如 <code>é</code> = <code>0xC3 0xA9</code>，或占 4 字节的 emoji）可能会被拆成 2–4 个字节级 <em>token</em>（<code>&lt;0xC3&gt;</code>、<code>&lt;0xA9&gt;</code>）。若单独将 <code>&lt;0xC3&gt;</code> 喂给字符级正则表达式则会直接失败；现代引擎（XGrammar、<code>llguidance</code>、Outlines）都在<strong>原始 UTF-8 字节</strong>（<code>0x00..0xFF</code>）上编译自动机，确保中间的 UTF-8 续传字节状态在 DFA/PDA 内部得到干净一致的表达。</li></ol>
+<hr />
+<h2>5. 预计算 <em>Token</em> 索引表与引擎实现</h2>
+<p>在每一步 <em>decode</em> 中都在 CPU 上顺序检查全部 $|V| = 128{,}256$ 个 <em>token</em> 字符串是否符合解析器规则，将耗时 $5\text{–}50\text{ ms}$——这会彻底摧毁 GPU 的 <em>decode</em> 延迟！现代 <em>constrained-decoding</em> 引擎利用<strong>词表前缀树（<em>vocabulary tries</em>）<strong>和</strong>预计算状态到 <em>token</em> 的索引表</strong>解决了这一问题。</p>
+<h3>5.1 Outlines（FSM / DFA 全量索引预计算）</h3>
+<p>由 Willard &amp; Louf（2023）提出的 <strong>Outlines</strong> 将 Regex（或有界 JSON <em>schema</em>）转换为最小 DFA $M = (Q, \Sigma_{\text{byte}}, \delta, q_0, F)$，并针对每个 <em>schema</em> 一次性预计算 <strong><em>Token</em> 转移索引</strong>：</p>
+<pre><code class="language-python"># Outlines 索引构建概念代码（通过词表前缀树加速）
+# state_to_allowed_tokens[q] -&gt; List[int] (或 uint32 bitmask)
+# transition_map[(q, token_id)] -&gt; 下一状态 q'
+
+for q in dfa.states:
+    allowed = []
+    for token_id, token_bytes in vocab.items():
+        curr_q = q
+        valid = True
+        for b in token_bytes:
+            if (curr_q, b) not in dfa.transitions:
+                valid = False
+                break
+            curr_q = dfa.transitions[(curr_q, b)]
+        if valid and curr_q in dfa.states_reaching_accept:
+            allowed.append(token_id)
+            transition_map[(q, token_id)] = curr_q
+    if q in dfa.accepting_states:
+        allowed.append(EOS_TOKEN_ID)
+    state_to_allowed_tokens[q] = pack_bitmask(allowed)</code></pre>
+<ul><li><strong>前缀树加速：</strong> 独立遍历 $|V| = 128\text{k}$ 个 <em>token</em> 会重复检验大量共享前缀（例如 <code>&quot;a&quot;</code>、<code>&quot;ab&quot;</code>、<code>&quot;abc&quot;</code>）。Outlines 将 $V$ 组织为一棵<strong>字节级前缀树（<em>Prefix Trie</em>）</strong>，使每个状态 $q$ 仅需遍历一次共享前缀——一旦前缀字节（如 <code>&quot;a&quot;</code>）转移失败，其下整棵子树便一步被剪除，将索引编译时间缩短 $5\text{–}10\times$。</li><li><strong>运行时开销：</strong> <strong>每步 $O(1)$！</strong> 在 <em>decode</em> 第 $t$ 步，CPU 直接查表获取 <code>state_to_allowed_tokens[q_curr]</code>（预先打包好的 16 KB <em>bitmask</em>），拷贝至 GPU，并在采样出 $t^*$ 后更新 <code>q_curr = transition_map[(q_curr, t*)]</code>。</li><li><strong>局限性：</strong> 无法原生处理无界递归（完整 CFG），且对于超大 <em>schema</em>（$|Q| &gt; 10^4$），预计算 $|Q| \times |V|$ 会消耗数百毫秒乃至数秒的编译延迟以及大量 RAM。</li></ul>
+<h3>5.2 XGrammar（面向 CFG 的上下文无关 vs. 上下文相关切分）</h3>
+<p><strong>XGrammar</strong>（Dong 等人，2024——vLLM 与 SGLang 的默认引擎）将高速预计算推广到了<strong>任意上下文无关文法（PDA）</strong>，同时避免付出 $O(|V|)$ 的运行时解析代价：</p>
+<ol><li><strong>核心洞察——词表划分：</strong> 对于任意 PDA 文法状态 $s$（仅由当前栈顶规则位置决定，忽略更深层的栈帧），XGrammar 将词表中的每个 <em>token</em> $t \in V$ 划分为两个互不相交的集合：<ul><li><strong>上下文无关 <em>Tokens</em>（约占 $V$ 的 ~99%）：</strong> $t$ 是否合法<strong>仅</strong>取决于局部规则状态 $s$（绝不会弹栈越过当前栈帧）。例如：在 <code>string</code> 规则内部，<code>&quot;hello&quot;</code> 或 <code>&quot;123&quot;</code> 完全停留在 <code>string</code> 内部，不会触及闭合引号 <code>&quot;</code>！</li><li><strong>上下文相关 <em>Tokens</em>（占 $V$ 的 &lt;1%，通常仅数百个 <em>token</em>）：</strong> 其字符串会跨越并退出当前规则的 <em>token</em>（例如 <code>&quot;</code> 或 <code>&quot;, &quot;</code>，它们会弹出 <code>string</code> 规则并检查父 PDA 栈，以判定接下来合法的是 <code>,</code>、<code>}</code> 还是 <code>]</code>！）。</li></ul></li><li><strong>自适应 <em>Token</em> 掩码缓存（Adaptive Token Mask Cache）：</strong><ul><li>在文法编译期，XGrammar 为每个局部 PDA 规则状态 $s$ 预计算一张覆盖 ~99% 上下文无关 <em>token</em> 的紧凑 <strong>Adaptive Token Mask</strong>。</li><li>在 <em>decode</em> 第 $t$ 步，XGrammar 以 $O(1)$ 取出预计算掩码，<strong>仅对那 ~100–500 个上下文相关 <em>token</em> 模拟 PDA 栈</strong>（利用支持快速回滚的零拷贝持久化栈），将它们的有效位按位或（OR）并入 <em>bitmask</em>，在每请求 <strong>$&lt; 40\,\mu\text{s}$</strong> 内输出完整的 16 KB <em>bitmask</em>！</li></ul></li></ol>
+<h3>5.3 <code>llguidance</code>（Earley 解析器 + 词法 DFA + <em>Token</em> 前缀树剪枝）</h3>
+<p><strong><code>llguidance</code></strong>（Microsoft Guidance）专注于极速编译（约 $1\text{–}5\text{ ms}$ 的 <em>schema</em> 启动耗时）与完整的 CFG/正则支持：</p>
+<ul><li>将<strong>词法分析（<em>Lexing</em>）</strong>（通过字节级 DFA 识别 <em>token</em>/终结符）与<strong>语法分析（<em>Parsing</em>）</strong>（通过优化的 <strong>Earley 解析器</strong>检查结构化 CFG 规则）分离。</li><li><code>llguidance</code> 不预先构造庞大的 $|Q| \times |V|$ 矩阵，而是在运行时按需遍历<strong>词表字节前缀树（<em>Vocabulary Byte Trie</em>）</strong>，在每个树节点查询词法 DFA / Earley 状态：<ul><li>一旦某个字节前缀（例如在期望整数时遇到 <code>&quot;{</code>）未能通过 Earley/DFA 检查，<strong>该前缀之下的整棵前缀树子树</strong>（成千上万个 <em>token</em>！）会立即被剪枝，完全无需查看其叶节点！</li></ul></li><li>按 <code>(parser_state_hash)</code> 将计算出的 <em>bitmask</em> 保存在跨请求、跨步的 LRU 缓存中，在编译延迟几乎可忽略的同时，实现每 <em>token</em> $&lt; 50\,\mu\text{s}$ 的掩码生成速度。</li></ul>
+<hr />
+<h2>6. 编译与执行流程图</h2>
+<h3>6.1 编译流水线：<em>Schema</em> $\to$ 自动机 $\to$ 词表 <em>Bitmask</em></h3>
+<div class="mermaid">
+flowchart TD
+    Schema["JSON Schema / Pydantic 模型\n(或原始 EBNF / Regex)"] --&gt; Compile{"语言类别?"}
+    Compile --&gt;|"正则 / 有界深度"| Regex["展开后的 Regex\n(固定键顺序)"]
+    Compile --&gt;|"任意递归 ($ref)"| CFG["上下文无关文法\n(EBNF 产生式)"]
+
+    Regex --&gt; DFA["字节级 DFA\n(Thompson + 子集构造 + 最小化)"]
+    CFG --&gt; PDA["PDA / Earley 解析器\n+ 词法字节 DFA"]
+
+    Trie["模型词表字节前缀树\n(|V| = 128k BPE Tokens)"] --&gt; Walk
+
+    DFA --&gt; Walk["前缀树引导的自动机遍历\n(尽早剪除非法前缀)"]
+    PDA --&gt; Walk
+
+    Walk --&gt; Cache["预计算 / 自适应索引\nstate -&gt; 允许的 Token Bitmask (16 KB)\n+ (state, token_id) -&gt; next_state"]
+</div>
+<h3>6.2 运行时序图：跨 <em>BPE</em> 边界的增量解析器推进</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant App as 调用方 / Schema
+    participant Comp as 文法编译器
+    participant Parser as 运行时解析器状态
+    participant GPU as GPU 采样器
+
+    App-&gt;&gt;Comp: 编译 UserAction JSON Schema
+    Comp--&gt;&gt;Parser: 文法索引 (DFA/PDA + 自适应掩码)
+    Note over Parser: 初始状态 q0 (期望左花括号)
+
+    Note over Parser,GPU: Decode 第 1 步 (跨边界 BPE Token)
+    Parser-&gt;&gt;GPU: 查询 bitmask[q0] -&gt; 拷贝 16 KB uint32 掩码 (H2D)
+    GPU-&gt;&gt;GPU: 施加 -inf logit 掩码并采样多字符 token t1
+    GPU--&gt;&gt;Parser: 返回采样 token_id t1 (user_id 键 + 冒号 + 引号)
+    Parser-&gt;&gt;Parser: 将 t1 的字节流输入 DFA/PDA (q0 -&gt; q_key -&gt; q_colon -&gt; q_int)
+
+    Note over Parser,GPU: Decode 第 2 步 (值状态 q_int)
+    Parser-&gt;&gt;GPU: 查询 bitmask[q_int] (允许数字与负号，屏蔽字母)
+    GPU-&gt;&gt;GPU: 采样 token t2 (42 后接逗号)
+    GPU--&gt;&gt;Parser: 返回采样 token_id t2
+    Parser-&gt;&gt;Parser: 遍历 t2 字节 -&gt; 越过整数与逗号推进至 q_role_key
+</div>
+<hr />
+<h2>导航</h2>
+<ul><li><strong>上一篇：</strong> <a href="03-engine-architectures.html">03 — Engine 架构解析</a></li><li><a href="README.html">关卡 4 概览</a></li><li><strong>下一篇：</strong> <a href="05-logit-masking-and-jump-forward-decoding.html">05 — <em>Logit Masking</em> 与 <em>Jump-Forward Decoding</em></a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

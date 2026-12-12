@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — 流量控制与可靠性 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-4/stage-11/04-traffic-control-and-reliability.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-11/04-traffic-control-and-reliability.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-11/04-traffic-control-and-reliability.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-11/04-traffic-control-and-reliability.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04 — 流量控制与可靠性</h1>
+<p><a href="03-session-aware-and-prefix-routing.html">← 上一篇：03 — <em>Session-Aware</em> 与前缀路由</a> | <a href="README.html">关卡 11 概览</a> | <a href="05-observability-and-chaos-engineering.html">下一篇：05 — 可观测性与 <em>Chaos Engineering</em> →</a></p>
+<hr />
+<p>LLM 请求在 GPU 成本与执行时间上跨越多个数量级，且流式响应一旦开始输出 <em>tokens</em>，便无法像普通 Web 请求那样直接重试。本文讲解面向高韧性 <em>AI gateways</em> 的 <em>token</em> 感知 <em>rate limiting</em>、<em>SLO</em> 感知 <em>circuit breakers</em>、对冲请求（<em>hedged requests</em>）以及流中途续传 <em>failover</em>。</p>
+<h2>核心概念与基础术语</h2>
+<ul><li><strong><em>RPM</em> vs. <em>TPM</em>（<em>ITPM</em> 与 <em>OTPM</em>）：</strong> **<em>RPM</em>（每分钟请求数）**不区分大小直接统计 HTTP 调用次数。**<em>TPM</em>（每分钟 <em>Tokens</em> 数）**按 <em>token</em> 体量控制准入，拆分为用于 <em>compute-bound prefill tokens</em> 的 **<em>ITPM</em>（输入 <em>TPM</em>）**与用于 <em>memory-bandwidth-bound decode tokens</em> 的 <strong><em>OTPM</em>（输出 <em>TPM</em>）</strong>。</li><li><strong><em>KV Cache</em>、<em>HBM</em>、<em>FP8</em>、<code>EOS</code> 与 <code>max_tokens</code>：</strong> <em><strong>KV Cache</strong></em> 在 GPU <em><strong>HBM</strong></em>（高带宽显存）中存储中间注意力状态。<em><strong>FP8</strong></em> 是 8 位浮点精度。当模型发出 <strong><code>EOS</code>（<em>End-of-Sequence</em>）</strong> <em>token</em> 或达到客户端的 <strong><code>max_tokens</code></strong> 限制时，生成停止。</li><li><strong>令牌桶（<em>Token-Bucket</em>）vs. 滑动窗口（<em>Sliding-Window</em>）限流：</strong> <strong>令牌桶</strong>追踪剩余配额，并以速率 $R = \text{TPM}/60$ 持续补充至突发容量上限 $B$，通常通过 <strong><em>Redis Lua</em> 脚本</strong>原子执行。<strong>滑动窗口</strong>（使用 <em>Redis</em> 有序集合 <code>ZSET</code> 或子窗口计数器）追踪滚动 60 秒历史，防止跨分钟边界的双倍突发透支。</li><li><strong>两阶段预留与对账（<code>RESERVE</code> / <code>REFUND</code>）：</strong> 由于准入时未知输出长度，第一阶段（<code>RESERVE</code>）统计输入 <em>tokens</em>（通过 <code>tiktoken</code> 等快速分词器）并扣除保守的 <code>max_tokens</code> 预估值（额度耗尽则返回带 <code>Retry-After</code> 的 <strong>HTTP <code>429 Too Many Requests</code></strong>）。第二阶段（<code>REFUND</code>）在流结束（<code>[DONE]</code>、<em><strong>EOF</strong></em> / 文件结束或报错）后退还未使用 <em>tokens</em>，同时<strong>孤儿租约保护</strong>防止 <em>Pod</em> 崩溃（<code>SIGKILL</code>）时配额永久泄漏。</li><li><strong><em>TTFT</em>、<em>ITL</em> 与 <em>SLO</em>：</strong> **<em>TTFT</em>（<em>Time to First Token</em>）**是直到第 1 个 <em>token</em> 到达的等待时间；**<em>ITL</em>（<em>Inter-Token Latency</em>）**是相邻输出 <em>tokens</em> 之间的间隔。**<em>SLO</em>（服务等级目标）**定义了可接受的延迟/错误阈值。</li><li><strong>灰故障（<em>Gray Failure</em>）与 <em>KV</em> 块换出（<em>KV-Block Swapping</em>）：</strong> 当后端继续返回 <strong><code>HTTP 200 OK</code></strong> 但性能严重退化（例如温控降频或 CPU <em>KV</em> 块换出抖动），导致 <em>TTFT</em> 与 <em>ITL</em> 停滞时，即发生<strong>灰故障</strong>。</li><li><strong><em>Circuit Breaker</em>（<code>Closed</code>、<code>Open</code>、<code>Half-Open</code>）与探测信号量：</strong> 按 <code>(provider, region, model)</code> 维护的滚动健康状态机，用于隔离失败或违反 <em>SLO</em> 的后端。<strong><code>Closed</code></strong> 允许正常流量；<strong><code>Open</code></strong> 在冷却期内快速失败并切向 <em>fallback</em>；<strong><code>Half-Open</code></strong> 放行少数受<strong>原子探测信号量</strong>保护的测试探针，防止并发重试引发<strong>惊群效应（<em>thundering herd</em>）</strong>。</li><li><strong><em>SSE</em>（<em>Server-Sent Events</em>）：</strong> 将增量 <code>data:</code> <em>token</em> 帧推送给客户端的 HTTP 流式协议（<code>Content-Type: text/event-stream</code>）。</li><li><strong>全抖动指数退避（<em>Exponential Backoff with Full Jitter</em>）与重试预算：</strong> 在 $[0, \min(T_{\max}, T_{\text{base}} \cdot 2^a)]$ 内均匀随机化重试延迟，可消除同步的<strong>重试风暴</strong>。<strong>重试预算</strong>限制总重试放大比例（例如 $\le$ 活跃 <em><strong>RPS</strong></em> 的 $15\%$），并受 <code>x-request-deadline-ms</code> 约束。</li><li><strong>对冲请求（<em>Hedged Requests</em>）与 HTTP/2 <code>RST_STREAM</code>：</strong> 若主副本未能在 <em>P95 TTFT</em> 定时器内输出第 1 个 <em>token</em>，则向备用副本派发一份备份请求，随后通过 <strong>HTTP/2 <code>RST_STREAM</code> / <code>CANCEL</code></strong> 取消较慢的副本。</li><li><strong>流中途故障与续传拼接（<em>Continuation Stitching</em>）：</strong> 一旦 <code>HTTP 200 OK</code> <em>SSE</em> 响应头与部分 <em>tokens</em> 已经发出，<em>gateway</em> 就无法从第 0 个 <em>token</em> 重放。<strong>续传拼接</strong>缓冲 <code>partial_assistant_text</code>，并通过助手预填充（<code>continue_final_message: true</code>）在 <em>fallback</em> 模型上无缝续写。</li></ul>
+<hr />
+<h2>1. 为何基于 HTTP 请求数的限流（<em>RPM</em>）对 LLM 失效</h2>
+<p>在传统 REST API 中，每个请求消耗的 CPU/数据库工作量大致相当，因此**每分钟请求数（<em>RPM</em>）**是一个有效的准入单位。而在 LLM 推理中，请求成本跨越 <strong>4 到 5 个数量级</strong>：</p>
+<ul><li><strong>请求 A（意图分类器）：</strong> $50$ 输入 <em>tokens</em>，$5$ 输出 <em>tokens</em>（$0.5\text{ ms}$ <em>prefill</em>，$40\text{ ms}$ <em>decode</em>，$\sim 8\text{ MB}$ <em>KV Cache</em>）。</li><li><strong>请求 B（长上下文代码库合成）：</strong> $100,000$ 输入 <em>tokens</em>，$4,000$ 输出 <em>tokens</em>（70B <em>FP8</em> 上约 $\sim 12\text{ s}$ <em>prefill</em>，$\sim 60\text{ s}$ <em>decode</em>，<strong>$16.6\text{ GB}$ <em>KV Cache</em></strong>）。</li></ul>
+<p>一个限额 <code>1,000 RPM</code> 的租户只要发送请求 B，就能消耗 <strong>$104,000,000\text{ TPM}$</strong> 并在数秒内耗尽整个 GPU 集群的 <em>HBM</em> 与算力预算；而如果把限额压低到 <code>100 RPM</code>，又会饿死轻量级自动补全应用。因此，生产级 <em>AI Gateways</em> 必须以**每分钟 <em>Tokens</em> 数（<em>TPM</em>）<strong>控制准入——并且明确将</strong>输入 <em>TPM</em>（<em>ITPM</em>）<strong>与</strong>输出 <em>TPM</em>（<em>OTPM</em>）**分开——因为算力受限的 <em>prefill tokens</em> 与显存带宽受限的 <em>decode tokens</em> 拥有截然不同的 GPU 成本特征（$1\text{ 输出 token} \approx 1\text{ 输入 token}$ 的 $3\times\text{–}10\times$ GPU 时间/成本）。</p>
+<hr />
+<h2>2. 带完成后对账的令牌桶与滑动窗口准入控制</h2>
+<p>由于准入时刻无法得知输出长度 $N_{\text{out}}$（生成会在 <code>EOS</code> 或 <code>max_tokens</code> 处不可预测地终止），基于 <em>token</em> 的 <em>rate limiting</em> 需要<strong>两阶段预留与对账协议</strong>——预先按最坏情况的 <code>max_tokens</code> 扣减预算，并在生成结束后退还未使用 <em>tokens</em>：</p>
+<h3>2.1 令牌桶 vs. 滑动窗口算法</h3>
+<table><thead><tr><th>算法</th><th>数学状态</th><th>突发行为</th><th>精度</th><th>实现开销</th></tr></thead><tbody><tr><td><strong>令牌桶（连续补充）</strong></td><td><code>(tokens_remaining, last_refill_ts)</code>，容量为 $B$，补充速率 $R = \text{TPM}/60$ tok/s。</td><td>允许不超过容量 $B$ 的受控短时突发，同时强制长期平均速率 $R$。</td><td>精确连续时间；每租户 $O(1)$ RAM（2 个浮点数）。</td><td>1 个原子 <em>Redis Lua</em> 脚本（<code>HMGET</code> + <code>HMSET</code>）。</td></tr><tr><td><strong>滑动窗口日志 / 计数器</strong></td><td>借助 <code>ZREMRANGEBYSCORE</code> 清理的带时间戳 <em>token</em> 预留有序集合（<code>ZSET</code>），或加权双桶子窗口。</td><td>防止<strong>跨边界突发双倍透支</strong>（例如在固定窗口的 <code>:59s</code> 花掉 100k，紧接着在 <code>:01s</code> 再花 100k）。</td><td>精确滚动 60s 窗口（<code>ZSET</code>），或子窗口计数器约 ~1% 误差。</td><td>若 <em>RPM</em> 极大则 <code>ZSET</code> 占用较高 <em>Redis</em> RAM；$O(\log K)$ 清理。</td></tr></tbody></table>
+<h3>2.2 两阶段记账：预检预留 + 完成后对账</h3>
+<ol><li><strong>第一阶段 —— 预检估算（<code>RESERVE</code>）：</strong><ul><li>使用快速 Rust 分词器（<code>tiktoken</code> / HuggingFace <code>tokenizers</code>，耗时 $&lt;0.5\text{ ms}$）精确统计输入 <em>tokens</em> $N_{\text{in}}$，或针对超大 <em>prompts</em> 采用保守的快速字节启发式（<code>ceil(bytes / 3.0)</code>）。</li><li>估算输出 <em>tokens</em> 为 $N_{\text{out\_est}} = \min(\text{request.max\_tokens} \text{ 或 } \text{default\_max}, \text{cap})$。</li><li>计算加权准入扣款：</li></ul></li></ol>
+<div class="math-block">$$W_{\text{est}} = N_{\text{in}} + w_{\text{out}} \cdot N_{\text{out\_est}}$$</div>
+<p>（统一 <em>TPM</em> 取 $w_{\text{out}} = 1$，算力归一化 <em>TPM</em> 取 $w_{\text{out}} = 4$；也可独立强制执行 <code>ITPM</code> 与 <code>OTPM</code> 两个桶）。</p>
+<ul><li>在 <em>Redis</em> 中原子检查并扣减 $W_{\text{est}}$。若 <code>tokens_remaining &lt; W_est</code>，立即返回 <strong>HTTP <code>429 Too Many Requests</code></strong> 与 <code>Retry-After: ceil((W_est - tokens_remaining) / refill_rate)</code> 拒绝。</li></ul>
+<ol><li><strong>第二阶段 —— 完成后对账（<code>REFUND</code>）：</strong><ul><li>假设用户设置了 <code>max_tokens=4096</code>（默认 SDK 参数），但模型在输出 $N_{\text{out\_actual}} = 120$ 个 <em>tokens</em> 后停止（或客户端在第 $50$ 个 <em>token</em> 时提前断开）。</li><li>流终止时（<code>[DONE]</code>、客户端 <em>EOF</em> 或上游错误），计算过度预留的差额：</li></ul></li></ol>
+<div class="math-block">$$\Delta_{\text{refund}} = w_{\text{out}} \cdot (N_{\text{out\_est}} - N_{\text{out\_actual}})$$</div>
+<ul><li>将 $\min(B, \text{tokens\_remaining} + \Delta_{\text{refund}})$ 退回租户的桶中！</li><li><strong>孤儿租约保护：</strong> 若某 <em>gateway Pod</em> 在流中途被 <code>SIGKILL</code> 杀掉，第二阶段永远不会运行。通过设置有限的 <code>max_tokens</code> 上限（如将未验证预留封顶在 <code>4096</code>）并配合连续令牌桶补充，可确保泄漏的预留额度在数秒内自愈，绝不会永久锁死租户配额。</li></ul>
+<pre><code class="language-lua">-- 原子 Redis Lua 脚本：第一阶段令牌桶预检预留
+-- KEYS[1] = "ratelimit:tpm:{tenant_id}"
+-- ARGV[1] = capacity (最大突发 tokens)
+-- ARGV[2] = refill_rate_per_sec (TPM / 60.0)
+-- ARGV[3] = now_ms
+-- ARGV[4] = estimated_cost (N_in + w_out * N_out_est)
+local bucket = redis.call("HMGET", KEYS[1], "tokens", "last_ts")
+local cap = tonumber(ARGV[1])
+local rate = tonumber(ARGV[2])
+local now = tonumber(ARGV[3])
+local cost = tonumber(ARGV[4])
+
+local tokens = tonumber(bucket[1]) or cap
+local last_ts = tonumber(bucket[2]) or now
+
+local elapsed_sec = math.max(0, (now - last_ts) / 1000.0)
+tokens = math.min(cap, tokens + elapsed_sec * rate)
+
+if tokens &lt; cost then
+    local wait_sec = math.ceil((cost - tokens) / rate)
+    redis.call("HMSET", KEYS[1], "tokens", tokens, "last_ts", now)
+    redis.call("PEXPIRE", KEYS[1], 120000)
+    return {0, math.floor(tokens), wait_sec}  -- 拒绝并返回 429
+end
+
+tokens = tokens - cost
+redis.call("HMSET", KEYS[1], "tokens", tokens, "last_ts", now)
+redis.call("PEXPIRE", KEYS[1], 120000)
+return {1, math.floor(tokens), 0}  -- 准入放行</code></pre>
+<hr />
+<h2>3. <em>Circuit Breakers</em>：处理硬故障与 <em>SLO</em> 灰故障</h2>
+<p>当上游推理副本池或外部 LLM API 发生故障或陷入严重拥塞时，盲目重试会把局部故障放大成<strong>全 <em>gateway</em> 范围的线程/连接耗尽级联雪崩</strong>。<em><strong>Circuit Breaker</strong></em> 监控每个 <code>(provider, region, model)</code> 端点的滚动健康遥测，并立即熔断故障后端。</p>
+<h3>3.1 为何 LLM <em>Circuit Breakers</em> 必须针对 <em>SLO</em> 违约触发，而不仅是 <code>5xx</code></h3>
+<p>GPU <em>serving</em> 集群频繁遭遇<strong>灰故障（<em>gray failures</em>）</strong>：</p>
+<ul><li>某颗 GPU 触发温控降频或陷入重度 <em>KV</em> 块换出（<code>vllm</code> CPU <em>offload</em> 震荡），但依然继续返回 <strong><code>HTTP 200 OK</code></strong>——只是 <strong><em>TTFT</em> 从 $250\text{ ms}$ 恶化到 $18\text{ s}$</strong>，且 <strong><em>ITL</em> 停滞到 $400\text{ ms/token}$</strong>。</li><li>只看 HTTP <code>5xx</code> 的朴素 <em>circuit breaker</em> 会让损坏的端点一直保持 <strong><code>Closed</code></strong> 状态，将数千条流式 <em>SSE</em> 连接死死挂住，直到客户端超时雪崩！</li></ul>
+<p>因此，生产级 LLM <em>circuit breakers</em> 在一个滚动窗口（例如过去 $W = 30\text{ s}$ 或至少 $N_{\min} = 20$ 个请求）上评估复合健康谓词：</p>
+<ul><li><strong>硬故障率：</strong> <code>5xx_rate + connect_timeout_rate + mid_stream_reset_rate &gt; 15%</code></li><li><strong><em>SLO</em> 违约率：</strong> <code>fraction(TTFT &gt; ttft_slo_ms OR P95_ITL &gt; itl_slo_ms) &gt; 25%</code></li></ul>
+<h3>3.2 <em>Circuit Breaker</em> 状态机与令牌桶准入流</h3>
+<div class="mermaid">
+stateDiagram-v2
+    [*] --&gt; AdmissionCheck
+
+    state AdmissionCheck {
+        [*] --&gt; RateLimit
+        RateLimit: "令牌桶预留 (N_in + N_out_est)"
+        RateLimit --&gt; Reject429 : "tokens &lt; cost"
+        RateLimit --&gt; CircuitEval : "tokens 已预留"
+    }
+
+    state CircuitEval {
+        [*] --&gt; Closed
+        Closed --&gt; Open : "5xx/超时 &gt; 15% OR SLO 违约 &gt; 25% (至少 20 次请求)"
+        Open --&gt; HalfOpen : "冷却定时器到期 (如 15-30 s)"
+        Open --&gt; FallbackRoute : "快速失败 (&lt;0.1 ms) 至备用区域 / 供应商"
+        HalfOpen --&gt; Closed : "K 个探测请求均在 TTFT/ITL SLO 内成功"
+        HalfOpen --&gt; Open : "任意探测失败或违约 SLO (重置冷却)"
+    }
+
+    Reject429 --&gt; [*]
+    FallbackRoute --&gt; Reconcile : "完成后退还 Token"
+    Closed --&gt; Reconcile : "主路径流式完成"
+    Reconcile --&gt; [*]
+</div>
+<ul><li><strong><code>Half-Open</code> 中的惊群防护：</strong> 当冷却期结束时，绝不能让所有并发请求同时涌入 <code>Half-Open</code>。应使用<strong>原子探测信号量</strong>（<code>max_probes = 3</code>）保护 <code>Half-Open</code> 状态。在 3 个探测请求测试正在恢复的端点期间，所有其他并发请求继续快速失败切往 <em>fallback</em> 池，直到探针确认 <em>TTFT</em> 健康且零错误完成。</li></ul>
+<hr />
+<h2>4. 对冲请求与全抖动指数退避</h2>
+<h3>4.1 全抖动指数退避与重试预算</h3>
+<p>当上游在流式输出开始前返回瞬态 <code>429</code> 或 <code>503</code> 时，确定性重试（<code>1s, 2s, 4s</code>）会把所有失败客户端同步成<strong>周期性重试风暴</strong>，反复击垮正在恢复中的 GPU 集群。</p>
+<p>使用<strong>全抖动指数退避（<em>Exponential Backoff with Full Jitter</em>）</strong>（Brooker, AWS Architecture）：</p>
+<div class="math-block">$$t_{\text{cap}}(a) = \min\big(T_{\max},\; T_{\text{base}} \cdot 2^{a}\big)$$</div>
+<div class="math-block">$$\text{sleep}(a) = \text{Uniform}\big(0,\; t_{\text{cap}}(a)\big)$$</div>
+<p>对于 $T_{\text{base}} = 100\text{ ms}$，$T_{\max} = 5\text{ s}$，第 $a \in \{0, 1, 2\}$ 次尝试会将重试均匀打散在 <code>[0, 100ms]</code>、<code>[0, 200ms]</code>、<code>[0, 400ms]</code> 区间内，彻底消除同步尖峰。</p>
+<ul><li><strong>重试预算上限：</strong> 重试会在部分降级（<em>brownouts</em>）期间放大负载。应强制设置 <em>gateway</em> 级<strong>重试预算</strong>（例如最多允许活跃上游 <em>RPS</em> 的 $15\%$ 为重试流量，同时每请求设置 <code>max_attempts = 2–3</code> 并受总请求截止头 <code>x-request-deadline-ms</code> 限制）。如果集群已 $100\%$ 饱和，则抑制重试，转而立即执行 <em>fallback</em> 或 <code>503</code> 主动卸荷。</li></ul>
+<h3>4.2 对冲请求（削减尾部延迟）</h3>
+<p>对于延迟敏感且无副作用的交互式流量，**对冲请求（<em>Hedged Requests</em>）**可以消除因副本突发垃圾回收、<em>prefill</em> 队头阻塞或网络微突发造成的 <em>P99</em> 尾部延迟：</p>
+<ol><li>向主副本 $A$ 派发请求 #1。</li><li>启动一个设定为该层级预期 <em><strong>P95 TTFT</strong></em> 的对冲定时器（例如 $t_{\text{hedge}} = 350\text{ ms}$）。</li><li>若副本 $A$ 在 $350\text{ ms}$ 前输出了第一个非空 <em>token</em>（$95\%$ 的请求），取消对冲定时器——<strong>零额外 GPU 开销</strong>。</li><li>若经过 $350\text{ ms}$ 仍未从 $A$ 收到首个 <em>token</em>，立即向备用副本 $B$（或备用区域）派发请求 #2（对冲请求）。</li><li>先输出第 1 个 <em>token</em> 的副本赢得竞速！立即向落败副本发送 <strong>HTTP/2 <code>RST_STREAM</code> / <code>CANCEL</code></strong>，使该引擎立即中止剩余的 <em>prefill</em>/<em>decode</em> 计算。</li></ol>
+<ul><li><strong>成本护栏：</strong> <strong>仅在收到第 1 个 <em>token</em> 之前</strong>执行对冲，并强制设置<strong>对冲 <em>token</em> 预算</strong>（例如每当集群 <em>KV</em> 利用率 $&gt; 75\%$ 时禁用对冲，绝不让对冲加速集群饱和！）。</li></ul>
+<hr />
+<h2>5. 多供应商 / 多区域 <em>Fallback</em> 链路与流中途恢复</h2>
+<p>高韧性 <em>AI Gateway</em> 按优先级串联异构后端： <code>主链路 (自建 H100 us-east) -&gt; 次级链路 (自建 us-west) -&gt; 兜底链路 (外部托管 API / 更小量化模型)</code>。</p>
+<h3>5.1 首 <em>Token</em> 前失败 vs. 流中途失败</h3>
+<ul><li><strong>首 <em>Token</em> 前失败：</strong> 若主链路在向客户端刷新任何 <em>SSE</em> 数据分块<em>之前</em>返回 <code>503</code>、<code>429</code>、TCP 复位或超过 <em>TTFT</em> 超时，则 <em>fallback</em> 是 <strong>100% 透明</strong>的：客户端仅感知到略高的 <em>TTFT</em>，并从次级链路收到干净的 <code>200 OK</code> <em>SSE</em> 流。</li><li><strong>流中途失败（流式传输困境）：</strong> 一旦 <em>gateway</em> 向用户刷新了 <code>HTTP/1.1 200 OK</code> + <code>Content-Type: text/event-stream</code> 并已流式输出 180 个 <em>tokens</em>，<strong>在 HTTP 语义下绝无可能撤回 <code>200</code> 状态码并从第 0 个 <em>token</em> 重新播放而不导致已渲染文本重复！</strong></li></ul>
+<h4>生产级流中途恢复协议（续传拼接）</h4>
+<ol><li><strong>增量累积缓冲区：</strong> 当 <em>gateway</em> 向客户端转发 <em>SSE</em> 分块时，同步缓冲已输出的 <code>partial_assistant_text</code>（并统计已输出补全 <em>tokens</em> $N_{\text{emitted}}$）。</li><li><strong>流中途故障检测：</strong> 假设在第 180 个 <em>token</em> 时，主链路遭遇 GPU <em>OOM</em> / <code>SIGKILL</code> 或超过<strong><em>token</em> 间停滞超时</strong>（例如 <code>itl_stall_timeout = 5.0 s</code> 且零 <em>SSE</em> 字节到达）。</li><li><strong>无缝续传改写：</strong> <em>gateway</em> 不会直接断开 <em>TCP socket</em> 或输出损坏的 JSON，而是将精确的部分生成内容作为预填充的助手轮次追加进去，向次级链路构造一条<strong>续传请求</strong>：</li></ol>
+<pre><code class="language-json">   {
+     "model": "secondary-70b",
+     "messages": [
+       {"role": "system", "content": "..."},
+       {"role": "user", "content": "Explain Raft consensus."},
+       {"role": "assistant", "content": "&lt;精确的 180-token partial_assistant_text&gt;"}
+     ],
+     "continue_final_message": true
+   }</code></pre>
+<p><em>（注：vLLM/SGLang 等引擎原生支持 <code>continue_final_message: true</code> / <code>add_generation_prompt: false</code>，强制次级模型将缓冲文本视为自身前缀而不插入人工轮次分隔符！对于不支持助手预填充的外部 API，则注入一段轻量续传系统指令：<code>&quot;Continue seamlessly from the exact character where your previous response stopped, without repeating anything.&quot;</code>）</em></p>
+<ol><li><strong>终结错误帧（最后防线）：</strong> 若所有 <em>fallback</em> 层级均在流中途耗尽，则发送一条格式规范的 <em>SSE</em> 事件（<code>event: error</code>, <code>data: {&quot;error&quot;: &quot;upstream_interrupted&quot;, &quot;tokens_emitted&quot;: 180, &quot;recoverable&quot;: true}</code>），随后紧跟 <code>data: [DONE]\n\n</code>，使客户端 SDK 能够确定性地解析部分截断，而不是在畸形分块编码上崩溃。</li></ol>
+<h3>5.2 端到端故障、熔断开启与 <em>Fallback</em> 时序</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as "客户端应用"
+    participant GW as "AI Gateway"
+    participant Redis as "Redis TPM 限流器"
+    participant P1 as "主区域 (us-east)"
+    participant P2 as "备用区域 (us-west)"
+
+    Client-&gt;&gt;GW: "POST /v1/chat/completions (max_tokens=2048, stream=true)"
+    GW-&gt;&gt;Redis: "RESERVE 1500 + 2048 = 3548 tokens"
+    Redis--&gt;&gt;GW: "准入放行 (剩余=46,452)"
+
+    GW-&gt;&gt;GW: "检查 Circuit(us-east) == CLOSED"
+    GW-&gt;&gt;P1: "转发请求 (TTFT 超时 = 2.0 s)"
+    P1--&gt;&gt;GW: "HTTP 503 Service Unavailable (或 2.0 s TTFT 超时)"
+    GW-&gt;&gt;GW: "记录失败 -&gt; 滚动错误率 = 18% &gt; 15%"
+    GW-&gt;&gt;GW: "状态转换 Circuit(us-east): CLOSED -&gt; OPEN (冷却 20 s)"
+
+    Note over GW,P2: "自动首 token 前 fallback (客户端零感知)"
+    GW-&gt;&gt;P2: "将请求 fallback 至备用区域 (us-west)"
+    P2--&gt;&gt;GW: "流式返回 SSE 分块 (实际补全 310 tokens)"
+    GW--&gt;&gt;Client: "无缝转发 SSE 分块 (HTTP 200 OK)"
+
+    GW-&gt;&gt;Redis: "RECONCILE 退还 (2048 - 310 = +1738 tokens)"
+    Redis--&gt;&gt;GW: "配额桶已退还 (剩余=48,190)"
+</div>
+<hr />
+<p><a href="03-session-aware-and-prefix-routing.html">← 上一篇：03 — <em>Session-Aware</em> 与前缀路由</a> | <a href="README.html">关卡 11 概览</a> | <a href="05-observability-and-chaos-engineering.html">下一篇：05 — 可观测性与 <em>Chaos Engineering</em> →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

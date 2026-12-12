@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04. 专用并行策略：Expert Parallelism（EP）与 Sequence Parallelism（SP） — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-3/stage-07/04-specialized-parallelism-ep-and-sp.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-07/04-specialized-parallelism-ep-and-sp.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-07/04-specialized-parallelism-ep-and-sp.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-07/04-specialized-parallelism-ep-and-sp.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04. 专用并行策略：<em>Expert Parallelism</em>（<em>EP</em>）与 <em>Sequence Parallelism</em>（<em>SP</em>）</h1>
+<p><a href="03-intra-and-inter-layer-parallelism.html">上一篇：层内与层间并行</a> | <a href="README.html">关卡 7 目录</a> | <a href="05-collective-communication-nccl.html">下一篇：集合通信（NCCL）</a></p>
+<p>稀疏多专家模型和百万 <em>token</em> 级提示词会击穿标准的层切分策略——要么把矩阵运算硬件浪费在极细小的切片上，要么让单条序列撑爆显存。本指南解释现代推理引擎如何在不牺牲数学精度、不打满网络链路的前提下，将 <em>experts</em> 分布到多张 GPU 上并切分超长提示词。</p>
+<hr />
+<h2>核心概念与术语</h2>
+<p>下文按依赖顺序定义了本文使用的全部模型架构、通信原语与并行概念：</p>
+<ul><li><strong>注意力头（$H, H_{\text{kv}}, d_h$）、<em>GQA</em>、<em>Causal Attention</em> 与 <em>KV Cache</em>：</strong> 自注意力将 <em>token</em> 投影为跨 $H$ 个查询头与 $H_{\text{kv}}$ 个维度为 $d_h$ 的 <em>KV</em> 头的 <em>Queries</em>（$Q$）、<em>Keys</em>（$K$）与 <em>Values</em>（$V$）（<em><strong>GQA</strong></em>，分组查询注意力，在多个查询组间共享更少的 <em>KV</em> 头）。在 <em><strong>causal attention</strong></em> 下，<em>token</em> $i$ 只能关注 $\le i$ 的 <em>token</em>。<em><strong>KV cache</strong></em> 将历史 $K, V$ 向量保存在 <em><strong>HBM</strong></em>（GPU 显存）中。</li><li><strong><em>FFN</em> / <em>MLP</em>、<em>Tensor Cores</em>、<em>GEMM</em>、<em>Grouped GEMM</em> 与 <em>Arithmetic Intensity</em>：</strong> <strong><em>FFN</em> / <em>MLP</em></strong> 是每个 <em>Transformer</em> 层中的前馈模块。<em><strong>Tensor Cores</strong></em> 执行矩阵-矩阵乘法（<em><strong>GEMM</strong></em>），以 <em><strong>FLOPs</strong></em> 衡量；<em><strong>arithmetic intensity</strong></em> 是从内存每读取 1 字节所执行的 <em>FLOPs</em> 数。<em><strong>Grouped GEMM</strong></em>（例如 <code>torch._grouped_mm</code>、CUTLASS）在单个 GPU <em>kernel</em> 中同时执行许多不同尺寸的矩阵乘法。</li><li><strong><em>BF16</em>、<em>FP8</em>、量化（<em>Quantization</em>）与 <em>Per-Group Scales</em>：</strong> <em><strong>BF16</strong></em>（每元素 2 字节）和 <em><strong>FP8</strong></em>（每元素 1 字节）是紧凑浮点格式。<strong>量化</strong>利用 <em><strong>per-group scales</strong></em> 将 <em>BF16</em> 激活值转换为 <em>FP8</em>，使网络与显存流量减半。</li><li><strong>混合专家模型（<em>Mixture-of-Experts</em>, <em>MoE</em>）、路由/共享专家（<em>Routed/Shared Experts</em>）、路由器（$W_{\text{gate}}$）与 <em>Top-$k$</em> 路由：</strong> <em><strong>MoE</strong></em> 层用一个包含 $E$ 个小型 <strong>路由专家（<em>routed experts</em>）</strong>（外加可选的始终激活的 <strong>共享专家 <em>shared experts</em></strong>）的集合取代单个大型 <em>FFN</em>。一个学到的 **路由器（<em>router</em>）**计算门控分数 $\text{softmax}(X W_{\text{gate}})$，仅将每个 <em>token</em> 路由给它的 <strong><em>top-$k$</em> 个专家</strong>，从而在总参数量极其庞大的情况下保持极低的单 <em>token</em> 激活 <em>FLOPs</em>。</li><li><strong>数据并行（<em>Data Parallelism</em>, <em>DP</em>）、张量并行（<em>TP</em>）与流水线并行（<em>PP</em>）：</strong> <em><strong>DP</strong></em> 将独立的用户请求分配给每张 GPU（零共享 <em>KV cache</em>）；<em><strong>TP</strong></em> 通过 <code>AllReduce</code> 跨 GPU 切分层内权重矩阵；<em><strong>PP</strong></em> 将不同层分配给不同 GPU。</li><li><strong>多头潜在注意力（<em>Multi-Head Latent Attention</em>, <em>MLA</em>）：</strong> 一种注意力设计（如 DeepSeek-V2/V3），将每个 <em>token</em> 的 <em>Keys</em> 和 <em>Values</em> 压缩进单个低秩潜在向量（$d_c = 512$），而非存储独立的 <em>KV</em> 头。</li><li><strong>集合通信（<code>AllReduce</code>、<code>AllGather</code>、<code>AllToAll</code>、<code>AllToAllv</code>、<em>P2P</em> <code>Send/Recv</code>）与 <em>NVSHMEM</em>：</strong> <code>AllGather</code> 收集来自所有 GPU 的分片；<code>AllToAll</code> 执行个性化全交换，每张 GPU 向每个对等端发送不同数据块（<code>AllToAllv</code> 支持变长数据块）；<strong>异步 <em>P2P</em> <code>Send/Recv</code></strong> 在后台流中于两张特定 GPU 间传输缓冲区。<em><strong>NVSHMEM</strong></em> 支持 GPU 发起的直接内存传输（例如 DeepEP <em>kernels</em>）。</li><li><strong>互联架构（<em>NVLink</em>、<em>NVSwitch</em>、<em>PCIe</em>、<em>InfiniBand NDR</em>、<em>Fat-Tree</em>、<em>RDMA</em>、对分带宽 <em>Bisection Bandwidth</em>）：</strong> <strong><em>NVLink</em> / <em>NVSwitch</em></strong> 连接单台服务器节点内的 GPU；<em><strong>PCIe</strong></em> 是较慢的主板总线；<em><strong>InfiniBand (IB) NDR</strong></em> 通过 <em><strong>RDMA</strong></em>（远程直接内存访问）交换机连接不同节点（通常采用 <em><strong>Fat-Tree</strong></em> 拓扑）。**对分带宽（<em>bisection bandwidth</em>）**是将网络一分为二的任意最窄切面上的总带宽。</li><li><strong>专家并行（<em>Expert Parallelism</em>, <em>EP</em>）、<em>Dispatch</em>/<em>Combine</em>、容量因子（<em>Capacity Factor</em>）、掉队者（<em>Stragglers</em>）与双微批重叠（<em>Dual-Batch Overlap</em>）：</strong> <em><strong>EP</strong></em> 在 $N_{\text{EP}}$ 张 GPU 上各放置 $E / N_{\text{EP}}$ 个完整 <em>expert</em>，并通过两次 <code>AllToAll</code> 集合通信（<em><strong>Dispatch</strong></em> 与 <em><strong>Combine</strong></em>）路由 <em>token</em>。<strong>路由偏斜（<em>routing skew</em>）</strong>（热门 <em>expert</em>）会产生 <em><strong>stragglers</strong></em>，令同伴在 <em>Combine</em> 屏障处停滞等待。**容量因子（<em>Capacity Factor</em>, $C$）**通过丢弃多余 <em>token</em> 来限制每个 <em>expert</em> 处理的 <em>token</em> 上限，而 **无丢弃推理（<em>dropless inference</em>）**使用 <code>AllToAllv</code> 处理 100% 的 <em>token</em>。<em><strong>Dual-batch overlap</strong></em> 将一个 <em>batch</em> 拆分为两个微批次，使一个微批次进行计算时另一个微批次同步进行通信。</li><li><strong>上下文 / 序列并行（<em>Context / Sequence Parallelism</em>, <em>CP</em> / <em>SP</em>）、<em>Prefill</em> 与 <em>Chunked Prefill</em>：</strong> 在 <em><strong>Prefill</strong></em>（或 <em><strong>Chunked Prefill</strong></em>）期间，将长输入序列（$S$）跨 $P$ 张 GPU 切分为长度为 $S/P$ 的块，使激活值与 <em>KV cache</em> 能够装入 <em>HBM</em>。</li><li><strong><em>DeepSpeed-Ulysses</em>：</strong> 一种 <em>SP</em> 算法，利用 <code>AllToAll</code> 将张量从<em>序列分片</em>（$[B, S/P, H, d_h]$）转置为<em>头分片</em>（$[B, S, H/P, d_h]$），运行标准的本地 <em><strong>FlashAttention</strong></em>，然后再转置回来——除非复制 <em>KV</em> 头，否则其扩展上限为 $P \le H_{\text{kv}}$。</li><li><strong><em>Ring Attention</em>、<em>Online Softmax</em>、双缓冲（<em>Double Buffering</em>）、<em>Zig-Zag</em> 切分与 <em>USP</em>：</strong> <em><strong>Ring Attention</strong></em> 将查询块 $Q^{(r)}$ 固定在本地，通过与计算重叠的异步 <em>P2P</em> <code>Send/Recv</code> 将 $(K, V)$ 块沿 GPU 环轮转写入<strong>双缓冲区（<em>double buffer</em>）</strong>（两个交替使用的缓冲区，使传输与计算互不冲突）。<em><strong>Online Softmax</strong></em> 利用运行时逐行最大值（$m_r$）和对数和指数（$l_r$）重缩放，增量合并本地注意力分块。<strong><em>Zig-Zag</em> 切分</strong>为每张 GPU 配对首尾块 $(C_r, C_{2P-1-r})$ 以均衡因果注意力 <em>FLOPs</em>。<em><strong>USP</strong></em>（<em>Unified Sequence Parallelism</em>）将节点内的 <em>Ulysses</em> 与跨节点的 <em>Ring Attention</em> 结合起来。</li></ul>
+<hr />
+<h2>1. 面向混合专家模型（<em>MoE</em>）的 <em>Expert Parallelism</em>（<em>EP</em>）</h2>
+<h3>1.1 为何标准 <em>Tensor Parallelism</em> 在前沿 <em>MoE</em> 模型上失效</h3>
+<p>现代前沿 <em>MoE</em> 模型（如 Mixtral-8x22B、拥有 256 个路由 <em>experts</em> + 1 个共享 <em>expert</em> 的 DeepSeek-V3 671B、Qwen3-MoE）每个 <em>token</em> 仅激活 $E$ 个 <em>experts</em> 中的 $k$ 个（例如 $E = 256$ 中激活 $k = 8$）。虽然<strong>总参数量</strong>极其庞大（需要多 GPU 甚至多节点 <em>VRAM</em>），但<strong>每 <em>token</em> 激活 <em>FLOPs</em></strong> 却很小。</p>
+<p>如果对 <em>MoE</em> 层直接套用纯 <strong>张量并行（$\text{TP} = 8$ 或 $16$）</strong>：</p>
+<ol><li>每个 <em>expert</em> 的 <em>FFN</em> 中间维度 $d_{\text{expert}}$ 本身就很小（例如 DeepSeek-V3 中 $d_{\text{expert}} = 2048$，而稠密 70B 模型为 $18{,}432$）。将 $2048$ 切分到 $16$ 张 GPU 上会留下微小的 $[B_{\text{tok}}, 128]$ 矩阵——造成<strong>灾难性的低 <em>GEMM</em> 效率</strong>和 <em>Tensor Core</em> 算力浪费。</li><li>更糟的是，在 <em>batch size</em> 为 $B$ 的 <em>decode</em> 阶段，每张 GPU 仍要在每层执行 $2 \times L$ 次 <code>AllReduce</code> 屏障，同时还要读取<em>多个</em>稀疏激活 <em>experts</em> 的权重。</li></ol>
+<p><strong><em>Expert Parallelism</em>（<em>EP</em>）</strong> 通过将 $E$ 个 <em>experts</em> <strong>分布到 $N_{\text{EP}}$ 张 GPU 上</strong>，同时不在 $d_{\text{expert}}$ 维度上切分单个 <em>expert</em> 的权重矩阵，从而解决了这一问题：</p>
+<ul><li>每个 GPU <em>rank</em> $r \in \{0, \dots, N_{\text{EP}}-1\}$ 持有 $E / N_{\text{EP}}$ 个完整的 <em>experts</em>（例如当 $E = 256, N_{\text{EP}} = 64$ 时，每张 GPU 持有 $4$ 个完整 <em>experts</em>）。</li><li>与其让 <em>token</em> 停在原地而把每个 <em>expert</em> 的权重拆碎（产生微小低效的矩阵切片），不如让 <strong><em>token</em> 动态跨越网络前往持有其选中 <em>experts</em> 的 GPU</strong>，在本地执行完整宽度的矩阵乘法，然后通过每 <em>MoE</em> 层两次 <code>AllToAll</code> 集合通信返回。</li></ul>
+<h3>1.2 <em>Token</em> <em>Dispatch</em> 与 <em>Combine</em> 生命周期（<code>AllToAll</code>）</h3>
+<p>考虑每个 <em>DP</em>/注意力 <em>rank</em> 上的一批共 $T$ 个 <em>token</em>（隐藏维度为 $d$，<em>top-$k$</em> 路由）：</p>
+<ol><li><strong>本地门控与路由元数据：</strong> 每张 GPU 计算路由器 <em>logits</em> $g = \text{softmax}(X W_{\text{gate}})$，并为每个本地 <em>token</em> $i \in \{1, \dots, T\}$ 选出 <em>top-$k$</em> <em>experts</em> $(e_{i,1}, \dots, e_{i,k})$ 及其门控权重 $(w_{i,1}, \dots, w_{i,k})$。</li><li><strong>元数据交换（<code>AllGather</code> 或小型 <code>AllToAll</code>）：</strong> 各 <em>rank</em> 交换发往每个目标 <em>rank</em> 的 <em>token</em> 计数 <code>send_counts[r]</code>，使每张 GPU 都知道自己将从每个对等端接收多少个变长 <em>token</em>（这是 <code>ncclAllToAllv</code> / 动态缓冲区分配所必需的，除非采用固定容量填充）。</li><li><strong><em>Token</em> 重排与分发（<code>AllToAll</code> #1，<em>Dispatch</em>）：</strong><ul><li>每个 <em>rank</em> 按目标 GPU <em>rank</em> 将 <em>token</em> 连续打包（类似于按 <code>dest_rank</code> 对张量排序，使发往每个对等端的切片在内存中连续；若一个 <em>token</em> 选中的 <em>experts</em> 位于不同 <em>rank</em> 上，则最多复制 $k$ 份——或者在分层节点限制路由中按目标节点去重！）。</li><li>执行 <code>AllToAll</code>（具体为支持变长计数的 <code>AllToAllv</code>，类似于带不均匀切分的 <code>torch.distributed.all_to_all_single</code>），将 <em>token</em> 隐藏状态 $[T \cdot k, d]$ 路由至对应的 $N_{\text{EP}}$ 张 GPU。</li></ul></li><li><strong>本地 <em>Grouped GEMM</em>（<em>Expert</em> 执行）：</strong><ul><li>每张 GPU 从全集群汇总所有被分配到其本地 $E/N_{\text{EP}}$ 个 <em>experts</em> 的 <em>token</em>，并运行单次 <em><strong>Grouped GEMM</strong></em>（<code>torch._grouped_mm</code> / CUTLASS <em>Grouped GEMM</em>）——在单次 GPU <em>kernel launch</em> 内完成许多不同尺寸 <code>[n_tokens_e, d] @ [d, d_expert]</code> 的矩阵乘法，而非在 Python 中循环。</li><li>由于来自 $N_{\text{EP}}$ 张不同 GPU 的 <em>token</em> 被汇集到了一起，每个 <em>expert</em> 每个 <em>batch</em> 收到的 <em>token</em> 数增加了 $N_{\text{EP}}$ 倍——大幅拉升了 <em>GEMM</em> 算术强度！</li></ul></li><li><strong><em>Token</em> 汇总与加权归约（<code>AllToAll</code> #2，<em>Combine</em>）：</strong><ul><li>第二次 <code>AllToAll</code> 将计算出的 <em>expert</em> 输出送回各自原本发起的 GPU。</li><li>每个发起 GPU 将返回的每个 <em>expert</em> 输出乘以其对应的门控权重 $w_{i,j}$，并在 $j = 1, \dots, k$ 上求和（再加上任何本地共享 <em>expert</em> 的输出）。</li></ul></li></ol>
+<h4>每 <em>MoE</em> 层的精确通信量</h4>
+<p>设每张 GPU 有 $T$ 个 <em>token</em>，隐藏维度为 $d$，激活 <em>top-$k$</em> 个 <em>experts</em>，元素字节数为 $b$（例如 <em>FP8 dispatch</em> 时 $b = 1$ 字节，<em>BF16 combine</em> 时 $b = 2$ 字节）：</p>
+<ul><li>假设跨 $N_{\text{EP}}$ 个 <em>rank</em> 均匀路由，则被分发的 $T \cdot k$ 个激活值中有 $\frac{N_{\text{EP}} - 1}{N_{\text{EP}}}$ 的比例会离开本地 GPU：</li></ul>
+<div class="math-block">$$V_{\text{dispatch}} = T \cdot k \cdot d \cdot b_{\text{dispatch}} \cdot \frac{N_{\text{EP}} - 1}{N_{\text{EP}}}, \qquad V_{\text{combine}} = T \cdot k \cdot d \cdot b_{\text{combine}} \cdot \frac{N_{\text{EP}} - 1}{N_{\text{EP}}}$$</div>
+<ul><li><strong>硬件优化（<em>FP8 Dispatch</em>）：</strong> 由于激活值无论如何都会在进入第一个 <em>expert</em> 线性层前被量化，像 DeepSeek-V3 这样的引擎会以 <strong><em>FP8</em> + <em>per-group scales</em></strong>（每元素 $1\text{ byte}$ 而非 $2\text{ bytes}$）来 <em>dispatch</em> <em>token</em>，直接将 <code>AllToAll</code> #1 的网络带宽需求砍掉 <strong>50%</strong>，同时在 <em>combine</em> 阶段保持 <em>BF16</em> 以保证求和精度。</li></ul>
+<h3>1.3 负载不均衡、<em>Capacity Factor</em> 与掉队者（<em>Stragglers</em>）</h3>
+<p>与每张 GPU 执行完全相同 <em>FLOPs</em> 的稠密 <em>TP</em> 不同，<em>EP</em> 饱受**动态路由偏斜（<em>dynamic routing skew</em>）**之苦：</p>
+<ul><li><strong><em>Straggler</em> 问题：</strong> 如果 GPU 3 上的某个热门 <em>expert</em>（例如标点/语法专家）在一个 <em>batch</em> 中收到了 $40\%$ 的 <em>token</em>，而 GPU 7 只收到 $2\%$，那么<strong>其余全部 $N_{\text{EP}} - 1$ 张 GPU 都会在 <code>AllToAll</code> #2 <em>combine</em> 屏障处停滞</strong>，死等 GPU 3！</li><li><strong><em>Capacity Factor</em>（丢弃）vs. 无丢弃（<code>AllToAllv</code>）：</strong><ul><li><em>固定容量（$C$）：</em> 将每个 <em>expert</em> 的 <em>token</em> 上限设为 $C \cdot \frac{T \cdot k}{E}$（$C \in [1.0, 1.5]$）。这保证了确定性的缓冲区大小和固定延迟，<strong>但一旦超出就会丢弃 <em>token</em></strong>——在生产中会导致模型精度不可预测地下降。</li><li><em>无丢弃推理（vLLM/SGLang 中的标准方案）：</em> 使用动态 <code>AllToAllv</code>（或类似 DeepEP 的 <em>NVSHMEM P2P kernels</em>），在不丢弃任何 <em>token</em> 的前提下处理 100% 的路由 <em>token</em>。</li></ul></li><li><strong>生产环境缓解手段：</strong> (1) <strong>冗余热门 <em>Expert</em> 复制：</strong> 通过路由器计数的滚动指数移动平均追踪最热门的 $m$ 个 <em>experts</em>，将其复制到多张 GPU 上并在副本间分流；(2) <strong>节点限制路由（<em>Node-Limited Routing</em>）：</strong> 在训练时约束 <em>top-$k$</em> 路由（例如 DeepSeek-V3 限制每个 <em>token</em> 最多路由到 $N_{\text{nodes}}$ 个节点中的 $M = 4$ 个），使 <code>AllToAll</code> 流量保持局部化；(3) <strong>共享 <em>Expert</em> 重叠：</strong> 当 <code>AllToAll</code> #1 正在 <em>RDMA</em> 流上传输时，让 GPU 同时运行稠密共享 <em>experts</em> 的计算。</li></ul>
+<h3>1.4 混合并行：<code>DP (Attention) + EP (MoE)</code> vs. <code>TP + EP</code></h3>
+<p>在 $G$ 张 GPU 上应当如何组合注意力层与 <em>MoE</em> 层？</p>
+<ol><li><strong>经典的 <code>TP + EP</code>（或注意力用纯 <code>TP</code>，<em>MoE</em> 用 <code>EP</code>）：</strong><ul><li>注意力使用 <code>TP</code>（比如节点内 $\text{TP} = 8$）使 <em>KV cache</em> 切分 $8$ 倍，而 <em>MoE</em> 使用 $\text{EP} = 8$（或跨节点 $\text{EP} = 64$）。</li><li><strong><em>Decode</em> 期的问题：</strong> 在注意力的 <code>TP = 8</code> 下，全部 $8$ 张 GPU 处理<em>同一批</em> $B$ 个请求（或在 $H_{\text{kv}} &lt; \text{TP}$ 时复制 <em>KV</em> 头）。特别是对于 <strong>多头潜在注意力（<em>MLA</em>）</strong>（DeepSeek-V2/V3），每个 <em>token</em> 只有 <strong>1 个压缩潜在 <em>KV</em> 向量</strong>（$d_c = 512$）！把 <em>MLA</em> 跨 $\text{TP} = 8$ 切分，会迫使你在全部 8 张 GPU 上将压缩 <em>KV cache</em> <strong>重复存储 8 份</strong>！</li></ul></li><li><strong>现代的 <code>DP (Attention) + EP (MoE)</code>（DeepSeek-V3 / SGLang <em>Wide-EP</em> 架构）：</strong><ul><li>为注意力层运行 <strong>数据并行（$\text{DP} = G$）</strong>：每张 GPU 处理<em>不同的</em>用户请求（每张 GPU $B/G$ 个请求），持有<strong>零重复的 <em>KV cache</em></strong>（每张 GPU 上 100% 是独立不重复的 <em>KV</em> 条目）！</li><li>在 <em>MoE</em> 边界处，通过跨全部 $G$ 张 GPU（通常横跨 $32$ 到 $128$ 张 H100/H800 GPU）的 <code>AllToAll</code> <em>dispatch</em>/<em>combine</em> 无缝切换为 <strong>专家并行（$\text{EP} = G$）</strong>。</li><li>为了消除 <code>AllToAll</code> 延迟停顿，<strong><em>Dual-Batch</em> / 双微批重叠</strong>将本地 <em>batch</em> 拆分为两半（$B_A, B_B$）：当微批次 $B_A$ 在等待 <code>AllToAll</code> 网络传输时，GPU 同步执行微批次 $B_B$ 的注意力/共享 <em>expert</em> 计算！</li></ul></li></ol>
+<hr />
+<h2>2. 面向超长上下文的序列 / 上下文并行（<em>SP</em> / <em>CP</em>）</h2>
+<p>当服务超长上下文（$S = 128\text{k}$ 至 $2\text{M}$ <em>token</em>）时，<strong>无论是 <em>TP</em> 还是 <em>PP</em> 都无法解决</strong> <em>Prefill</em> 期间单请求的激活值与 <em>KV cache</em> 显存爆炸：</p>
+<ul><li>在 Llama-3-70B 上处理 $S = 1\text{M}$ <em>token</em> 时，注意力激活值与 <em>KV cache</em>（仅 <em>BF16</em> <em>KV</em> 就占 $320\text{ GB}$！）远超单 GPU 的 <em>HBM</em>——即便使用 $\text{TP}=8$，$H_{\text{kv}} = 8$ 也限制了 <em>TP</em> 无法扩展到 $8$ 张 GPU 以上！</li><li><strong>上下文 / 序列并行（<em>CP</em> / <em>SP</em>）</strong> 跨 $P$ 张 GPU 将序列维度 $S$ 切分为 $P$ 个长度为 $S/P$ 的块。真正的工程难点在于<strong>自注意力</strong>：块 $i$ 中的每一个查询 <em>token</em> 都必须能够关注块 $0 \dots i$ 中的<strong>所有 <em>Key</em>/<em>Value</em> <em>token</em></strong>。</li></ul>
+<p>两大主流算法解决了跨块注意力问题：<em><strong>DeepSpeed-Ulysses</strong></em> 与 <em><strong>Ring Attention</strong></em>。</p>
+<h3>2.1 <em>DeepSpeed-Ulysses</em>（<code>AllToAll</code> 头置换）</h3>
+<p><em><strong>DeepSpeed-Ulysses</strong></em>（Jacobs 等，2023）完全无需编写定制的分布式注意力数学逻辑，而是通过<strong>跨 GPU 转置切分轴</strong>——类似于跨机器调用 <code>tensor.transpose(1, 2)</code>——在进入 <em>FlashAttention</em> 之前将<em>序列分片</em>切换为<em>头分片</em>：</p>
+<ol><li><strong>序列分片输入：</strong> $P$ 张 GPU 中的每一张持有一段长度为 $S/P$ 的本地序列分片，形状 <code>[B, S/P, d]</code>，并独立计算本地的 Q、K、V 投影（<code>nn.Linear</code> 逐 <em>token</em> 运算，无需跨 GPU 通信）：</li></ol>
+<div class="math-block">$$Q^{(r)}, K^{(r)}, V^{(r)} \in \mathbb{R}^{B \times (S/P) \times H \times d_h}$$</div>
+<ol><li><strong>注意力前 <code>AllToAll</code>（序列切分 $\to$ 头切分）：</strong><ul><li>跨 $P$ 张 GPU 对 $Q, K, V$ 执行 <code>AllToAll</code>：每张 GPU 将其 <code>[B, S/P, H, d_h]</code> 张量沿头维度切分为 $P$ 个大小为 $H/P$ 的头组，将第 $j$ 组发送给 GPU $j$，同时接收自己那 $H/P$ 个头对应的其余序列块。用 PyTorch 术语来说，这是一次交换序列维度与头维度的分布式张量转置。</li><li>每张 GPU 从持有*（部分序列，全部 $H$ 个头）<em>转变为持有</em>**（完整序列 $S$，仅 $H/P$ 个头）***：</li></ul></li></ol>
+<div class="math-block">$$Q_{\text{head}}^{(r)}, K_{\text{head}}^{(r)}, V_{\text{head}}^{(r)} \in \mathbb{R}^{B \times S \times (H/P) \times d_h}$$</div>
+<ol><li><strong>本地精确 <em>FlashAttention</em>：</strong> 由于每张 GPU 现在都拥有其 $H/P$ 个头的<strong>完整序列 $S$</strong>，它可以在本地直接运行标准的单 GPU <em>FlashAttention-2/3</em>（就像 <code>F.scaled_dot_product_attention</code>），<strong>无需任何定制的分布式注意力 <em>kernel</em></strong> 且原生支持因果掩码！</li><li><strong>注意力后 <code>AllToAll</code>（头切分 $\to$ 序列切分）：</strong><ul><li>对注意力输出 $O_{\text{head}}^{(r)} \in \mathbb{R}^{B \times S \times (H/P) \times d_h}$ 再执行一次 <code>AllToAll</code>，切换回序列分片布局 $[B, S/P, d]$，供后续行并行/<em>MLP</em> 层使用。</li></ul></li></ol>
+<h4>精确通信量与硬性约束</h4>
+<ul><li><strong>每 GPU 每层的通信量：</strong> 设 $M_{\text{seq}} = B \cdot S \cdot d \cdot b$ 字节为单个完整激活张量的大小（$d = H \cdot d_h$）。历经 $4$ 次 <code>AllToAll</code> 调用（注意力前 $Q, K, V$ + 注意力后 $O$；对于 <em>GQA</em> 则为 $2 + 2\frac{H_{\text{kv}}}{H}$）：</li></ul>
+<div class="math-block">$$V_{\text{Ulysses}} = \left(2 + 2\frac{H_{\text{kv}}}{H}\right) \cdot \frac{P - 1}{P} \cdot \frac{M_{\text{seq}}}{P}$$</div>
+<p>注意分母中关键的 $\mathbf{1/P}$ 缩放因子：随着 $P$ 增大，<em>每张 GPU</em> 发送的字节数实际上是<strong>减少</strong>的！（集群总聚合流量保持 $O(S)$，分摊到 $P$ 条链路上。）</p>
+<ul><li><strong>硬性架构限制（$P \le H_{\text{kv}}$）：</strong> <em>Ulysses</em> <strong>无法扩展到超过注意力头的数量</strong>（对于 <em>KV</em> 来说即 $H_{\text{kv}}$，除非在 <code>AllToAll</code> 前复制 <em>KV</em> 头）。对于 $H_{\text{kv}} = 8$ 的 <em>GQA</em> 模型，<em>Ulysses</em> 在 $P = 8$ 张 GPU 处就会撞上硬墙！</li></ul>
+<h3>2.2 <em>Ring Attention</em>（重叠 <em>P2P</em> <em>KV</em> 环 + <em>Online Softmax</em>）</h3>
+<p><em><strong>Ring Attention</strong></em>（Liu 等，2023）将<strong>查询 $Q^{(r)} \in \mathbb{R}^{B \times (S/P) \times H \times d_h}$ 固定</strong>在 GPU $r$ 上，并使用与 <em>FlashAttention</em> 计算相重叠的异步点对点 <code>Send</code>/<code>Recv</code> 将 $K, V$ 块沿**逻辑环（<em>logical ring</em>）**在全部 $P$ 张 GPU 间循环传递。</p>
+<h4>数学机制（分块 <em>Online Softmax</em>）</h4>
+<p>为什么每张 GPU 不能直接在每个块上计算 <code>softmax(Q_r @ K_j.T) @ V_j</code> 然后把结果求平均？因为 <code>softmax</code> 要在整个序列上用 $\sum_j \exp(\cdot)$ 做归一化——在看遍所有 $K_j$ 块之前，你根本不知道真正的分母！<em><strong>Online Softmax</strong></em> 通过追踪运行时最大值 $m_r$ 与运行时指数和 $l_r$ 解决了这个问题，每当一个拥有更大最大值的新块到达时，都可以对之前的局部输出进行精确的数学重缩放。</p>
+<p>假设 GPU $r$ 持有本地查询块 $Q^{(r)}$，并在环的第 $t$ 步收到块 $K^{(j)}, V^{(j)}$：</p>
+<ol><li><strong>本地分块注意力：</strong> GPU $r$ 在 $(Q^{(r)}, K^{(j)}, V^{(j)})$ 上运行 <em>FlashAttention</em>，得到局部块输出 $\tilde{O}_{r,j}$、局部逐行最大值 $m_{r,j}$ 与局部对数和指数分母 $l_{r,j} = \sum \exp(S_{r,j} - m_{r,j})$。</li><li><strong>精确 <em>Online Softmax</em> 合并：</strong> GPU $r$ 使用精确的 <em>FlashAttention</em> 重缩放规则更新其运行累加器 $(O_r, m_r, l_r)$：</li></ol>
+<div class="math-block">$$m_{\text{new}} = \max(m_r, m_{r,j}), \qquad l_{\text{new}} = e^{m_r - m_{\text{new}}} l_r + e^{m_{r,j} - m_{\text{new}}} l_{r,j}$$</div>
+<div class="math-block">$$O_r \leftarrow \frac{e^{m_r - m_{\text{new}}} l_r \cdot O_r + e^{m_{r,j} - m_{\text{new}}} l_{r,j} \cdot \tilde{O}_{r,j}}{l_{\text{new}}}$$</div>
+<ol><li><strong>同步异步 <em>P2P</em> 环状轮转：</strong> <em>就在</em> GPU $r$ 的 <em>Tensor Cores</em> 计算 $(Q^{(r)}, K^{(j)}, V^{(j)})$ 注意力的同时，其 CUDA 通信流异步地将 $(K^{(j)}, V^{(j)})$ 发送给 <em>rank</em> $(r+1) \bmod P$，并从 <em>rank</em> $(r-1) \bmod P$ 接收 $(K^{(j-1)}, V^{(j-1)})$ 存入<strong>双缓冲区（<em>double buffer</em>）</strong>。</li><li>经过 $P$ 步环状轮转后，每张 GPU 都已关注过全部 $P$ 个 <em>KV</em> 块，并持有精确的最终输出 $O_r$。</li></ol>
+<h4>因果掩码负载不均衡与 <em>Zig-Zag</em>（条纹）<em>Ring Attention</em></h4>
+<p>朴素的连续序列切分会导致严重的<strong>因果负载不均衡（<em>causal load imbalance</em>）</strong>：</p>
+<ul><li>在因果注意力下，<em>token</em> $i$ 只关注 $\le i$ 的 <em>token</em>。</li><li>GPU $0$（持有 <em>token</em> $0 \dots \frac{S}{P}-1$）跳过了 $P-1$ 个未来 <em>KV</em> 块（仅完成总 <em>FLOPs</em> 的 $\frac{1}{P^2}$），而 GPU $P-1$（持有提示词末尾）需要关注<strong>全部 $P$ 个 <em>KV</em> 块</strong>（完成了总 <em>FLOPs</em> 的 $\frac{2P-1}{P^2}$——工作量最高可达 GPU 0 的 $(2P-1)$ 倍！）。</li><li><strong>修复方案 — <em>Zig-Zag</em>（对称）切分：</strong> 将序列切分为 $2P$ 个块 $\{C_0, C_1, \dots, C_{2P-1}\}$ 并为 GPU $r$ 分配一个<strong>前部 + 后部配对</strong> $(C_r, C_{2P-1-r})$！每张 GPU 的因果注意力总面积之和都等于<strong>完全相同的常数</strong> $\frac{1}{P} \cdot \frac{S^2}{2}$，从而在全部 $P$ 张 GPU 上恢复 100% 均衡的计算以及计算/通信重叠。</li></ul>
+<h4>计算-通信重叠条件</h4>
+<p>在 $P - 1$ 个环步的每一步中，GPU $r$ 通过带宽为 $BW_{\text{link}}$ 的互联链路传输大小为 $2 \cdot B \cdot (S/P) \cdot H_{\text{kv}} \cdot d_h \cdot b$ 字节的 $K^{(j)}, V^{(j)}$，同时以 <em>Tensor Core</em> 吞吐量 $F_{\text{peak}}$ 执行 $4 \cdot B \cdot (S/P)^2 \cdot H \cdot d_h$ <em>FLOPs</em>（因果掩码下为 $2\times$）：</p>
+<div class="math-block">$$T_{\text{comm}} \le T_{\text{comp}} \iff \frac{2 \cdot B (S/P) H_{\text{kv}} d_h b}{BW_{\text{link}}} \le \frac{2 \cdot B (S/P)^2 H d_h}{F_{\text{peak}}} \implies \frac{S}{P} \ge \frac{F_{\text{peak}}}{BW_{\text{link}}} \cdot \frac{H_{\text{kv}}}{H} \cdot b$$</div>
+<p><strong>H100 具体计算：</strong></p>
+<ul><li>$F_{\text{peak}} = 989\text{ TFLOP/s}$，<em>NVLink</em> 单向带宽 $BW_{\text{link}} = 450\text{ GB/s}$，<em>BF16</em> $b = 2\text{ B}$，<em>GQA</em> $H_{\text{kv}}/H = 1/8$：</li></ul>
+<div class="math-block">$$\frac{S}{P} \ge \frac{989 \times 10^{12}}{450 \times 10^9} \cdot \frac{1}{8} \cdot 2 \approx \mathbf{550\text{ tokens/GPU}}$$</div>
+<ul><li>通过 <em>InfiniBand NDR</em>（$BW_{\text{link}} = 50\text{ GB/s}$）：$\frac{S}{P} \ge 4{,}945\text{ tokens/GPU}$。因此，对于长上下文 <em>prefill</em>（$S/P \ge 8\text{k}$），<strong><em>Ring Attention</em> 即使跨 <em>InfiniBand</em> 节点也能实现接近 100% 的通信隐藏</strong>！</li></ul>
+<hr />
+<h2>3. 通信量与互联对比</h2>
+<table><thead><tr><th>并行策略</th><th>集合通信 / 机制</th><th>每 GPU 每层搬运字节数</th><th>硬性扩展约束</th><th>理想互联架构</th></tr></thead><tbody><tr><td><strong>专家并行（<em>EP</em>）</strong></td><td>$2\times$ <code>AllToAllv</code>（<em>Dispatch</em> + <em>Combine</em>）</td><td>$2 \cdot T k d b_{\text{avg}} \frac{N_{\text{EP}}-1}{N_{\text{EP}}}$（单 <em>batch</em> 时无法重叠）</td><td>负载偏斜 / 热门 <em>experts</em>；小 <em>batch</em> 延迟</td><td><em>NVLink</em>/<em>NVSwitch</em>（<em>decode</em>）或带双微批重叠的 <em>IB NDR</em></td></tr><tr><td><strong><em>DeepSpeed-Ulysses</em>（<em>SP</em>）</strong></td><td>$4\times$ <code>AllToAll</code>（Q, K, V, O 头置换）</td><td>$(2 + 2\frac{H_{\text{kv}}}{H}) \frac{P-1}{P} \frac{B S d b}{P}$</td><td><strong>$P \le H_{\text{kv}}$</strong>（不复制则无法超过 <em>KV</em> 头数）</td><td>高对分带宽 <em>NVLink</em> / <em>Fat-Tree IB</em>（注意力内部无法隐藏 <code>AllToAll</code>）</td></tr><tr><td><strong><em>Ring Attention</em>（<em>CP</em>）</strong></td><td>$(P-1)\times$ 异步 <em>P2P</em> <code>Send/Recv</code> $(K, V)$</td><td>$2 (P - 1) \cdot B \frac{S}{P} H_{\text{kv}} d_h b$（总计，与计算<strong>重叠</strong>）</td><td>要求本地块 $S/P \gtrsim 550\text{--}5\text{k}$ <em>token</em> 以隐藏通信；<strong>仅限 <em>prefill</em>/<em>chunked-prefill</em></strong></td><td>容忍 <strong><em>PCIe</em> 与跨节点 <em>InfiniBand</em></strong>（环形拓扑契合 <em>P2P</em> 链路）</td></tr><tr><td><strong>统一混合并行（<em>USP</em>）</strong></td><td><strong><em>Ulysses</em> $\times$ <em>Ring</em> 二维网格</strong></td><td>节点内 <em>NVLink</em> 用 <em>Ulysses</em>（$P_U \le H_{\text{kv}}$）；跨节点用 <em>Ring</em>（$P_R$）</td><td>同时消除 <em>Ulysses</em> 头数上限与跨节点 <code>AllToAll</code> 瓶颈</td><td>节点内 <em>NVLink</em> + 跨节点 <em>InfiniBand</em></td></tr></tbody></table>
+<hr />
+<h2>4. 架构与执行流程图</h2>
+<h3>4.1 <em>Ring Attention</em>（<em>P2P KV</em> 环）vs. <em>DeepSpeed-Ulysses</em>（<code>AllToAll</code> 头置换）</h3>
+<div class="mermaid">
+flowchart TD
+    SeqIn["长序列跨 4 张 GPU 分片: GPU r 持有 S/4 tokens, 全部 H 个头"]
+
+    SeqIn --&gt; U_Path["DeepSpeed-Ulysses 路径"]
+    SeqIn --&gt; R_Path["Ring Attention 路径"]
+
+    U_Path --&gt; U1["1. 本地 QKV 投影: [S/4, H, d_h]"]
+    U1 --&gt; U2["2. 注意力前 AllToAll: 转置 Seq &lt;-&gt; Heads"]
+    U2 --&gt; U3["3. 本地 FlashAttention: 完整序列 S, 仅 H/4 个头"]
+    U3 --&gt; U4["4. 注意力后 AllToAll: 转置 Heads &lt;-&gt; Seq -&gt; [S/4, d]"]
+
+    R_Path --&gt; R1["1. 本地 QKV 投影: 形状为 [S/4, H, d_h] 的 Q_r, K_r, V_r"]
+    R1 --&gt; R2["2. 固定 Q_r 在本地; 对 K, V 块采用双缓冲"]
+    R2 --&gt; R3["3. 环步 t: FlashAttention(Q_r, K_j, V_j) + Online Softmax 合并"]
+    R3 --&gt; R4["4. 重叠异步 P2P Send/Recv: 将 K_j, V_j 传给 (r+1) mod 4"]
+    R4 --&gt;|"重复 P-1 次"| R3
+</div>
+<h3>4.2 重叠的 <em>Ring Attention</em> 计算与 <em>P2P KV</em> 轮转（4 GPUs）</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant G0 as "GPU 0 (Q_0)"
+    participant G1 as "GPU 1 (Q_1)"
+    participant G2 as "GPU 2 (Q_2)"
+    participant G3 as "GPU 3 (Q_3)"
+
+    Note over G0,G3: Step 0 - 计算本地块 + 启动异步环状 Send/Recv #1
+    par Step 0 计算与通信重叠
+        G0-&gt;&gt;G0: FlashAttn(Q_0, K_0, V_0) -&gt; 初始化 (O_0, m_0, l_0)
+        G1-&gt;&gt;G1: FlashAttn(Q_1, K_1, V_1) -&gt; 初始化 (O_1, m_1, l_1)
+        G2-&gt;&gt;G2: FlashAttn(Q_2, K_2, V_2) -&gt; 初始化 (O_2, m_2, l_2)
+        G3-&gt;&gt;G3: FlashAttn(Q_3, K_3, V_3) -&gt; 初始化 (O_3, m_3, l_3)
+        G0-&gt;&gt;G1: Async Send (K_0, V_0)
+        G1-&gt;&gt;G2: Async Send (K_1, V_1)
+        G2-&gt;&gt;G3: Async Send (K_2, V_2)
+        G3-&gt;&gt;G0: Async Send (K_3, V_3)
+    end
+
+    Note over G0,G3: Step 1 - 对收到的 KV 执行 Online Softmax 合并 + 异步环状 Send/Recv #2
+    par Step 1 计算与通信重叠
+        G0-&gt;&gt;G0: FlashAttn(Q_0, K_3, V_3) + Online Softmax 更新
+        G1-&gt;&gt;G1: FlashAttn(Q_1, K_0, V_0) + Online Softmax 更新
+        G2-&gt;&gt;G2: FlashAttn(Q_2, K_1, V_1) + Online Softmax 更新
+        G3-&gt;&gt;G3: FlashAttn(Q_3, K_2, V_2) + Online Softmax 更新
+        G0-&gt;&gt;G1: Async Send (K_3, V_3)
+        G1-&gt;&gt;G2: Async Send (K_0, V_0)
+        G2-&gt;&gt;G3: Async Send (K_1, V_1)
+        G3-&gt;&gt;G0: Async Send (K_2, V_2)
+    end
+
+    Note over G0,G3: Step 2 与 Step 3 完成剩余 2 次轮转 -&gt; 精确的全上下文输出 O_0..O_3
+</div>
+<hr />
+<p><a href="03-intra-and-inter-layer-parallelism.html">上一篇：层内与层间并行</a> | <a href="README.html">关卡 7 目录</a> | <a href="05-collective-communication-nccl.html">下一篇：集合通信（NCCL）</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

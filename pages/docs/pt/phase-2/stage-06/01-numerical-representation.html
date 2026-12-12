@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — Representação Numérica — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-2/stage-06/01-numerical-representation.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-06/01-numerical-representation.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-06/01-numerical-representation.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-06/01-numerical-representation.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01 — Representação Numérica</h1>
+<p><a href="README.html">← Índice do Estágio 6</a> · <strong>Próximo:</strong> <a href="02-outliers-and-calibration.html">02 — <em>Outliers</em> e Calibração →</a></p>
+<hr />
+<p><em>Large language models</em> armazenam bilhões de números e os movem repetidamente da memória lenta fora do <em>chip</em> para unidades rápidas de computação toda vez que geram uma palavra. Escolher como cada número é codificado em bits — e como grupos de números compartilham fatores de escala — determina tanto quanta memória um modelo precisa quanto quão precisamente ele preserva seu comportamento.</p>
+<h2>Conceitos e Terminologia</h2>
+<p>Todos os termos técnicos, formatos numéricos e conceitos de hardware usados neste documento são definidos abaixo em ordem de dependência:</p>
+<ol><li><strong>Blocos Construtivos do Modelo e Termos de Inferência:</strong><ul><li><strong>Pesos ($W$) e Ativações ($X$):</strong> Pesos são os números fixos e aprendidos armazenados dentro de uma rede neural; ativações são os números temporários computados conforme o texto de entrada passa por cada camada.</li><li><strong><em>Transformer</em> Denso:</strong> Uma rede neural <em>Transformer</em> na qual todo parâmetro de peso participa de cada <em>forward pass</em> (em oposição a modelos <em>Mixture-of-Experts</em> esparsamente ativados).</li><li><strong><em>Decode</em> Autorregressivo e <em>Batch-1 Decode</em>:</strong> Gerar texto de saída um <em>token</em> (fragmento de palavra) por vez, onde cada novo <em>token</em> depende de todos os <em>tokens</em> anteriores. "<em>Batch-1</em>" significa servir uma única requisição de usuário por vez.</li><li><strong><em>KV Cache</em> (<em>Key-Value Cache</em>):</strong> Memória da GPU que armazena vetores intermediários de <em>Key</em> e <em>Value</em> de <em>tokens</em> anteriores para que não precisem ser recomputados a cada passo de <em>decode</em>.</li><li><strong><em>Logits</em> e <em>Perplexity</em> (<em>PPL</em>):</strong> <em>Logits</em> são as pontuações brutas e não normalizadas que um modelo gera para todo <em>token</em> em seu vocabulário antes de convertê-las em probabilidades. <em>Perplexity</em> é uma métrica padrão que mede quão incerto um modelo de linguagem está ao prever texto (menor é melhor).</li><li><strong>Quantização e Dequantização:</strong> Quantização mapeia números de alta precisão (como 16 bits) para representações compactas de menor precisão (como 8 bits ou 4 bits) para economizar memória e largura de banda; dequantização converte-os de volta para números de maior precisão antes da aritmética.</li><li><strong>Ruído de Quantização (<em>Quantization Noise</em>):</strong> O pequeno erro de arredondamento introduzido entre um número original e seu valor quantizado-e-dequantizado.</li><li><strong><em>Activation Outliers</em>, <code>LayerNorm</code> e <code>RMSNorm</code>:</strong> <em>Activation outliers</em> são uma fração minúscula de canais de <em>features</em> cujas magnitudes são $10\times$–$100\times$ maiores que canais típicos. <code>LayerNorm</code> e <code>RMSNorm</code> são camadas de normalização que reescalam ativações entre blocos <em>Transformer</em> para manter magnitudes estáveis.</li></ul></li><li><strong>Memória da GPU e Hardware de Computação:</strong><ul><li><strong><em>VRAM</em> e <em>HBM</em> (<em>High Bandwidth Memory</em>):</strong> A memória principal fora do <em>chip</em> da GPU (ex.: 80 GB em uma NVIDIA A100 ou H100) onde residem os pesos do modelo e o <em>KV Cache</em>.</li><li><strong><em>On-Chip SRAM</em>, <em>Shared Memory</em> (<code>SMEM</code>) e Registradores:</strong> Pequenos <em>pools</em> de memória ultrarrápida localizados diretamente dentro dos núcleos de computação da GPU, usados para estagiar dados imediatamente antes da execução matemática.</li><li><strong><em>CUDA Core</em>:</strong> Uma unidade aritmética programável de propósito geral em uma GPU NVIDIA usada para matemática <em>elementwise</em>, manipulação de bits e fluxo de controle.</li><li><strong><em>Tensor Core</em> (<code>HMMA</code>, <code>IMMA</code>, <code>wgmma</code>) e <code>TMA</code>:</strong> Unidades de hardware especializadas em multiplicação-acumulação matricial em GPUs NVIDIA. <code>HMMA</code> executa matemática matricial em ponto flutuante de 16 bits; <code>IMMA</code> executa matemática matricial inteira; <code>wgmma</code> (<em>Warp Group Matrix Multiply-Accumulate</em>) é a instrução assíncrona de <em>Tensor Core</em> da geração <em>Hopper</em>; <code>TMA</code> (<em>Tensor Memory Accelerator</em>) é o hardware <em>Hopper</em> que copia <em>tiles</em> multidimensionais de dados assincronamente entre <em>HBM</em> e <em>Shared Memory</em>.</li><li><strong><em>Ampere</em>, <em>Hopper</em> e <em>Blackwell</em>:</strong> Arquiteturas sucessivas de GPU de <em>data center</em> da NVIDIA (A100 = <em>Ampere</em>, H100 = <em>Hopper</em>, B200 = <em>Blackwell</em>).</li><li><strong><em>MAC</em>, <code>FMA</code> (<code>fma.rn.f16</code>) e <code>LOP3</code>:</strong> Uma <em>Multiply-Accumulate</em> (<em>MAC</em>) computa $a \times b + c$. <code>FMA</code> (<em>Fused Multiply-Add</em>) executa isso em uma instrução de hardware (<code>rn</code> = arredondamento para o par mais próximo). <code>LOP3</code> é uma instrução de tabela verdade bit a bit de 3 entradas usada para desempacotar inteiros de 4 bits dentro de registradores.</li><li><strong><em>GEMM</em>, Dimensão de Redução ($K$) e Epílogo:</strong> <em>General Matrix Multiply</em> ($Y = XW$), onde $X \in \mathbb{R}^{M \times K}$ e $W \in \mathbb{R}^{K \times N}$ são somados ao longo de sua dimensão interna compartilhada $K$ (a dimensão de redução). O epílogo é o passo final após o término da soma em $K$, onde fatores de escala são aplicados e resultados são gravados.</li><li><strong><code>W4A16</code>, <code>W8A8</code> e <code>W4A4</code>:</strong> Abreviação de precisão especificando a largura em bits de Peso (<code>W</code>) e Ativação (<code>A</code>) — por exemplo, <code>W4A16</code> usa pesos de 4 bits e ativações de 16 bits.</li></ul></li><li><strong>Formatos Numéricos em Ponto Flutuante e em Nível de Bit:</strong><ul><li><strong><em>IEEE-754</em>, Sinal ($S$), Expoente ($E$), Mantissa ($M$) e Viés (<em>Bias</em> $B$):</strong> <em>IEEE-754</em> é a especificação padrão para números binários em ponto flutuante. Um <em>float</em> divide seus bits em 1 bit de sinal $S$ (positivo/negativo), $E$ bits de expoente (escala de potência de dois, deslocada por um viés constante $B = 2^{E-1}-1$) e $M$ bits de mantissa/significando (precisão fracionária dentro dessa potência de dois).</li><li><strong><em>Binade</em> e <em>ULP</em> (<em>Unit in the Last Place</em>):</strong> Uma <em>binade</em> é o intervalo entre duas potências consecutivas de dois, $[2^k, 2^{k+1})$. <em>ULP</em> é o espaçamento entre dois números em ponto flutuante representáveis adjacentes nessa <em>binade</em>.</li><li><strong>Números Normais vs. Subnormais e <em>Gradual Underflow</em>:</strong> Números normais têm um <code>1.</code> implícito antes da mantissa; números subnormais (quando os bits do expoente são todos zeros) substituem-no por <code>0.</code> para que valores próximos de zero encolham suavemente ("<em>gradual underflow</em>") em vez de caírem direto para zero.</li><li><strong><code>Inf</code> e <code>NaN</code>:</strong> Padrões especiais de bits em ponto flutuante representando Infinito ($\pm\infty$) e <em>Not-a-Number</em> (resultados inválidos).</li><li><strong><code>FP32</code>, <code>FP16</code> e <code>BF16</code>:</strong> Formatos padrão de ponto flutuante de 32 bits (<code>1|8|23</code>) e 16 bits. <code>FP16</code> (<code>1|5|10</code>) prioriza precisão; <code>BF16</code> (<code>1|8|7</code>, <em>Brain Float 16</em>) iguala o expoente de 8 bits do <code>FP32</code> para amplo intervalo dinâmico.</li><li><strong><code>FP8</code> (<code>E4M3</code> e <code>E5M2</code>) e <em>OCP</em>:</strong> Formatos de ponto flutuante de 8 bits padronizados por NVIDIA, ARM, Intel e pelo <em>Open Compute Project</em> (<em>OCP</em>). <code>E4M3</code> (4 bits de expoente, 3 de mantissa) favorece precisão para pesos e ativações do <em>forward pass</em>; <code>E5M2</code> (5 bits de expoente, 2 de mantissa) iguala o intervalo de expoente do <code>FP16</code> para tensores de alto intervalo dinâmico ou gradientes de treinamento.</li><li><strong><code>FP4</code> (<code>E2M1</code>):</strong> Um formato de ponto flutuante de 4 bits (1 sinal, 2 expoente, 1 bit de mantissa) codificando 16 valores finitos em $[-6.0, +6.0]$.</li><li><strong><code>NF4</code> (<em>NormalFloat4</em>), <em>QLoRA</em>, <code>bitsandbytes</code> e <em>Double Quantization</em>:</strong> Um formato de tabela de busca não uniforme de 4 bits introduzido no <em>QLoRA</em> (<em>Quantized Low-Rank Adaptation</em>, implementado na biblioteca <code>bitsandbytes</code>). Seus 16 valores são posicionados em quantis equiprováveis de uma distribuição normal padrão $\mathcal{N}(0,1)$ usando sua função de distribuição acumulada (<em>CDF</em> $\Phi$) e <em>CDF</em> inversa ($Q_X$). <em>Double Quantization</em> comprime ainda mais os próprios fatores de escala de grupo em <code>FP8</code> para reduzir a memória de metadados.</li><li><strong><em>OCP Microscaling</em> (<code>MXFP4</code>, <code>MXFP8</code>, <code>E8M0</code>) e <code>NVFP4</code>:</strong> Formatos com escala em bloco padronizados pelo <em>OCP</em> (v1.0) e acelerados nativamente na <em>Blackwell</em>. Cada 32 elementos ao longo de $K$ compartilham um fator de escala potência de dois de 8 bits no formato <code>E8M0</code> (0 bits de sinal, 8 de expoente, 0 de mantissa). <code>NVFP4</code> é a variante da NVIDIA de bloco de 16 elementos usando escalas <code>FP8 E4M3</code>.</li></ul></li><li><strong>Formatos Inteiros, Granularidades de Escala e Algoritmos:</strong><ul><li><strong><code>INT8</code>, <code>INT4</code>, <code>UINT8</code>, <code>UINT4</code>:</strong> Formatos inteiros com sinal (<code>INT</code>, centrados perto de zero via complemento de dois) e sem sinal (<code>UINT</code>, não negativos) de 8 bits e 4 bits.</li><li><strong><code>DP4A</code> e <code>TensorRT</code>:</strong> <code>DP4A</code> é uma instrução NVIDIA que executa um produto escalar inteiro de 8 bits com 4 elementos; <code>TensorRT</code> é o compilador de inferência de alto desempenho da NVIDIA.</li><li><strong>Escala ($s$) e <em>Zero-Point</em> ($z$):</strong> Parâmetros que mapeiam inteiros $q$ para valores reais $\hat{x} = s \cdot (q - z)$, onde $s$ define o tamanho do passo e $z$ é o código inteiro que representa o <code>0.0</code> real.</li><li><strong>Quantização Simétrica vs. Assimétrica (Afim):</strong> Quantização simétrica fixa $z = 0$ sobre $[-\alpha, +\alpha]$; quantização assimétrica permite $z \neq 0$ para que intervalos enviesados $[x_{\min}, x_{\max}]$ usem todos os códigos inteiros de forma eficiente.</li><li><strong>Escalonamento <em>Per-Tensor</em>, <em>Per-Channel</em>, <em>Per-Token</em> e <em>Group-Wise</em>:</strong> Granularidades nas quais as escalas $s$ são compartilhadas: uma escala por matriz (<em>per-tensor</em>), uma por coluna de saída (<em>per-channel</em>), uma por linha de <em>token</em> de entrada (<em>per-token</em>), ou uma por fatia contígua de $g$ elementos ao longo de $K$ (<em>group-wise</em>, ex.: $g = 128, 64, 32$).</li><li><strong><code>SmoothQuant</code>, <code>AWQ</code>, <code>GPTQ</code> e <code>DeepSeek-V3</code>:</strong> <code>SmoothQuant</code>, <code>AWQ</code> e <code>GPTQ</code> são algoritmos de calibração pós-treinamento (detalhados no Doc 02) que preservam a acurácia sob quantização de poucos bits; <code>DeepSeek-V3</code> é um LLM <em>Mixture-of-Experts</em> de fronteira que usa <em>GEMMs</em> <code>FP8</code> <em>block-wise</em> <code>1x128</code>.</li></ul></li></ol>
+<hr />
+<h2>1. Por que a Representação em Nível de Bit Governa a Inferência de LLMs</h2>
+<p>No PyTorch, uma camada padrão <code>nn.Linear(K, N)</code> armazena seu tensor de pesos <code>W</code> em <code>torch.bfloat16</code> ou <code>torch.float16</code>, onde cada parâmetro consome <strong>2 bytes</strong>. Um <em>Transformer</em> denso de 70B parâmetros requer $70 \times 10^9 \times 2 = 140\text{ GB}$ apenas para pesos estáticos — disparando uma falha imediata de <em>out-of-memory</em> em uma única GPU H100/A100 de 80 GB antes de alocar um único <em>byte</em> de <em>KV Cache</em> ou ativações. Além disso, durante o <em>decode</em> autorregressivo <em>batch-1</em>, cada <em>token</em> gerado executa uma multiplicação vetor-matriz (<code>[1, K] @ [K, N]</code>): a GPU realiza apenas duas operações em ponto flutuante por peso, mas precisa transmitir toda a matriz de pesos da <em>HBM</em> (<em>VRAM</em>) lenta fora do <em>chip</em> para a <em>SRAM</em>/registradores <em>on-chip</em> a cada único <em>token</em>. Nesse regime, a latência de inferência é governada quase inteiramente por <strong><em>bytes</em> movidos da <em>HBM</em></strong>, não pela velocidade aritmética.</p>
+<p>Reduzir a representação dos pesos de 16 bits para 8 bits ou 4 bits corta a pegada estática de <em>VRAM</em> e o tráfego de <em>HBM</em> no <em>decode</em> em <strong>2× a 4×</strong>. Contudo, nem todas as codificações de 4 bits ou 8 bits alocam seus orçamentos de bits igualmente:</p>
+<ul><li><strong>Formatos inteiros (<code>INT8</code>, <code>INT4</code>)</strong> espaçam valores representáveis <strong>uniformemente</strong> ao longo de um intervalo linear (como <code>torch.linspace(-alpha, alpha, 2**b)</code>), maximizando a precisão perto das bordas externas de um intervalo limitado enquanto dependem de fatores de escala externos para alcance dinâmico.</li><li><strong>Formatos em ponto flutuante (<code>FP8</code>, <code>FP4</code>, <code>MXFP4</code>)</strong> dividem bits entre um <strong>expoente</strong> (intervalo dinâmico geométrico através de ordens de magnitude, agindo como um nível de <em>zoom</em> em potência de dois) e uma <strong>mantissa/significando</strong> (marcas de escala uniformemente espaçadas dentro de cada compartimento de expoente).</li><li><strong>Formatos de quantis teóricos da informação (<code>NF4</code>)</strong> posicionam níveis representáveis de maneira não uniforme nos quantis exatos de uma distribuição normal padrão $\mathcal{N}(0, 1)$, casando com a distribuição empírica em forma de sino de pesos de redes neurais treinadas para que regiões densas perto de zero recebam resolução mais fina do que caudas raras.</li></ul>
+<p>Escolher o formato de bit ou a granularidade de escala errados desloca o ruído de quantização para distorção catastrófica de <em>logits</em> ou força <em>fallbacks</em> caros em software que quebram os <em>pipelines</em> de hardware dos <em>Tensor Cores</em>.</p>
+<hr />
+<h2>2. Formatos em Ponto Flutuante de Baixa Precisão</h2>
+<p>Um formato em ponto flutuante codifica um número real usando notação científica na base 2: um <strong>bit de sinal</strong> $S$ define positivo ou negativo, um <strong>expoente</strong> $E$ seleciona o intervalo de potência de dois (chamado de <em>binade</em>, $[2^k, 2^{k+1})$) e uma <strong>mantissa</strong> $M$ subdivide esse intervalo em $2^M$ passos igualmente espaçados. Como o expoente é armazenado como um inteiro sem sinal $e_{\text{uint}}$, um <strong>viés (<em>bias</em>)</strong> constante $B = 2^{E-1} - 1$ é subtraído para que o formato possa representar tanto frações minúsculas (potências negativas de 2) quanto números grandes (potências positivas de 2).</p>
+<p>Para uma codificação padrão estilo <em>IEEE</em> de $b$ bits em ponto flutuante com 1 bit de sinal $S$, $E$ bits de expoente (com viés $B = 2^{E-1} - 1$) e $M$ bits de mantissa ($b = 1 + E + M$):</p>
+<ul><li><strong>Números normais</strong> ($1 \le e_{\text{uint}} \le e_{\max}$):</li></ul>
+<div class="math-block">$$x = (-1)^S \cdot 2^{e_{\text{uint}} - B} \cdot \left(1 + \frac{m_{\text{uint}}}{2^M}\right)$$</div>
+<p>Aqui, o <code>1.</code> inicial é implícito — economizando um bit de armazenamento porque todo número binário normalizado começa com <code>1</code>.</p>
+<ul><li><strong>Números subnormais</strong> ($e_{\text{uint}} = 0$):</li></ul>
+<div class="math-block">$$x = (-1)^S \cdot 2^{1 - B} \cdot \left(0 + \frac{m_{\text{uint}}}{2^M}\right)$$</div>
+<p>Quando $e_{\text{uint}} = 0$, o dígito inicial implícito troca de <code>1.</code> para <code>0.</code> e o expoente permanece fixado em $2^{1-B}$. Subnormais fornecem <em><strong>gradual underflow</strong></em> até $2^{1 - B - M}$, preenchendo a lacuna em torno de zero uniformemente em vez de cair abruptamente do menor número normal direto para <code>0.0</code>.</p>
+<h3>2.1 <code>FP8</code>: <code>E4M3</code> vs. <code>E5M2</code> (<em>OFM</em> / <em>OCP</em> / Estilo <em>IEEE</em>)</h3>
+<p>Duas codificações de ponto flutuante de 8 bits padronizadas por NVIDIA/ARM/Intel (e posteriormente pelo <em>Open Compute Project FP8</em>) dividem os 7 bits não de sinal de maneira diferente:</p>
+<table><thead><tr><th>Propriedade</th><th><code>FP8 E4M3</code></th><th><code>FP8 E5M2</code></th><th><code>FP16</code> (Referência)</th><th><code>BF16</code> (Referência)</th></tr></thead><tbody><tr><td><strong><em>Bit Layout</em> (<code>S | E | M</code>)</strong></td><td><code>1 | 4 | 3</code></td><td><code>1 | 5 | 2</code></td><td><code>1 | 5 | 10</code></td><td><code>1 | 8 | 7</code></td></tr><tr><td><strong>Viés do Expoente ($B$)</strong></td><td>$7$</td><td>$15$</td><td>$15$</td><td>$127$</td></tr><tr><td><strong>Representação de Infinito</strong></td><td><strong>Nenhuma</strong></td><td><code>S.11111.00</code> ($\pm\infty$)</td><td>Sim</td><td>Sim</td></tr><tr><td><strong>Representação de <code>NaN</code></strong></td><td><code>S.1111.111</code> (apenas 2 padrões de bits)</td><td><code>S.11111.{01,10,11}</code> (6 padrões de bits)</td><td>Sim</td><td>Sim</td></tr><tr><td><strong>Valor Finito Máximo</strong></td><td>$\pm 448$ ($2^{8} \times 1.75$)</td><td>$\pm 57{,}344$ ($2^{15} \times 1.75$)</td><td>$\pm 65{,}504$</td><td>$\pm 3.39 \times 10^{38}$</td></tr><tr><td><strong>Menor Normal Positivo</strong></td><td>$2^{-6} = 0.015625$</td><td>$2^{-14} \approx 6.10 \times 10^{-5}$</td><td>$2^{-14}$</td><td>$2^{-126}$</td></tr><tr><td><strong>Menor Subnormal Positivo</strong></td><td>$2^{-9} \approx 0.001953$</td><td>$2^{-16} \approx 1.53 \times 10^{-5}$</td><td>$2^{-24}$</td><td>$2^{-133}$</td></tr><tr><td><strong>Precisão Relativa (<em>ULP</em> em 1.0)</strong></td><td>$2^{-3} = 0.125$ (8 passos/<em>binade</em>)</td><td>$2^{-2} = 0.25$ (4 passos/<em>binade</em>)</td><td>$2^{-10} \approx 9.77 \times 10^{-4}$</td><td>$2^{-7} \approx 7.81 \times 10^{-3}$</td></tr><tr><td><strong>Papel Primário na Inferência</strong></td><td><strong>Pesos e ativações</strong> do <em>forward</em></td><td>Tensores de <strong>alto intervalo dinâmico</strong> / gradientes</td><td>Referência / Acumulador</td><td>Referência / Acumulador</td></tr></tbody></table>
+<h4>Detalhe Crítico em Nível de Bit: Por que <code>E4M3</code> Descarta o Infinito</h4>
+<p>No padrão <em>IEEE-754</em>, reservar todo o expoente de bits todos-um (<code>e_uint == 1111_2 = 15</code>) para <code>Inf</code> e <code>NaN</code> desperdiçaria 16 das 256 codificações de 8 bits disponíveis (6,25% de todo o <em>codebook</em>). Como pesos e ativações de LLMs no <em>forward pass</em> são escalados para um intervalo limitado e nunca produzem legitimamente $\pm\infty$, o <code>FP8 E4M3</code> recupera <code>e_uint = 15</code> (<code>1111_2</code>) para números finitos (<code>m_uint = 000..110</code>), reservando <strong>apenas</strong> <code>S.1111.111</code> para <code>NaN</code>. Essa única decisão de projeto estende a magnitude máxima representável de $240$ para <strong>$448$</strong> ($2^{15-7} \times (1 + 6/8) = 256 \times 1.75 = 448$).</p>
+<h4><em>Trade-Off</em> Entre Intervalo Dinâmico e Precisão</h4>
+<ul><li><strong><code>E4M3</code></strong> possui <strong>3 bits de mantissa</strong> (8 valores uniformemente espaçados dentro de cada <em>binade</em> de potência de 2 $[2^k, 2^{k+1})$), produzindo metade do tamanho do passo de quantização ($\text{ULP} = 2^{-3} \cdot 2^k$) do <code>E5M2</code>, ao custo de um intervalo dinâmico menor ($[2^{-9}, 448] \approx 17.8$ <em>binades</em>). Para <em>forward passes</em> de inferência — onde escalonamento <em>per-tensor</em> ou <em>per-block</em> alinha picos dos tensores a $\sim 448$ — o <code>E4M3</code> supera estritamente o <code>E5M2</code> em <em>perplexity</em> e acurácia em tarefas <em>downstream</em>.</li><li><strong><code>E5M2</code></strong> compartilha o intervalo exato de expoente de 5 bits do <code>FP16</code> ($\sim 31.8$ <em>binades</em>, até $57{,}344$), permitindo conversão de expoente sem perdas a partir de <code>FP16</code> simplesmente truncando/arredondando a mantissa de 10 bits para 2 bits. Sua mantissa grossa de 2 bits (apenas 4 passos por potência de dois: $1.0, 1.25, 1.5, 1.75$) introduz maior ruído de arredondamento nos pesos, de modo que o <code>E5M2</code> é usado principalmente em gradientes de treinamento ou raros tensores de inferência com intervalo dinâmico extremo (ex.: <em>logits</em> de atenção não escalados ou certos <em>outliers</em> de <em>KV Cache</em>).</li></ul>
+<hr />
+<h3>2.2 <code>FP4 E2M1</code>: Ponto Flutuante de 4 Bits</h3>
+<p>A 4 bits por elemento, existem apenas $2^4 = 16$ padrões de bits distintos: 1 bit de sinal, 2 bits de expoente (viés $B = 1$) e 1 bit de mantissa. Não existe nem <code>Inf</code> nem <code>NaN</code>; todos os 16 códigos representam valores finitos (com tanto <code>+0.0</code> quanto <code>-0.0</code>).</p>
+<p>Sejam $S \in \{0, 1\}$, $e \in \{0, 1, 2, 3\}$, $m \in \{0, 1\}$:</p>
+<ul><li>Se $e = 0$ (subnormal): $x = (-1)^S \cdot 2^{1 - 1} \cdot (0 + 0.5 \cdot m) = (-1)^S \cdot 0.5 \cdot m$</li><li>Se $e \ge 1$ (normal): $x = (-1)^S \cdot 2^{e - 1} \cdot (1 + 0.5 \cdot m)$</li></ul>
+<p>O <em>codebook</em> completo e exato de 16 valores do <code>FP4 E2M1</code> é:</p>
+<table><thead><tr><th>Padrão de Bits (<code>S E1 E0 M0</code>)</th><th><code>uint4</code> Sem Sinal</th><th>Expoente ($e$)</th><th>Mantissa ($m$)</th><th>Valor Exato</th></tr></thead><tbody><tr><td><code>0 00 0</code></td><td><code>0</code></td><td><code>0</code> (subnormal)</td><td><code>0</code></td><td><code>+0.0</code></td></tr><tr><td><code>0 00 1</code></td><td><code>1</code></td><td><code>0</code> (subnormal)</td><td><code>1</code></td><td><code>+0.5</code></td></tr><tr><td><code>0 01 0</code></td><td><code>2</code></td><td><code>1</code> ($2^0$)</td><td><code>0</code></td><td><code>+1.0</code></td></tr><tr><td><code>0 01 1</code></td><td><code>3</code></td><td><code>1</code> ($2^0$)</td><td><code>1</code></td><td><code>+1.5</code></td></tr><tr><td><code>0 10 0</code></td><td><code>4</code></td><td><code>2</code> ($2^1$)</td><td><code>0</code></td><td><code>+2.0</code></td></tr><tr><td><code>0 10 1</code></td><td><code>5</code></td><td><code>2</code> ($2^1$)</td><td><code>1</code></td><td><code>+3.0</code></td></tr><tr><td><code>0 11 0</code></td><td><code>6</code></td><td><code>3</code> ($2^2$)</td><td><code>0</code></td><td><code>+4.0</code></td></tr><tr><td><code>0 11 1</code></td><td><code>7</code></td><td><code>3</code> ($2^2$)</td><td><code>1</code></td><td><code>+6.0</code></td></tr><tr><td><code>1 00 0</code> .. <code>1 11 1</code></td><td><code>8..15</code></td><td>Espelho de <code>0..7</code></td><td>Espelho</td><td><code>-0.0, -0.5, -1.0, -1.5, -2.0, -3.0, -4.0, -6.0</code></td></tr></tbody></table>
+<p><strong>Propriedade Estrutural Chave:</strong> Observe os tamanhos dos passos: $0 \to 0.5 \to 1.0 \to 1.5 \to 2.0$ têm passo <code>0.5</code>, depois $2.0 \to 3.0 \to 4.0$ têm passo <code>1.0</code> e $4.0 \to 6.0$ salta <code>2.0</code>. Como o <code>E2M1</code> concentra 10 de seus 16 níveis dentro de $[-2.0, +2.0]$ enquanto preserva magnitude de pico $\pm 6.0$, ele casa com distribuições de pesos semelhantes à gaussiana muito melhor que o <code>INT4</code> uniforme quando combinado com escalonamento fino (como <code>MXFP4</code> ou <code>NVFP4</code> com tamanho de bloco 16/32).</p>
+<hr />
+<h3>2.3 <code>NF4</code> (<em>NormalFloat4</em>): Representação Ótima por Quantis em 4 Bits</h3>
+<p>Introduzido no <em><strong>QLoRA</strong></em> (Dettmers et al., 2023), o <strong><em>NormalFloat4</em> (<code>NF4</code>)</strong> é um tipo de dado de 4 bits ótimo do ponto de vista da teoria da informação para pesos normalmente distribuídos com média zero $W \sim \mathcal{N}(0, \sigma^2)$.</p>
+<h4>Construção Matemática</h4>
+<p>Um tipo de dado de quantil de $k$ bits aloca massa de probabilidade igual ($1/2^k$) para cada compartimento de quantização sob a <em>CDF</em> normal padrão $\Phi(x)$ (equivalentemente <em>CDF</em> inversa / função quantil $Q_X(p) = \Phi^{-1}(p)$):</p>
+<div class="math-block">$$q_i = \frac{1}{2} \left( Q_X\left(\frac{i}{2^k + 1}\right) + Q_X\left(\frac{i + 1}{2^k + 1}\right) \right)$$</div>
+<p>Contudo, uma grade simétrica de 16 níveis derivada diretamente de $2^4 = 16$ quantis não teria um <strong>zero exato</strong> (<code>0.0</code>), o que é crítico para pesos esparsos/preenchidos com <em>padding</em> e parâmetros nulos. O <code>NF4</code> resolve isso construindo uma divisão <strong>assimétrica</strong> positivo/negativo:</p>
+<ul><li><strong>7 valores negativos</strong> usando $2^{k-1} = 8$ quantis (produzindo 7 pontos médios negativos não nulos + 0),</li><li><strong>8 valores positivos</strong> usando $2^{k-1} + 1 = 9$ quantis (produzindo 8 pontos médios positivos não nulos + 0),</li><li>Fundindo o <code>0.0</code> compartilhado e normalizando todo o <em>codebook</em> de 16 entradas pelo seu valor absoluto máximo para que todas as entradas fiquem estritamente em $[-1.0, +1.0]$.</li></ul>
+<p>O <em>codebook</em> exato resultante de 16 níveis do <code>NF4</code> (arredondado para 8 casas decimais conforme implementado no <code>bitsandbytes</code>) é:</p>
+<pre><code class="language-text">Codebook NF4 (índice 0..15):
+[ -1.00000000, -0.69619280, -0.52507305, -0.39491749,
+  -0.28444138, -0.18477343, -0.09105004,  0.00000000,
+   0.07958030,  0.16093020,  0.24611230,  0.33791524,
+   0.44070983,  0.56261700,  0.72295684,  1.00000000 ]</code></pre>
+<ul><li><strong>Quantização:</strong> Normalize um bloco de pesos $W_b$ pelo seu máximo absoluto $s_b = \max(|W_b|)$ (assim como <code>w / w.abs().max()</code> mapeia um tensor PyTorch em $[-1, 1]$), depois mapeie cada valor normalizado $w / s_b \in [-1, 1]$ para o índice mais próximo $i \in \{0, \dots, 15\}$ na tabela <code>NF4</code>.</li><li><strong>Dequantização:</strong> Consulte <code>NF4_LUT[i]</code> em registradores/<em>shared memory</em> e multiplique por $s_b$.</li><li><strong>Por que o <code>NF4</code> é apenas em software:</strong> Diferente do <code>FP4 E2M1</code>, cujos valores seguem potências exatas de dois que multiplicadores de hardware podem decodificar com simples <em>bit-shifts</em>, as constantes irregulares em ponto flutuante do <code>NF4</code> (como <code>0.24611230</code>) não podem ser executadas diretamente por multiplicadores de <em>Tensor Cores</em> <code>FP4</code> em hardware. O <code>NF4</code> exige <strong>dequantização por busca em tabela para <code>FP16</code>/<code>BF16</code></strong> antes do <code>HMMA</code>, tornando-o ideal para inferência <code>W4A16</code> <em>memory-bound</em> ou <em>fine-tuning</em> <em>QLoRA</em>, mas incompatível com matemática nativa <code>W4A4</code> em <em>Tensor Cores</em>.</li></ul>
+<hr />
+<h3>2.4 Formatos <em>OCP Microscaling</em>: <code>MXFP4</code> e <code>MXFP8</code> (Expoentes de Bloco <code>E8M0</code>)</h3>
+<p>Padronizado pela <em><strong>Open Compute Project (OCP) Microscaling Formats (MX) Specification v1.0</strong></em> (AMD, Arm, Intel, Meta, Microsoft, NVIDIA, Qualcomm) e acelerado nativamente em hardware na <strong>NVIDIA <em>Blackwell</em> (<em>Tensor Cores</em> de 5ª Geração)</strong>, o <em>microscaling</em> preenche a lacuna entre escalonamento <em>per-tensor</em> grosso e escalas <em>group-wise</em> de alto <em>overhead</em> em software.</p>
+<h4>Arquitetura de Bloco</h4>
+<p>Um tensor <em>MX</em> particiona um vetor contíguo de <strong>$k = 32$ elementos</strong> ao longo da dimensão de redução ($K$) em um único <strong>bloco <em>MX</em></strong> compartilhando um <strong>fator de escala sem sinal de 8 bits</strong> $X_{\text{scale}}$ no formato <strong><code>E8M0</code></strong>:</p>
+<ul><li><strong>Formato de Escala <code>E8M0</code> (8 bits):</strong><ul><li><strong>0 bits de sinal, 8 bits de expoente, 0 bits de mantissa</strong> (viés = $127$, idêntico ao expoente <code>FP32</code> <em>IEEE</em>).</li><li>Codifica uma <strong>potência exata de dois</strong>:</li></ul></li></ul>
+<div class="math-block">$$s = 2^{e_{\text{uint}} - 127}, \quad e_{\text{uint}} \in \{0, 1, \dots, 254\}$$</div>
+<ul><li><code>e_uint = 255</code> (<code>11111111_2</code>) é reservado para <code>NaN</code> (se a escala do bloco for <code>NaN</code>, todos os 32 elementos no bloco avaliam para <code>NaN</code>).</li><li>Intervalo dinâmico de $s$: de $2^{-127} \approx 5.877 \times 10^{-39}$ até $2^{+127} \approx 1.701 \times 10^{38}$!</li></ul>
+<h4>Bits Efetivos Exatos por Elemento e Vantagem de Hardware</h4>
+<table><thead><tr><th>Formato</th><th>Tipo de Elemento</th><th>Tamanho do Bloco ($k$)</th><th>Formato da Escala Compartilhada</th><th>Bits por Elemento (Efetivos)</th><th>Memória vs. <code>BF16</code></th></tr></thead><tbody><tr><td><strong><code>MXFP8 (E4M3)</code></strong></td><td><code>FP8 E4M3</code> (8 bits)</td><td>32</td><td><code>E8M0</code> (8 bits)</td><td>$8 + \frac{8}{32} = \mathbf{8.25}$ bits</td><td>Redução de $1.94\times$</td></tr><tr><td><strong><code>MXFP8 (E5M2)</code></strong></td><td><code>FP8 E5M2</code> (8 bits)</td><td>32</td><td><code>E8M0</code> (8 bits)</td><td>$8 + \frac{8}{32} = \mathbf{8.25}$ bits</td><td>Redução de $1.94\times$</td></tr><tr><td><strong><code>MXFP4 (E2M1)</code></strong></td><td><code>FP4 E2M1</code> (4 bits)</td><td>32</td><td><code>E8M0</code> (8 bits)</td><td>$4 + \frac{8}{32} = \mathbf{4.25}$ bits</td><td>Redução de $3.76\times$</td></tr><tr><td><strong><code>NVFP4</code> (Variante NVIDIA)</strong></td><td><code>FP4 E2M1</code> (4 bits)</td><td><strong>16</strong></td><td><code>FP8 E4M3</code> (8 bits) + <code>FP32</code> <em>per-tensor</em></td><td>$4 + \frac{8}{16} = \mathbf{4.50}$ bits</td><td>Redução de $3.56\times$</td></tr></tbody></table>
+<p>Por que o <em>OCP MX</em> exige <strong><code>E8M0</code></strong> (escalas em potência de dois) em vez de escalas <code>FP16</code> ou <code>FP8</code>?</p>
+<ol><li><strong>Zero Multiplicação de Mantissa no <em>Loop</em> Interno:</strong> Multiplicar um elemento <code>FP4</code>/<code>FP8</code> por $2^{e - 127}$ é uma <strong>adição inteira de expoente</strong> (<em>bit shift</em>) em vez de um multiplicador em ponto flutuante, encolhendo drasticamente a área de silício do <em>Tensor Core</em> e a energia por <em>MAC</em>.</li><li><strong>Escalonamento de Produto Escalar em Hardware:</strong> Durante a multiplicação matricial $C_{mn} = \sum_{b=0}^{K/32 - 1} \left( s_A[m, b] \cdot s_W[b, n] \right) \sum_{i=0}^{31} \tilde{A}_{m, 32b+i} \tilde{W}_{32b+i, n}$, o <em>Tensor Core</em> acumula o produto escalar interno de 32 elementos em alta precisão, soma os dois expoentes <code>E8M0</code> $e_A + e_W - 254$ em lógica inteira e acumula através dos blocos diretamente em <code>FP32</code>!</li><li><strong>Seleção de Escala de Quantização (Regra <em>OCP</em>):</strong> Dado o máximo do bloco $m_b = \max_{i \in [0, 31]} |x_i|$ e o máximo do formato $M_{\text{fmt}}$ (ex.: $6.0$ para <code>E2M1</code>, $448.0$ para <code>E4M3</code>), computa-se:</li></ol>
+<div class="math-block">$$e_{\text{uint}} = \left\lfloor \log_2(m_b) \right\rfloor - \left\lfloor \log_2(M_{\text{fmt}}) \right\rfloor + 127$$</div>
+<p>(limitado a $[0, 254]$). Observe o <em>trade-off</em>: como $s$ só pode variar por fatores de <strong>2×</strong>, o maior elemento em um bloco de 32 elementos pode utilizar tão pouco quanto $50\%$ do intervalo dinâmico do <code>FP4</code> (ex.: se $\max |x_i| = 6.1$, $s$ salta de $1$ para $2$, mapeando $6.1 \to 3.05$ e deixando <code>4.0</code> e <code>6.0</code> sem uso). É por isso que a NVIDIA introduziu o <strong><code>NVFP4</code></strong> com tamanho de bloco $k=16$ e escalas <strong><code>FP8 E4M3</code></strong> (que incluem uma mantissa de 3 bits) para preservar uma utilização mais justa do intervalo dinâmico a 4,50 bits efetivos/elemento.</p>
+<hr />
+<h2>3. Quantização Inteira Simétrica vs. Assimétrica (<code>INT8</code>, <code>INT4</code>)</h2>
+<p>A quantização inteira mapeia tensores reais $X \in \mathbb{R}$ em grades inteiras com ou sem sinal de $b$ bits $Q \in [q_{\min}, q_{\max}] \cap \mathbb{Z}$.</p>
+<h3>3.1 Quantização Simétrica</h3>
+<p>A quantização simétrica ancora o zero real $0.0$ estritamente ao zero inteiro ($z = 0$), mapeando um intervalo real simétrico $[-\alpha, +\alpha]$ em torno de zero.</p>
+<ul><li><strong>Intervalo da Grade:</strong><ul><li>Intervalo completo em complemento de dois: $[-2^{b-1}, 2^{b-1}-1]$ (ex.: <code>INT8</code>: $[-128, 127]$, <code>INT4</code>: $[-8, 7]$).</li><li><strong>Intervalo simétrico recortado (<em>clipped</em>)</strong> (padrão no <code>TensorRT</code>, <code>SmoothQuant</code> e <em>kernels</em> <code>IMMA</code> / <code>DP4A</code> da NVIDIA): $[-(2^{b-1}-1), 2^{b-1}-1]$ (ex.: <code>INT8</code>: $[-127, 127]$, <code>INT4</code>: $[-7, 7]$), garantindo limiares de saturação positivos e negativos idênticos e evitando <em>overflow</em> assimétrico na negação (<code>-(-128)</code> estoura <code>int8</code>).</li></ul></li><li><strong>Cálculo da Escala:</strong></li></ul>
+<div class="math-block">$$\alpha = \max(|X|), \qquad s = \frac{\alpha}{2^{b-1} - 1}$$</div>
+<ul><li><strong>Equações de Quantização e Dequantização:</strong></li></ul>
+<div class="math-block">$$q = \text{clamp}\!\left(\left\lfloor \frac{x}{s} \right\rceil, \, q_{\min}, \, q_{\max}\right), \qquad \hat{x} = s \cdot q$$</div>
+<p>onde $\lfloor \cdot \rceil$ denota arredondamento para o par mais próximo (<em>round-to-nearest-even</em>).</p>
+<h3>3.2 Quantização Assimétrica (Afim)</h3>
+<p>Quando as distribuições são fortemente enviesadas (por exemplo, ativações pós-ReLU em $[0, \alpha]$, ou pequenos grupos de pesos $g=32$ cujos mínimo/máximo não estão centrados em zero), a quantização simétrica desperdiça até <strong>50% dos códigos inteiros</strong>. A quantização assimétrica introduz um <em><strong>zero-point</strong></em> inteiro $z$:</p>
+<ul><li><strong>Intervalo da Grade:</strong><ul><li>Sem sinal: $[0, 2^b - 1]$ (<code>UINT8</code>: $[0, 255]$, <code>UINT4</code>: $[0, 15]$, amplamente usado nos <em>kernels</em> <code>W4A16</code> de <code>AWQ</code> e <code>GPTQ</code>).</li><li>Com sinal: $[-2^{b-1}, 2^{b-1}-1]$.</li></ul></li><li><strong>Equações de Escala e <em>Zero-Point</em>:</strong></li></ul>
+<div class="math-block">$$s = \frac{x_{\max} - x_{\min}}{q_{\max} - q_{\min}}, \qquad z = \text{clamp}\!\left(\left\lfloor q_{\min} - \frac{x_{\min}}{s} \right\rceil, \, q_{\min}, \, q_{\max}\right)$$</div>
+<p>(Na prática, $x_{\min}$ é limitado a $\le 0$ e $x_{\max} \ge 0$ para que o <code>0.0</code> exato seja sempre representável sem desvio de viés.)</p>
+<ul><li><strong>Equações de Quantização e Dequantização:</strong></li></ul>
+<div class="math-block">$$q = \text{clamp}\!\left(\left\lfloor \frac{x}{s} \right\rceil + z, \, q_{\min}, \, q_{\max}\right), \qquad \hat{x} = s \cdot (q - z)$$</div>
+<h3>3.3 Por que Simétrica vs. Assimétrica Importa nos <em>Loops</em> Internos da <em>GEMM</em></h3>
+<p>Considere uma multiplicação matricial $Y_{mn} = \sum_{k=1}^{K} \hat{X}_{mk} \hat{W}_{kn}$ usando inteiros quantizados:</p>
+<div class="math-block">$$\hat{Y}_{mn} = \sum_{k=1}^{K} s_x (Q_{x, mk} - z_x) \cdot s_w (Q_{w, kn} - z_w)$$</div>
+<p>Expandir o produto gera <strong>quatro termos</strong>:</p>
+<div class="math-block">$$\hat{Y}_{mn} = s_x s_w \left( \underbrace{\sum_{k=1}^{K} Q_{x, mk} Q_{w, kn}}_{\text{GEMM Hardware INT8/INT4}} - \underbrace{z_w \sum_{k=1}^{K} Q_{x, mk}}_{\text{Soma de linhas de } X} - \underbrace{z_x \sum_{k=1}^{K} Q_{w, kn}}_{\text{Soma offline de col. de } W} + \underbrace{K \cdot z_x z_w}_{\text{Constante}} \right)$$</div>
+<ul><li><strong>Se tanto pesos quanto ativações forem simétricos ($z_x = 0, z_w = 0$):</strong> Todos os três termos de correção desaparecem! O hardware executa uma <em>MMA</em> inteira pura no <em>Tensor Core</em> e multiplica o acumulador <code>INT32</code> uma vez por $s_x s_w$ no epílogo.</li><li><strong>Se pesos forem assimétricos ($z_w \neq 0$) em <code>W4A16</code>:</strong> Como os pesos são dequantizados para <code>FP16</code> em registradores antes do <code>HMMA</code>, o <em>kernel</em> computa $\hat{w} = s_w \cdot q_w - (s_w z_w)$ usando uma única instrução <code>FMA</code> (<code>fma.rn.f16</code>) — ou ainda mais barato, incorpora $-s_w z_w$ no viés do <code>FMA</code> durante o desempacotamento de bits. Assim, <code>UINT4</code> assimétrico é quase <strong>gratuito</strong> para inferência <em>weight-only</em> <code>W4A16</code> enquanto oferece melhor precisão que <code>INT4</code> simétrico (16 níveis úteis vs. 15).</li></ul>
+<hr />
+<h2>4. Granularidades de Escala</h2>
+<p>A granularidade na qual fatores de escala ($s$, e opcionalmente $z$) são compartilhados ao longo de um tensor de pesos $W \in \mathbb{R}^{K \times N}$ ou tensor de ativação $X \in \mathbb{R}^{M \times K}$ troca diretamente <strong>memória de metadados + <em>overhead</em> de sincronização no <em>loop</em> interno</strong> contra <strong>erro de quantização</strong>.</p>
+<h3>4.1 Escalonamento <em>Per-Tensor</em></h3>
+<p>Um único escalar $s_W \in \mathbb{R}$ cobre toda a matriz $K \times N$.</p>
+<ul><li><strong><em>Overhead</em> de metadados:</strong> $\approx 0$ <em>bytes</em> (32 bits no total).</li><li><strong>Modo de falha:</strong> Em LLMs, canais de saída $n \in [0, N)$ e canais de entrada $k \in [0, K)$ frequentemente abrangem faixas de magnitude $10\times\text{--}100\times$ diferentes. Um único canal grande de peso ou ativação força $s$ para cima para todos os milhões de outros parâmetros, colapsando canais pequenos para <code>0</code>.</li></ul>
+<h3>4.2 Escalonamento <em>Per-Channel</em> (Pesos) e <em>Per-Token</em> (Ativações)</h3>
+<p>Como a multiplicação matricial reduz ao longo de $K$ ($Y_{mn} = \sum_{k=1}^{K} X_{mk} W_{kn}$), qualquer fator de escala que dependa <strong>apenas dos índices que não são de redução</strong> ($m$ para ativações $X$, $n$ para pesos $W$) pode ser fatorado completamente <strong>para fora</strong> do produto escalar na dimensão $K$ — análogo a computar <code>(Q_X @ Q_W)</code> primeiro no PyTorch e aplicar <code>s_X[:, None] * acc * s_W[None, :]</code> depois:</p>
+<div class="math-block">$$Y_{mn} = \sum_{k=1}^{K} \left(s_{X}[m] \, Q_{X}[m, k]\right) \left(Q_{W}[k, n] \, s_{W}[n]\right) = s_{X}[m] \, s_{W}[n] \sum_{k=1}^{K} Q_{X}[m, k] \, Q_{W}[k, n]$$</div>
+<ul><li><strong>Pesos <em>per-channel</em>:</strong> Uma escala por coluna de saída $n$ ($s_W \in \mathbb{R}^N$). <em>Overhead</em> desprezível: para <code>K=4096, N=4096</code>, $4096 \times 2\text{ bytes} = 8\text{ KB}$ vs. $8\text{ MB}$ (<code>INT4</code>) ou $16\text{ MB}$ (<code>INT8</code>), ou seja, <strong>&lt; 0,1% de <em>overhead</em></strong>.</li><li><strong>Ativações <em>per-token</em>:</strong> Uma escala dinâmica por linha de <em>token</em> $m$ ($s_X \in \mathbb{R}^M$), computada <em>on-the-fly</em> durante o <code>RMSNorm</code>/<code>LayerNorm</code> precedente ou epílogo da ativação.</li><li><strong>Limitação:</strong> Ainda vulnerável se <em>outliers</em> ocorrerem ao longo da <strong>dimensão de redução $K$</strong> (que é exatamente onde residem os <em>activation outliers</em> emergentes!). Como $K$ é somado dentro do <em>loop</em> de multiplicação matricial do hardware, uma escala $s_X[k]$ indexada por $k$ não pode ser fatorada para fora do <code>matmul</code>.</li></ul>
+<h3>4.3 Escalonamento <em>Group-Wise</em> (<em>Block-Wise</em> / <em>Sub-Channel</em>)</h3>
+<p>Para isolar variância ao longo da dimensão de redução $K$, cada coluna de $W$ é fatiada em grupos contíguos de tamanho $g$ (tipicamente $g = 128$, $g = 64$ ou $g = 32$):</p>
+<div class="math-block">$$Y_{mn} = \sum_{b=0}^{K/g - 1} s_{W}[b, n] \left( \sum_{i=0}^{g-1} X[m, bg + i] \cdot \left(Q_{W}[bg + i, n] - z_{W}[b, n]\right) \right)$$</div>
+<p>Observe a consequência arquitetural: <strong>você não pode mais puxar $s_W[b, n]$ para fora de todo o <em>loop</em> em $K$!</strong></p>
+<ul><li>Em <strong><code>W4A16</code></strong>, a GPU dequantiza cada grupo de $g$ pesos em registradores usando $s_W[b, n]$ <em>antes</em> de alimentar a <em>MMA</em> do <em>Tensor Core</em> <code>FP16</code>.</li><li>Em <strong><code>W8A8</code> / <code>FP8</code></strong>, <em>Tensor Cores</em> <em>Hopper</em> <code>wgmma</code> padrão exigem ou uma única escala <em>per-tensor</em>/<em>per-channel</em> fora do <em>loop</em> interno, OU promoção em software para <em>CUDA-Cores</em> a cada $g = 128$ passos (como usado na <em>GEMM</em> <code>FP8</code> <em>blockwise</em> <code>1x128</code> do DeepSeek-V3), OU <em>microscaling</em> nativo em hardware da <em>Blackwell</em> (<code>MXFP8</code>/<code>MXFP4</code> em $g = 32$).</li></ul>
+<h4>Comparação Exata de Pegada de Memória (Pesos Lineares do Llama-3-70B)</h4>
+<p>Para $70 \times 10^9$ parâmetros (ignorando <em>embeddings</em>/<em>norms</em> para clareza) com escalas <code>FP16</code> (16 bits) e <em>zero-points</em> assimétricos <code>UINT4</code> (4 bits):</p>
+<table><thead><tr><th>Esquema de Quantização</th><th>Bits Úteis/Param</th><th><em>Overhead</em> de Escala ($s$)</th><th><em>Overhead</em> de <em>Zero-Point</em> ($z$)</th><th>Total de Bits/Param</th><th><em>VRAM</em> Total de Pesos</th></tr></thead><tbody><tr><td><strong><em>Baseline</em> <code>FP16 / BF16</code></strong></td><td>$16.0$</td><td>$0$</td><td>$0$</td><td><strong>$16.000$</strong></td><td><strong>$140.0\text{ GB}$</strong></td></tr><tr><td><strong><code>INT8</code> <em>Per-Channel</em></strong></td><td>$8.0$</td><td>$\sim 0.002$</td><td>$0$</td><td><strong>$8.002$</strong></td><td><strong>$70.0\text{ GB}$</strong></td></tr><tr><td><strong><code>MXFP8</code> ($k=32$, <code>E8M0</code>)</strong></td><td>$8.0$</td><td>$8/32 = 0.25$</td><td>$0$</td><td><strong>$8.250$</strong></td><td><strong>$72.2\text{ GB}$</strong></td></tr><tr><td><strong><code>INT4</code> Sim (<code>g=128</code>, escala <code>FP16</code>)</strong></td><td>$4.0$</td><td>$16/128 = 0.125$</td><td>$0$</td><td><strong>$4.125$</strong></td><td><strong>$36.1\text{ GB}$</strong></td></tr><tr><td><strong><code>UINT4</code> Assim (<code>g=128</code>, <code>FP16</code> $s$, <code>UINT4</code> $z$)</strong></td><td>$4.0$</td><td>$16/128 = 0.125$</td><td>$4/128 = 0.03125$</td><td><strong>$4.156$</strong></td><td><strong>$36.4\text{ GB}$</strong></td></tr><tr><td><strong><code>MXFP4</code> ($k=32$, <code>E8M0</code>)</strong></td><td>$4.0$</td><td>$8/32 = 0.25$</td><td>$0$</td><td><strong>$4.250$</strong></td><td><strong>$37.2\text{ GB}$</strong></td></tr><tr><td><strong><code>INT4</code> Sim (<code>g=32</code>, escala <code>FP16</code>)</strong></td><td>$4.0$</td><td>$16/32 = 0.50$</td><td>$0$</td><td><strong>$4.500$</strong></td><td><strong>$39.4\text{ GB}$</strong></td></tr><tr><td><strong><code>NF4</code> (<code>g=64</code> + <em>QLoRA Double Quant</em>)</strong></td><td>$4.0$</td><td>$8/64 + 32/(64 \cdot 256) \approx 0.127$</td><td>$0$</td><td><strong>$4.127$</strong></td><td><strong>$36.1\text{ GB}$</strong></td></tr></tbody></table>
+<p><em>(A Double Quantization do QLoRA quantiza as próprias escalas de grupo de 32 bits em <code>FP8</code> sobre grupos de 256 escalas, cortando o overhead de escala de <code>g=64</code> de <code>0.50</code> bits/param para <code>0.127</code> bits/param.)</em></p>
+<hr />
+<h2>5. <em>Layouts</em> de Bits, Hierarquias de Escala e Fluxos de Escalonamento em Hardware vs. Software</h2>
+<h3>5.1 <em>Layouts</em> de Bits e Hierarquias de Escala</h3>
+<div class="mermaid">
+flowchart TD
+    subgraph BitLayouts["Codificações em Nível de Bit"]
+        FP8_43["FP8 E4M3: 1 Sinal | 4 Exp (Bias 7) | 3 Mant (Max 448, Sem Inf)"]
+        FP8_52["FP8 E5M2: 1 Sinal | 5 Exp (Bias 15) | 2 Mant (Max 57344, IEEE Inf/NaN)"]
+        FP4_21["FP4 E2M1: 1 Sinal | 2 Exp (Bias 1) | 1 Mant (Max 6.0, 16 Níveis)"]
+        NF4_QT["NF4: Índice 4-bit em LUT de Quantis Normal(0,1) (16 Níveis Não Uniformes)"]
+        E8M0_SC["Escala MX E8M0: 0 Sinal | 8 Exp (Bias 127) | 0 Mant (Shift Puro 2^e)"]
+    end
+
+    subgraph Hierarchy["Hierarquia de Granularidade de Escala (Grossa para Fina)"]
+        PT["Per-Tensor: 1 Escala por W(K,N) - Menor Metadado, Falha em Outliers"]
+        PC["Per-Channel / Per-Token: s_X(M) * s_W(N) Fatorado Fora do Loop-K"]
+        GW128["Group-Wise (g=128): K/128 Escalas por Canal - Dequant em Registrador via Software"]
+        GW32["Block-Wise / MX (k=32): 1 Escala E8M0 por 32 Elementos - Hardware Blackwell"]
+    end
+
+    PT --&gt; PC
+    PC --&gt; GW128
+    GW128 --&gt; GW32
+    FP4_21 --&gt; GW32
+    NF4_QT --&gt; GW128
+    E8M0_SC --&gt; GW32
+    FP8_43 --&gt; PC
+    FP8_52 --&gt; PT
+</div>
+<h3>5.2 Dequantização em Software <em>Group-Wise</em> (<code>W4A16</code>) vs. <em>Microscaling</em> em Hardware <code>MXFP4</code></h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant HBM as "Memória HBM da GPU"
+    participant SMEM as "Shared Memory On-Chip"
+    participant REG as "CUDA Core / Registradores"
+    participant TC as "Unidade Tensor Core"
+
+    Note over HBM,TC: Caminho A - W4A16 Group-Wise (ex.: INT4 g=128 + Escalas FP16 em Hopper/Ampere)
+    HBM-&gt;&gt;SMEM: Carregamento assíncrono de pesos INT4 empacotados e escalas de grupo FP16
+    SMEM-&gt;&gt;REG: Carrega uint32 (8x INT4) e escala FP16 s_w, zero-point z_w
+    REG-&gt;&gt;REG: Bit-shift/máscara e magic-bias LOP3 convertem INT4 para FP16
+    REG-&gt;&gt;REG: Dequantização FMA w_fp16 = s_w * (q - z_w) em registradores
+    REG-&gt;&gt;TC: Alimenta fragmentos de peso FP16 desempacotados + ativações FP16 para HMMA
+    TC--&gt;&gt;REG: Acumula em registradores de saída FP32/FP16
+
+    Note over HBM,TC: Caminho B - MXFP4 Nativo (FP4 E2M1 k=32 + Escala E8M0 na Blackwell)
+    HBM-&gt;&gt;SMEM: Carregamento assíncrono TMA de FP4 empacotado (k=32) + escala de bloco E8M0 (8 bits)
+    SMEM-&gt;&gt;TC: Transmite tiles de peso/ativação FP4 + metadados de escala E8M0 diretamente
+    TC-&gt;&gt;TC: Computa produto escalar FP4 de 32 elem nativamente dentro do Tensor Core
+    TC-&gt;&gt;TC: Soma expoentes E8M0 (e_A + e_W - 254) para escalar soma do bloco
+    TC--&gt;&gt;REG: Acumula resultado escalado em bloco diretamente em registradores FP32
+</div>
+<hr />
+<p><a href="README.html">← Índice do Estágio 6</a> · <strong>Próximo:</strong> <a href="02-outliers-and-calibration.html">02 — <em>Outliers</em> e Calibração →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01. Speculative Decoding 基础 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-3/stage-07/01-speculative-decoding-foundations.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-07/01-speculative-decoding-foundations.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-07/01-speculative-decoding-foundations.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-07/01-speculative-decoding-foundations.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01. <em>Speculative Decoding</em> 基础</h1>
+<p><a href="README.html">关卡 7 目录</a> | <a href="02-drafting-architectures.html">下一篇：Drafting 架构</a> | <a href="../../syllabus.html">完整教学大纲</a></p>
+<p>每次仅生成一个词片（<em>word-piece</em>）会让现代 AI 芯片大部分时间处于等待内存的状态，而不是在进行数学计算。本指南解释如何通过快速的“猜测”步骤与单次并行的“核验”步骤相结合，在不改变输出精确数学行为的前提下显著加速生成。</p>
+<hr />
+<h2>核心概念与术语</h2>
+<p>在深入公式与算法之前，下文按从基础构建块到 <em>speculative decoding</em> 专有概念的依赖顺序，介绍本文使用的全部术语、硬件概念与数学原语：</p>
+<ul><li><strong><em>Token</em> 与词表（$\mathcal{V}$）：</strong> <em>token</em> 是语言模型处理的最小文本单元（词、子词或标点符号）。<strong>词表（<em>vocabulary</em>）</strong> $\mathcal{V}$ 是模型可识别的所有可能 <em>token</em> 构成的固定有限字典。</li><li><strong>大语言模型（<em>LLM</em>）与 <em>Transformer</em> 层（$L$）：</strong> 用于预测序列中下一个 <em>token</em> 的神经网络，由 $L$ 个顺序处理块堆叠而成，这些块称为 <strong><em>Transformer</em> 层</strong>。</li><li><strong>参数与模型权重（$W$）：</strong> 神经网络内部学习得到的数值（例如 70B = 700 亿个数值），它们决定了输入 <em>token</em> 如何被转换为预测结果。</li><li><strong>浮点格式（<em>FP32</em>、<em>FP16</em>、<em>BF16</em>）：</strong> 计算机内存中表示小数的标准格式。<em><strong>FP32</strong></em>（32 位，每个数 4 字节）提供高数值精度。<em><strong>FP16</strong></em>（16 位，2 字节）和 <em><strong>BF16</strong></em>（<em>Brain Float 16</em>，2 字节）仅占一半内存且在 AI 芯片上执行更快，但精度较低。</li><li><strong>GPU、高带宽内存（<em>HBM</em> / <em>HBM3</em>）与带宽：</strong> <strong>GPU</strong>（图形处理器）是为大规模并行数学运算而设计的芯片（例如 NVIDIA H100 SXM5）。<em><strong>HBM</strong></em>（如 <em>HBM3</em>）是紧邻 GPU 处理器堆叠的超高速内存；<strong>带宽（<em>bandwidth</em>）</strong>（单位为 TB/s，太字节每秒）是数据从 <em>HBM</em> 传输到计算核心的最大速率。</li><li><strong><em>FLOPs</em> 与 <em>Tensor Cores</em>（TFLOP/s）：</strong> <em><strong>FLOP</strong></em>（浮点运算，<em>Floating-Point Operation</em>）指一次算术计算（例如一次乘法或加法）。<em><strong>Tensor Cores</strong></em> 是现代 GPU 上专门用于同时执行数千次矩阵运算的硬件电路，其算力以 <strong>TFLOP/s</strong>（每秒万亿次浮点运算）衡量。</li><li><strong><em>Batch Size</em>（$B$）与激活值（<em>Activations</em>）：</strong> <em><strong>batch size</strong></em> $B$ 是在单次 GPU 计算中同时处理的独立用户请求数量。<em><strong>activations</strong></em> 是每个 <em>token</em> 流经模型各层时计算出的临时中间向量。</li><li><strong><em>GEMV</em> vs. <em>GEMM</em>：</strong> <em><strong>GEMV</strong></em>（通用矩阵-向量乘法）将二维权重矩阵乘以一维向量（每个请求处理 1 个 <em>token</em> 时发生）。<em><strong>GEMM</strong></em>（通用矩阵-矩阵乘法）将两个二维矩阵相乘（并行处理多个 <em>token</em> 时发生）。</li><li><strong>算术强度（<em>Arithmetic Intensity</em>, $I$）、<em>Roofline</em> 模型与 <em>Ridge Point</em>（$I_{\text{ridge}}$）：</strong> <em><strong>arithmetic intensity</strong></em> 是从内存每读取 1 字节数据所执行的数学运算次数（$\text{FLOPs/byte}$）。<strong><em>Roofline</em> 模型</strong>是一种分析框架，用于判断操作是处于 <em><strong>memory-bandwidth-bound</strong></em>（计算核心空闲等待 <em>HBM</em> 数据）还是 <em><strong>compute-bound</strong></em>（受限于 <em>Tensor Core</em> 峰值算力）。<em><strong>ridge point</strong></em>（$I_{\text{ridge}}$）是显存带宽与计算能力恰好达到平衡的临界算术强度。</li><li><strong>自回归解码（<em>Autoregressive Decoding</em> / <em>Decode</em>）与挂钟延迟（<em>Wall-Clock Latency</em>）：</strong> <em><strong>autoregressive decoding</strong></em> 逐个生成文本 <em>token</em>：每个新生成的 <em>token</em> 都会追加到输入末尾以预测下一个 <em>token</em>。<em><strong>wall-clock latency</strong></em> 是完成一次操作所消耗的实际物理世界时间。</li><li><strong><em>Logits</em>、<em>Softmax</em> 与概率分布（$p(x)$）：</strong> <em><strong>logits</strong></em> 是模型为词表 $\mathcal{V}$ 中每个 <em>token</em> 输出的原始未归一化分数。<em><strong>softmax</strong></em> 函数将 <em>logits</em> 转换为合法的<strong>概率分布</strong>（取值在 $0$ 到 $1$ 之间且总和为 $1$）。</li><li><strong><em>KV Cache</em>、<em>Causal Attention Mask</em>、<em>FlashAttention</em> 与 <em>PagedAttention</em>：</strong> 在 <em>Transformer</em> 注意力机制中，每个 <em>token</em> 会生成 <em>Key</em>（$K$）和 <em>Value</em>（$V$）向量。<em><strong>KV cache</strong></em> 将历史 $K$ 和 $V$ 向量保存在 GPU 显存中，避免每步重复计算。<em><strong>causal attention mask</strong></em> 防止 <em>token</em> 关注到未来的 <em>token</em>。<em><strong>FlashAttention</strong></em> 和 <em><strong>PagedAttention</strong></em> 是 GPU 注意力算法，分别通过矩阵分块（<em>tiling</em>）提速以及以固定大小块（页）管理 <em>KV cache</em> 显存，从而支持在丢弃草稿 <em>token</em> 时进行干净的回滚。</li><li><strong><em>Greedy Decoding</em> vs. 随机采样（<em>Stochastic Sampling</em>：<em>Temperature</em> $T$、<em>Top-$k$</em>、<em>Top-$p$</em>）：</strong> <em><strong>greedy decoding</strong></em>（$T = 0$）确定性地选择概率最高的单个 <em>token</em>（$\arg\max$）。<em><strong>stochastic sampling</strong></em> 从概率分布中随机抽取 <em>token</em>，并可结合 <strong>温度（<em>temperature</em>）$T$</strong>（控制随机性）、<em><strong>top-$k$</strong></em>（仅保留概率最高的 $k$ 个 <em>token</em>）、<strong><em>top-$p$</em> / <em>nucleus sampling</em></strong>（保留概率之和达到 $p$ 的最小头部 <em>token</em> 集合）或语法掩码（<em>grammar masks</em>）对分布进行重塑。</li><li><strong><em>Speculative Decoding</em>、草稿模型（<em>Draft Model</em>, $M_q$）、目标模型（<em>Target Model</em>, $M_p$）与推测长度（<em>Speculation Length</em>, $\gamma$）：</strong> <em><strong>speculative decoding</strong></em> 使用轻量快速的 <strong>草稿模型</strong>（$M_q$）在给定前缀下提出 $\gamma$（<strong>推测长度</strong>）个候选未来 <em>token</em>，随后让大型 <strong>目标模型</strong>（$M_p$）一次性并行对全部 $\gamma + 1$ 个位置执行前向计算——在不改变最终输出分布的情况下，将 $\gamma$ 次慢速 <em>GEMV</em> 转化为 1 次快速 <em>GEMM</em>。</li><li><strong>修正拒绝采样（<em>Modified Rejection Sampling</em>）、接受率（<em>Acceptance Rate</em>, $\alpha$）、残差分布（<em>Residual Distribution</em>）与奖励 <em>Token</em>（<em>Bonus Token</em>）：</strong> <em><strong>modified rejection sampling</strong></em> 以概率 $\min(1, p_i(x_i)/q_i(x_i))$ 接受每个草稿 <em>token</em> $x_i$。一旦发生拒绝，将丢弃后续所有草稿 <em>token</em> 及其 <em>KV cache</em> 条目，并从<strong>残差分布</strong> $\text{norm}(\max(0, p_i - q_i))$ 中重采样一个替代 <em>token</em>。如果全部 $\gamma$ 个草稿 <em>token</em> 均被接受，目标模型的前向传递还会免费产出一个来自 $p_{\gamma+1}$ 的 <em><strong>bonus token</strong></em>。<strong>接受率</strong>（$\alpha$）是草稿单步被接受的平均概率。</li><li><strong>总变差距离（<em>Total Variation Distance</em>, $\text{TV}(p, q)$）、<em>Bernoulli</em> 试验与几何级数：</strong> <strong>总变差距离</strong>（$\frac{1}{2}\sum_y |p(y) - q(y)|$）衡量两个概率分布 $p$ 与 $q$ 之间的差异。将各步接受事件近似视为独立同分布的 <strong>i.i.d. Bernoulli($\alpha$) 试验</strong>（成功概率为 $\alpha$ 的独立抛硬币），即可推导出每轮期望生成 <em>token</em> 数的<strong>截断几何级数</strong>。</li><li><strong>草稿-目标成本比（<em>Draft-to-Target Cost Ratio</em>, $c$）与并发度 / 吞吐量（<em>Concurrency</em> / <em>Throughput</em>）：</strong> $c = T_{\text{draft}}(1) / T_{\text{target}}(1)$ 是单步草稿耗时与单步目标模型耗时的比值。<em><strong>concurrency</strong></em> 是同时处理的请求数量（更高的 <em>batch size</em> $B$），<em><strong>throughput</strong></em> 是所有请求每秒生成的总 <em>token</em> 数。</li></ul>
+<hr />
+<h2>1. <em>Memory-Bound Decode</em> 瓶颈与并行验证</h2>
+<h3>1.1 为何自回归 <em>Decode</em> 无法充分利用芯片算力</h3>
+<p>在 <em>batch size</em> $B = 1$（或小 $B$）的自回归生成过程中，每生成一个 <em>token</em> 都需要针对每个序列的 $1$ 个查询向量（<em>query vector</em>），完整执行全部 $L$ 个 <em>Transformer</em> 层的 <em>forward pass</em>。用 PyTorch 的视角来看，每个 <code>nn.Linear(d_in, d_out)</code> 层都在将形状为 <code>[1, d_in]</code> 的激活张量与形状为 <code>[d_in, d_out]</code> 的权重矩阵 $W$ 相乘。无论在数学上还是物理上，这都是一次<strong>矩阵-向量乘法（<em>GEMV</em>）</strong>，而非矩阵-矩阵乘法（<em>GEMM</em>）。</p>
+<p>为什么 <em>GEMV</em> 在现代 GPU 上如此缓慢？GPU 的 <em>Tensor Cores</em> 每秒可以执行数百万亿次乘加运算，但前提是这些数值已经位于高速片上寄存器中。在任何数学运算发生之前，GPU 必须将整个权重矩阵 $W$ 从 <em><strong>HBM</strong></em>（GPU 的片外主显存）通过显存总线搬运进来。当 $B = 1$ 时，从 <em>HBM</em> 读取的每一个权重数值仅参与<strong>一次</strong>乘加运算就会被丢弃。</p>
+<p>以一块 H100 SXM5 GPU 服务 <em>BF16</em> 精度的 70B 稠密参数模型为例（$2\text{ bytes/param}$，权重总计 $140\text{ GB}$）：</p>
+<ul><li><strong>H100 峰值 <em>BF16</em> <em>Tensor Core</em> 算力：</strong> $989\text{ TFLOP/s}$（$9.89 \times 10^{14}\text{ FLOP/s}$）</li><li><strong>H100 峰值 <em>HBM3</em> 带宽：</strong> $3.35\text{ TB/s}$（$3.35 \times 10^{12}\text{ bytes/s}$）</li><li><strong>硬件 <em>Ridge Point</em>：</strong></li></ul>
+<div class="math-block">$$I_{\text{ridge}} = \frac{989 \times 10^{12}\text{ FLOP/s}}{3.35 \times 10^{12}\text{ bytes/s}} \approx 295.2\text{ FLOPs/byte}$$</div>
+<p>对于 <em>batch size</em> 为 $B$ 的单个线性层：</p>
+<ul><li><strong>从 <em>HBM</em> 搬运的字节数（假设权重 $W$ 主导激活值）：</strong> $2 \cdot d_{\text{in}} \cdot d_{\text{out}}\text{ bytes}$</li><li><strong>执行的 <em>FLOPs</em>：</strong> $2 \cdot B \cdot d_{\text{in}} \cdot d_{\text{out}}\text{ FLOPs}$</li><li><strong>算术强度（$I$）：</strong></li></ul>
+<div class="math-block">$$I(B) = \frac{2 \cdot B \cdot d_{\text{in}} \cdot d_{\text{out}}}{2 \cdot d_{\text{in}} \cdot d_{\text{out}}} = B\text{ FLOPs/byte}$$</div>
+<p>在 $B = 1$ 时，$I(1) = 1\text{ FLOP/byte}$，比 H100 的 <em>ridge point</em> <strong>低 295 倍</strong>。超过 <strong>99.6% 的 <em>Tensor Core</em> 计算能力完全处于空闲状态</strong>，都在等待 <em>HBM</em> 权重读取。即便在 $B = 16$ 时，$I(16) = 16\text{ FLOPs/byte}$，依然深度处于 <em>memory-bandwidth-bound</em> 区域。</p>
+<h3>1.2 将 $K$ 次串行 <em>GEMV</em> 转化为 1 次并行验证 <em>Pass</em></h3>
+<p><em><strong>Speculative Decoding</strong></em>（Leviathan 等，2023；Chen 等，2023）的核心洞察在于：只要 $B \cdot (\gamma + 1) \ll I_{\text{ridge}}$，<strong>并行验证</strong> $K = \gamma + 1$ 个 <em>token</em> 的挂钟延迟与<strong>生成</strong> $1$ 个 <em>token</em> 几乎<strong>完全相同</strong>。</p>
+<p>假设一个快速机制（<strong>草稿</strong>模型 $M_q$）根据前缀 $x_{\le 0}$ 提出了 $\gamma$ 个候选未来 <em>token</em> $x_1, x_2, \dots, x_\gamma$。我们无需串行调用庞大的<strong>目标</strong>模型 $M_p$ $\gamma$ 次，而是将最后一个已接受的 <em>token</em> $x_0$ 与这 $\gamma$ 个草稿 <em>token</em> 拼接成长度为 $\gamma + 1$ 的单个输入序列：</p>
+<div class="math-block">$$[x_0, x_1, x_2, \dots, x_\gamma]$$</div>
+<p>如果你在 PyTorch 中训练过 <em>Transformer</em>，这与 <em><strong>teacher-forced training</strong></em> 完全一致：不再一次喂入一个 <em>token</em>，而是在单次 <code>model(tokens)</code> 调用中传入长度为 $\gamma + 1$ 的迷你序列，并施加 <em><strong>causal attention mask</strong></em>（下三角掩码），使位置 $i$ 能够关注 <em>KV cache</em> 中的全部历史 <em>token</em> $x_{&lt;0}$ 以及候选 <em>token</em> $x_0 \dots x_i$，但绝不关注未来的候选 <em>token</em> $x_{i+1} \dots x_\gamma$：</p>
+<ol><li>目标模型仅从 <em>HBM</em> 读取权重 $W$ <strong>一次</strong>（而非 $\gamma + 1$ 次），并在片上寄存器中将这些已加载的权重复用于全部 $\gamma + 1$ 个 <em>token</em> 向量。</li><li>所有 $\gamma + 1$ 个 <em>token</em> 表示作为形状为 <code>[B * (gamma + 1), d_model]</code> 的小型二维矩阵共同流经各层，将 <em>GEMV</em> 转化为小型 <em>GEMM</em>。</li><li>在单次 <em>forward pass</em> 中，目标模型同时产出 $\gamma + 1$ 个 <em>logit</em> 向量及其概率分布：</li></ol>
+<div class="math-block">$$p_1(\cdot) = P_{M_p}(\cdot \mid x_{\le 0}), \quad p_2(\cdot) = P_{M_p}(\cdot \mid x_{\le 0}, x_1), \quad \dots, \quad p_{\gamma+1}(\cdot) = P_{M_p}(\cdot \mid x_{\le 0}, x_1, \dots, x_\gamma)$$</div>
+<p>由于 <em>HBM</em> 权重流量保持不变（$W$ 仅加载一次），且额外的激活 <em>GEMM</em> 计算被原本空闲的 <em>Tensor Cores</em> 吸收，目标验证时间 $T_{\text{verify}}(\gamma + 1)$ 满足：</p>
+<div class="math-block">$$T_{\text{verify}}(\gamma + 1) \approx T_{\text{target}}(1) \quad \text{（当 } B(\gamma + 1) \lesssim 64\text{--}128 \text{ 时）}$$</div>
+<blockquote class="alert alert-note"><p><strong>NOTE</strong> — <strong>为何验证耗时并非严格恒定：</strong> 有两部分开销随 $\gamma + 1$ 线性增长：(1) 注意力内部的 <strong><em>KV cache</em> 读取</strong>（当上下文长度 $S \gg \gamma$ 且 $\gamma \le 8$ 时影响微乎其微，因为同一段历史 <em>KV cache</em> 在每个 <em>head</em> 上仅读取一次，并通过 <em>FlashAttention</em>/<em>PagedAttention</em> <em>tiling</em> 复用于全部 $\gamma + 1$ 个 <em>query</em>）；(2) <strong><em>GEMM</em> <em>FLOPs</em></strong>，当 $B(\gamma + 1)$ 增大到一定程度时最终会触及 <em>Roofline</em> 的 <em>ridge point</em>。</p></blockquote>
+<hr />
+<h2>2. 修正拒绝采样（<em>Modified Rejection Sampling</em>）算法</h2>
+<h3>2.1 为何贪心验证在随机采样下会失效</h3>
+<p>如果解码是严格的<strong>贪心模式（<em>greedy</em>，$T = 0$）</strong>，验证非常简单：接受满足 $x_i = \arg\max p_i(\cdot)$ 的最长前缀，并用 $\arg\max p_i(\cdot)$ 替换第一个不匹配的位置。</p>
+<p>然而，生产环境中的 LLM 推理经常使用<strong>随机采样（<em>stochastic sampling</em>）</strong>（<em>temperature</em> $T &gt; 0$、<em>top-$k$</em>、<em>top-$p$</em> / <em>nucleus sampling</em>）。如果要求 <em>token</em> 严格相等 $x_i = \text{sample}(p_i)$，会大量拒绝有效的高概率 <em>token</em> 导致吞吐暴跌；而如果只要 $q(x) &gt; 0$ 就草率接受草稿 <em>token</em>，又会把目标分布 $p(x)$ 扭曲成 $q(x)$。</p>
+<p><em>Speculative decoding</em> 通过<strong>修正拒绝采样（<em>modified rejection sampling</em>）</strong>（也称 <em>speculative sampling</em>）解决了这一矛盾，它在数学上保证对每个 <em>token</em> 位置都<strong>精确、无损地保持</strong>目标分布 $p(x)$。</p>
+<p>其直觉非常清晰：</p>
+<ul><li>每当草稿模型对某个 <em>token</em> <strong>低估</strong>时（$q(x) &lt; p(x)$），如果草稿提出了它，我们就应当<strong>总是接受</strong>（$\min(1, p(x)/q(x)) = 1$），并在之后其他 <em>token</em> 被拒绝时补足缺失的概率质量 $p(x) - q(x)$。</li><li>每当草稿模型对某个 <em>token</em> <strong>高估</strong>时（$q(x) &gt; p(x)$），我们应当<strong>按一定概率拒绝</strong>它——仅以 $p(x)/q(x)$ 的比例接受——从而使输出 $x$ 的总概率恰好等于 $q(x) \cdot (p(x)/q(x)) = p(x)$，绝不会超过 $p(x)$。</li><li>每当发生拒绝时，我们从<strong>残差分布（<em>residual distribution</em>）</strong> $\text{norm}(\max(0, p - q))$ 中重采样一个替代 <em>token</em>，该分布将概率质量<em>完全</em>放在草稿模型低估了的 <em>token</em> 上。直觉很简单：</li><li>如果目标模型对候选 <em>token</em> $x_i$ 的偏好<strong>至少不亚于</strong>草稿模型（$p_i(x_i) \ge q_i(x_i)$），我们始终接受 $x_i$（接受概率为 $1$）。</li><li>如果草稿模型对 $x_i$ <strong>过度自信</strong>（$q_i(x_i) &gt; p_i(x_i)$），我们仅以概率 $p_i(x_i) / q_i(x_i)$ 接受 $x_i$，以削减草稿的过度采样；而每当拒绝发生时，我们便从<strong>残差分布</strong>中抽取替代 <em>token</em>——该分布会将概率质量转移到目标模型被<em>低估</em>的 <em>token</em>（$p_i(x) &gt; q_i(x)$）上。</li></ul>
+<h3>2.2 分步算法流程</h3>
+<p>给定当前前缀 $c$、草稿模型以概率分布 $q_1, \dots, q_\gamma$ 自回归生成的草稿序列 $(x_1, \dots, x_\gamma)$，以及目标模型并行计算出的分布 $p_1, \dots, p_{\gamma+1}$：</p>
+<p>对于步数 $i = 1, \dots, \gamma$：</p>
+<ol><li><strong>计算接受比：</strong> 设 $p_i(x_i)$ 和 $q_i(x_i)$ 分别为目标模型与草稿模型在词表 $\mathcal{V}$ 上赋予候选 <em>token</em> $x_i$ 的概率。</li><li><strong>均匀采样：</strong> 采样 $r_i \sim \text{Uniform}(0, 1)$。</li><li><strong>接受或拒绝：</strong><ul><li><strong>若 $r_i \le \min\left(1, \frac{p_i(x_i)}{q_i(x_i)}\right)$：</strong> <strong>接受</strong> $x_i$。将 $x_i$ 追加到输出序列，继续检查 $i + 1$。</li><li><strong>否则（$r_i &gt; \frac{p_i(x_i)}{q_i(x_i)}$）：</strong> <strong>拒绝</strong> $x_i$（并丢弃所有后续草稿 <em>token</em> $x_{i+1}, \dots, x_\gamma$ 以及它们未提交的目标 <em>KV cache</em> 条目）。<ul><li>在 $\mathcal{V}$ 上构造<strong>残差分布</strong> $p'_i(x)$：</li></ul></li></ul></li></ol>
+<div class="math-block">$$p'_i(x) = \text{norm}\left(\max\big(0,\, p_i(x) - q_i(x)\big)\right) = \frac{\max\big(0,\, p_i(x) - q_i(x)\big)}{\sum_{y \in \mathcal{V}} \max\big(0,\, p_i(y) - q_i(y)\big)}$$</div>
+<ul><li>重采样替代 <em>token</em> $x'_i \sim p'_i(\cdot)$，追加 $x'_i$，并<strong>终止</strong>本轮验证。</li></ul>
+<ol><li><strong>全部 $\gamma$ 个 <em>token</em> 均被接受（<em>Bonus Token</em>）：</strong><ul><li>如果 $x_1, \dots, x_\gamma$ 全部被接受，目标模型实际上在同一次验证 <em>pass</em> 中<em>已经</em>算出了 $p_{\gamma+1}(\cdot) = P_{M_p}(\cdot \mid c, x_1, \dots, x_\gamma)$！</li><li>直接从 $p_{\gamma+1}(\cdot)$ 采样一个 <em><strong>bonus token</strong></em> $x_{\gamma+1} \sim p_{\gamma+1}(\cdot)$，从而在单轮内产出 $\gamma + 1$ 个已接受 <em>token</em>。</li></ul></li></ol>
+<h3>2.3 精确参考实现</h3>
+<pre><code class="language-python">import torch
+import torch.nn.functional as F
+
+def speculative_verify_step(
+    draft_tokens: torch.Tensor,   # [gamma], int64
+    draft_probs: torch.Tensor,    # [gamma, V], float32 (经过 temp/top-k/top-p 变换后)
+    target_probs: torch.Tensor,   # [gamma + 1, V], float32 (经过相同变换后)
+) -&gt; tuple[list[int], int]:
+    """
+    为单个 batch 元素执行无损修正拒绝采样。
+    返回 (accepted_tokens, num_draft_accepted)。
+    """
+    gamma = draft_tokens.shape[0]
+    accepted: list[int] = []
+    num_draft_accepted = 0
+
+    for i in range(gamma):
+        tok = int(draft_tokens[i].item())
+        p_x = target_probs[i, tok].item()
+        q_x = draft_probs[i, tok].item()
+
+        # 接受概率：min(1, p(x)/q(x))；当 q_x == 0 时安全处理
+        accept_prob = 1.0 if q_x == 0.0 else min(1.0, p_x / q_x)
+        r = torch.rand((), device=target_probs.device).item()
+
+        if r &lt;= accept_prob:
+            accepted.append(tok)
+            num_draft_accepted += 1
+        else:
+            # 残差分布：norm(max(0, p - q))
+            residual = torch.clamp(target_probs[i] - draft_probs[i], min=0.0)
+            res_sum = residual.sum()
+            if res_sum &gt; 0.0:
+                residual = residual / res_sum
+                resampled = int(torch.multinomial(residual, num_samples=1).item())
+            else:
+                # 当浮点舍入导致处处 p == q 时的数值回退
+                resampled = int(torch.multinomial(target_probs[i], num_samples=1).item())
+            accepted.append(resampled)
+            return accepted, num_draft_accepted
+
+    # 全部 gamma 个 token 均被接受 -&gt; 免费采样第 (gamma + 1) 个 bonus token
+    bonus_tok = int(torch.multinomial(target_probs[gamma], num_samples=1).item())
+    accepted.append(bonus_tok)
+    return accepted, num_draft_accepted</code></pre>
+<h3>2.4 关键细节与边界情况</h3>
+<ol><li><strong><em>Logit</em> 处理对称性：</strong> 若对 $M_p$ 应用了 <em>temperature</em> $T$、<code>top_k</code>、<code>top_p</code> 或语法掩码，则拒绝采样中必须使用<strong>经过完整变换后的精确目标分布</strong> $p_i(x)$。同时对 $q_i(x)$ 施加 <em>temperature</em>/<em>top-$p$</em> 可以提升分布对齐度（提高 $\alpha$），且永远不会破坏精确性——因为精确性<em>仅仅</em>依赖于 $p_i(x)$ 是否为期望的目标分布。</li><li><strong>数值稳定性（$q_i(x) = 0$）：</strong> 如果 $x_i$ 确实是从 $q_i$ 采样出来的，那么 $q_i(x_i) &gt; 0$。但在 <em>FP16</em>/<em>BF16</em> 算术或 <code>top_p</code> 截断漏洞下，$q_i(x_i)$ 可能会下溢为 $0$。务必在 <em><strong>FP32</strong></em> 精度下计算概率以及 <code>residual = max(0, p - q)</code>。</li><li><strong>保证前向推进（<em>Guaranteed Forward Progress</em>）：</strong> 每轮至少产出 <strong>1 个 <em>token</em></strong>（即使 $x_1$ 立刻被拒绝，也会从 $p'_1$ 重采样并输出 $x'_1$），至多产出 <strong>$\gamma + 1$ 个 <em>token</em></strong>。</li><li><strong><em>KV Cache</em> 回滚（<em>Rollback</em>）：</strong> 在验证 $[x_0, x_1, \dots, x_\gamma]$ 期间，目标模型会为位置 $\text{pos}_0, \text{pos}_0 + 1, \dots, \text{pos}_0 + \gamma$ 写入 <em>KV</em> 条目。可以把 <em>KV cache</em> 想象成一个预分配的 PyTorch 缓冲区 <code>k_cache[:, :max_len, :]</code>，配有一个整型游标 <code>seq_len</code> 来标记当前有效 <em>token</em> 数。回滚并不需要将 GPU 显存清零；只需将 <code>seq_len</code> 回调至最后一个已接受的位置，后续步骤便会直接覆盖被拒绝的尾部槽位（而在 <em>PagedAttention</em> 中，则减少引用计数并释放仅属于被拒绝后缀的物理内存块）。具体而言，若 $x_k$ 是第一个被拒绝的 <em>token</em>（$1 \le k \le \gamma$），则只有 $x_0, \dots, x_{k-1}$ 是有效前缀 <em>token</em>；$x_k, \dots, x_\gamma$ 的 <em>KV</em> 条目必须丢弃，而重采样出的 $x'_k$ 将作为下一轮的 $x_0$ 送入模型。注意，即便全部 $\gamma$ 个 <em>token</em> 都被接受，$x_\gamma$ 的 <em>KV</em> 条目在验证过程中<em>已经</em>计算过了，但 <em>bonus token</em> $x_{\gamma+1}$ 尚未计算 <em>KV</em> 条目——因此 $x_{\gamma+1}$ 会成为下一轮的 $x_0$！</li></ol>
+<hr />
+<h2>3. 无损分布保持的数学证明</h2>
+<p><strong>定理：</strong> 设 $p(x)$ 与 $q(x)$ 为有限词表 $\mathcal{V}$ 上任意离散概率分布。在修正拒绝采样过程下，位置 $i$ 输出 <em>token</em> $x \in \mathcal{V}$ 的边缘概率 $P(X = x)$ <strong>恒等于 $p(x)$</strong>。</p>
+<h3>证明</h3>
+<p>在位置 $i$ 输出 <em>token</em> $x \in \mathcal{V}$ 只能通过<strong>两个互斥事件</strong>之一发生：</p>
+<ul><li><strong>事件 $A_x$：</strong> 草稿模型提出了 $x$（概率为 $q(x)$），并且验证器<strong>接受</strong>了它（概率为 $\min\left(1, \frac{p(x)}{q(x)}\right)$）。</li><li><strong>事件 $R_x$：</strong> 草稿模型提出了<em>某个</em> <em>token</em> $y \in \mathcal{V}$，验证器<strong>拒绝</strong>了 $y$，随后从 $p'(x) = \text{norm}(\max(0, p(x) - q(x)))$ 中重采样恰好输出了 $x$。</li></ul>
+<p>因此，由全概率公式可得：</p>
+<div class="math-block">$$P(X = x) = P(A_x) + P(R_x) = P(\text{accepted } x) + P(\text{rejected}) \cdot P(\text{resampled } x \mid \text{rejected})$$</div>
+<h4>第一步：接受事件概率 $P(A_x)$</h4>
+<p>若 $q(x) = 0$，草稿模型绝不会提出 $x$，故 $P(A_x) = 0 = \min(p(x), q(x))$。 若 $q(x) &gt; 0$：</p>
+<div class="math-block">$$P(A_x) = q(x) \cdot \min\left(1, \frac{p(x)}{q(x)}\right) = \min\big(q(x),\, p(x)\big)$$</div>
+<h4>第二步：总拒绝概率 $\beta_{\text{rej}}$</h4>
+<p>草稿提议 $y \sim q$ 在整个词表 $\mathcal{V}$ 上被接受的总概率为：</p>
+<div class="math-block">$$P(\text{accepted}) = \sum_{y \in \mathcal{V}} P(A_y) = \sum_{y \in \mathcal{V}} \min\big(p(y),\, q(y)\big)$$</div>
+<p>因此，总拒绝概率为：</p>
+<div class="math-block">$$P(\text{rejected}) = 1 - \sum_{y \in \mathcal{V}} \min\big(p(y),\, q(y)\big)$$</div>
+<p>注意对任意实数 $p(y), q(y)$ 均成立的代数恒等式：</p>
+<div class="math-block">$$p(y) - \min\big(p(y),\, q(y)\big) = \max\big(0,\, p(y) - q(y)\big)$$</div>
+<p>因为 $\sum_{y \in \mathcal{V}} p(y) = 1$，我们可以将 $1$ 替换为 $\sum_{y \in \mathcal{V}} p(y)$：</p>
+<div class="math-block">$$P(\text{rejected}) = \sum_{y \in \mathcal{V}} p(y) - \sum_{y \in \mathcal{V}} \min\big(p(y),\, q(y)\big) = \sum_{y \in \mathcal{V}} \max\big(0,\, p(y) - q(y)\big)$$</div>
+<p>这证明了残差分布 $p'(x)$ 的归一化分母 $Z = \sum_{y \in \mathcal{V}} \max(0, p(y) - q(y))$ <strong>恒等于 $P(\text{rejected})$</strong>（它也等于总变差距离 $\text{TV}(p, q) = \frac{1}{2}\sum_y |p(y) - q(y)|$）。</p>
+<h4>第三步：拒绝 + 重采样概率 $P(R_x)$</h4>
+<p>若 $P(\text{rejected}) = 0$，则处处有 $p(y) = q(y)$，永远不会发生拒绝，此时 $P(X = x) = \min(p(x), q(x)) = p(x)$。</p>
+<p>若 $P(\text{rejected}) &gt; 0$：</p>
+<div class="math-block">$$P(R_x) = P(\text{rejected}) \cdot p'(x) = P(\text{rejected}) \cdot \frac{\max\big(0,\, p(x) - q(x)\big)}{P(\text{rejected})} = \max\big(0,\, p(x) - q(x)\big)$$</div>
+<h4>第四步：合并两种情况</h4>
+<p>将两个互斥事件的概率相加：</p>
+<div class="math-block">$$P(X = x) = \min\big(p(x),\, q(x)\big) + \max\big(0,\, p(x) - q(x)\big)$$</div>
+<p>考察任意 $x \in \mathcal{V}$ 的两种穷尽情况：</p>
+<ul><li><strong>情况 1（$p(x) \le q(x)$）：</strong></li></ul>
+<div class="math-block">$$\min\big(p(x),\, q(x)\big) = p(x), \qquad \max\big(0,\, p(x) - q(x)\big) = 0 \implies P(X = x) = p(x)$$</div>
+<ul><li><strong>情况 2（$p(x) &gt; q(x)$）：</strong></li></ul>
+<div class="math-block">$$\min\big(p(x),\, q(x)\big) = q(x), \qquad \max\big(0,\, p(x) - q(x)\big) = p(x) - q(x) \implies P(X = x) = q(x) + p(x) - q(x) = p(x)$$</div>
+<p>在两种情况下，对每个 $x \in \mathcal{V}$ 都有 $P(X = x) = p(x)$。此外，若全部 $\gamma$ 个草稿 <em>token</em> 均被接受，<em>bonus token</em> 直接从 $p_{\gamma+1}(\cdot)$ 采样，显然也服从分布 $p_{\gamma+1}$。通过对 <em>token</em> 位置 $t = 1, 2, \dots, T$ 使用数学归纳法，整条生成序列的联合分布 $P(x_1, \dots, x_T)$ 与自回归目标模型<strong>完全一致</strong>。$\blacksquare$</p>
+<hr />
+<h2>4. 期望加速比与最优推测长度 $\gamma^*$</h2>
+<h3>4.1 期望接受率 $\alpha$</h3>
+<p>定义<strong>单步接受概率</strong> $\alpha$（对前缀 $c$ 取期望）：</p>
+<div class="math-block">$$\alpha = \mathbb{E}_{c}\Big[ P(\text{accept at step } i \mid c) \Big] = \mathbb{E}_{c}\left[ \sum_{x \in \mathcal{V}} \min\big(p(x \mid c),\, q(x \mid c)\big) \right] = 1 - \mathbb{E}_c\big[\text{TV}(p, q)\big]$$</div>
+<p>注意 $\alpha \in [0, 1]$ 严格由草稿与目标分布之间的总变差距离决定。对于对齐良好的草稿模型（例如用 <code>Llama-3.2-1B</code> 为 <code>Llama-3.1-70B</code> 起草，或 <em>EAGLE-2</em>），$\alpha$ 通常在 $0.65$ 到 $0.88$ 之间，具体取决于任务熵（代码/结构化文本/摘要最高，创意写作较低）。</p>
+<h3>4.2 每轮验证期望生成的 <em>Token</em> 数</h3>
+<p>采用标准简化假设（Leviathan 等，2023）：一轮内的各步接受事件 $A_1, A_2, \dots, A_\gamma$ 是独立同分布（i.i.d.）的 Bernoulli($\alpha$) 试验。设 $N \in \{1, 2, \dots, \gamma + 1\}$ 为单轮推测输出的 <em>token</em> 数：</p>
+<ul><li>当 $x_1$ 被拒绝时，$N = 1$（概率为 $1 - \alpha$）。</li><li>当 $x_1, \dots, x_{k-1}$ 被接受且 $x_k$ 被拒绝时，$N = k$（$1 \le k \le \gamma$，概率为 $\alpha^{k-1}(1 - \alpha)$）。</li><li>当全部 $\gamma$ 个草稿 <em>token</em> 都被接受时，$N = \gamma + 1$，产出 $\gamma$ 个草稿 <em>token</em> 外加 $1$ 个 <em>bonus token</em>（概率为 $\alpha^\gamma$）。</li></ul>
+<p>每轮期望输出的 <em>token</em> 数是一个截断几何级数：</p>
+<div class="math-block">$$\mathbb{E}[N] = \sum_{k=1}^{\gamma} k \cdot \alpha^{k-1}(1 - \alpha) + (\gamma + 1)\alpha^\gamma$$</div>
+<p>利用 $P(N \ge k) = \alpha^{k-1}$（对 $k = 1, \dots, \gamma + 1$）展开求和：</p>
+<div class="math-block">$$\mathbb{E}[N] = \sum_{k=1}^{\gamma+1} P(N \ge k) = \sum_{k=0}^{\gamma} \alpha^k = \frac{1 - \alpha^{\gamma+1}}{1 - \alpha} \quad (\text{对于 } \alpha &lt; 1)$$</div>
+<p>（而当 $\alpha = 1$ 时，$\mathbb{E}[N] = \gamma + 1$。）</p>
+<p><strong>数值验算：</strong></p>
+<ul><li>若 $\alpha = 0.8$ 且 $\gamma = 5$：$\mathbb{E}[N] = \frac{1 - 0.8^6}{1 - 0.8} = \frac{1 - 0.262144}{0.2} \approx 3.69\text{ tokens/round}$。</li><li>当 $\gamma \to \infty$ 时，$\mathbb{E}[N] \to \frac{1}{1 - \alpha}$（例如对于 $\alpha = 0.8$，每轮至多 $5.0$ 个 <em>token</em>，因为终究会发生的拒绝会截断链条）。</li></ul>
+<h3>4.3 挂钟时间成本模型与期望加速比</h3>
+<p>设 $T_{\text{target}}(1)$ 为单次标准自回归目标模型 <em>forward pass</em> 的挂钟时间。定义<strong>草稿-目标成本比</strong> $c$：</p>
+<div class="math-block">$$c = \frac{T_{\text{draft}}(1)}{T_{\text{target}}(1)}$$</div>
+<p>（例如，1B 草稿模型搭配 70B 目标模型时，理论上 $c \approx \frac{1}{70} \approx 0.014$，考虑 Python/<em>kernel launch</em> 开销后实践中通常为 $c \approx 0.03\text{--}0.08$。）</p>
+<p>单轮推测执行包含：</p>
+<ol><li>$\gamma$ 次串行草稿 <em>forward pass</em>：$\gamma \cdot c \cdot T_{\text{target}}(1)$。</li><li>$1$ 次包含 $\gamma + 1$ 个 <em>token</em> 的目标并行验证 <em>pass</em>：$T_{\text{verify}}(\gamma + 1) = \tau(\gamma) \cdot T_{\text{target}}(1)$，其中在 <em>memory-bound</em> 区间内 $\tau(\gamma) \approx 1$。</li></ol>
+<p>因此，单轮挂钟时间为：</p>
+<div class="math-block">$$T_{\text{round}} = \big(\gamma c + \tau(\gamma)\big) \cdot T_{\text{target}}(1)$$</div>
+<p>在标准 <em>memory-bound</em> 解码下（$\tau(\gamma) \approx 1$），相对基线目标解码的<strong>期望挂钟加速比</strong> $S(\alpha, \gamma, c)$ 为：</p>
+<div class="math-block">$$S(\alpha, \gamma, c) = \frac{\mathbb{E}[N] \cdot T_{\text{target}}(1)}{T_{\text{round}}} = \frac{1 - \alpha^{\gamma+1}}{(1 - \alpha)(\gamma c + 1)}$$</div>
+<h4>数值示例</h4>
+<p>设 $\alpha = 0.80$，$c = 0.05$，且 $\gamma = 5$：</p>
+<div class="math-block">$$S = \frac{1 - 0.8^6}{(1 - 0.8)(5 \times 0.05 + 1)} = \frac{3.689}{1.25} \approx \mathbf{2.95\times}$$</div>
+<p>如果过度推测，设 $\gamma = 20$（同样的 $\alpha = 0.80, c = 0.05$）：</p>
+<div class="math-block">$$S = \frac{1 - 0.8^{21}}{0.2 \times (20 \times 0.05 + 1)} = \frac{4.954}{2.00} \approx 2.48\times \quad (\text{反而更慢！})$$</div>
+<h3>4.4 推导最优推测长度 $\gamma^*$ 与大 <em>Batch Size</em> 下的坍塌</h3>
+<p>为什么 $\gamma = 20$ 反而不如 $\gamma = 5$？因为分子 $1 - \alpha^{\gamma+1}$ 以指数速度饱和趋向 $1$，而分母 $\gamma c + 1$ 则线性无界增长。</p>
+<p>将 $\gamma$ 视为连续变量并对 $\ln S(\gamma)$ 关于 $\gamma$ 求导：</p>
+<div class="math-block">$$\frac{d}{d\gamma} \ln S(\gamma) = \frac{-\alpha^{\gamma+1} \ln \alpha}{1 - \alpha^{\gamma+1}} - \frac{c}{\gamma c + 1} = 0$$</div>
+<p>在最优点 $\gamma^*$ 处：</p>
+<div class="math-block">$$\alpha^{\gamma^* + 1} \left( c - (\gamma^* c + 1)\ln \alpha \right) = c$$</div>
+<p>在实践中，由于 $\gamma \in \mathbb{Z}^+$ 取值很小（$2 \le \gamma \le 12$），<em>serving engines</em> 会直接枚举评估 $S(\alpha, \gamma, c)$，或根据滚动接受率动态调整 $\gamma$（例如当全部 $\gamma$ 个 <em>token</em> 都被接受时将 $\gamma$ 加 $1$，当提前被拒绝时减小 $\gamma$）。</p>
+<h4>为何大 <em>Batch Size</em> $B$ 会压缩 <em>Speculative</em> 加速比</h4>
+<p>当以大 <em>batch size</em> $B$（例如 $B = 64$ 或 $128$）提供服务时，$\tau(\gamma)$ <strong>不再约等于 $1$</strong>：</p>
+<ul><li>在 $B = 64$ 且 $\gamma = 5$ 时，目标验证 <em>pass</em> 同时处理 $B(\gamma + 1) = 384$ 个 <em>token</em>——这把目标模型推过了 GPU <em>Roofline</em> 的 <em>ridge point</em>（H100 上为 $295\text{ FLOPs/byte}$），直接进入 <strong><em>compute-bound</em> 区间</strong>！</li><li>一旦进入 <em>compute-bound</em>，$\tau(\gamma)$ 随 $\gamma + 1$ 线性放大：$\tau(\gamma) \approx \frac{B(\gamma+1)}{I_{\text{ridge}}}$。</li><li>更糟的是，每个被拒绝的 <em>token</em> 都浪费了原本可用于计算其他请求有效 <em>token</em> 的 <em>FLOPs</em>。因此，<em>speculative decoding</em> 在<strong>中低 <em>batch size</em>（$B \le 16\text{--}32$）下能提供最大加速比（$2\times\text{--}3.5\times$）</strong>，而在饱和的 <em>compute-bound</em> 大 <em>batch</em> 场景下收益会急剧缩小甚至降低总吞吐——除非 $c \ll 1$ 且 $\alpha &gt; 0.85$。</li></ul>
+<hr />
+<h2>5. 控制流与执行时序图</h2>
+<h3>5.1 <em>Speculative</em> 验证与回滚决策循环</h3>
+<div class="mermaid">
+flowchart TD
+    Start["开始 Decode 步 (前缀长度 L_ctx)"] --&gt; DraftLoop["Draft 阶段: 提出 gamma 个 token x_1..x_gamma 及概率 q_1..q_gamma"]
+    DraftLoop --&gt; Verify["Target 并行验证: 对 x_0..x_gamma 执行 1 次 Forward Pass -&gt; p_1..p_gamma+1"]
+    Verify --&gt; InitIdx["初始化 i = 1, accepted = empty"]
+    InitIdx --&gt; CheckBound{"i &lt;= gamma ?"}
+    CheckBound -- "是" --&gt; DrawR["采样 r ~ Uniform(0, 1) 并计算 ratio = min(1, p_i(x_i) / q_i(x_i))"]
+    DrawR --&gt; AcceptCond{"r &lt;= ratio ?"}
+    AcceptCond -- "是 (Accept)" --&gt; AppendTok["将 x_i 追加到 accepted; i = i + 1"]
+    AppendTok --&gt; CheckBound
+    AcceptCond -- "否 (在 i 处 Reject)" --&gt; Resample["计算残差分布 p_res = norm(max(0, p_i - q_i)); 采样 x'_i ~ p_res"]
+    Resample --&gt; Rollback["KV Cache 回滚: 保留 L_ctx + (i - 1) 槽位; 丢弃 i..gamma 槽位"]
+    Rollback --&gt; EmitPartial["输出 accepted + x'_i; 下一轮 x_0 = x'_i"]
+    CheckBound -- "否 (全部 gamma 个均接受)" --&gt; Bonus["采样 Bonus Token x_gamma+1 ~ p_gamma+1"]
+    Bonus --&gt; KeepKV["保留 Target KV 槽位直至 L_ctx + gamma"]
+    KeepKV --&gt; EmitAll["输出 accepted + x_gamma+1; 下一轮 x_0 = x_gamma+1"]
+    EmitPartial --&gt; Done["更新前缀长度并检查 EOS / Max Tokens"]
+    EmitAll --&gt; Done
+</div>
+<h3>5.2 <em>Draft-Verify-Rollback</em> 交互时序</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Sched as "Inference Scheduler"
+    participant Draft as "Draft Model M_q"
+    participant Target as "Target Model M_p"
+    participant KV as "Paged KV Cache"
+
+    Sched-&gt;&gt;Draft: 从 x_0 出发提出 gamma=4 个 token
+    activate Draft
+    Note over Draft: 4 步串行轻量前向 (x_1, x_2, x_3, x_4)
+    Draft--&gt;&gt;Sched: 返回 tokens [x_1, x_2, x_3, x_4] 与概率 [q_1..q_4]
+    deactivate Draft
+
+    Sched-&gt;&gt;Target: 并行验证 [x_0, x_1, x_2, x_3, x_4] (1 次 batched forward pass)
+    activate Target
+    Target-&gt;&gt;KV: 读取历史 KV + 写入 pos..pos+4 的候选 KV
+    KV--&gt;&gt;Target: 注意力上下文一次性加载
+    Target--&gt;&gt;Sched: 返回 logits/概率 [p_1, p_2, p_3, p_4, p_5]
+    deactivate Target
+
+    Note over Sched: Rejection Sampling 循环
+    Note over Sched: i=1: r_1 &lt;= min(1, p_1/q_1) -&gt; 接受 x_1
+    Note over Sched: i=2: r_2 &lt;= min(1, p_2/q_2) -&gt; 接受 x_2
+    Note over Sched: i=3: r_3 &gt; min(1, p_3/q_3) -&gt; 拒绝 x_3 (丢弃 x_4)
+    Note over Sched: 从 norm(max(0, p_3 - q_3)) 重采样 x'_3
+
+    Sched-&gt;&gt;KV: 将 Target 与 Draft KV 指针回滚至 pos + 2 (释放 x_3, x_4 块)
+    Sched--&gt;&gt;Sched: 输出 [x_1, x_2, x'_3] 并设置下一轮 x_0 = x'_3
+</div>
+<hr />
+<h2>6. 核心要点与常见失效模式</h2>
+<table><thead><tr><th>失效模式 / 陷阱</th><th>根本原因</th><th>缓解措施</th></tr></thead><tbody><tr><td><strong>静默分布偏移（<em>Silent distribution shift</em>）</strong></td><td>在应用 <em>temperature</em>/<em>top-$p$</em> 掩码之前计算 $p_i(x)$，或随机状态不匹配 / $p_i - q_i$ 在 <em>FP16</em> 下发生下溢</td><td>在计算 $p_i$ 之前施加完全相同的 <em>logit processors</em>；在减法与归一化前将概率转换为 <em><strong>FP32</strong></em></td></tr><tr><td><strong>高并发下的投机减速</strong></td><td>当 $B(\gamma + 1) &gt; I_{\text{ridge}}$ 时目标验证进入 <em>compute-bound</em> 区间</td><td>当 <em>batch</em> 总 <em>token</em> 数超过硬件 <em>ridge</em> 阈值时动态关闭或收缩 $\gamma \to 0$</td></tr><tr><td><strong>草稿 <em>KV cache</em> 状态分叉</strong></td><td>草稿模型遗漏重采样出的 $x'_k$，或跳过被拒绝 <em>token</em> 却未回退自身 <em>KV</em> 状态</td><td>将草稿 <em>KV</em> 回滚同步至 <code>L_ctx + num_accepted</code>，并将已接受 + 重采样 <em>token</em> 作为草稿追赶（<em>catch-up</em>）输入</td></tr><tr><td><strong>词表 / <em>Tokenizer</em> 不匹配</strong></td><td>草稿与目标 <em>tokenizer</em> 对字符串的切分不同（例如 <em>byte fallback</em> 差异）</td><td>要求严格共享同一词表/<em>tokenizer</em>（或使用同家族草稿模型 / <em>EAGLE</em> / <em>Medusa</em> 头；见专题 2）</td></tr></tbody></table>
+<hr />
+<p><a href="README.html">关卡 7 目录</a> | <a href="02-drafting-architectures.html">下一篇：Drafting 架构</a> | <a href="../../syllabus.html">完整教学大纲</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05. 效率指标：MFU 与 MBU — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-1/stage-03/05-efficiency-metrics-mfu-and-mbu.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-03/05-efficiency-metrics-mfu-and-mbu.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-03/05-efficiency-metrics-mfu-and-mbu.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-03/05-efficiency-metrics-mfu-and-mbu.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05. 效率指标：<em>MFU</em> 与 <em>MBU</em></h1>
+<p><a href="04-mixture-of-experts-architectures.html">← 04. Mixture-of-Experts 架构</a> | <a href="README.html">关卡 3 概览</a> | <a href="../../syllabus.html">完整教学大纲</a></p>
+<p>衡量一个推理引擎究竟有多快，对提示词处理与词元生成需要采用不同的标尺。本文档拆解一个 <em>Transformer</em> 层内部的每一个子操作，严格定义 <em><strong>MFU</strong></em> 与 <em><strong>MBU</strong></em>，并在一张 NVIDIA H100 上完成一次完整的端到端硬件审计演练。</p>
+<hr />
+<h2>核心概念与术语</h2>
+<p>以下概念按依赖顺序排列，确保后面的定义仅建立在前面的基础之上：</p>
+<ul><li><strong><em>Token</em>、<em>Batch Size</em>（$B$）、上下文长度（$S_p, S_{\text{ctx}}$）与激活 <em>Tokens</em>（$M$）：</strong> <em><strong>token</strong></em> 是文本的基本单位。$B$ 是并发请求数；$S_p$ 是 <em>prompt</em> 的 <em>token</em> 长度；$S_{\text{ctx}}$ 是已缓存的上下文长度；$M$ 是单次前向传播中的总激活 <em>token</em> 数（<em>Prefill</em> 时 $M = B \cdot S_p$，<em>Decode</em> 时 $M = B$）。</li><li><strong><em>Transformer Decoder</em> 层与维度（$d, n_q, n_{kv}, d_h, d_{\text{ffn}}, V$）：</strong> 隐藏宽度为 $d$（$d_{\text{model}} = n_q \cdot d_h$）的一层，包含 $n_q$ 个 Query 头、$n_{kv}$ 个 Key/Value 头（在 <em><strong>GQA</strong></em> 或 <em><strong>MQA</strong></em> 下，分组比为 $G = n_q / n_{kv}$）、头宽度 $d_h$、<em><strong>SwiGLU FFN</strong></em>（使用 <em><strong>SiLU</strong></em> 激活与逐元素乘积 $\odot$ 的门控前馈网络）中间宽度 $d_{\text{ffn}}$，以及最终 <strong>LM Head</strong> 输出投影的词表大小 $V$。</li><li><strong><em>Prefill</em>、<em>Decode</em>、<em>TTFT</em> 与 <em>ITL</em>：</strong> <em><strong>Prefill</strong></em> 并行处理所有 <em>prompt tokens</em>（决定 <em><strong>TTFT</strong></em>，首字延迟）；<em><strong>Decode</strong></em> 每步为每个请求生成 1 个 <em>token</em>（以 <em><strong>ITL</strong></em>，词元间延迟衡量）。</li><li><strong><em>HBM</em>（高带宽内存，如 <em>HBM3</em> / <em>HBM3e</em>）与 <em>SRAM</em>：</strong> <em><strong>HBM</strong></em> 是片外 GPU 主显存（H100 上为 $3.35\text{ TB/s}$；H200 上为 $4.8\text{ TB/s}$）；<em><strong>SRAM</strong></em> 是 GPU 计算单元内部的高速片上存储器。</li><li><strong><em>KV Cache</em> 与 <em>FlashAttention</em>：</strong> <em><strong>KV Cache</strong></em> 在 <em>HBM</em> 中保存过去的 Key 与 Value 向量。<em><strong>FlashAttention</strong></em> 利用 <em>SRAM tiling</em> 计算精确注意力（$QK^T$、因果掩码、<em>softmax</em>、$PV$），而不把 $O(S_p^2)$ 的得分矩阵写入 <em>HBM</em>。</li><li><strong>逐元素与归约算子（<em>RMSNorm</em>、<em>RoPE</em>、<em>Residual Adds</em>、<em>SiLU</em>）与算子融合（<em>Operator Fusion</em>）：</strong> 轻量级非矩阵步骤——<em><strong>RMSNorm</strong></em>（归一化）、<em><strong>RoPE</strong></em>（旋转位置编码）、**残差相加（<em>Residual Adds</em>）**与 <em><strong>SiLU</strong></em>。<strong>算子融合</strong>将它们并入邻近 <em>kernels</em>，使激活值留在 <em>SRAM</em>/寄存器中而无需往返 <em>HBM</em>。</li><li><strong>数值精度（$b$ bytes/elem：<em>BF16</em>、<em>FP16</em>、<em>FP8</em>、<em>FP4</em>、<em>W4A16</em>）与 2:4 稀疏性：</strong> <em><strong>BF16/FP16</strong></em> 占 2 字节；<em><strong>FP8</strong></em> 占 1 字节；<em><strong>FP4 / W4A16</strong></em> 以 4 比特（$0.5\text{ B}$）存储权重并搭配 16 位激活值。<strong>2:4 结构化稀疏</strong>是一种硬件模式，将每 4 个权重中的 2 个置零，以使名义峰值算力翻倍。</li><li><strong><em>FLOP</em>、<em>FLOPs</em>、<em>FLOP/s</em>、<em>Tensor Cores</em>（<em>MMA</em>）、<em>GEMM</em> 与 <em>Skinny GEMM</em>：</strong> <em><strong>FLOP</strong></em> 是单次浮点运算；<em><strong>FLOPs</strong></em> 是总运算数；<em><strong>FLOP/s</strong></em> 是执行速率。<em><strong>Tensor Cores</strong></em> 执行 <em><strong>MMA</strong></em>（矩阵乘加）指令。<em><strong>GEMM</strong></em> 是稠密矩阵-矩阵乘；<em><strong>skinny GEMM</strong></em> 指 $M$ 很小的瘦长矩阵乘。</li><li><strong>算术强度（$I$）、<em>Roofline</em> 模型、脊点（$I^*$）、<em>Compute-Bound</em> vs. <em>Memory-Bound</em>：</strong> $I = \text{FLOPs}/\text{Bytes}_{\text{HBM}}$。<strong><em>Roofline</em> 模型</strong>将速度上限约束在 $\min(F_{\text{peak}}, I \cdot \text{BW}_{\text{peak}})$，二者交汇于<strong>脊点</strong> $I^* = F_{\text{peak}}/\text{BW}_{\text{peak}}$（H100 BF16 上为 $295.3\text{ FLOPs/B}$）。$I &lt; I^*$ 的操作属于 <em><strong>memory-bound</strong></em>；$I \ge I^*$ 属于 <em><strong>compute-bound</strong></em>。</li><li><strong><em>MoE</em>（混合专家：$N_s, K, E, d_{\text{ffn}}^{\text{exp}}$）：</strong> 带有 $N_s$ 个共享专家以及从 $E$ 个总专家中选出 $K$ 个激活路由专家的稀疏 <em>FFN</em> 层，其 <em>HBM</em> 权重读取随期望命中不同专家数 $\mathbb{E}[E_{\text{active}}(M)]$ 缩放。</li><li><strong><em>MFU</em>（模型 <em>FLOPs</em> 利用率）vs. <em>HFU</em>（硬件 <em>FLOPs</em> 利用率）：</strong> <em><strong>MFU</strong></em> 是实测<em>有效最小模型 FLOP/s</em> 除以峰值硬件 <em>FLOP/s</em>（$F_{\text{peak}}$）。<em><strong>HFU</strong></em> 还会把浪费掉的硬件 <em>FLOPs</em>（例如对不等长 <strong>ragged batches</strong> 做零填充，或计算被掩码遮住的上三角注意力）也算作在内。</li><li><strong><em>MBU</em>（模型带宽利用率）：</strong> 实测所需最小 <em>HBM</em> 字节/秒（权重 + <em>KV Cache</em> + 边界激活值）除以峰值 <em>HBM</em> 带宽（$\text{BW}_{\text{peak}}$）。</li><li><strong><em>Serving</em> 优化杠杆：</strong> <em><strong>Chunked Prefill</strong></em>（将长 <em>prompt</em> 切分为定长块）、<em><strong>CUDA Graphs</strong></em>（重放捕获的 <em>kernel</em> 序列以消除 CPU 发射延迟）、<em><strong>Speculative Decoding</strong></em>（并行验证多个草稿 <em>tokens</em>）、<em><strong>PagedAttention</strong></em>（在非连续内存页中存储 <em>KV Cache</em>）以及 <em><strong>Prefill/Decode Disaggregation</strong></em>（将 <em>Prefill</em> 和 <em>Decode</em> 隔离在独立 GPU 资源池上）。</li></ul>
+<hr />
+<h2>1. 逐层操作剖析：精确 <em>FLOPs</em> 与搬运的 <em>HBM</em> 字节数</h2>
+<p>单个 <em>Transformer decoder</em> 层并不是一次均匀的矩阵乘法；它是一条由五个结构迥异的阶段组成的流水线，各阶段的算术强度相差高达<strong>三个数量级</strong>。从 PyTorch 视角来看，尽管 <code>QKV</code>、<code>Attention</code>、<code>Out</code> 和 <code>FFN</code> 全都在同一个 <code>forward()</code> 方法内部执行，但某些阶段执行的是重型矩阵乘法（将加载的数据复用数百次），而另一些阶段（如 <code>RMSNorm</code>、<code>RoPE</code> 与 <em>Decode Attention</em>）则是为了对每个元素做区区几次算术运算而从 <em>HBM</em> 流式搬运巨型张量。记：</p>
+<ul><li>$B$：<em>Batch size</em>；$S_p$：每序列的 <em>Prefill tokens</em>；$S_{\text{ctx}}$：<em>Decode</em> 期间每序列已缓存的 <em>KV</em> 上下文长度。</li><li>$M$：单次前向传播中的激活 <em>tokens</em>（<em>Prefill</em> 中 $M = B \cdot S_p$；<em>Decode</em> 中 $M = B$）。</li><li>$d$：模型隐藏维度（$d_{\text{model}} = n_q \cdot d_h$）。</li><li>$n_q, n_{kv}, d_h$：Query 头数、KV 头数（<em>GQA</em>/<em>MQA</em>）与头维度。</li><li>$d_{\text{ffn}}$：中间 <em>MLP</em> 维度（对于 <em>SwiGLU</em>，通常为 $\sim 2.67 d$ 至 $3.5 d$）。</li><li>$b$：每元素精度字节数（BF16/FP16 下 $b = 2$）。</li></ul>
+<h3>1.1 逐层组件方程</h3>
+<ol><li><strong><em>QKV</em> 线性投影（$W_Q \in \mathbb{R}^{d \times n_q d_h}$，$W_K, W_V \in \mathbb{R}^{d \times n_{kv} d_h}$）：</strong><ul><li><strong><em>FLOPs</em>：</strong> $2 M d \cdot (n_q + 2 n_{kv}) d_h$</li><li><strong>搬运字节数：</strong> $b \cdot \big[d(n_q + 2n_{kv})d_h + M d + M(n_q + 2n_{kv})d_h\big]$ <em>（假设融合 <em>QKV</em> 仅读取一次 $X$；未融合则会读取 $X$ 3 次）</em>。</li><li><strong>物理区间：</strong> <em>Prefill</em> 中为 <em>Compute-bound</em>（$M \gg M^*$）；<em>Decode</em> 中为权重带宽受限（$M \ll M^*$）。</li></ul></li><li><strong>注意力核心（$QK^T$、因果掩码 + <em>Softmax</em>、$PV$），配合 <em>FlashAttention</em>：</strong><ul><li><strong><em>Prefill</em>（$M = B \cdot S_p$）：</strong><ul><li><strong>因果 <em>FLOPs</em>：</strong> $2 \cdot B \cdot n_q \cdot S_p^2 \cdot d_h$ <em>（由于下三角因果掩码，为 $4 B n_q S_p^2 d_h$ 的一半）</em>。</li><li><strong><em>HBM</em> 字节数（<em>FlashAttention</em>）：</strong> 读取 $Q, K, V$ 并写入 $O$，避免了 $O(S_p^2)$ <em>HBM</em> 物化： $\text{Bytes} = b \cdot B \cdot S_p \cdot d_h \cdot (2 n_q + 2 n_{kv})$。</li><li><strong>算术强度：</strong></li></ul></li></ul></li></ol>
+<div class="math-block">$$I_{\text{Attn, Prefill}} = \frac{2 B n_q S_p^2 d_h}{b \cdot B S_p d_h (2n_q + 2n_{kv})} = \frac{n_q}{b(n_q + n_{kv})} S_p$$</div>
+<p>因为 $I \propto S_p$，长 <em>prompt</em> <em>Prefill</em> 注意力会迅速变为 <em><strong>compute-bound</strong></em>（例如对于 $n_q=32, n_{kv}=8, b=2, S_p=2048$ 的 Llama-3 8B：$I = \frac{32}{80} \times 2048 = \mathbf{819.2\text{ FLOPs/B}} &gt; 295.3$）。</p>
+<ul><li><strong><em>Decode</em>（$M = B$，每个序列关注 $S_{\text{ctx}}$ 个已缓存 <em>tokens</em>）：</strong><ul><li><strong><em>FLOPs</em>：</strong> $4 \cdot B \cdot n_q \cdot S_{\text{ctx}} \cdot d_h$ <em>（无需因果稀疏跳步，因为所有 $S_{\text{ctx}}$ 个 <em>tokens</em> 均先于当前 <em>token</em>）</em>。</li><li><strong><em>HBM</em> 字节数：</strong> 读取 $Q$（$B n_q d_h$），读取整个 <em>KV Cache</em>（$2 B S_{\text{ctx}} n_{kv} d_h$），写入 $O$（$B n_q d_h$）： $\text{Bytes} \approx 2 b \cdot B \cdot S_{\text{ctx}} \cdot n_{kv} \cdot d_h$（当 $S_{\text{ctx}} \gg 1$）。</li><li><strong>算术强度：</strong></li></ul></li></ul>
+<div class="math-block">$$I_{\text{Attn, Decode}} \approx \frac{4 B n_q S_{\text{ctx}} d_h}{2 b B S_{\text{ctx}} n_{kv} d_h} = \frac{2}{b} \cdot \frac{n_q}{n_{kv}} = \frac{2 G}{b}$$</div>
+<p><strong>关键不变性：</strong> <em>Batch size</em> $B$ 与上下文长度 $S_{\text{ctx}}$ <strong>完全约掉了</strong>！在 BF16（$b=2$）下，<em>MHA</em>（$G=1$）被死锁在 $I = \mathbf{1.0\text{ FLOP/B}}$，而 Llama-3 8B <em>GQA</em>（$G=4$）被死锁在 $I = \mathbf{4.0\text{ FLOPs/B}}$——这意味着 <strong>无论 <em>batch size</em> 多大，<em>Decode Attention</em> 在任何 <em>batch size</em> 下都永久处于 <em>memory-bandwidth-bound</em>！</strong></p>
+<ol><li><strong>输出投影（$W_O \in \mathbb{R}^{n_q d_h \times d}$）：</strong><ul><li><strong><em>FLOPs</em>：</strong> $2 M d^2$</li><li><strong>搬运字节数：</strong> $b \cdot (d^2 + 2 M d)$</li><li><strong>物理区间：</strong> <em>Prefill</em> 中为 <em>Compute-bound</em>；<em>Decode</em> 中为权重带宽受限。</li></ul></li><li><strong><em>SwiGLU</em> 前馈网络（$W_{\text{gate}}, W_{\text{up}} \in \mathbb{R}^{d \times d_{\text{ffn}}}$，$W_{\text{down}} \in \mathbb{R}^{d_{\text{ffn}} \times d}$）：</strong><ul><li><strong><em>FLOPs</em>：</strong> $3 \times (2 M d \cdot d_{\text{ffn}}) = 6 M d \cdot d_{\text{ffn}}$ <em>（外加可忽略的 $O(M d_{\text{ffn}})$ 用于 $\text{SiLU}(\cdot) \odot (\cdot)$）</em>。</li><li><strong>搬运字节数（BF16，未融合 vs. 融合 gate+up）：</strong> $\approx b \cdot (3 d \cdot d_{\text{ffn}} + 2 M d + 2 M d_{\text{ffn}})$。</li><li><strong><em>MoE</em> 变体：</strong> <em>FLOPs</em> 按激活专家数 $(N_s + K) \cdot 6 M d \cdot d_{\text{ffn}}^{\text{exp}}$ 缩放；搬运字节数则按<strong>命中不同专家的期望数量</strong> $\mathbb{E}[E_{\text{active}}(M)] \cdot 3 b d \cdot d_{\text{ffn}}^{\text{exp}}$ 缩放。</li></ul></li><li><strong>逐元素与归约算子（<em>RMSNorm</em>、<em>RoPE</em>、<em>Residual Adds</em>、<em>SiLU</em>）：</strong><ul><li><strong><em>FLOPs</em>：</strong> 每个标量元素约 $\sim 4\text{--}8$ 次运算（$O(M d)$）。</li><li><strong>搬运字节数：</strong> 读写完整激活张量（每个未融合 <em>kernel</em> $2 b M d$）。</li><li><strong>算术强度：</strong> <strong>在 <em>Prefill</em> 与 <em>Decode</em> 两者中均为 $I \approx 0.5\text{ 到 }2.0\text{ FLOPs/B}$！</strong> 即使在大规模 <em>Prefill</em> 期间，未融合的 <em>RMSNorm</em>/<em>RoPE</em>/<em>Residual</em> <em>kernels</em> 依然会撞上 <em>HBM</em> 带宽墙，因为它们从 <em>HBM</em> 读取整份激活张量、对每个数做寥寥几次逐元素运算，然后立刻写回——这正是为什么算子融合（关卡 8）会将它们并入相邻 <em>kernels</em>，让数据始终不离开高速 <em>SRAM</em>。</li></ul></li></ol>
+<div class="mermaid">
+flowchart LR
+    Sub["Transformer 层算子"] --&gt; E1["RMSNorm, RoPE, Residual (AI = 0.5 到 2 FLOP/B)"]
+    Sub --&gt; QKV["QKV + O 投影 (Prefill AI &gt; 500, Decode AI ~ B)"]
+    Sub --&gt; Attn["Attention 核心 (Prefill AI ~ 0.4*Sp, Decode AI = 2G/b)"]
+    Sub --&gt; FFN["SwiGLU FFN / MoE (Prefill AI &gt; 800, Decode AI ~ B 或 B*K/E)"]
+
+    E1 --&gt;|"始终"| MemBound["MEMORY-BOUND 区域: 低于脊点 I* = 295.3 (HBM 带宽 / MBU)"]
+    QKV --&gt;|"Decode (小 B)"| MemBound
+    Attn --&gt;|"Decode (所有 B)"| MemBound
+    FFN --&gt;|"Decode (小 B) 或稀疏 MoE"| MemBound
+
+    QKV --&gt;|"Prefill (大 Sp)"| CompBound["COMPUTE-BOUND 区域: 高于脊点 I* = 295.3 (Tensor Cores / MFU)"]
+    Attn --&gt;|"Prefill (Sp &gt;= 740)"| CompBound
+    FFN --&gt;|"Prefill (大 Sp)"| CompBound
+</div>
+<hr />
+<h2>2. 精确定义：<em>MFU</em> vs. <em>MBU</em></h2>
+<h3>2.1 模型 <em>FLOPs</em> 利用率（<em>MFU</em>, <em>Model FLOPs Utilization</em>）</h3>
+<p><em><strong>MFU</strong></em>（Chowdhery 等人，PaLM 2022；适配于推理）衡量硬件理论峰值计算吞吐量中，实际交付给<strong>有效模型 <em>FLOPs</em></strong> 的比例：</p>
+<div class="math-block">$$\text{MFU} = \frac{\text{实测模型 FLOP/s}}{\text{峰值硬件 FLOP/s}} = \frac{\text{FLOPs}_{\text{model\_forward}}}{\Delta t_{\text{measured}} \times F_{\text{peak}}}$$</div>
+<ul><li><strong>为什么用“模型 <em>FLOPs</em>”而不是“硬件 <em>FLOPs</em>（<em>HFU</em>）”？</strong> 如果你把一组不等长的 <em>prompts</em> 填充（pad）成一个规整的矩形张量（<code>torch.nn.utils.rnn.pad_sequence</code>），GPU 的 <em>Tensor Cores</em> 会老老实实地把所有零填充 <em>tokens</em> 也乘一遍。类似地，朴素注意力 <em>kernel</em> 会算出整个 $N \times N$ 得分矩阵，之后才把上三角掩码掉。**硬件 <em>FLOPs</em> 利用率（<em>HFU</em>）**会把所有这些白做的运算也记为“有产出的”，而 <em><strong>MFU</strong></em> 严格只计入实际未填充 <em>tokens</em> 与因果下三角在数学上所需的最小 <em>FLOPs</em>。</li><li><strong>$F_{\text{peak}}$ 精度匹配：</strong> 务必将 $F_{\text{peak}}$ 匹配到当前激活的 <em>Tensor Core</em> 数据类型（例如 H100 SXM5 上：BF16/FP16 为 $989.4\text{ TFLOP/s}$；FP8 为 $1{,}978.9\text{ TFLOP/s}$——除非实际开启了 2:4 结构化稀疏，否则不应计入稀疏峰值）。</li></ul>
+<h3>2.2 模型带宽利用率（<em>MBU</em>, <em>Model Bandwidth Utilization</em>）</h3>
+<p><em><strong>MBU</strong></em> 衡量 GPU 理论峰值 <em>HBM</em> 带宽中，实际用于传输最小必需模型权重、<em>KV Cache</em> 条目与边界激活值的比例：</p>
+<div class="math-block">$$\text{MBU} = \frac{\text{实测 HBM Bytes/s}}{\text{峰值 HBM 带宽}} = \frac{\text{Bytes}_{\text{weights}} + \text{Bytes}_{\text{KV\_cache}} + \text{Bytes}_{\text{activations}}}{\Delta t_{\text{measured}} \times \text{BW}_{\text{peak}}}$$</div>
+<ul><li>对于 H100 SXM5，$\text{BW}_{\text{peak}} = 3.35\text{ TB/s}$（对于配备 HBM3e 的 H200，$\text{BW}_{\text{peak}} = 4.8\text{ TB/s}$）。</li><li>请注意，在单次 <em>memory-bound</em> 的 <em>Decode</em> 步（$\Delta t_{\text{measured}}$）中，若在 $5.2\text{ ms}$ 内读取了 14 GB 的权重 + KV 占用，则 $\text{Achieved BW} = 14\text{ GB} / 0.0052\text{ s} = 2.69\text{ TB/s} \implies \text{MBU} = 2.69 / 3.35 = \mathbf{80.3\%}$。</li></ul>
+<h3>2.3 为何 <em>MFU</em> 主导 <em>Prefill</em>，而 <em>MBU</em> 主导 <em>Decode</em></h3>
+<p>根据 <em>Roofline</em> 界限，最短可能执行时间 $\Delta t_{\min}$ 由最先碰到的天花板决定：</p>
+<div class="math-block">$$\Delta t_{\min} = \max\!\left(\frac{\text{FLOPs}_{\text{model}}}{F_{\text{peak}}},\;\; \frac{\text{Bytes}_{\text{HBM}}}{\text{BW}_{\text{peak}}}\right)$$</div>
+<ul><li><strong>在 <em>Prefill</em> 期间：</strong> $\frac{\text{FLOPs}_{\text{model}}}{F_{\text{peak}}} \gg \frac{\text{Bytes}_{\text{HBM}}}{\text{BW}_{\text{peak}}}$。理想 $\text{MFU} \to 100\%$（调优良好的引擎可实现 <strong>55%–75% <em>MFU</em></strong>；剩余损失来自非矩阵乘算子、因果分块不均衡以及 <em>kernel</em> 发射间隙），而理想 <em>MBU</em> 远低于 $25\%$。<strong><em>MFU</em> 直接衡量 <em>Prefill</em> 效率。</strong></li><li><strong>在 <em>Decode</em> 期间：</strong> $\frac{\text{Bytes}_{\text{HBM}}}{\text{BW}_{\text{peak}}} \gg \frac{\text{FLOPs}_{\text{model}}}{F_{\text{peak}}}$。即使在理论上运行于 $100\%$ <em>MBU</em> 的无限快芯片上，<em>Decode MFU</em> 在物理上也被硬性封顶于：</li></ul>
+<div class="math-block">$$\text{MFU}_{\text{ceiling}} = \frac{I_{\text{decode}}}{I^*} = \frac{\text{FLOPs}_{\text{model}} / \text{Bytes}_{\text{HBM}}}{F_{\text{peak}} / \text{BW}_{\text{peak}}}$$</div>
+<p>在 $B = 1$ BF16 下，$I_{\text{decode}} \approx 1.1\text{ FLOP/B}$ vs. $I^* = 295.3\text{ FLOP/B}$，将 <em>MFU</em> 死死锁在 <strong>$0.37\%$</strong>！为单用户 <em>decode kernel</em> 优化 <em>MFU</em> 毫无意义；<strong><em>MBU</em>（目标 70%–85%+）才是 <em>Decode</em> 真正的工程北极星指标。</strong></p>
+<hr />
+<h2>3. 完整演练审计：H100 SXM5 上的 Llama-3 8B</h2>
+<p>让我们在一张 <strong>H100 SXM5</strong>（$F_{\text{peak}} = 989.4\text{ TFLOP/s}$，$\text{BW}_{\text{peak}} = 3.35\text{ TB/s}$，$I^* = 295.3\text{ FLOPs/B}$）上对 **Llama-3 8B（BF16，$b=2$）**进行一次精确的端到端解析审计：</p>
+<ul><li><strong>架构常数：</strong> $L = 32$ 层，$d = 4096$，$n_q = 32$，$n_{kv} = 8$，$d_h = 128$，$d_{\text{ffn}} = 14336$，$V = 128{,}256$ 词表。</li><li><strong>每层线性权重参数量：</strong><ul><li>$W_Q + W_O$：$2 \times 4096^2 = 33{,}554{,}432$ 参数（$67.11\text{ MB}$）。</li><li>$W_K + W_V$：$2 \times 4096 \times 1024 = 8{,}388{,}608$ 参数（$16.78\text{ MB}$）。</li><li><em>SwiGLU</em>（$W_{\text{gate}}, W_{\text{up}}, W_{\text{down}}$）：$3 \times 4096 \times 14336 = 176{,}160{,}768$ 参数（$352.32\text{ MB}$）。</li><li><strong>单层总计：</strong> $218{,}103{,}808$ 参数 = BF16 下 <strong>$436.21\text{ MB}$</strong>。</li></ul></li><li><strong>LM Head：</strong> $4096 \times 128{,}256 = 525{,}336{,}576$ 参数 = BF16 下 <strong>$1{,}050.67\text{ MB}$</strong>（外加 $525.3\text{M}$ 的 embedding 查找表，但每步仅读取 $M$ 行大小为 $d$ 的向量，带宽可忽略不计）。</li></ul>
+<h3>场景 A：<em>Prefill</em>（$B = 1, S_p = 2048 \implies M = 2048$）</h3>
+<table><thead><tr><th>层组件（x32）</th><th><em>FLOPs</em> / 层</th><th>最小 <em>HBM</em> 字节数 / 层</th><th>算术强度</th><th>物理区间</th></tr></thead><tbody><tr><td><strong><em>QKV</em> 投影</strong></td><td>$103.08\text{ GFLOPs}$</td><td>$125.83\text{ MB}$</td><td>$819.2\text{ FLOP/B}$</td><td><em>Compute-Bound</em></td></tr><tr><td><strong>因果注意力（<em>Flash</em>）</strong></td><td>$34.36\text{ GFLOPs}$</td><td>$41.94\text{ MB}$</td><td>$819.2\text{ FLOP/B}$</td><td><em>Compute-Bound</em></td></tr><tr><td><strong>输出投影</strong></td><td>$68.72\text{ GFLOPs}$</td><td>$100.66\text{ MB}$</td><td>$682.7\text{ FLOP/B}$</td><td><em>Compute-Bound</em></td></tr><tr><td><em><strong>SwiGLU FFN</strong></em></td><td>$721.55\text{ GFLOPs}$</td><td>$486.54\text{ MB}$</td><td>$1{,}483.0\text{ FLOP/B}$</td><td><em>Compute-Bound</em></td></tr><tr><td><strong><em>RMSNorm</em> + <em>RoPE</em> + <em>Res</em></strong></td><td>$\sim 0.12\text{ GFLOPs}$</td><td>$\sim 117.44\text{ MB}$</td><td>$\sim 1.0\text{ FLOP/B}$</td><td><em>Memory-Bound</em></td></tr><tr><td><strong>单层总计</strong></td><td><strong>$927.83\text{ GFLOPs}$</strong></td><td><strong>$872.41\text{ MB}$</strong></td><td><strong>$1{,}063.5\text{ FLOP/B}$</strong></td><td><em><strong>Compute-Bound</strong></em></td></tr></tbody></table>
+<ul><li><strong>完整 32 层 + LM Head 总计：</strong><ul><li>$\text{FLOPs}_{\text{total}} = 32 \times 927.83\text{ GFLOPs} + (2 \times 2048 \times 4096 \times 128256) = 29.69 + 2.15 = \mathbf{31.84\text{ TFLOPs}}$。</li><li>$\text{Bytes}_{\text{total}} = 32 \times 872.41\text{ MB} + 2.12\text{ GB (LM head)} \approx \mathbf{30.0\text{ GB}}$。</li><li><em>Roofline</em> 下界：$\max\!\left(\frac{31.84\text{ TFLOPs}}{989.4\text{ TFLOP/s}},\; \frac{30.0\text{ GB}}{3.35\text{ TB/s}}\right) = \max(32.18\text{ ms},\; 8.96\text{ ms}) = \mathbf{32.18\text{ ms}}$。</li></ul></li><li><strong>若实测 <em>TTFT</em> = $46.0\text{ ms}$：</strong><ul><li>$\text{MFU} = \frac{31.84\text{ TFLOPs}}{0.046\text{ s} \times 989.4\text{ TFLOP/s}} = \mathbf{69.96\%}$ <em>（首要 KPI：高算力利用率）</em>。</li><li>$\text{MBU} = \frac{30.0\text{ GB}}{0.046\text{ s} \times 3.35\text{ TB/s}} = \mathbf{19.47\%}$。</li></ul></li></ul>
+<h3>场景 B：单请求 <em>Decode</em>（$B = 1, M = 1, S_{\text{ctx}} = 4096$）</h3>
+<table><thead><tr><th>层组件（x32）</th><th><em>FLOPs</em> / 层</th><th>最小 <em>HBM</em> 字节数 / 层</th><th>算术强度</th><th>物理区间</th></tr></thead><tbody><tr><td><strong><em>QKV</em> 投影</strong></td><td>$50.33\text{ MFLOPs}$</td><td>$50.35\text{ MB}$</td><td>$1.00\text{ FLOP/B}$</td><td><em>Memory-Bound</em></td></tr><tr><td><strong><em>Decode</em> 注意力（$S_{\text{ctx}}=4096$）</strong></td><td>$67.11\text{ MFLOPs}$</td><td>$16.80\text{ MB}$（读取 KV）</td><td>$4.00\text{ FLOP/B}$</td><td><em>Memory-Bound</em></td></tr><tr><td><strong>输出投影</strong></td><td>$33.55\text{ MFLOPs}$</td><td>$33.57\text{ MB}$</td><td>$1.00\text{ FLOP/B}$</td><td><em>Memory-Bound</em></td></tr><tr><td><em><strong>SwiGLU FFN</strong></em></td><td>$352.32\text{ MFLOPs}$</td><td>$352.38\text{ MB}$</td><td>$1.00\text{ FLOP/B}$</td><td><em>Memory-Bound</em></td></tr><tr><td><strong><em>RMSNorm</em> + <em>RoPE</em> + <em>Res</em></strong></td><td>$\sim 0.06\text{ MFLOPs}$</td><td>$\sim 0.06\text{ MB}$</td><td>$\sim 1.00\text{ FLOP/B}$</td><td><em>Memory-Bound</em></td></tr><tr><td><strong>单层总计</strong></td><td><strong>$503.37\text{ MFLOPs}$</strong></td><td><strong>$453.16\text{ MB}$</strong></td><td><strong>$1.11\text{ FLOP/B}$</strong></td><td><em><strong>Memory-Bound</strong></em></td></tr></tbody></table>
+<ul><li><strong>完整 32 层 + LM Head 总计：</strong><ul><li>$\text{FLOPs}_{\text{total}} = 32 \times 503.37\text{ MFLOPs} + 1.051\text{ GFLOPs} = \mathbf{17.16\text{ GFLOPs}}$。</li><li>$\text{Bytes}_{\text{total}} = 32 \times 453.16\text{ MB} + 1.051\text{ GB} = \mathbf{15.55\text{ GB}}$。</li><li><em>Roofline</em> 下界：$\max\!\left(\frac{17.16\text{ GFLOPs}}{989.4\text{ TFLOP/s}},\; \frac{15.55\text{ GB}}{3.35\text{ TB/s}}\right) = \max(0.017\text{ ms},\; 4.64\text{ ms}) = \mathbf{4.64\text{ ms}}$。</li></ul></li><li><strong>若实测 <em>ITL</em> = $5.80\text{ ms}$：</strong><ul><li>$\text{MBU} = \frac{15.55\text{ GB}}{0.0058\text{ s} \times 3.35\text{ TB/s}} = \mathbf{80.0\%}$ <em>（首要 KPI：接近最优的带宽饱和）</em>。</li><li>$\text{MFU} = \frac{17.16\text{ GFLOPs}}{0.0058\text{ s} \times 989.4\text{ TFLOP/s}} = \mathbf{0.30\%}$ <em>（即使在 100% MBU 下物理上限也仅有 $0.37\%$）</em>。</li></ul></li></ul>
+<h3>场景 C：批处理 <em>Decode</em>（$B = 64, M = 64, S_{\text{ctx}} = 4096$）</h3>
+<ul><li>线性权重（总计 $15.01\text{ GB}$）<strong>仅读取一次</strong>，而 <em>KV Cache</em> 读取量增长 <strong>64 倍</strong>（$32 \times 64 \times 16.78\text{ MB} = \mathbf{34.36\text{ GB}}$）！</li><li>$\text{FLOPs}_{\text{total}} = 64 \times 17.16\text{ GFLOPs} = \mathbf{1.098\text{ TFLOPs}}$；$\text{Bytes}_{\text{total}} \approx \mathbf{50.0\text{ GB}}$（$I = \mathbf{21.96\text{ FLOPs/B}}$）。</li><li><em>Roofline</em> 下界：$\frac{50.0\text{ GB}}{3.35\text{ TB/s}} = \mathbf{14.93\text{ ms}}$（$\implies 64 / 0.01493 = 4{,}287\text{ tok/s}$ 峰值吞吐量）。</li><li>在 $18.0\text{ ms}$ 实测 <em>ITL</em> 下：<strong>$\text{MBU} = 82.9\%$</strong>，<strong>$\text{MFU} = 6.17\%$</strong>。请注意，即使在 $B=64$ 时，<strong><em>KV Cache</em> 带宽已经是权重带宽的 2.3 倍</strong>，使这一步牢牢留在 <em>memory-bound</em> 区间，<em>MBU</em> 依然是首要指标。</li></ul>
+<hr />
+<h2>4. 单层内部的 <em>MFU</em> 与 <em>MBU</em> 动态变化</h2>
+<p>下面的时序图追踪了硬件利用率为何会在单次前向传播内部、跨越 <em>Transformer</em> 层的五个子操作剧烈翻转——对比 **<em>Prefill</em>（$M=2048$）**与 <strong><em>Decode</em>（$M=64, S_{\text{ctx}}=4096$）</strong>：</p>
+<div class="mermaid">
+sequenceDiagram
+    participant Norm as "RMSNorm &amp; RoPE"
+    participant QKV as "QKV 线性投影"
+    participant Attn as "Attention 核心"
+    participant Out as "输出投影"
+    participant FFN as "SwiGLU FFN"
+
+    Note over Norm,FFN: PREFILL 前向传播 (M = 2048 tokens)
+    Norm-&gt;&gt;QKV: 激活读写 (MBU 高 ~75%, MFU &lt; 1%)
+    QKV-&gt;&gt;Attn: 稠密 GEMM (MFU ~70%, MBU ~25%, Compute-Bound)
+    Attn-&gt;&gt;Out: FlashAttention O(N) SRAM (MFU ~65%, MBU ~24%, Compute-Bound)
+    Out-&gt;&gt;FFN: 稠密 GEMM (MFU ~68%, MBU ~29%, Compute-Bound)
+    FFN--&gt;&gt;Norm: SwiGLU 3x GEMM (MFU ~75%, MBU ~15%, Compute-Bound)
+
+    Note over Norm,FFN: DECODE 前向传播 (M = 64 tokens, S_ctx = 4096)
+    Norm-&gt;&gt;QKV: 微小向量操作 (受发射延迟影响 MBU 较低)
+    QKV-&gt;&gt;Attn: 瘦长 GEMM (MBU ~80%, MFU ~16%, Weight-Bound)
+    Attn-&gt;&gt;Out: 流式读取 64 x 4096 KV Cache (MBU ~85%, MFU ~1%, KV-Bound!)
+    Out-&gt;&gt;FFN: 瘦长 GEMM (MBU ~80%, MFU ~16%, Weight-Bound)
+    FFN--&gt;&gt;Norm: SwiGLU 3x 瘦长 GEMM (MBU ~85%, MFU ~17%, Weight-Bound)
+</div>
+<hr />
+<h2>5. 面向推理工程师的决策总结矩阵</h2>
+<table><thead><tr><th>阶段 / 负载</th><th>首要瓶颈</th><th>目标指标</th><th>典型调优良好值</th><th>主要优化杠杆</th></tr></thead><tbody><tr><td><em><strong>Prefill</strong></em>（长 <em>prompts</em>）</td><td><em>Tensor Core MMA FLOP/s</em></td><td><em><strong>MFU</strong></em></td><td>$55\%\text{--}75\%$</td><td>FP8 <em>Tensor Cores</em>、<em>FlashAttention-3</em>、<em>Chunked Prefill</em> 分块调优、算子融合</td></tr><tr><td><em><strong>Decode</strong></em>（小 <em>batch</em> $B \le 16$）</td><td><em>HBM</em> 权重读取带宽</td><td><em><strong>MBU</strong></em></td><td>$70\%\text{--}85\%$</td><td>仅权重量化（FP4/W4A16/FP8）、<em>CUDA Graphs</em>、<em>Speculative Decoding</em></td></tr><tr><td><em><strong>Decode</strong></em>（大 <em>batch</em> / 长上下文）</td><td><em>HBM KV Cache</em> 读取带宽</td><td><em><strong>MBU</strong></em></td><td>$75\%\text{--}88\%$</td><td><em>GQA/MLA</em>、FP8 <em>KV Cache</em> 量化、<em>PagedAttention</em>、<em>Prefill/Decode</em> 分离</td></tr></tbody></table>
+<hr />
+<p><strong>页面导航：</strong> <a href="04-mixture-of-experts-architectures.html">← 04. Mixture-of-Experts 架构</a> | <a href="README.html">关卡 3 概览</a> | <a href="../../syllabus.html">完整教学大纲</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

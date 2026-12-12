@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03. 层内与层间并行 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-3/stage-07/03-intra-and-inter-layer-parallelism.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-07/03-intra-and-inter-layer-parallelism.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-07/03-intra-and-inter-layer-parallelism.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-07/03-intra-and-inter-layer-parallelism.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03. 层内与层间并行</h1>
+<p><a href="02-drafting-architectures.html">上一篇：Drafting 架构</a> | <a href="README.html">关卡 7 目录</a> | <a href="04-specialized-parallelism-ep-and-sp.html">下一篇：专用并行策略（EP 与 SP）</a></p>
+<p>当语言模型的权重或显存需求超出单颗芯片能够容纳或快速读取的上限时，就必须将模型切分到多张 GPU 上。本指南介绍切分 <em>Transformer</em> 层的两种主要方式——在每一层<em>内部</em>切分以削减延迟，或者<em>跨层</em>切分以扩展容量与吞吐。</p>
+<hr />
+<h2>核心概念与术语</h2>
+<p>下文按逻辑依赖顺序定义了本文使用的全部硬件、模型与分布式系统术语：</p>
+<ul><li><strong>权重（<em>Weights</em>）、激活值（<em>Activations</em>）与 <em>KV Cache</em>：</strong> <strong>权重</strong>是模型学习得到的参数；<em><strong>activations</strong></em> 是在层间流动的中间 <em>token</em> 向量；<em><strong>KV cache</strong></em> 保存过去的 <em>Key</em> 和 <em>Value</em> 注意力向量，避免在生成过程中重复计算。</li><li><strong><em>BF16</em>、<em>FP8</em>、<em>HBM</em> 与 <em>VRAM</em>：</strong> <em><strong>BF16</strong></em>（每数 2 字节）和 <em><strong>FP8</strong></em>（8 位浮点，每数 1 字节）是紧凑的数值格式。<em><strong>HBM</strong></em>（高带宽内存，<em>High-Bandwidth Memory</em>）是 GPU 封装内的超高速显存，也常称为 <em><strong>VRAM</strong></em>（<em>Video RAM</em>）。</li><li><strong><em>Transformer</em> 层、注意力（<em>Attention</em>）、<em>MLP</em>、<em>SwiGLU</em>、<em>GeLU</em>/<em>SiLU</em> 与 <em>RMSNorm</em>：</strong> 每个 <strong><em>Transformer</em> 层</strong>包含一个**自注意力（<em>Self-Attention</em>）**模块（四个线性投影：$W_Q, W_K, W_V, W_O$）和一个 <em><strong>MLP</strong></em>（多层感知机）前馈模块（$W_1, W_2$，或带有 $W_{\text{gate}}, W_{\text{up}}, W_{\text{down}}$ 的门控 <em><strong>SwiGLU</strong></em>）。<em><strong>GeLU</strong></em> 和 <em><strong>SiLU</strong></em> 是逐元素非线性激活函数；<em><strong>RMSNorm</strong></em>（均方根归一化）对激活向量做归一化；**残差连接（<em>residual connection</em>）**将模块的输入直接加到输出上（$X + Y$）。</li><li><strong><em>MHA</em>、<em>GQA</em>、<em>MQA</em>、<em>FlashAttention</em> 与 <em>PagedAttention</em>：</strong> 在**多头注意力（<em>Multi-Head Attention</em>, <em>MHA</em>）**中，每个查询头（$H$）都拥有自己独立的 <em>Key</em>/<em>Value</em> 头（$H_{\text{kv}} = H$）。**分组查询注意力（<em>Grouped-Query Attention</em>, <em>GQA</em>）**在多个查询头组之间共享更少的 <em>KV</em> 头（$H_{\text{kv}} &lt; H$）以节省 <em>KV cache</em> 显存；**多查询注意力（<em>Multi-Query Attention</em>, <em>MQA</em>）**则使用 $H_{\text{kv}} = 1$。<em><strong>FlashAttention</strong></em> 和 <em><strong>PagedAttention</strong></em> 是高速、基于显存分块（<em>memory-tiled</em>）的 GPU 注意力 <em>kernel</em>。</li><li><strong><em>Prefill</em>、<em>Decode</em>、<em>Continuous Batching</em>、<em>Chunked Prefill</em>、<em>TTFT</em> 与 <em>ITL</em>：</strong> <em><strong>Prefill</strong></em> 并行处理提示词（<em><strong>TTFT</strong></em> = 首字延迟，<em>Time-To-First-Token</em>）；<em><strong>Decode</strong></em> 顺序生成 <em>token</em>（<em><strong>ITL</strong></em> = <em>token</em> 间延迟，<em>Inter-Token Latency</em>）。<em><strong>continuous batching</strong></em> 动态地将已完成的请求从正在运行的 <em>batch</em> 中换出；<em><strong>chunked prefill</strong></em> 将长提示词切分为固定大小的块，以免 <em>prefill</em> 阻塞 <em>decode</em>。</li><li><strong><em>NCCL</em> 与集合通信原语（<code>AllReduce</code>、<code>ReduceScatter</code>、<code>AllGather</code>、<code>Send/Recv</code>）：</strong> <em><strong>NCCL</strong></em>（<em>NVIDIA Collective Communications Library</em>）负责协调跨 <em><strong>ranks</strong></em>（单个 GPU 编号 $0 \dots P-1$）的多 GPU 通信。<code>AllReduce(SUM)</code> 对所有 GPU 上的张量求和并将完整总和返回给每张 GPU；<code>ReduceScatter(SUM)</code> 求和并切分结果，使每张 GPU 仅保留唯一的一份 $1/P$ 切片；<code>AllGather</code> 将各 GPU 的 $1/P$ 切片重新拼接为完整张量并分发给每张 GPU；<code>Send/Recv</code> 在两张特定 GPU 之间执行点对点（<em><strong>P2P</strong></em>）传输。</li><li><strong>互联架构（<em>NVLink</em>、<em>NVSwitch</em>、<em>PCIe</em>、<em>InfiniBand</em>、<em>RoCEv2</em>）：</strong> <em><strong>NVLink</strong></em> 和 <em><strong>NVSwitch</strong></em> 是单台服务器节点内部超高速、低延迟的 GPU 间互联结构。<em><strong>PCIe</strong></em> 是标准主板总线（对于高频 GPU 同步而言慢得多）。<em><strong>InfiniBand</strong></em> 和 <em><strong>RoCEv2</strong></em>（基于融合以太网的 <em>RDMA</em>）是连接<em>不同</em>服务器节点的高速网络架构。</li><li><strong>张量并行（<em>Tensor Parallelism</em>, <em>TP</em>，<em>Megatron-LM</em> 列并行与行并行）：</strong> 一种<strong>层内并行（<em>intra-layer parallelism</em>）</strong>，将每一层<em>内部</em>的单个权重矩阵切分到 $P$ 张 GPU 上。**列并行（<em>Column-Parallel</em>）**沿输出列方向垂直切分矩阵；**行并行（<em>Row-Parallel</em>）**沿输入行方向水平切分紧随其后的矩阵，从而可以用单次 <code>AllReduce</code> 汇总局部结果，同时降低每张 GPU 的 <em>VRAM</em> 占用与单请求 <em>ITL</em>。</li><li><strong>序列并行（<em>Sequence Parallelism</em>, <em>SP</em>）：</strong> <em>TP</em> 的一种扩展，通过将 <code>AllReduce</code> 拆解为 <code>ReduceScatter</code> + 本地归一化 + <code>AllGather</code>，在 <code>RMSNorm</code> 和残差相加步骤期间沿序列长度 $S$ 对重复的激活值进行分片，在不增加任何通信字节数的前提下将激活显存降低 $P$ 倍。</li><li><strong>流水线并行（<em>Pipeline Parallelism</em>, <em>PP</em>）、阶段（$p$）、微批次（$m$）与流水线气泡（<em>Pipeline Bubble</em>）：</strong> 一种<strong>层间并行（<em>inter-layer parallelism</em>）</strong>，将连续的网络层组分配给 $p$ 个 GPU <strong>阶段（<em>stages</em>）</strong>，并通过 <em>P2P</em> <code>Send/Recv</code> 向后传递隐藏状态。将一个 <em>batch</em> 拆分为 $m$ 个 **微批次（<em>micro-batches</em>）**可以让各阶段重叠工作，而在流水线填充与排空期间出现的空闲等待槽位则构成了 <em><strong>pipeline bubble</strong></em>（$\frac{p-1}{m+p-1}$）。</li><li><strong><em>GPipe</em>、<em>1F1B</em> 与交错 <em>1F1B</em>（虚拟阶段 <em>Virtual Stages</em>）：</strong> <em><strong>GPipe</strong></em> 先执行完全部 $m$ 个前向传播（$F$），再开始任何反向传播（$B$），训练时需占用 $O(m)$ 的激活显存。<em><strong>1F1B</strong></em>（<em>One-Forward-One-Backward</em>）在稳态下交替执行 $F$ 与 $B$，将激活显存降至 $O(p)$。<strong>交错 <em>1F1B</em></strong> 为每张 GPU 分配 $v$ 个非连续的层块（<strong>虚拟阶段</strong>），以增加 $v$ 倍 <em>P2P</em> 传输为代价将 <em>bubble</em> 缩小 $v$ 倍。</li></ul>
+<hr />
+<h2>1. 为何单 GPU <em>Serving</em> 会撞上硬性极限</h2>
+<p>一个 <em>BF16</em>（$2\text{ bytes/param}$）的 70B 稠密参数模型仅静态权重就需要 $70 \times 10^9 \times 2 = 140\text{ GB}$（尚未计入 <em>KV cache</em> 或激活值），已经超出了 $80\text{ GB}$ H100 的容量；而 <em>BF16</em> 的 405B 模型更是需要 $810\text{ GB}$（$11+$ 块 H100）。即便某个模型能<em>装进</em>单张 GPU（例如 <em>FP8</em> 的 70B 占 $70\text{ GB}$，可放入 $80\text{ GB}$ H100），单卡 $3.35\text{ TB/s}$ 的 <em>HBM</em> 带宽也将每 <em>token</em> 的理论最低 <em>decode</em> 延迟死死限制在 $\frac{70\text{ GB}}{3.35\text{ TB/s}} \approx 20.9\text{ ms}$（仅计算从 <em>HBM</em> 读取权重的时间）。因此，将模型切分到多张 GPU 上可以解决两个截然不同的问题：<strong>总 <em>VRAM</em> 容量</strong>与<strong>聚合 <em>HBM</em> 带宽</strong>。</p>
+<p>将 <em>Transformer</em> 切分到 $P$ 张 GPU 上，需要决定沿着<em>哪个维度</em>进行划分：</p>
+<ul><li><strong>层内并行（<em>Tensor Parallelism</em>, <em>TP</em>）：</strong> 将每一层<em>内部</em>的各个权重矩阵切分到 $P$ 张 GPU 上，并在层边界通过高速集合通信（<code>AllReduce</code>）聚合局部结果。<strong>同时降低每张 GPU 的 <em>VRAM</em> 占用和单请求延迟（<em>ITL</em>）</strong>。</li><li><strong>层间并行（<em>Pipeline Parallelism</em>, <em>PP</em>）：</strong> 将连续的 <em>Transformer</em> 层组分配给不同的 GPU，在阶段之间点对点传递激活值。<strong>提高集群总吞吐量与总 <em>VRAM</em> 容量</strong>，但<strong>不会降低单请求延迟</strong>。</li></ul>
+<hr />
+<h2>2. 张量并行（<em>Megatron-LM</em> 风格）</h2>
+<h3>2.1 列并行紧接行并行的线性层</h3>
+<p>如果天真地将单次矩阵乘法 $Y = XW$ 切分到 $P$ 张 GPU 上，那么在<em>每一个</em>线性层之后都需要执行一次 <code>AllReduce</code> 或 <code>AllGather</code>。在一个标准 <em>Transformer</em> 层（注意力中有 4 个线性层 + <em>MLP</em>/<em>SwiGLU</em> 中有 2 或 3 个线性层）中，这种朴素切分每层需要 <strong>4 到 7 次集合通信</strong>！</p>
+<p><strong><em>Megatron-LM</em> <em>Tensor Parallelism</em></strong>（Shoeybi 等，2019）将<strong>列并行线性层（<em>Column-Parallel Linear</em>）<strong>直接与</strong>行并行线性层（<em>Row-Parallel Linear</em>）<strong>配对，使中间激活值无需通信即可保持跨 GPU 分片状态，从而将同步次数锐减至</strong>每个 <em>Transformer</em> 层仅需 2 次 <code>AllReduce</code> 调用</strong>（注意力后 1 次，<em>MLP</em> 后 1 次）。</p>
+<h4><em>MLP</em> 模块的数学证明</h4>
+<p>考虑 PyTorch 中的标准两层 <em>MLP</em>（或门控 <em>SwiGLU MLP</em>）：输入张量 <code>X</code> 形状为 <code>[S, d]</code>（在全部 $P$ 张 GPU 上完全相同地复制），第一层线性权重 <code>W_1</code> 形状为 <code>[d, d_ff]</code>，逐元素非线性函数 $\sigma(\cdot)$（<code>F.gelu</code> 或 <code>F.silu</code>），以及第二层线性权重 <code>W_2</code> 形状为 <code>[d_ff, d]</code>：</p>
+<ol><li><strong>$W_1$ 的列并行切分：</strong> 沿<em>列</em>（输出维度 $d_{\text{ff}}$，即 <code>torch.chunk(W_1, P, dim=1)</code>）将 $W_1$ 切分为 $P$ 个分片：</li></ol>
+<div class="math-block">$$W_1 = \big[\, W_1^{(0)} \;\big|\; W_1^{(1)} \;\big|\; \dots \;\big|\; W_1^{(P-1)} \,\big], \qquad W_1^{(r)} \in \mathbb{R}^{d \times (d_{\text{ff}}/P)}$$</div>
+<p>每个 GPU <em>rank</em> $r$ 使用复制的输入 $X$ 独立计算自己的局部分片：</p>
+<div class="math-block">$$Z^{(r)} = \sigma\!\left(X W_1^{(r)}\right) \in \mathbb{R}^{S \times (d_{\text{ff}}/P)}$$</div>
+<p>由于 $\sigma(\cdot)$ 是<strong>严格逐元素（<em>element-wise</em>）<strong>操作，将其应用于拼接后的大张量与分别应用于每个分片完全等价：$\sigma([A_0 \mid A_1]) = [\sigma(A_0) \mid \sigma(A_1)]$。因此，$W_1$ 与 $W_2$ 之间</strong>需要零通信</strong>！（对于 <em>SwiGLU</em>，$W_{\text{gate}}$ 与 $W_{\text{up}}$ 均沿 $d_{\text{ff}}$ 做列并行切分，随后的逐元素乘积 <code>F.silu(X @ W_gate_r) * (X @ W_up_r)</code> 同样需要零通信。）</p>
+<ol><li><strong>$W_2$ 的行并行切分：</strong> 沿<em>行</em>（输入维度 $d_{\text{ff}}$）切分 $W_2$，以匹配 $Z$ 的列分片：</li></ol>
+<div class="math-block">$$W_2 = \begin{bmatrix} W_2^{(0)} \\ W_2^{(1)} \\ \vdots \\ W_2^{(P-1)} \end{bmatrix}, \qquad W_2^{(r)} \in \mathbb{R}^{(d_{\text{ff}}/P) \times d}$$</div>
+<p>每个 GPU <em>rank</em> $r$ 计算出一个完整形状为 $[S, d]$ 的局部输出矩阵：</p>
+<div class="math-block">$$Y^{(r)} = Z^{(r)} W_2^{(r)} \in \mathbb{R}^{S \times d}$$</div>
+<ol><li><strong>通过单次 <code>AllReduce</code> 精确求和：</strong> 由分块矩阵乘法性质可得：</li></ol>
+<div class="math-block">$$Y = Z W_2 = \big[\, Z^{(0)} \;\big|\; \dots \;\big|\; Z^{(P-1)} \,\big] \begin{bmatrix} W_2^{(0)} \\ \vdots \\ W_2^{(P-1)} \end{bmatrix} = \sum_{r=0}^{P-1} Z^{(r)} W_2^{(r)} = \sum_{r=0}^{P-1} Y^{(r)}$$</div>
+<p>跨 $P$ 张 GPU 的单次 <code>AllReduce(SUM)</code> 对 $Y^{(r)}$ 求和，并将精确的完整张量 $Y \in \mathbb{R}^{S \times d}$ 返回给每个 <em>rank</em>（在加上残差连接 $X + Y$ 之前；注意：如果 $W_2$ 存在偏置项，偏置必须在 <code>AllReduce</code> <em>之后</em>添加，或仅在 <em>rank 0</em> 上添加，以免被乘以 $P$ 倍）。</p>
+<h3>2.2 多头与分组查询注意力（<em>MHA</em> / <em>GQA</em>）切分</h3>
+<p>自注意力在**注意力头（<em>attention heads</em>）**维度上具有天然的列并行性：</p>
+<ul><li><strong>列并行 Q、K、V 投影：</strong> 按注意力头切分 $W_Q, W_K, W_V$，使得 <em>rank</em> $r$ 持有 $H / P$ 个查询头与 $H_{\text{kv}} / P$ 个 <em>KV</em> 头。</li><li><strong>零通信注意力计算：</strong> 由于每个注意力头 $\text{softmax}\!\left(\frac{Q_h K_h^\top}{\sqrt{d_h}}\right) V_h$ 的计算与其他头完全独立，每张 GPU 都在本地<strong>针对自己的 $H/P$ 个头独立运行 <em>FlashAttention</em>/<em>PagedAttention</em></strong>，且仅存储 $1/P$ 的 <em>KV cache</em>！</li><li><strong>行并行输出投影 $W_O$：</strong> 沿行（对应拼接后的各个头）切分 $W_O$，使 <em>rank</em> $r$ 计算 $Y_{\text{attn}}^{(r)} = \text{Concat}(O_{\text{local}}) W_O^{(r)}$，随后执行 <strong>1 次 <code>AllReduce(SUM)</code></strong>。</li></ul>
+<h4>关键边界情况：当 $H_{\text{kv}} &lt; \text{TP}$ 时的 <em>GQA</em> / <em>MQA</em></h4>
+<p>在现代 LLM 中（例如 Llama-3-70B 有 $H_Q = 64$ 个查询头和 $H_{\text{kv}} = 8$ 个 <em>KV</em> 头；Mistral-7B 有 $H_{\text{kv}} = 8$）：</p>
+<ul><li>若 $\text{TP} = 8$，每张 GPU 恰好分得 $64 / 8 = 8$ 个查询头和 $8 / 8 = 1$ 个 <em>KV</em> 头——整除无余数。</li><li>若 $\text{TP} = 16$（或 $H_{\text{kv}} = 4$ 的模型运行在 $\text{TP} = 8$ 上），则 $H_{\text{kv}} &lt; \text{TP}$。你<strong>无法</strong>在不做跨 GPU <em>softmax</em> 归约的情况下切分单个 <em>KV</em> 头的 $d_{\text{head}}$ 维度。相反，推理引擎必须将每个 <em>KV</em> 头<strong>复制</strong>到 $\text{TP} / H_{\text{kv}}$ 张 GPU 上（从而在超出 $H_{\text{kv}}$ 张 GPU 后失去 <em>KV cache</em> 显存节省收益），或者改用上下文并行 / 流水线并行。</li></ul>
+<h3>2.3 序列并行（<em>Sequence-Parallel</em>, <em>SP</em>）<em>LayerNorm</em> / <em>RMSNorm</em></h3>
+<p>在标准的 <em>Megatron-LM</em> <em>TP</em> 中，<code>AllReduce</code> 的输入/输出（形状 $[B, S, d]$）以及紧随其后的 <code>RMSNorm</code> + 残差相加在全部 $P$ 张 GPU 上是<strong>完全重复存储的</strong>。在长上下文 <em>prefill</em>（例如 $S = 128{,}000$）期间，重复存储激活值会浪费 $P$ 倍的激活显存，并在所有 GPU 上重复计算 <code>RMSNorm</code>。</p>
+<p><strong><em>Megatron</em> <em>Sequence Parallelism</em></strong>（Korthikanti 等，2023）在不增加通信字节数的前提下消除了这种冗余：</p>
+<ul><li>将 <code>AllReduce(SUM)</code>（开销为 $2\frac{P-1}{P} M$ 字节）拆解为它的两个组成半部：<ol><li>在行并行线性层（$W_O$ 或 $W_2$）末尾执行 <strong><code>ReduceScatter(SUM)</code></strong>，对局部结果求和并<strong>沿序列维度 $S$ 散射</strong>，使每个 <em>rank</em> $r$ 仅收到形状为 $[B, S/P, d]$ 的切片（开销：$\frac{P-1}{P} M$ 字节）。</li><li>在每个 <em>rank</em> 各自的 $[B, S/P, d]$ 分片上执行<strong>本地残差相加 + <code>RMSNorm</code> / <em>Dropout</em></strong>（激活显存减少 $P$ 倍，归一化 <em>FLOPs</em> 减少 $P$ 倍）。</li><li>在下一个列并行线性层（$W_{QKV}$ 或 $W_1$）之前立即执行 <strong><code>AllGather</code></strong>，重建完整的 $[B, S, d]$ 输入（开销：$\frac{P-1}{P} M$ 字节）。</li></ol></li></ul>
+<p>总通信量与 <code>AllReduce</code> <strong>在数学上完全相同</strong>（$1\times$ <code>ReduceScatter</code> + $1\times$ <code>AllGather</code> = $2\frac{P-1}{P}M$），而非 <em>TP</em> 区域的激活显存则下降了 $P$ 倍。</p>
+<h3>2.4 为何 <em>TP</em> 能加速单请求延迟</h3>
+<p>由于每个 <em>rank</em> 仅从自己的 <em>HBM</em> 并行加载 $1/P$ 的权重（$W_{\text{total}} / P$ 字节）并读取 $1/P$ 的 <em>KV cache</em>，理想情况下的 <em>decode</em> 计算 + <em>HBM</em> 读取耗时下降为原来的 $1/P$：</p>
+<div class="math-block">$$T_{\text{TP}}(P) = \frac{T_{\text{single}}}{P} + 2 L \cdot T_{\text{AllReduce}}\!\left(\text{bytes} = 2 \cdot B \cdot S_{\text{step}} \cdot d\right)$$</div>
+<p>对于 Llama-3-70B（$L = 80$ 层），每生成 1 个 <em>token</em> 就要经历 $2 \times 80 = 160$ 次 <code>AllReduce</code> 同步屏障！由于每次 <em>decode</em> <code>AllReduce</code> 传输的数据负载极小（在 $B=1, d=8192$ 时仅 $B \cdot d \cdot 2\text{ bytes} \approx 16\text{ KB}$），<strong>通信严格处于延迟受限（<em>latency-bound</em>）状态</strong>。因此，<em>TP</em> <strong>仅在超低延迟的节点内 <em>NVLink</em>/<em>NVSwitch</em> 上才能高效扩展</strong>（每次 <code>AllReduce</code> 约 $1\text{--}5\,\mu\text{s}$，160 次累计约 $0.2\text{--}0.8\text{ ms}$），而在 <em>PCIe</em> 或跨节点 <em>InfiniBand</em> 上则会性能崩溃（见专题 5）。</p>
+<hr />
+<h2>3. 流水线并行（<em>Pipeline Parallelism</em>, <em>PP</em>）</h2>
+<h3>3.1 按层划分与流水线气泡（<em>Pipeline Bubble</em>）</h3>
+<p><strong>流水线并行</strong>将 $L$ 个 <em>Transformer</em> 层按顺序切分为 $p$ 个阶段——就像在 PyTorch 中把一个 80 层的 <code>nn.Sequential</code> 模块拆开，把第 <code>0..19</code> 层放到 <code>cuda:0</code>，<code>20..39</code> 层放到 <code>cuda:1</code>，<code>40..59</code> 层放到 <code>cuda:2</code>，<code>60..79</code> 层放到 <code>cuda:3</code>。</p>
+<p>与层内 <code>AllReduce</code> 屏障不同，阶段 $s$ 仅通过点对点 <code>NCCL Send/Recv</code> 将<strong>隐藏状态张量</strong> $H \in \mathbb{R}^{B \times S_{\text{step}} \times d}$ 发送给阶段 $s+1$（每次前向传播总计 $p - 1$ 跳）。用 PyTorch 的话说，如果 80 层模型切分到 4 张 GPU 上，GPU 0 运行 <code>layers[0:20](x)</code> 并把输出张量 <code>h</code> 发送给 GPU 1，GPU 1 运行 <code>layers[20:40](h)</code>，以此类推。阶段 $s$ 一旦交出 $H$，就可以立刻开始计算下一个微批次，而无需等待下游阶段。</p>
+<ul><li><strong>朴素执行（无微批次）：</strong> 如果单个 <em>batch</em> 依次穿过 GPU 0 $\to$ 1 $\to$ 2 $\to$ 3，任一时刻只有 1 张 GPU 在工作！当 GPU 1 计算第 20–39 层时，GPU 0、2、3 完全空闲。硬件利用率仅为 $\frac{1}{p}$（4 张 GPU 上只有 $25\%$），<em><strong>pipeline bubble</strong></em>（空闲占比）高达 $\frac{p - 1}{p} = 75\%$。</li><li><strong>微批次化（$m$ 个 <em>micro-batches</em>）：</strong> 将全局 <em>batch</em> $B$ 拆分为 $m$ 个更小的、大小为 $B / m$ 的微批次（例如 <code>torch.chunk(batch, m, dim=0)</code>）。GPU 0 一旦完成微批次 1，就把激活值传给 GPU 1 并立刻开始处理微批次 2，从而在稳态下让所有阶段同时保持忙碌。</li></ul>
+<h3>3.2 <em>GPipe</em> vs. <em>1F1B</em>（以及交错 <em>1F1B</em>）调度策略</h3>
+<p>虽然<strong>纯推理</strong>只执行前向传播（微批次连续流经各个阶段而没有反向传播，不过 <em>prefill</em> 块与 <em>decode</em> 批次之间的差异仍会造成阶段不均衡气泡），但<strong>流水线并行调度</strong>是在训练与混合前/反向工作负载下形式化的（并决定了推理引擎分析气泡开销的方式）：</p>
+<ol><li><strong><em>GPipe</em> 调度（全前向，全反向）：</strong><ul><li>阶段 0 在任何反向传播开始之前，先运行完所有 $m$ 个微批次的前向传播（$F_1, F_2, \dots, F_m$），然后再运行全部 $m$ 个反向传播（$B_m, \dots, B_1$）。</li><li><strong>气泡比例（<em>Bubble Fraction</em>）：</strong> 每轮中有 $m$ 个时间槽用于有效的前向工作（训练时为 $2m$ 个前向+反向槽），另有 $p - 1$ 个空闲槽用于填充/排空流水线：</li></ul></li></ol>
+<div class="math-block">$$\text{Bubble Fraction} = \frac{p - 1}{m + p - 1}$$</div>
+<ul><li><strong>显存缺陷：</strong> 在训练中，每个阶段必须同时保留<em>所有 $m$ 个在途（<em>in-flight</em>）微批次</em>的激活值（$O(m)$ 激活显存）。</li></ul>
+<ol><li><strong><em>1F1B</em>（<em>One-Forward-One-Backward</em>）调度：</strong><ul><li>包含三个阶段：<strong>预热（<em>Warmup</em>）</strong>（阶段 $s$ 运行 $p - 1 - s$ 个前向微批次）、<strong>稳态（<em>Steady State</em>）</strong>（每个阶段严格交替执行 $1$ 次前向传播和 $1$ 次反向传播）以及<strong>冷却（<em>Cooldown</em>）</strong>（排空剩余的反向传播）。</li><li><strong>相同的气泡比例：</strong> 依然是 $\frac{p - 1}{m + p - 1}$（当 $T_F \approx T_B$ 时，每个方向共需 $m + p - 1$ 个时间槽），<strong>但是</strong>需要同时保存激活值的最大在途微批次数从 $m$ 骤降至 <strong>$p$</strong>（$O(p)$ 显存而非 $O(m)$，从而允许使用更大的 $m$ 来压缩气泡！）。</li></ul></li><li><strong>交错 <em>1F1B</em>（虚拟阶段 <em>Virtual Stages</em>）：</strong><ul><li>为每张 GPU 分配 $v$ 个非连续的、各包含 $L / (p \cdot v)$ 层的层块（例如 GPU 0 持有第 $\{0\text{--}9, 40\text{--}49\}$ 层，而非 $\{0\text{--}19\}$ 层）。</li><li>将流水线气泡缩小 $v$ 倍：$\text{Bubble} \approx \frac{p - 1}{v \cdot m + p - 1}$，代价是阶段间 <em>P2P</em> 激活传输次数增加 $v$ 倍。</li></ul></li></ol>
+<h3>3.3 推理专属气泡分析及为何 <em>PP</em> 无法降低单请求延迟</h3>
+<p>在<strong>纯推理</strong>（仅前向的 <em>continuous batching</em>）中，没有反向传播——那么为什么仍然会出现流水线气泡？</p>
+<ol><li><strong><em>Batch</em> / <em>Continuous-Batching</em> 排空与 <em>Prefill-Decode</em> 偏斜：</strong> 如果微批次 1 是一个繁重的 $4096$-<em>token</em> <em>Prefill</em>（每阶段耗时 $20\text{ ms}$），而微批次 2 是一个轻量的 $B=32$ <em>Decode</em> 步（每阶段耗时 $2\text{ ms}$），下游每个阶段都将在重型 <em>prefill</em> 微批次后面空等停滞 $18\text{ ms}$！（<em>Chunked prefill</em> 通过让每个微批次的 <em>token</em> 数量大致相等来缓解此问题。）</li><li><strong>低并发（$m &lt; p$）：</strong> 当只有 $1$ 个请求（或 $1$ 个 <em>batch</em>）处于活跃状态时（$m = 1$），气泡比例为 $\frac{p - 1}{1 + p - 1} = \frac{p - 1}{p}$。</li></ol>
+<p>最关键的是，<strong>流水线并行永远不会降低单请求延迟（<em>TTFT</em> 或 <em>ITL</em>）</strong>：</p>
+<ul><li>无论这些层分布在多少张 GPU 上，单个 <em>token</em> 都必须<strong>依次顺序穿过每一层</strong>（$0 \to 1 \to \dots \to L-1$）。</li><li><em>PP</em> 下的单请求总延迟为：</li></ul>
+<div class="math-block">$$T_{\text{PP}}(B=1) = \sum_{s=0}^{p-1} T_{\text{stage}, s} + (p - 1) \cdot T_{\text{P2P\_hop}} \ge T_{\text{single\_GPU}}$$</div>
+<p>由于存在 $(p - 1)$ 次 GPU 间激活跳跃，它的单请求延迟总是比在（假设显存足够的）单张 GPU 上运行<em>略慢</em>。</p>
+<ul><li><strong>为何在推理中使用 <em>PP</em>？</strong> (1) 为了把超出单节点 <em>NVLink</em> 显存容量的模型扩展到<strong>多台节点</strong>上（跨越较慢的 <em>InfiniBand</em>/<em>Ethernet</em>）——在这种网络上，<em>TP</em> 每 <em>token</em> 160 次 <code>AllReduce</code> 会彻底摧毁延迟，而 <em>PP</em> 每 <em>token</em> 仅需发送 $p - 1$ 个微小的 <em>P2P</em> 张量！(2) 为了以极小的通信带宽代价扩展<strong>系统总吞吐量</strong>（跨越 $m \ge 4p$ 个并发微批次的 tokens/sec）。</li></ul>
+<hr />
+<h2>4. 架构与执行流程图</h2>
+<h3>4.1 <em>Megatron-LM</em> 列/行 <em>Tensor Parallelism</em> + <em>Sequence Parallelism</em></h3>
+<div class="mermaid">
+flowchart LR
+    Input["输入激活 X [B, S, d] (完全复制或 SP 分片)"] --&gt; AG1["沿 S 维度执行 AllGather (若启用 Sequence Parallel)"]
+    AG1 --&gt; Fork["广播 / 复制输入 X [B, S, d]"]
+
+    Fork --&gt; GPU0_Col["GPU 0: 列并行 W_1^(0) [d, d_ff/P] -&gt; SiLU"]
+    Fork --&gt; GPU1_Col["GPU 1: 列并行 W_1^(1) [d, d_ff/P] -&gt; SiLU"]
+
+    GPU0_Col --&gt;|"Z^(0) [B, S, d_ff/P] (无通信)"| GPU0_Row["GPU 0: 行并行 W_2^(0) [d_ff/P, d]"]
+    GPU1_Col --&gt;|"Z^(1) [B, S, d_ff/P] (无通信)"| GPU1_Row["GPU 1: 行并行 W_2^(1) [d_ff/P, d]"]
+
+    GPU0_Row --&gt;|"局部和 Y^(0) [B, S, d]"| Sync["AllReduce(SUM) [标准 TP] 或 ReduceScatter(SUM) [Sequence Parallel]"]
+    GPU1_Row --&gt;|"局部和 Y^(1) [B, S, d]"| Sync
+
+    Sync --&gt; Out["精确总和 Y = Y^(0) + Y^(1) -&gt; 残差相加 + RMSNorm"]
+</div>
+<h3>4.2 <em>1F1B</em> 流水线并行（4 GPUs）vs. 层内 <em>TP</em> 同步</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant G0 as "Stage 0 (Layers 0..19)"
+    participant G1 as "Stage 1 (Layers 20..39)"
+    participant G2 as "Stage 2 (Layers 40..59)"
+    participant G3 as "Stage 3 (Layers 60..79)"
+
+    Note over G0,G3: 对比部分 A - 1F1B 流水线调度 (层间 P2P, m=4 微批次)
+    G0-&gt;&gt;G1: 发送 F(mb1) 激活值
+    par Warmup 重叠
+        G0-&gt;&gt;G0: 计算 F(mb2)
+        G1-&gt;&gt;G2: 计算 F(mb1) 并发送至 Stage 2
+    end
+    par Steady State 重叠
+        G0-&gt;&gt;G1: 发送 F(mb3)
+        G1-&gt;&gt;G2: 发送 F(mb2)
+        G2-&gt;&gt;G3: 发送 F(mb1)
+    end
+    Note over G3: Stage 3 完成 F(mb1)，在训练中启动 B(mb1) 或在推理中输出 token 1
+    G3-&gt;&gt;G2: 发送 B(mb1) 梯度 (1F1B 稳态交替执行 F 与 B)
+    Note over G0,G3: Bubble = (p - 1) / (m + p - 1) = 3 / 7
+
+    Note over G0,G3: 对比部分 B - 每个 TP 层内部 (层内 AllReduce)
+    G0-&gt;&gt;G1: TP Rank 0..3: 并行列/行 Attention -&gt; AllReduce(SUM) #1
+    G1-&gt;&gt;G2: 在 RMSNorm 前所有 TP ranks 屏障等待
+    G2-&gt;&gt;G3: 并行列/行 MLP -&gt; AllReduce(SUM) #2
+    Note over G0,G3: L=80 层时每 token 产生 160 次 AllReduce 屏障
+</div>
+<hr />
+<h2>5. <em>TP</em> vs. <em>PP</em> 对比矩阵</h2>
+<table><thead><tr><th>属性</th><th>张量并行（<em>Tensor Parallelism</em>, <em>TP</em>）</th><th>流水线并行（<em>Pipeline Parallelism</em>, <em>PP</em>）</th></tr></thead><tbody><tr><td><strong>切分轴向</strong></td><td>每层<em>内部</em>的权重矩阵行/列与注意力头</td><td>跨阶段的连续<em>完整网络层</em>分组</td></tr><tr><td><strong><em>KV Cache</em> 分片</strong></td><td>每张 GPU 占 $1/P$（直到 $P &gt; H_{\text{kv}}$）</td><td>每张 GPU 占 $1/p$ 的层（始终精确）</td></tr><tr><td><strong>集合通信原语</strong></td><td><code>AllReduce</code>（若启用 <em>SP</em> 则为 <code>ReduceScatter</code> + <code>AllGather</code>）</td><td>相邻阶段间的点对点 <code>Send</code> / <code>Recv</code></td></tr><tr><td><strong>每 <em>Token</em> 同步次数（$L=80$）</strong></td><td>$2L = 160$ 次阻塞式集合通信屏障</td><td>$p - 1$ 次顺序阶段跳跃（例如 $p=4$ 时为 $3$ 次）</td></tr><tr><td><strong>单请求延迟（<em>ITL</em>）</strong></td><td><strong>改善</strong>（约 $1/P$ 的计算/<em>HBM</em> 耗时）</td><td><strong>略微恶化</strong>（增加 $p-1$ 次 <em>P2P</em> 跳跃；零加速）</td></tr><tr><td><strong>吞吐量扩展性</strong></td><td>在较小 $P$ 时高，受限于 <code>AllReduce</code> 开销</td><td>当 $m \gg p$ 时高（可摊销流水线气泡）</td></tr><tr><td><strong>所需互联硬件</strong></td><td><strong><em>NVLink</em> / <em>NVSwitch</em></strong>（超低延迟、高带宽）</td><td>可容忍跨节点 <strong><em>InfiniBand</em> / <em>RoCEv2</em></strong></td></tr></tbody></table>
+<hr />
+<p><a href="02-drafting-architectures.html">上一篇：Drafting 架构</a> | <a href="README.html">关卡 7 目录</a> | <a href="04-specialized-parallelism-ep-and-sp.html">下一篇：专用并行策略（EP 与 SP）</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

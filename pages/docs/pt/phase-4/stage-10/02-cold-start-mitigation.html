@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02. Mitigação de Cold Start — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-4/stage-10/02-cold-start-mitigation.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-10/02-cold-start-mitigation.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-10/02-cold-start-mitigation.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-10/02-cold-start-mitigation.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02. Mitigação de <em>Cold Start</em></h1>
+<p><strong>Navegação:</strong> <a href="README.html">← Visão Geral do Estágio 10</a> | <a href="01-inference-metric-driven-autoscaling.html">← Anterior: <em>Autoscaling</em> Orientado a Métricas de Inferência</a> | <strong>Tópico 02 de 05</strong> | <a href="03-spot-orchestration-and-resilience.html">Próximo: Orquestração <em>Spot</em> e Resiliência →</a></p>
+<hr />
+<p>Quando o tráfego dispara, um <em>autoscaler</em> cria novos contêineres de servidores de IA, mas esses servidores não conseguem atender requisições de usuários até que seu ambiente de software, arquivos de modelo de vários gigabytes e otimizações de GPU terminem de carregar. Esse atraso de inicialização — chamado de <em><strong>cold start</strong></em> — pode levar de 3 a 8 minutos por padrão, o que é lento demais para aplicações em tempo real; este capítulo explica como comprimir <em>cold starts</em> para 10–25 segundos.</p>
+<h2>Conceitos e Terminologia Fundamentais</h2>
+<p>Cada termo técnico, mecanismo de hardware e ferramenta de software referenciado neste documento é definido abaixo em ordem de dependência:</p>
+<h3>A. <em>Cold Start</em>, Hardware e Fundamentos do <em>Runtime</em> de GPU</h3>
+<ul><li><strong><em>Cold Start</em> / <em>Time-to-Ready</em>:</strong> O tempo total decorrido desde a solicitação de um novo <em>pod</em> de inferência até ele passar em sua verificação <code>/health/ready</code> e poder servir seu primeiro <em>token</em>.</li><li><strong><em>BF16</em> (<em>Brain Float 16</em>):</strong> Um formato numérico de ponto flutuante de 16 bits (2 bytes) amplamente usado para pesos de <em>LLMs</em> porque preserva uma ampla faixa numérica. Um modelo de 70B parâmetros em <em>BF16</em> ocupa ~140 GB.</li><li><strong><em>VM</em> (<em>Virtual Machine</em>), <em>BIOS</em> e <em>PCIe BAR1</em>:</strong> Uma instância de servidor em nuvem (<em>VM</em>), seu <em>firmware</em> de inicialização de baixo nível (<em>BIOS</em>) e <strong><em>PCIe BAR1</em> (<em>Base Address Register 1</em>)</strong> — a janela de endereços mapeada em memória através da qual a CPU e outros dispositivos <em>PCIe</em> conseguem endereçar a <em>VRAM</em> da GPU.</li><li><strong><em>NVMe</em> (<em>Non-Volatile Memory Express</em>) e <em>RAID-0</em> (<code>mdadm</code>):</strong> Armazenamento SSD de alta velocidade conectado diretamente via <em>PCIe</em>. <em><strong>RAID-0</strong></em> (configurado via <code>mdadm</code> do Linux) distribui (<em>stripes</em>) dados entre múltiplas unidades <em>NVMe</em> em paralelo para que suas velocidades de leitura se somem (ex.: 8 unidades entregando &gt;40 GB/s).</li><li><strong><em>NIC</em> (<em>Network Interface Card</em>):</strong> O adaptador de rede de hardware que conecta um servidor à rede (tipicamente 100–400 Gbps em nós de GPU).</li><li><strong><em>DaemonSet</em> e <code>nvidia-device-plugin</code>:</strong> Um <em>DaemonSet</em> do Kubernetes executa automaticamente uma cópia de um <em>pod</em> em cada nó do <em>cluster</em>. O <em>DaemonSet</em> <strong><code>nvidia-device-plugin</code></strong> descobre GPUs físicas e as registra junto ao <code>kubelet</code> como recursos alocáveis <code>nvidia.com/gpu</code>.</li><li><strong><em>CUDA Runtime</em> (<code>cuInit()</code>, <code>cudaMalloc</code>, <code>cudaMemcpyAsync</code>), <em>cuDNN</em> e <em>NCCL</em>:</strong> Bibliotecas NVIDIA de baixo nível: <code>cuInit()</code> inicializa o <em>driver</em> da GPU, <code>cudaMalloc</code> aloca <em>VRAM</em> da GPU, <code>cudaMemcpyAsync</code> copia dados assincronamente, <em><strong>cuDNN</strong></em> acelera primitivas de redes neurais e <em><strong>NCCL</strong></em> coordena a comunicação multi-GPU (ex.: <em>handshakes</em> de <em>all-gather</em> sobre <em>NVLink</em>) para particionamento (<em>sharding</em>) em <strong><em>Tensor Parallel</em> (<em>TP</em>)</strong> entre GPUs.</li></ul>
+<h3>B. Imagens de Contêiner, <em>Lazy Pulling</em> e Sistemas de Arquivos Linux</h3>
+<ul><li><strong>Imagem de Contêiner <em>OCI</em> (<code>.tar.gz</code>), <code>containerd</code>, <code>runc</code> e <code>execve()</code>:</strong> Imagens padrão de contêiner (<em>OCI</em>) empacotam arquivos como <strong><em>tarballs</em> comprimidos com <em>gzip</em> (<code>.tar.gz</code>)</strong>. <code>containerd</code> baixa e desempacota as imagens, <code>runc</code> inicia o contêiner e <code>execve()</code> é a chamada de sistema Linux que inicia o processo Python.</li><li><strong><em>Gzip</em> / <em>Zlib</em> / Janela Deslizante <em>LZ77</em> e Requisições <em>HTTP <code>Range</code></em>:</strong> A compressão padrão <code>gzip</code>/<code>zlib</code> usa um <strong>dicionário deslizante <em>LZ77</em></strong> contínuo do byte 0 até o fim, forçando descompressão sequencial desde o início antes de ler qualquer byte posterior. <strong>Requisições <em>HTTP <code>Range</code></em></strong> permitem baixar fatias específicas de bytes de um arquivo remoto sem baixar o arquivo inteiro.</li><li><strong><em>Digest SHA-256</em> e <em>Cosign</em> / <em>Notary</em>:</strong> Um <em>hash</em> criptográfico (<em>SHA-256</em>) que identifica unicamente uma camada de contêiner, usado por ferramentas de assinatura (<em>Cosign</em>, <em>Notary</em>) para verificar a autenticidade da imagem.</li><li><strong><code>dlopen()</code>, <code>site-packages</code>, <em>syscalls</em> <code>stat</code> e <em>IOPS</em>:</strong> <code>dlopen()</code> carrega bibliotecas compartilhadas C/CUDA compiladas (arquivos <code>.so</code> como <code>libtorch_cuda.so</code>) no Python; <code>site-packages</code> armazena bibliotecas Python; <em>syscalls</em> <code>stat</code> inspecionam metadados de arquivos; <em><strong>IOPS</strong></em> mede Operações de Entrada/Saída por Segundo em disco.</li><li><strong><em>FUSE</em>, <code>overlayfs</code>, <em>VFS</em> e <em>Page Fault</em>:</strong> <em>VFS</em> é a camada de Sistema de Arquivos Virtual (<em>Virtual File System</em>) do <em>kernel</em> Linux. <strong><em>FUSE</em> (<em>Filesystem in Userspace</em>)</strong> roteia leituras de arquivos (<code>/dev/fuse</code>) para um <em>daemon</em> em espaço de usuário em vez de código do <em>kernel</em>. <strong><code>overlayfs</code></strong> empilha camadas somente-leitura da imagem sob uma camada gravável do contêiner. Uma <em><strong>page fault</strong></em> ocorre quando um programa acessa uma página de memória/arquivo ainda não carregada na RAM, acionando o SO para buscá-la.</li><li><strong><em>eStargz</em> (<code>stargz-snapshotter</code>, <code>stargzify</code>, <code>ctr-remote image optimize</code>):</strong> <em>Extended Seekable Tar.gz</em> — reconstrói camadas de contêiner para que cada arquivo/bloco de 4 MB seja um <em>stream</em> <em>gzip</em> independente com um <strong>índice JSON <em>TOC</em> (<em>Table of Contents</em>)</strong> ao final, permitindo <em>pulls</em> preguiçosos (<em>lazy</em>) via <em>HTTP <code>Range</code></em> através de <em>FUSE</em> (ao custo de alterar o <em>digest</em> <em>SHA-256</em> da camada).</li><li><strong><em>AWS SOCI</em> (<code>soci-snapshotter</code>, <em>OCI Referrers</em>, <code>inflate()</code>):</strong> <em>Seekable OCI</em> — cria um <strong>Índice <em>SOCI</em></strong> externo (armazenado como um artefato <em>OCI Referrers</em>) registrando <em><strong>checkpoints zlib</strong></em> a cada 1–4 MB para que <code>inflate()</code> possa retomar a descompressão no meio do <em>stream</em> sem modificar o <code>.tar.gz</code> original nem quebrar assinaturas <em>SHA-256</em>.</li><li><strong><em>Nydus</em> (<em>RAFS v6</em>), <em>OverlayBD</em>, <em>EROFS</em>, <code>fscache</code> / <code>cachefilesd</code> e <em>SquashFS</em> (<code>.sqsh</code>):</strong> Formatos avançados de imagem (<em>Nydus</em>, <em>OverlayBD</em>) e sistemas de arquivos somente-leitura do <em>kernel</em> Linux (<em>EROFS</em>, <em>SquashFS</em>). Pareados com <em>caching</em> do <em>kernel</em> (<code>fscache</code>/<code>cachefilesd</code>), <em>EROFS</em> e <em>SquashFS</em> servem blocos de imagem na velocidade nativa do <em>kernel</em> com <strong>zero trocas de contexto para espaço de usuário <em>FUSE</em></strong>.</li></ul>
+<h3>C. Memória do <em>Host</em>, <em>Streaming</em> de Pesos do Modelo e <em>GPUDirect Storage</em></h3>
+<ul><li><strong><code>.safetensors</code>, <code>torch.load</code>, <code>pickle</code> e <code>mmap</code>:</strong> <code>.safetensors</code> é um formato de arquivo de tensores rápido e seguro com um cabeçalho JSON mapeando deslocamentos (<em>offsets</em>) de bytes dos tensores; <code>torch.load</code> depende da serialização <code>pickle</code> mais lenta do Python; <code>mmap</code> mapeia um arquivo em disco diretamente no espaço de endereçamento virtual de um processo.</li><li><strong>Sistema de Arquivos <em>POSIX</em>, <em>BIO Buffer</em>, <em>OS Page Cache</em>, <code>kswapd</code> e <em>cgroup OOM-Kill</em>:</strong> A E/S padrão de arquivos Linux copia dados através de <em>buffers</em> de bloco do <em>kernel</em> (<em>BIO</em>) e do <em><strong>OS Page Cache</strong></em> (RAM usada pelo Linux para fazer <em>cache</em> de arquivos em disco). Se um modelo de 140 GB enche a RAM do <em>host</em>, o <em>daemon</em> <strong><code>kswapd</code></strong> do <em>kernel</em> sofre <em>thrashing</em> recuperando páginas, ou o <em><strong>cgroup OOM-Kill</strong></em> do Linux encerra o <em>pod</em> porque <code>ContainerMemoryUsage</code> inclui o <em>page cache</em>.</li><li><strong>Armazenamento Efêmero (<em>Ephemeral Storage</em>), <code>hostPath</code> e <em>LRU Cache</em>:</strong> <em>Ephemeral storage</em> é espaço temporário em disco local apagado quando um <em>pod</em> morre. Um volume <strong><code>hostPath</code></strong> monta um diretório persistente do nó (como um <em>cache NVMe</em> local gerenciado por uma política de despejo <strong><em>LRU</em> — <em>Least Recently Used</em></strong>) diretamente dentro do <em>pod</em>.</li><li><strong>Memória <em>Pinned</em> do <em>Host</em> (<code>cudaHostAlloc</code>), <em>DMA</em>, <em>H2D</em> e <code>O_DIRECT</code>:</strong> <em>Pinned memory</em> é RAM de CPU travada em página (<em>page-locked</em>) que o SO não pode mover para <em>swap</em> em disco, necessária para <strong><em>DMA</em> (<em>Direct Memory Access</em>)</strong> — transferências de hardware da RAM/dispositivos direto para a <em>VRAM</em> da GPU (<em><strong>H2D</strong></em>, <em>Host-to-Device</em>) sem cópia pela CPU. <strong><code>O_DIRECT</code></strong> é uma <em>flag</em> de abertura de arquivo que contorna completamente o <em>OS Page Cache</em>.</li><li><strong><em>GPUDirect Storage</em> (<em>GDS</em> / <code>cuFile</code>, <code>nvidia-fs</code>, <code>libcufile</code>):</strong> Um caminho direto de <em>DMA</em> do armazenamento <em>NVMe</em> para a <em>VRAM</em> da GPU contornando a CPU e a RAM do <em>host</em>, habilitado pelo <em>driver</em> de <em>kernel</em> <code>nvidia-fs</code> e por <code>cuFileRead()</code> / <code>cuFileBufRegister()</code>. Também funciona sobre <em><strong>NVMe-oF/RDMA</strong></em> (<em>NVMe over Fabrics</em>).<ul><li><strong><em>PRP/SGL</em> e <em>TLP</em>:</strong> Listas de memória <em>scatter-gather</em> <em>NVMe</em> (<em>PRP/SGL</em>) e <strong><em>Transaction Layer Packets</em> (<em>TLPs</em>)</strong> do <em>PCIe</em> transportando dados pelo barramento.</li><li><strong><em>PCIe Switch</em>, <em>Root Complex</em>, <em>ACS</em> e <em>IOMMU</em> (<code>iommu=pt</code>):</strong> Um <em><strong>PCIe switch</strong></em> conecta GPUs e unidades <em>NVMe</em> localmente na placa-mãe; o <em><strong>Root Complex</strong></em> é a ponte <em>PCIe</em> da CPU. <strong><em>ACS</em> (<em>Access Control Services</em>)</strong> força o tráfego ponto a ponto a passar pelo <em>Root Complex</em>; desabilitar <em>ACS</em> e configurar a <em><strong>IOMMU</strong></em> (<em>I/O Memory Management Unit</em>) em <em>passthrough</em> (<code>iommu=pt</code>) mantém o <em>DMA</em> <em>NVMe</em>-para-GPU na velocidade total do <em>switch</em> local.</li></ul></li><li><strong><em>Object Storage</em> (<em>S3</em> / <em>GCS</em> / <em>MinIO</em>), <em>AWS CRT</em>, <em>Run:ai Model Streamer</em> e <em>CoreWeave Tensorizer</em>:</strong> Armazenamentos de objetos na nuvem (<em>S3</em>/<em>GCS</em>/<em>MinIO</em>). <em><strong>Run:ai Model Streamer</strong></em> usa <em>workers</em> C++ <em>multithreaded</em> do <em>AWS CRT</em> para transmitir faixas de bytes do <em>S3</em> para um pequeno <em>ring buffer</em> fixo em memória <em>pinned</em> e direto para a <em>VRAM</em> da GPU. <em><strong>CoreWeave Tensorizer</strong></em> converte pesos para um formato binário alinhado <strong><code>.tensors</code></strong> que transmite diretamente para <em>buffers</em> da GPU (opcionalmente comprimido com <em>LZ4</em>/<em>Zstd</em> e descomprimido na GPU via <strong><code>nvCOMP</code></strong>).</li></ul>
+<h3>D. <em>Caching</em> de <em>Warmup</em> e <em>Pools</em> em Espera</h3>
+<ul><li><strong>Compilação <em>JIT</em>, <em>Triton</em>, <code>torch.compile</code> / <code>torch_inductor</code>, <em>PTX</em>, <code>sm_90</code> e <code>.engine</code> do <em>TensorRT-LLM</em>:</strong> Compiladores <strong><em>JIT</em> (<em>Just-In-Time</em>)</strong> (<code>Triton</code>, <code>torch.compile</code>/<code>torch_inductor</code>) traduzem código Python/de grafo para <em>assembly</em> de GPU NVIDIA <em><strong>PTX</strong></em> para uma arquitetura alvo de GPU (ex.: <code>sm_90</code> para H100) na primeira execução. Arquivos <strong><code>.engine</code> do <em>TensorRT-LLM</em></strong> são compilados antecipadamente (<em>ahead-of-time</em>). Limitar <strong><code>--cuda-graph-sizes</code></strong> restringe quantos <em>CUDA graphs</em> de tamanhos de <em>batch</em> são capturados na inicialização.</li><li><strong><em>Balloon</em> / <em>Pause Pods</em> (<code>PriorityClass</code>, <code>/pause</code>):</strong> <em>Pods</em> fictícios de prioridade ultrabaixa que mantêm uma GPU ociosa (<code>0%</code> de computação) em um nó aquecido com pesos em <em>cache</em>; quando um <em>pod</em> de inferência real de alta prioridade chega, o <code>kube-scheduler</code> despeja o <em>pod balloon</em> em &lt;1 segundo.</li><li><strong><code>cuda-checkpoint</code>, <em>CRIU</em> e <code>sleep(level=1/2)</code> do <em>vLLM</em>:</strong> Ferramentas que fazem <em>snapshot</em> ou suspendem um processo ativo de inferência em GPU — descarregando o estado <em>CUDA</em>/pesos para a RAM do <em>host</em> ou liberando <em>VRAM</em> — e o restauram em 2–4 segundos sem reinicializar Python ou <em>CUDA</em>.</li></ul>
+<hr />
+<h2>1. Decompondo a Linha do Tempo de <em>Cold Start</em> de um <em>Pod</em> de <em>LLM</em></h2>
+<p>Uma política de <em>autoscaling</em> com malha de reação de 10 segundos é funcionalmente inútil se uma réplica de GPU recém-escalonada exige 5 minutos para servir seu primeiro <em>token</em>. Ao contrário de binários <em>stateless</em> em Go/Rust (contêiner de 50 MB, inicialização &lt; 500 ms), um <em>pod</em> de inferência de <em>LLM</em> carrega dois artefatos massivos — uma <strong>imagem de contêiner CUDA/PyTorch de 10–25 GB</strong> e <strong>15–400 GB de pesos de modelo</strong> — além de compilação <em>runtime</em> com estado na GPU.</p>
+<p>Para um modelo <strong>Llama-3.1-70B-Instruct (BF16, ~140 GB de pesos)</strong> não otimizado executando em um nó 2× H100 PCIe/SXM, a decomposição sequencial do <em>cold start</em> é a seguinte:</p>
+<table><thead><tr><th>Fase</th><th>Operações Executadas</th><th>Latência Não Otimizada</th><th>Gargalo Principal</th></tr></thead><tbody><tr><td><strong>1. Provisionamento de Nó</strong></td><td><em>Boot</em> via API de VM em nuvem, enumeração <em>PCIe</em> de GPUs, <em>boot</em> Linux, registro de <code>nvidia-device-plugin</code> e <code>kubelet</code></td><td><strong>45 – 120 s</strong></td><td>Plano de controle da nuvem, mapeamento <em>BIOS</em>/<em>PCIe BAR</em>, inicialização de <em>DaemonSet</em></td></tr><tr><td><strong>2. <em>Pull</em> da Imagem de Contêiner</strong></td><td>Baixar camadas <em>OCI</em> <code>.tar.gz</code> de 15–20 GB (<code>cuda</code>, <code>cudnn</code>, <code>nccl</code>, <code>torch</code>, <code>vllm</code>) + descompressão <em>gzip single-threaded</em> e <em>untar</em> em disco</td><td><strong>40 – 120 s</strong></td><td>Formato <em>gzip</em> sequencial força download completo antes de <code>execve()</code>; <em>IOPS</em> de disco</td></tr><tr><td><strong>3. Inicialização Python / <em>CUDA</em></strong></td><td>Início do interpretador Python, <code>dlopen()</code> de <code>libtorch_cuda.so</code> / <code>libcudnn.so</code> (milhares de símbolos), <code>cuInit()</code>, <em>bootstrap</em> de anel <em>NCCL</em>/<em>NVLink</em></td><td><strong>5 – 15 s</strong></td><td><em>Syscalls</em> de metadados/<code>stat</code> em <code>site-packages</code>, <em>handshake</em> <em>all-gather</em> do <em>NCCL</em></td></tr><tr><td><strong>4. Download dos Pesos do Modelo</strong></td><td>Download de 140 GB de arquivos <code>.safetensors</code> do <em>S3</em> / <em>Hugging Face Hub</em> para armazenamento efêmero / <em>page cache</em> do <em>pod</em></td><td><strong>70 – 140 s</strong></td><td><em>Streams</em> HTTP únicos/de baixa concorrência, <em>throttling</em> de <em>NAT gateway</em> / <em>S3</em>, amplificação de escrita em disco</td></tr><tr><td><strong>5. Carga CPU-para-GPU</strong></td><td>Abertura de <code>safetensors</code> -&gt; leitura via <em>page cache</em> do SO -&gt; fatiamento de <em>shards</em> de tensores em RAM da CPU -&gt; cópia para memória <em>pinned</em> -&gt; <em>DMA</em> <em>PCIe</em> <em>H2D</em> (<code>cudaMemcpy</code>)</td><td><strong>15 – 45 s</strong></td><td><em>Thrashing</em> de <em>page cache</em> (140 GB de pesos podem dar <em>OOM</em> em um <em>host</em> de 128 GB!), cópias redundantes de memória, contenção <em>PCIe H2D</em></td></tr><tr><td><strong>6. <em>Warmup</em> e Captura de <em>Graph</em></strong></td><td>Alocação do bloco <em>KV</em> do <em>PagedAttention</em>, compilação <em>JIT</em> de <em>kernels</em> <em>Triton</em> / <code>torch.compile</code>, captura de <em>CUDA Graphs</em> para tamanhos de <em>batch</em> <code>[1..512]</code></td><td><strong>15 – 45 s</strong></td><td>Latência de CPU do compilador <em>JIT</em> + verificação síncrona de <em>replay</em> de <em>CUDA Graph</em></td></tr><tr><td><strong><em>Cold Start</em> Total</strong></td><td><strong><em>Time-to-Ready</em> Ponta a Ponta</strong></td><td><strong>190 – 485 s (3,2 – 8,1 min)</strong></td><td><strong>E/S puramente sequencial + cópias redundantes</strong></td></tr></tbody></table>
+<p>Para tornar o <em>autoscaling</em> via <em>KEDA</em> e a recuperação <em>Spot</em> viáveis sob <em>SLOs</em> em tempo real, o <em>cold start</em> deve ser comprimido de <strong>~300 segundos para 10–25 segundos</strong> atacando cada estágio concorrentemente.</p>
+<hr />
+<h2>2. Imagens de Contêiner Otimizadas: <em>Lazy Pulling</em> e Sistemas de Arquivos Somente-Leitura</h2>
+<p>Em um <em>notebook</em> PyTorch típico, <code>import torch</code> e <code>AutoModelForCausalLM.from_pretrained(...)</code> parecem simples chamadas de função, mas dentro de um nó GPU recém-provisionado no Kubernetes, cada camada do contêiner e cada gigabyte de pesos do modelo precisa atravessar fisicamente a rede, o disco e o barramento <em>PCIe</em> antes que o primeiro <em>token</em> possa ser servido.</p>
+<h3>2.1 Por que Imagens <em>OCI</em> <code>.tar.gz</code> Padrão Travam a Inicialização de Contêineres</h3>
+<p>Imagens de contêiner <em>OCI</em> padrão armazenam camadas do sistema de arquivos como <strong><em>tarballs</em> comprimidos com <em>gzip</em> (<code>.tar.gz</code>)</strong>. Como o <code>gzip</code> padrão usa uma janela deslizante contínua de compressão <em>LZ77</em> ao longo de todo o <em>stream</em>, <strong>o acesso aleatório é impossível</strong>: para ler o deslocamento de byte <code>5,000,000,000</code> (ex.: <code>vllm/_C.abi3.so</code>), o <code>containerd</code> precisa baixar e descomprimir sequencialmente cada byte anterior desde o deslocamento <code>0</code>.</p>
+<p>Contudo, o <em>profiling</em> empírico de um contêiner típico de 16 GB do <em>vLLM</em> (<code>nvidia/cuda:12.4-devel</code> + PyTorch + vLLM) mostra que <strong>apenas ~1,5 a 2,5 GB (~10–15%) dos arquivos são efetivamente lidos durante a inicialização e o <em>serving</em> do contêiner</strong> (o restante são cabeçalhos estáticos, bibliotecas estáticas <code>.a</code>, exemplos <em>CUDA</em> não utilizados, documentação e arquivos de localização). Baixar e desempacotar 16 GB para usar 2 GB desperdiça 85% do tempo de rede e disco.</p>
+<h3>2.2 <em>eStargz</em> (<em>Extended Seekable Tar.gz</em>)</h3>
+<p>O <em><strong>eStargz</strong></em> (usado pelo <code>stargz-snapshotter</code> do <code>containerd</code>) reestrutura o <em>tarball</em> da camada no momento do <em>build</em>:</p>
+<ol><li>Cada arquivo (ou bloco dentro de arquivos grandes, tipicamente <strong>blocos de 4 MB</strong>) é comprimido como um <strong><em>stream gzip</em> independente</strong> concatenado em sequência (o que permanece 100% compatível com <code>gunzip</code> padrão e <em>runtimes OCI</em> legados!).</li><li>Um <strong>índice JSON <em>TOC</em> (<em>Table of Contents</em>)</strong> é anexado como entrada final, mapeando cada caminho de arquivo e deslocamento de bloco para sua faixa exata de bytes no <em>blob</em> comprimido.</li><li>Na inicialização do <em>pod</em>, <code>stargz-snapshotter</code> baixa <em>apenas</em> o pequeno rodapé <em>TOC</em> via uma requisição <em>HTTP <code>Range</code></em>, monta a camada via <em>FUSE</em> (<code>overlayfs</code> sobre <em>FUSE</em>) e invoca imediatamente <code>runc</code> / <code>execve()</code>.</li><li>Sempre que <code>import torch</code> do Python emite <code>open()</code>/<code>read()</code> em um arquivo <code>.so</code>, o <em>FUSE</em> intercepta a <em>page fault</em>, busca aquele bloco exato de 4 MB via <em>HTTP <code>Range</code></em>, descomprime-o em memória e opcionalmente executa <em>prefetching</em> em segundo plano usando rastros de acesso gravados da carga de trabalho (<code>ctr-remote image optimize</code>).</li></ol>
+<p><strong><em>Trade-off</em>:</strong> O <em>eStargz</em> exige reconstruir/reconverter imagens (<code>stargzify</code>), o que altera os <em>digests SHA-256</em> das camadas <em>OCI</em> e quebra cadeias de assinatura a menos que sejam assinadas novamente.</p>
+<h3>2.3 <em>AWS SOCI</em> (<em>Seekable OCI</em>)</h3>
+<p>O <em><strong>SOCI</strong></em> resolve o problema de mutação de <em>digest</em> do <em>eStargz</em> <strong>desacoplando o índice de busca da imagem do contêiner</strong>:</p>
+<ol><li>A imagem <code>.tar.gz</code> original permanece completamente intocada (preservando os <em>digests SHA-256</em> originais e as assinaturas <em>Cosign</em>/<em>Notary</em>).</li><li>Um construtor fora de banda (<code>soci create</code>) varre a camada <code>.tar.gz</code> e emite um <strong>Índice <em>SOCI</em> (artefato <em>OCI Referrers</em>)</strong> contendo <em><strong>checkpoints zlib</strong></em> em intervalos fixos de extensão (ex.: a cada 1–4 MB). Cada <em>checkpoint</em> armazena o estado exato de 32 KB do dicionário deslizante <em>LZ77</em> necessário para retomar <code>inflate()</code> no meio do <em>stream</em> sem ler a partir do byte 0.</li><li>O <code>soci-snapshotter</code> baixa o minúsculo índice <em>SOCI</em> (~alguns MB), monta a camada remota via <em>FUSE</em> e decodifica apenas as extensões tocadas por <code>python3 -m vllm.entrypoints.openai.api_server</code>.</li></ol>
+<ul><li><strong>Impacto Medido:</strong> O tempo de inicialização de contêiner para uma imagem PyTorch/<em>vLLM</em> de 15 GB cai de <strong>60–110 s</strong> para <strong>4–9 s</strong>.</li></ul>
+<h3>2.4 <em>SquashFS</em>, <em>EROFS</em> e <em>Nydus</em> (Eliminando o <em>Overhead</em> de <em>FUSE</em>)</h3>
+<p>O <em>lazy pulling</em> baseado em <em>FUSE</em> introduz uma troca de contexto para espaço de usuário (<code>kernel VFS -&gt; /dev/fuse -&gt; daemon userspace -&gt; kernel</code>) em leituras de página de 4 KB fora de <em>cache</em>. Para <code>dlopen()</code> carregando centenas de arquivos <code>.so</code>, isso adiciona <em>jitter</em> sutil de CPU:</p>
+<ul><li><strong><em>Nydus</em> (<em>RAFS v6</em>) / <em>OverlayBD</em>:</strong> Armazena <em>blobs</em> de imagem em blocos fragmentados endereçados por conteúdo (suportando deduplicação entre imagens entre versões de <code>libtorch</code>) e monta via <em><strong>Linux Kernel EROFS</strong></em> (<em>Enhanced Read-Only File System</em>) sobre <code>fscache</code> / <code>cachefilesd</code> (Linux 5.19+). Uma vez que um bloco entra em página, as leituras executam na <strong>velocidade nativa do <em>page cache</em> do <em>kernel</em> com zero trocas de contexto <em>FUSE</em></strong>.</li><li><strong><em>Overlays SquashFS</em> no <em>Boot</em> do Nó:</strong> Pré-empacotar o ambiente de <em>runtime</em> em um único arquivo <code>.sqsh</code> mantido em <em>cache</em> no <em>NVMe</em> local e montado em <em>loop</em> (<code>mount -t squashfs</code>) reduz a extração do <em>runtime</em> para <strong>&lt; 100 ms</strong> com zero dependência de rede.</li></ul>
+<hr />
+<h2>3. Contornando o <em>Page Cache</em> do <em>Host</em>: <em>Streaming</em> Paralelo Direto para a <em>VRAM</em></h2>
+<p>Otimizar a imagem do contêiner ainda deixa o elefante na sala: <strong>carregar 70–140 GB de pesos do modelo</strong>.</p>
+<h3>3.1 O Gargalo Tradicional de 4 Cópias no <em>Page Cache</em> do <em>Host</em></h3>
+<p>Quando um <em>pod</em> executa <code>huggingface-cli download</code> ou <code>safetensors.safe_open()</code> sobre um sistema de arquivos <em>POSIX</em> padrão:</p>
+<ol><li><strong>Cópia 1 (Rede/Disco -&gt; <em>Socket</em> do <em>Kernel</em>/<em>BIO Buffer</em>):</strong> Bytes chegam da <em>NIC</em> ou do <em>NVMe</em> para o espaço do <em>kernel</em>.</li><li><strong>Cópia 2 (<em>Kernel</em> -&gt; Espaço de Usuário -&gt; <em>Page Cache</em> do <em>Kernel</em>):</strong> <code>python</code> grava pesos em disco (<code>/tmp</code> ou <em>EBS</em>), duplicando-os no <em><strong>OS Page Cache</strong></em> do Linux. Em um nó com 128 GB de RAM no <em>host</em> carregando um modelo de 140 GB, o <em>page cache</em> preenche 100% da RAM do <em>host</em>, acionando recuperação agressiva de páginas pelo <code>kswapd</code> ou até <em><strong>cgroup OOM-Kills</strong></em> (<code>ContainerMemoryUsage</code> contabiliza o <em>page cache</em> cobrado do <em>cgroup</em> do <em>pod</em>, mesmo que seu processo Python em si mantenha apenas uma pequena referência!).</li><li><strong>Cópia 3 (<em>Page Cache</em> -&gt; <em>Staging Buffer Pinned</em>):</strong> O <code>safetensors</code> do PyTorch lê tensores para a memória da CPU, fatia <em>shards</em> de <em>Tensor Parallel</em> (<em>TP</em>) e copia para memória <em>pinned</em> do <em>host</em> <em>CUDA</em> (<code>cudaHostAlloc</code>).</li><li><strong>Cópia 4 (RAM <em>Pinned</em> do <em>Host</em> -&gt; <em>HBM</em> da GPU):</strong> O motor <em>DMA</em> do <em>PCIe</em> executa <code>cudaMemcpyAsync</code> para a <em>VRAM</em> da GPU.</li></ol>
+<p>Esse <em>pipeline</em> sequencial e poluidor da RAM do <em>host</em> limita a velocidade efetiva de carga a <strong>0,5–2,0 GB/s</strong> mesmo em nós equipados com <em>NICs</em> de 100–400 Gbps e arranjos <em>NVMe</em> Gen4/Gen5.</p>
+<h3>3.2 <em>NVIDIA GPUDirect Storage</em> (<em>GDS</em> / <code>cuFile</code>)</h3>
+<p>O <strong><em>GPUDirect Storage</em> (<em>GDS</em>)</strong> estabelece um caminho direto de <em>DMA</em> entre o <strong>armazenamento <em>NVMe</em> (<em>SSDs PCIe</em> locais ou armazenamento <em>NVMe-oF</em>/<em>RDMA</em>)</strong> e a <strong><em>VRAM</em> da GPU</strong>, contornando completamente a CPU e o <em>page cache</em> da <em>DRAM</em> do <em>host</em>.</p>
+<p><strong>Mecânica de Hardware e <em>Kernel</em>:</strong></p>
+<ul><li>Exige o módulo de <em>kernel</em> Linux <code>nvidia-fs</code> e <code>libcufile</code> (<code>cuFileRead()</code>).</li><li>A alocação alvo na GPU (<code>cudaMalloc</code>) é registrada via <code>cuFileBufRegister()</code>, travando suas páginas físicas e expondo-as através da <strong>abertura <em>BAR1</em> <em>PCIe</em></strong> da GPU (ou endereços <em>DMA</em> ponto a ponto).</li><li>Quando <code>cuFileRead()</code> é chamado em um arquivo aberto com <code>O_DIRECT</code> (exigindo deslocamentos de arquivo e tamanhos de transferência alinhados a 4 KB):<ol><li>O <em>driver NVMe</em> programa a <strong>lista <em>scatter-gather PRP/SGL</em></strong> do controlador <em>NVMe</em> diretamente com os endereços físicos de barramento <em>BAR1</em> da GPU.</li><li>A unidade <em>NVMe</em> empurra <em>TLPs</em> (<em>Transaction Layer Packets</em>) diretamente através do <em>PCIe switch</em> (P2P) ou <em>PCIe Root Complex</em> da CPU direto para a <em>HBM</em> da GPU.</li><li><strong>Zero <em>DRAM</em> do <em>host</em> é consumida</strong>, e a utilização de CPU durante uma carga de 30 GB/s fica abaixo de 5%.</li></ol></li><li><strong>Ressalva de Topologia (<em>ACS</em> e <em>Root Complex</em>):</strong> Se a unidade <em>NVMe</em> e a GPU estiverem sob o <strong>mesmo <em>PCIe switch</em></strong> (comum em placas-base HGX 8× H100 com <em>switches PCIe</em>) e o <strong><em>ACS</em> (<em>Access Control Services</em>)</strong> estiver desabilitado (<code>setpci</code> ou configuração de <em>BIOS</em>), o tráfego permanece estritamente no <em>switch PCIe</em> local na <strong>velocidade P2P Gen5 total (~50–64 GB/s por link x16)</strong>. Se forçado a passar pelo <em>Root Complex</em> da CPU com <em>IOMMU</em> estrita habilitada, o <em>throughput</em> pode degradar em 30–50% (<code>iommu=pt</code> é recomendado).</li></ul>
+<h3>3.3 <em>Run:ai Model Streamer</em> e <em>CoreWeave Tensorizer</em></h3>
+<p>Quando os pesos residem em <strong><em>Object Storage</em> (<em>S3</em> / <em>GCS</em> / <em>MinIO</em>)</strong> em vez de <em>NVMe</em> local, o <em>GDS</em> não consegue falar HTTP/TLS diretamente com o <em>S3</em>. O <em><strong>Run:ai Model Streamer</strong></em> e o <em><strong>Tensorizer</strong></em> resolvem isso transmitindo diretamente do <em>S3</em> para a <em>VRAM</em> da GPU com zero escritas em disco:</p>
+<h4><em>Run:ai Model Streamer</em></h4>
+<ul><li>Escrito em C++ de alto desempenho com <em>workers</em> <em>multithreaded</em> <em>AWS CRT</em> / <em>S3 Range-GET</em> (ex.: 16–64 conexões HTTP paralelas por nó).</li><li>Aloca um <strong>anel de tamanho fixo de <em>buffers pinned</em> de <em>host CUDA</em></strong> (ex.: 2 GB no total — nunca 140 GB!) ou <em>buffers</em> de salto <em>GDS</em>.</li><li>Conforme faixas de bytes do <em>S3</em> para arquivos <code>.safetensors</code> chegam fora de ordem nos <em>slots</em> do anel <em>pinned</em>, <em>threads worker</em> analisam o cabeçalho JSON do <em>safetensors</em> uma vez, extraem as fatias exatas de tensores particionados em <em>TP</em> em tempo real e enfileiram <code>cudaMemcpyAsync</code> em um <em>stream</em> de cópia <em>CUDA</em> dedicado e não bloqueante enquanto liberam simultaneamente o <em>slot</em> do anel para o próximo bloco do <em>S3</em>.</li><li><strong>Resultado:</strong> Saturação completa de uma <em>NIC</em> de nuvem de 100–200 Gbps (<strong>10–22 GB/s sustentados</strong>) com <strong>zero uso de disco local</strong> e <strong>&lt; 2 GB de pegada na RAM do <em>host</em></strong>.</li></ul>
+<h4><em>CoreWeave Tensorizer</em></h4>
+<ul><li>Pré-converte <em>checkpoints</em> <code>.safetensors</code>/PyTorch do Hugging Face <em>offline</em> em um <strong>formato binário plano customizado <code>.tensors</code></strong> alinhado às fronteiras de página de memória da GPU, armazenando metadados dos tensores (<code>dtype</code>, <code>shape</code>, deslocamento de byte) em um cabeçalho minúsculo e compacto.</li><li><strong>Vantagem-Chave:</strong> Sem <code>pickle</code> em Python, sem <em>overhead</em> de <em>parsing</em> JSON por tensor, e suporta <strong>desserialização direta por <em>stream</em> de bytes em <em>buffers</em> pré-alocados <code>torch.empty(..., device=&#x27;cuda&#x27;)</code></strong> (ou blocos comprimidos <em>LZ4</em>/<em>Zstd</em> descomprimidos diretamente na GPU via <code>nvCOMP</code>).</li><li><strong><em>Throughput</em>:</strong> Satura <strong>25+ GB/s</strong> a partir de <em>endpoints S3</em>/<em>NVMe</em> de alto <em>throughput</em> — carregando um modelo de 70 GB <em>FP8</em> em <strong>~3 segundos</strong>.</li></ul>
+<table><thead><tr><th>Mecanismo de Carga</th><th>Escrita em Disco Exigida?</th><th>Impacto no <em>Page Cache</em> do <em>Host</em></th><th><em>Throughput</em> Máximo Realista (100GbE / <em>NVMe</em> Gen4)</th><th>Tempo de Carga de Modelo 70 GB</th></tr></thead><tbody><tr><td><strong>Download HF Ingênuo + <code>torch.load</code></strong></td><td>Sim (70+ GB)</td><td>Severo (70–140 GB RAM)</td><td>~0,8 – 1,5 GB/s</td><td><strong>45 – 90 s</strong></td></tr><tr><td><strong><code>mmap</code> Local de <code>safetensors</code></strong></td><td>Sim (pré-baixado)</td><td>Alto (páginas com <em>fault</em> ficam na RAM)</td><td>~3 – 6 GB/s (limitado por <em>H2D</em>)</td><td><strong>12 – 23 s</strong></td></tr><tr><td><strong><em>Run:ai Model Streamer</em> (<em>S3</em> -&gt; GPU)</strong></td><td><strong>Não</strong></td><td><strong>Zero</strong> (~2 GB anel <em>pinned</em> fixo)</td><td><strong>10 – 20 GB/s</strong> (limitado pela <em>NIC</em>)</td><td><strong>3,5 – 7 s</strong></td></tr><tr><td><strong><em>Tensorizer</em> (<em>NVMe</em>/HTTP -&gt; GPU)</strong></td><td>Opcional</td><td><strong>Zero</strong> (<em>stream</em> direto em <em>buffer</em>)</td><td><strong>12 – 25 GB/s</strong></td><td><strong>2,8 – 6 s</strong></td></tr><tr><td><strong><em>GPUDirect Storage</em> (<code>cuFile</code> + <em>RAID-0 NVMe</em>)</strong></td><td>Pré-em <em>cache</em> no <em>NVMe</em></td><td><strong>Zero</strong> (<em>DMA</em> contorna CPU/RAM)</td><td><strong>25 – 50 GB/s</strong></td><td><strong>1,5 – 3 s</strong></td></tr></tbody></table>
+<hr />
+<h2>4. <em>Caches</em> Locais em <em>DaemonSet NVMe</em>, <em>Caching</em> de <em>JIT</em> e <em>Pools</em> em Espera</h2>
+<h3>4.1 <em>Cache</em> Efêmero Local em <em>DaemonSet NVMe</em></h3>
+<p>Instâncias de GPU topo de linha vêm acompanhadas de discos <em>scratch NVMe</em> locais massivos (ex.: AWS <code>p5.48xlarge</code> traz <strong>8 × 3,84 TB SSDs <em>NVMe</em></strong>; em <em>RAID-0</em> via <code>mdadm</code>, isso entrega <strong>30+ TB a &gt; 40 GB/s de <em>throughput</em> de leitura</strong>). Puxar 140 GB do <em>S3</em> toda vez que um <em>pod</em> reinicia ou escala para fora desperdiça custos de <em>GET</em> no <em>S3</em>, largura de banda entre <em>AZs</em>/<em>NAT</em> e 10+ segundos por inicialização.</p>
+<p><strong>Arquitetura:</strong></p>
+<ol><li>Implante um <strong><em>DaemonSet</em> de <em>Cache</em> no Nível de Nó</strong> privilegiado (<code>model-cache-sync</code>) em cada nó de GPU.</li><li>No <em>boot</em> do nó, o <em>DaemonSet</em> formata/monta o arranjo <em>RAID-0 NVMe</em> local em <code>/mnt/nvme-models</code> e mantém um <strong><em>cache</em> endereçado por conteúdo <em>LRU</em></strong> (<code>sha256</code> ou <code>model_id@revision</code>).</li><li><em>Pods</em> de inferência montam <code>/mnt/nvme-models</code> via <code>hostPath</code> (<code>readOnly: true</code>).</li><li>Quando o <em>KEDA</em> escalona um novo <em>pod</em> em um nó existente (ou um nó aquecido), os pesos já residem no <em>NVMe</em> local e são transmitidos para a <em>VRAM</em> via <code>cuFile</code>/<em>GDS</em> ou <code>O_DIRECT</code> em <strong>1,5–4 segundos</strong>. Se ocorrer um <em>cache miss</em>, o <em>pod</em> transmite do <em>S3</em> via <em>Run:ai Model Streamer</em> enquanto opcionalmente grava em segundo plano (<em>write-through</em> assíncrono) no <em>NVMe</em> para futuros <em>pods</em>.</li></ol>
+<h3>4.2 Eliminando Travamentos de <em>Warmup</em> e <em>JIT</em> (<em>CUDA Graphs</em> + <em>Cache</em> <em>Triton</em>)</h3>
+<p>Mesmo depois de os pesos chegarem à <em>VRAM</em>, o <em>warmup</em> não cacheado da <em>engine</em> pode adicionar <strong>15–45 segundos</strong>:</p>
+<ul><li><strong>Persistência de <em>Cache</em> <em>Triton</em> / <code>torch.compile</code>:</strong> Monte ou embuta <code>~/.triton/cache</code> e <code>/root/.cache/torch_inductor</code> (indexados por arquitetura de GPU, ex.: <code>sm_90</code> para H100, e versão de <em>CUDA</em>/<em>Triton</em>) dentro da imagem de contêiner ou <em>cache NVMe</em>. Elimina 10–30 s de compilação <em>PTX</em> na primeira inferência.</li><li><strong><em>Caching</em> de Planos do <em>TensorRT-LLM</em>:</strong> Arquivos <code>.engine</code> compilados antecipadamente incluem <em>kernels</em> fundidos ajustados para a topologia exata de <em>TP</em>/<em>PP</em> e <em>SKU</em> de GPU — pulando o <em>JIT</em> inteiramente.</li><li><strong>Limitando a Captura de <em>CUDA Graphs</em>:</strong> Por padrão, o <em>vLLM</em> captura <em>CUDA graphs</em> para ~35–50 tamanhos discretos de <em>batch</em> (<code>[1, 2, 4, 8, 16, ..., 512]</code>), consumindo 10–20 s e ~1–2 GB de <em>VRAM</em>. Restringir <code>--cuda-graph-sizes</code> (ou <code>compilation_config.cudagraph_capture_sizes</code>) a incrementos operacionais (ex.: <code>[1, 2, 4, 8, 16, 32, 64, 128]</code>) reduz o tempo de captura em &gt;60% com <em>overhead</em> de <em>padding</em> desprezível.</li></ul>
+<h3>4.3 <em>Pools</em> em Espera Pré-Aquecidos (<em>Balloon Pods</em> e <em>Checkpointing</em> de Memória)</h3>
+<p>Quando até 25 segundos de provisionamento de nó são lentos demais (ex.: <em>SLOs</em> estritos de 500 ms <em>P99 TTFT</em> sob rajadas súbitas de 10×):</p>
+<ol><li><strong><em>Balloon</em> / <em>Pause Pods</em> no Kubernetes (Preempção por <code>PriorityClass</code>):</strong><ul><li>Execute <em>pods</em> fictícios de prioridade ultrabaixa (<code>priorityClassName: gpu-standby-balloon</code>, prioridade <code>-10</code>) segurando <code>nvidia.com/gpu: 1</code> (executando <code>/pause</code>, consumindo 0% de computação da GPU) junto ao <em>DaemonSet NVMe</em> mantendo pesos do modelo em <em>cache</em> no disco.</li><li>Quando o tráfego dispara e o <em>KEDA</em> cria um <em>pod</em> de inferência de alta prioridade (<code>priority: 1000</code>), o <code>kube-scheduler</code> <strong>despeja instantaneamente</strong> o <em>pod balloon</em> (&lt; 1 s) e vincula o <em>pod</em> de inferência a um <strong>nó já inicializado, com <em>driver</em> pronto e <em>NVMe</em> aquecido</strong>! Enquanto isso, o <em>Karpenter</em> provisiona assincronamente um nó substituto para o <em>pod balloon</em> despejado.</li><li><em>Trade-off de custo:</em> Você paga pela capacidade de GPU em espera, então <em>pools balloon</em> são dimensionados estritamente para absorver <strong>uma onda de <em>scale-out</em></strong> (ex.: 1–2 nós em espera) e não o tráfego de pico.</li></ul></li><li><strong>Suspensão de Memória de GPU / <em>Checkpoint-Restore</em> (<code>cuda-checkpoint</code> + <em>CRIU</em>):</strong><ul><li><em>Engines</em> recentes (<code>sleep(level=1/2)</code> do <em>vLLM</em>) e o utilitário <code>cuda-checkpoint</code> da NVIDIA permitem suspender um <em>pod</em> de inferência totalmente inicializado — descarregando o estado do <em>driver CUDA</em> e os pesos da <em>VRAM</em> para a <em>DRAM</em> do <em>host</em> (Nível 1) ou descartando pesos enquanto mantêm Python/<em>CUDA</em>/<em>NCCL</em>/<em>CUDA-Graphs</em> vivos (Nível 2) — liberando a GPU para trabalhos em <em>batch</em>/treinamento e, depois, <strong>restaurando o processo ativo na GPU em 2–4 segundos</strong> sem reinicialização de Python/<em>CUDA</em>/<em>NCCL</em>.</li></ul></li></ol>
+<hr />
+<h2>5. Comparação de Otimização de <em>Cold Start</em> e Linha do Tempo de <em>Streaming</em></h2>
+<h3>5.1 <em>Cold Start</em> Sequencial Tradicional vs. <em>Cold Start</em> por <em>Streaming</em> Otimizado</h3>
+<div class="mermaid">
+flowchart LR
+    subgraph TRAD["Cold Start Tradicional (190 - 485s)"]
+        T1["1. Boot VM Nuvem + Driver (60s)"] --&gt; T2["2. Pull e Untar Imagem 16GB (80s)"]
+        T2 --&gt; T3["3. Init Python + CUDA (10s)"]
+        T3 --&gt; T4["4. Download S3 140GB para Disco (90s)"]
+        T4 --&gt; T5["5. Page Cache -&gt; Pinned -&gt; GPU (30s)"]
+        T5 --&gt; T6["6. JIT + Captura CUDA Graph (30s)"]
+    end
+
+    subgraph OPT["Cold Start por Streaming Otimizado (12 - 22s)"]
+        O1["0. Nó Balloon Pronto + NVMe Quente (0s)"] --&gt; O2["1. Lazy Pull SOCI / EROFS (4s)"]
+        O2 --&gt; O3["2. Python + NCCL Pré-aquecido (5s)"]
+        O3 --&gt; O4["3. Stream GDS / Tensorizer para VRAM (3s)"]
+        O4 --&gt; O5["4. Triton Cacheado + CUDA Graphs Ajustados (4s)"]
+    end
+</div>
+<h3>5.2 Sequência Paralela de <em>Streaming</em> de <em>Checkpoint</em> <em>S3</em> / <em>NVMe</em> -&gt; <em>VRAM</em> da GPU</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Kube as "Kubelet + SOCI"
+    participant Pod as "Processo vLLM Engine"
+    participant NVMe as "NVMe Local / Workers S3 Range"
+    participant Ring as "Pinned Ring Buffer ou GDS"
+    participant GPU as "GPU HBM (TP Rank 0 e 1)"
+
+    Kube-&gt;&gt;Pod: "Montar Camada SOCI via EROFS/FUSE + iniciar python (&lt;4s)"
+    Pod-&gt;&gt;Pod: "cuInit() + Init NCCL + Reservar Bloco PagedAttention"
+    Pod-&gt;&gt;NVMe: "Abrir índice safetensors/tensors (analisar offsets de bytes TP shard)"
+
+    par Busca Paralela de Chunks (32 Threads / O_DIRECT)
+        NVMe-&gt;&gt;Ring: "Buscar Chunk N (fatias de peso TP0/TP1, zero escrita em disco)"
+        Ring-&gt;&gt;GPU: "DMA cudaMemcpyAsync / cuFileRead direto na VRAM da GPU"
+        NVMe-&gt;&gt;Ring: "Buscar Chunk N+1 concorrentemente no próximo slot do anel"
+    end
+
+    Note over Pod,GPU: "E/S de Rede/NVMe sobrepõe 100% ao DMA PCIe H2D (15-40 GB/s)"
+    Pod-&gt;&gt;GPU: "Carregar PTX Triton cacheado + capturar CUDA Graphs ajustados (4s)"
+    Pod--&gt;&gt;Kube: "HTTP /health/ready -&gt; 200 OK (Startup Total do Pod ~12-18s)"
+</div>
+<hr />
+<h2>6. Principais Lições de Engenharia</h2>
+<ul><li><strong>Nunca construa imagens pesadas sem <em>lazy pulling</em>:</strong> Converta contêineres de inferência com <em><strong>AWS SOCI</strong></em> (preservando <em>digest</em>) ou <strong><em>Nydus</em>/<em>EROFS</em></strong> para que o <code>kubelet</code> busque apenas os ~15% de arquivos necessários para iniciar Python e <em>CUDA</em>.</li><li><strong>Nunca grave pesos de modelo no armazenamento efêmero do contêiner:</strong> Gravar 140 GB através do <em>OS page cache</em> do Linux causa <em>OOMs</em> de <em>cgroup</em>, gargalos de <em>IOPS</em> em disco e latência dobrada. Use <em><strong>Run:ai Model Streamer</strong></em> ou <em><strong>Tensorizer</strong></em> a partir do <em>S3</em>, ou <strong><em>GPUDirect Storage</em> (<code>cuFile</code>)</strong> a partir de <em>NVMe</em> local em <em>RAID-0</em>.</li><li><strong>Faça <em>cache</em> tanto de pesos quanto de <em>kernels</em> compilados:</strong> Combine um <strong><em>DaemonSet NVMe</em> no nível de nó</strong> com <strong><em>caches</em> persistentes de <em>Triton</em>/<em>Inductor</em></strong> e <code>--cuda-graph-sizes</code> limitado.</li><li><strong>Alinhe o tempo de <em>cold start</em> à tolerância do <em>SLO</em>:</strong> Use <em><strong>Balloon Pods</strong></em> quando <em>scale-out</em> abaixo de 15s for obrigatório; confie em <em>streaming</em> otimizado (~15–25 s) para <em>pools</em> elásticos de rajada <em>Spot</em>.</li></ul>
+<hr />
+<p><strong>Navegação:</strong> <a href="README.html">← Visão Geral do Estágio 10</a> | <strong>Tópico 02 de 05</strong> | <a href="03-spot-orchestration-and-resilience.html">Próximo: Orquestração <em>Spot</em> e Resiliência →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — 内存层级与总线 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-1/stage-01/01-memory-hierarchy-and-buses.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-01/01-memory-hierarchy-and-buses.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-01/01-memory-hierarchy-and-buses.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-01/01-memory-hierarchy-and-buses.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01 — 内存层级与总线</h1>
+<p><a href="README.html">关卡 1 目录</a> | <a href="02-hardware-execution-models.html">下一篇：02 — 硬件执行模型</a></p>
+<hr />
+<p>本文档解释为什么<strong>移动数据</strong>（而非执行数学运算）是现代服务器中的主要瓶颈，并追踪数据从长期存储到处理器运算单元所经过的精确物理路径。在深入硬件数值之前，下文首先界定本指南中使用的所有硬件、操作系统及 AI 推理术语。</p>
+<h2>核心概念与术语</h2>
+<h3>1. 基础计算与芯片构建模块</h3>
+<ul><li><strong>硅裸片（<em>Silicon Die</em>）与晶体管（<em>Transistors</em>）：</strong> 现代计算机芯片蚀刻在微小的平面方形硅片上，称为<strong>裸片（<em>dies</em>）</strong>。每块 <em>die</em> 包含数十亿个微观电子开关，称为<strong>晶体管（<em>transistors</em>）</strong>。**摩尔定律（<em>Moore's Law</em>）**指出晶体管数量大约每两年翻一番，而 **Dennard 缩放定律（<em>Dennard scaling</em>）**在历史上意味着更小的晶体管也会按比例消耗更少的功耗（这一趋势现已基本终结，使每次操作的能耗变得至关重要）。</li><li><strong>时钟周期（<em>Clock Cycle</em>）与时钟频率（GHz）：</strong> 处理器按照内部电子节拍器的节奏运行。该节拍器的一次滴答即为一个<strong>时钟周期（<em>clock cycle</em>）</strong>。一颗 4.0 GHz 的处理器每秒滴答 40 亿次，意味着每个时钟周期持续 <strong>0.25 纳秒（ns）</strong>（1 ns = 十亿分之一秒；1 <strong>$\mu$s</strong> = 1 微秒 = 1,000 ns）。能量则以<strong>皮焦（pJ）</strong>（$10^{-12}$ J）和<strong>微焦（$\mu$J）</strong>（$10^{-6}$ J）为单位衡量。</li><li><strong>封装引脚（<em>Package Pins</em>）、PCB 与信号完整性（<em>Signal Integrity</em>）：</strong> 为了与外部内存或其他芯片通信，电信号必须通过金属**封装引脚（<em>package pins</em>）<strong>离开 <em>silicon die</em>，并沿着</strong>印刷电路板（<em>PCB</em>）<strong>上的铜</strong>走线（<em>traces</em>）**传输——PCB 通常由玻璃纤维 <strong>FR-4 介电材料（<em>dielectric</em>）<strong>制成。将信号发送到片外在物理上受限于</strong>电容（<em>capacitance</em>）</strong>、<strong>信号完整性（<em>signal integrity</em>）</strong>（高速下的噪声与失真）、引脚数量以及电信号在铜线中的传播速度（约每纳秒 15 厘米）。</li><li><strong>CPU（中央处理器）与核心（<em>Cores</em>）：</strong> 服务器的通用大脑，专为高速运行操作系统与复杂控制逻辑而设计。现代服务器 CPU 包含数十个独立的处理单元，称为<strong>核心（<em>cores</em>）</strong>，封装在一个物理芯片**插槽（<em>socket</em>）**中（内部常进一步划分为更小的 <em>chiplets</em>，称为 <strong>CCDs</strong>，即 <em>Core Complex Dies</em>）。</li><li><strong>ALU（算术逻辑单元，<em>Arithmetic Logic Unit</em>）：</strong> 处理器核心内部真正执行数学运算（加法、乘法）和逻辑运算的电子电路。</li><li><strong>MAC（乘加运算，<em>Multiply-Accumulate</em>）：</strong> 单次组合数学运算（$a \times b + c$），是神经网络最基本的运算基石。</li><li><strong>GPU（图形处理器）与 <em>Tensor Cores</em>：</strong> 一种专用加速器芯片，包含数千个面向大规模并行数学运算的简单算术核心。现代 AI GPU 还配备了 <em><strong>Tensor Cores</strong></em>，这是能够在单个时钟周期内完成整个小矩阵乘法的专用硬件单元。</li><li><strong>数值格式（<em>FP32</em>、<em>FP16</em>、<em>BF16</em>）：</strong> 计算机以二进制浮点格式存储小数。<strong>FP32</strong>（32 位单精度）每个数占用 4 字节。<strong>FP16</strong>（16 位半精度）和 <strong>BF16</strong>（<em>Brain Float 16</em>，以牺牲小数位精度为代价换取更宽的指数范围）每个数仅占用 2 字节，在 AI 工作负载中将显存流量减半并使算力 <em>throughput</em> 翻倍。</li></ul>
+<h3>2. 处理器内存与缓存机制</h3>
+<ul><li><strong>内存层级（<em>Memory Hierarchy</em>）：</strong> 由于高速内存价格昂贵且物理容量极小，计算机将多层内存堆叠起来——从紧邻 ALU 的极小、超高速存储，到距离更远的巨大、较慢存储。</li><li><strong>寄存器（<em>Registers</em>：<em>GPRs</em>、<em>PRF</em>、<em>AVX-512 ZMM</em>）：</strong> CPU 核心内部最快、最小的存储层级，用于保存 ALU 当前正在计算的即时操作数。<strong>架构寄存器（<em>Architectural Registers</em>）</strong>（如 16–32 个<strong>通用寄存器 <em>GPRs</em></strong> 与宽 512 位的 <em><strong>AVX-512 ZMM</strong></em> 向量寄存器）是软件可见的命名空间，而硬件通过**硬件寄存器重命名（<em>hardware register renaming</em>）<strong>将其透明地映射到更大的</strong>物理寄存器文件（<em>PRF</em>，<em>Physical Register File</em>）**池中。</li><li><strong><em>SRAM</em> vs. <em>DRAM</em>：</strong> **<em>SRAM</em>（静态随机存取存储器）**每比特需要 6 个晶体管；它速度极快且直接位于 CPU/GPU <em>silicon die</em> 上，但占用大量芯片面积。**<em>DRAM</em>（动态随机存取存储器）**每比特仅需 1 个晶体管 + 1 个微型电容；它密度高得多且成本更低，因此作为安装在外部内存条（<em><strong>DIMMs</strong></em>）上的主系统 RAM，但代价是访问延迟高得多。</li><li><strong>缓存（<em>Cache</em>：<em>L1i</em>、<em>L1d</em>、<em>L2</em>、<em>L3</em> / <em>LLC</em>）：</strong> 位于片上的小型 <em>SRAM</em> 池，自动保存最近使用过的 <em>DRAM</em> 数据副本，使 CPU 无需等待缓慢的片外读取。<strong>L1 缓存</strong>按核心划分为 <em><strong>L1i</strong></em>（指令）和 <em><strong>L1d</strong></em>（数据）。<strong>L2 缓存</strong>是每个核心私有的更大容量缓存。<strong>L3 缓存</strong>（也称 <em><strong>LLC</strong></em>，末级缓存 <em>Last-Level Cache</em>）是跨多个核心共享的大型缓存池（有时通过 <em><strong>3D V-Cache</strong></em> 技术垂直堆叠）。</li><li><strong>时间局部性与空间局部性（<em>Temporal &amp; Spatial Locality</em>）：</strong> 缓存之所以有效，是因为程序普遍表现出<strong>时间局部性</strong>（如果你现在读取某个字节，不久后很可能再次读取它）和<strong>空间局部性</strong>（如果你读取地址 $X$ 的字节，不久后很可能读取邻近地址 $X+1, X+2$）。</li><li><strong>缓存行（<em>Cache Line</em>，64 字节对齐块）：</strong> 缓存并不按单字节进行追踪。相反，硬件以固定的 <strong>64 字节块</strong>（称为 <em><strong>cache lines</strong></em>）为单位读取和存储数据。</li><li><strong>组相联缓存（<em>Set-Associative Cache</em>）、<em>Tag</em>、<em>Set Index</em> 与 <em>Byte Offset</em>：</strong> 缓存将 64 字节行组织成多个<strong>组（<em>sets</em>）</strong>（例如，8 路组相联缓存每组保存 8 个缓存行）。为了查找内存地址，硬件将地址拆分为三部分：<strong>字节偏移（<em>Byte Offset</em>）</strong>（需要该行内的哪 64 个字节之一）、<strong>组索引（<em>Set Index</em>）</strong>（检查哪一组）以及<strong>标签（<em>Tag</em>）</strong>（用于验证是否命中的高位地址比特）。</li><li><strong>虚拟内存（<em>Virtual Memory</em>）、<em>Pages</em>、<em>TLB</em> 与 <em>VIPT</em>：</strong> 操作系统为每个程序提供隔离的<strong>虚拟地址（<em>virtual address</em>）<strong>空间，将其划分为固定大小的块，称为</strong>页（<em>pages</em>）</strong>（通常为 4 KB 或 2 MB），并将其翻译为真实的硬件<strong>物理地址（<em>physical addresses</em>）</strong>。**<em>TLB</em>（转译后备缓冲器，<em>Translation Lookaside Buffer</em>）**是缓存近期虚拟到物理地址翻译结果的微型硬件缓存。**<em>VIPT</em>（虚拟索引、物理标签，<em>Virtually Indexed, Physically Tagged</em>）**是一种巧妙设计：<em>L1d</em> 利用虚拟地址比特选择缓存组，<em>与此同时</em> <em>TLB</em> 并行查找物理 <em>tag</em>，从而隐藏地址翻译延迟。</li><li><strong>行填充缓冲区（<em>Line Fill Buffer</em>，<em>LFB</em> / <em>MSHR</em>）：</strong> CPU 核心内部的一个小型硬件队列，用于追踪尚未完成、正在等待下级内存返回数据的缓存未命中请求。</li><li><strong>硬件预取器（<em>Hardware Prefetcher</em>）与指针追踪（<em>Pointer Chasing</em>）：</strong> <strong>硬件预取器</strong>持续监测内存访问模式（如顺序流或固定步长），在 CPU 实际请求之前推测性地预取后续缓存行。<strong>指针追踪（<em>Pointer chasing</em>）</strong>（沿着散布在 RAM 各处的内存地址跳转，如链表或 Python 对象图）具有不可预测性，会使预取器失效。</li><li><strong>缓存一致性（<em>Cache Coherence</em>：<em>MESI</em> / <em>MOESI</em>）、<em>RFO</em> 与伪共享（<em>False Sharing</em>）：</strong> 由于每个核心都有私有的 L1/L2 缓存，硬件运行<strong>一致性协议（<em>coherence protocol</em>）</strong>（如 <em><strong>MESI</strong></em> 或 <em><strong>MOESI</strong></em>）以确保所有核心看到一致的内存视图。在 Core 0 修改单个字节之前，它必须通过 <strong><em>RFO</em>（<em>Read-For-Ownership</em>）<strong>申请整个 64 字节缓存行的独占所有权，使其他核心上的副本失效。当两个核心修改恰好位于</strong>同一个</strong> 64 字节缓存行内的<em>不同</em>变量时，就会发生<strong>伪共享（<em>false sharing</em>）</strong>，迫使该缓存行在核心之间反复弹跳。</li><li><strong>非临时存储（<em>Non-Temporal Stores</em>）与写合并缓冲区（<em>Write-Combining Buffers</em>，<em>WC</em>）：</strong> 普通的内存写入会先将目标缓存行加载到 L1/L2，从而逐出有用数据。<strong>非临时存储（<em>Non-temporal store</em>）<strong>指令（<code>MOVNTDQ</code> / <code>VMOVNTDQ</code>）完全绕过缓存，将写入累积在</strong>写合并（<em>WC</em>）缓冲区</strong>中，并将完整的 64 字节行直接刷回 RAM。</li></ul>
+<h3>3. 主系统内存（DDR5）与多 <em>Socket</em> 服务器</h3>
+<ul><li><strong><em>DDR5</em>（双倍数据速率 5 代）与 <em>MT/s</em>：</strong> 当前主流的服务器主系统 RAM 标准。“双倍数据速率”在时钟信号的上升沿和下降沿同时传输数据，因此 <strong>DDR5-4800</strong> 运行在 2,400 MHz 时钟下即可实现 4,800 <strong>MT/s（每秒百万次传输，<em>Megatransfers per second</em>）</strong>。服务器内存条包含 **<em>ECC</em>（纠错码，<em>Error-Correcting Code</em>）**比特，用于检测并修复比特翻转。</li><li><strong>集成内存控制器（<em>IMC</em>，<em>Integrated Memory Controller</em>）与 <em>STREAM Triad</em>：</strong> <em><strong>IMC</strong></em> 是 CPU <em>die</em> 上负责与 <em>DDR5 DIMMs</em> 通信的电路。<em><strong>STREAM Triad</strong></em> 是用于测量<em>真实持续</em>内存带宽（而非理论峰值）的标准 <em>benchmark</em>。</li><li><strong><em>DRAM</em> 内部组织（<em>Channel</em>、<em>Rank</em>、<em>Bank Group</em>、<em>Bank</em>、<em>Row</em>、<em>Column</em>）：</strong> 一个 DDR5 子系统被拆分为并行的<strong>通道（<em>channels</em>）</strong>（以及 32 位<strong>子通道 <em>sub-channels</em></strong>）。在每颗芯片内部，内存组织为 <em><strong>ranks</strong></em>、<em><strong>bank groups</strong></em> 与 <em><strong>banks</strong></em>，其中每个 <em>bank</em> 是一个由<strong>行（<em>rows</em>）</strong>（也称 <em>DRAM pages</em>，宽 8–16 KB）和<strong>列（<em>columns</em>）<strong>构成的二维网格。读取一行会将其复制到</strong>感测放大器（<em>sense amplifiers</em>）</strong>（即 <em>row buffer</em>）中。<em><strong>row-buffer hit</strong></em> 直接从已打开的行中读取（<strong><code>CAS</code> / <code>tCL</code></strong>）；<em><strong>row-buffer miss</strong></em> 则必须先关闭旧行（<strong><code>PRECHARGE</code> / <code>tRP</code></strong>）并打开新行（<strong><code>ACTIVATE</code> / <code>tRCD</code></strong>），然后再读取数据，整个过程穿过物理 <em><strong>PHY</strong></em> 和 <em><strong>uncore</strong></em>（非核心芯片逻辑）。</li><li><strong><em>NUMA</em>（非统一内存访问，<em>Non-Uniform Memory Access</em>）与 <em>UPI</em> / <em>xGMI</em>：</strong> 在双路服务器（单块主板上安装两颗物理 CPU）中，每颗 CPU 拥有自己直接连接的 DDR5 RAM（<em><strong>Local NUMA</strong></em>）。访问连接到<em>另一颗</em> CPU 的 RAM（<em><strong>Remote NUMA</strong></em>）必须跨过处理器间互联总线——Intel 称为 <strong><em>UPI</em>（<em>Ultra Path Interconnect</em>）</strong>，AMD 称为 <strong><em>xGMI</em>（<em>Infinity Fabric</em>）</strong>——使延迟翻倍且带宽大幅下降。</li><li><strong><em>HBM</em> / <em>HBM3e</em>（高带宽内存，<em>High Bandwidth Memory</em>）：</strong> 一种专门的 DRAM 类型，通过 3D 垂直堆叠紧邻 GPU <em>die</em> 放置，提供海量并行总线带宽（3–5+ TB/s），远超 DDR5（约 400 GB/s）。</li></ul>
+<h3>4. 总线、<em>PCIe</em>、<em>DMA</em> 与 <em>NVMe</em> 存储</h3>
+<ul><li><strong><em>PCIe</em>（<em>Peripheral Component Interconnect Express</em>）：</strong> 连接 CPU **根复合体（<em>Root Complex</em>, <em>RC</em>）**与 GPU、**网卡（<em>NICs</em>, <em>Network Interface Cards</em>）<strong>及 SSD 等扩展设备的高速串行扩展总线。每条链路由称为</strong>通道（<em>lanes</em>）**的双向线对组成（例如 <strong>x4</strong> = 4 条 <em>lanes</em>，<strong>x16</strong> = 16 条 <em>lanes</em>）。每一代（<strong>Gen3、Gen4、Gen5、Gen6</strong>）都将单 <em>lane</em> 速率翻倍，单位为 <strong>GT/s（每秒千兆传输，<em>Gigatransfers per second</em>）</strong>。</li><li><strong>线路编码（<em>Line Coding</em>：<code>8b/10b</code>、<code>128b/130b</code>、<em>PAM4/FLIT</em>）：</strong> 物理导线需要频繁的电压跳变来保持发送端与接收端的时钟同步。Gen3–Gen5 采用 <strong><code>128b/130b</code> 编码</strong>（每 128 比特数据附加 2 比特同步头）。Gen6 切换为 <em><strong>PAM4</strong></em>（4 电平电压信号）和固定 <em><strong>FLIT</strong></em> 帧，并由 <em><strong>CRC</strong></em>（错误检测）和 <em><strong>FEC</strong></em>（前向纠错，<em>Forward Error Correction</em>）保护。</li><li><strong><em>TLP</em>、<em>DLLP</em>、<em>MPS</em> 与 <em>MRRS</em>：</strong> 在 <em>PCIe</em> 上，数据封装在数据包中传输：**<em>TLPs</em>（事务层数据包，<em>Transaction Layer Packets</em>）**携带有效载荷以及头部、序列号和 <em><strong>LCRC</strong></em> 校验和；**<em>DLLPs</em>（数据链路层数据包，<em>Data Link Layer Packets</em>）**处理链路确认（<em><strong>ACKs</strong></em>）与流控。**<em>MPS</em>（最大载荷大小，<em>Max Payload Size</em>）**限制单个 TLP 可容纳多少有效载荷字节，而 **<em>MRRS</em>（最大读请求大小，<em>Max Read Request Size</em>）**限制单次读请求可请求多少数据。头部的每 4 个字节称为一个 <em><strong>DWORD</strong></em>。</li><li><strong><em>MMIO</em>、<em>DMA</em> 与 <em>H2D</em> / <em>D2H</em>：</strong> **<em>MMIO</em>（内存映射 I/O，<em>Memory-Mapped I/O</em>）**允许 CPU 通过向特殊物理地址写入数据来向设备发送小型控制命令（以 <em><strong>RTT</strong></em> 往返时间衡量）。对于批量数据，**<em>DMA</em>（直接内存访问，<em>Direct Memory Access</em>）**使 GPU 的 <em><strong>Copy Engine</strong></em> 或存储控制器能够直接在 RAM 与设备之间搬运数 GB 数据，无需 CPU 逐字节拷贝。将数据从 CPU RAM 搬运到 GPU 显存称为 <strong><em>H2D</em>（<em>Host-to-Device</em>）</strong>；搬回主机称为 <strong><em>D2H</em>（<em>Device-to-Host</em>）</strong>。<em><strong>Pinned memory</strong></em>（锁页内存）是固定在物理地址上的主机 RAM，使 DMA 硬件可以安全地直接读写，从而启用异步传输（<code>cudaMemcpyAsync</code>），取代较慢的非锁页 <code>cudaMemcpy</code>。</li><li><strong><em>NVMe SSD</em> 与 <em>NAND Flash</em>：</strong> **<em>NVMe</em>（非易失性内存主机控制器接口，<em>Non-Volatile Memory Express</em>）**是直接构建在 <em>PCIe</em> 之上的高速存储协议，取代了老式的 <strong>SATA/AHCI</strong> 磁盘接口。**<em>SSD</em>（固态硬盘）**将数据存储在 <em><strong>NAND flash</strong></em> 单元中——高速 <em><strong>SLC</strong></em>（1 bit/cell，常作写缓存）、标准 <em><strong>TLC</strong></em>（3 bits/cell）或高密度 <em><strong>QLC</strong></em>（4 bits/cell）——并受 <em><strong>LDPC ECC</strong></em> 保护。数据以 4 KB <strong><em>LBAs</em>（逻辑块地址，<em>Logical Block Addresses</em>）<strong>编址，通过</strong>提交队列条目（<em>SQEs</em>，<em>Submission Queue Entries</em>）</strong>、**完成队列条目（<em>CQEs</em>，<em>Completion Queue Entries</em>）**以及 <em><strong>MSI-X</strong></em> 中断进行交互。**队列深度（<em>QD</em>，<em>Queue Depth</em>）**表示同时在途（in-flight）的 I/O 请求数，<em><strong>IOPS</strong></em> 表示每秒 I/O 操作次数。<em><strong>RAID-0</strong></em> 将数据条带化分布到多块 SSD 上以成倍提升带宽。</li><li><strong><em>Linux Page Cache</em>：</strong> Linux 内核自动将空闲的主机 DDR5 RAM 用作近期读取过的 SSD 文件块的缓存。</li></ul>
+<h3>5. 性能定律与 LLM 推理术语</h3>
+<ul><li><strong>延迟（<em>Latency</em>）vs. 吞吐量/带宽（<em>Throughput/Bandwidth</em>）与 <em>Little's Law</em>：</strong> **延迟（$L$）**是单次操作完成所需的时间；**带宽（$B$）**是每秒通过管道的字节数。<strong>利特尔法则（<em>Little's Law</em>）</strong>（$\text{Concurrency} = B \times L$）证明了要使高带宽管道保持 100% 满载，必须同时有多少字节处于“在途（<em>in flight</em>）”状态。</li><li><strong><em>LLM</em>（大语言模型）、<em>Tokens</em>、<em>Weights</em> 与 <em>Logits</em>：</strong> <em><strong>LLM</strong></em> 利用数十亿个学得的数值参数（称为<strong>权重 <em>weights</em></strong>），每次生成一个 <em><strong>token</strong></em>（词元）。每一步中，模型都会输出 <em><strong>logits</strong></em>（覆盖整个 <em>token</em> 词表的原始未归一化概率分数）。**语法受限解码（<em>Grammar-constrained decoding</em>）<strong>应用</strong>词表位掩码（<em>vocabulary bitmask</em>）**将无效 <em>token</em> 置零（例如用于强制生成合法的 JSON）。</li><li><strong><em>Prefill</em>、<em>Decode</em> 与 <em>TTFT</em>：</strong> 并行处理用户输入提示词（<em>prompt</em>）的阶段称为 <em><strong>Prefill</strong></em>；逐个生成输出 <em>token</em> 的阶段称为 <em><strong>Decode</strong></em>。**<em>TTFT</em>（首字延迟，<em>Time To First Token</em>）**是用户看到第一个生成 <em>token</em> 前等待的时间，是一项关键的 **<em>SLA</em>（服务等级协议，<em>Service-Level Agreement</em>）**指标。</li><li><strong><em>KV Cache</em>、<em>GQA</em> 与 <code>head_dim</code>：</strong> 在生成过程中，LLM 会缓存过去 <em>token</em> 的中间 **Key 与 Value（<em>KV</em>）**注意力张量，从而避免重复计算。**<em>GQA</em>（分组查询注意力，<em>Grouped-Query Attention</em>）**通过在多个查询头之间共享 KV 头（每个头的维度为 <code>head_dim</code>）来减小 <em>KV Cache</em> 体积。</li><li><strong><em>MoE</em>（混合专家模型，<em>Mixture of Experts</em>）：</strong> 一种 LLM 架构，每个 <em>token</em> 仅激活一小部分专用子网络（“专家 <em>experts</em>”），而非整个模型的全部权重。</li><li><strong><em>KEDA</em> 与 <em>Ray Serve</em>：</strong> Kubernetes/分布式**自动扩缩容（<em>autoscaling</em>）**工具，按需拉起新的 GPU 推理 <em>pod</em>——其中冷启动速度直接受限于 SSD 与 <em>PCIe</em> 的权重加载耗时。</li></ul>
+<hr />
+<h2>1. 第一性原理：为何内存主导计算</h2>
+<p>在 PyTorch 中，写下 <code>y = x @ W</code> 或调用 <code>model.to(&quot;cuda&quot;)</code> 看起来像是一个单一、均匀的操作。然而在底层，现代服务器硬件具有极其剧烈的不对称性：<strong>执行算术运算极其廉价且迅速，而把数字搬运到算术单元则既缓慢又耗能</strong>。</p>
+<p>算术逻辑单元（<em>ALU</em>）和 GPU <em>Tensor Cores</em> 直接位于 <em>silicon die</em> 内部，并随晶体管密度提升而扩展（摩尔定律）。相比之下，将电信号发送到硅片<em>之外</em>——穿过微小的封装引脚、穿过玻璃纤维印刷电路板（<em>PCB</em>）上的铜走线、再穿过 <em>PCIe</em> 金手指连接器——受制于寄生电容、信号完整性（高频噪声）、有限的引脚数量以及电信号在铜中的物理传播速度（在 FR-4 PCB 介电材料中约为 ~$15\text{ cm/ns}$）。</p>
+<p>因此，<strong>数据搬运在时间和能量上的开销比算术运算高出数个数量级</strong>：</p>
+<ul><li>在 5nm–7nm 工艺芯片上，一次 FP16 乘加运算（<em>MAC</em>，$a \times b + c$）仅消耗 <strong>~0.2–0.9 pJ</strong> 能量，并在 <strong>1 个时钟周期</strong>（~0.25–0.5 ns）内完成。</li><li>从片外 DDR5 DRAM（系统 RAM）读取该操作数则消耗 <strong>~300–600 pJ</strong>，耗时 <strong>70–100 ns</strong>（相当于 ~300–400 个 CPU 时钟周期，在此期间运算单元只能空等）。</li><li>从 NVMe SSD 读取该操作数则会消耗<strong>数微焦</strong>（数百万皮焦）能量，并耗时 <strong>10–80 $\mu$s</strong>（~50,000–300,000 个 CPU 时钟周期）。</li></ul>
+<p>为了弥合计算速度与存储延迟之间这 5 个数量级的鸿沟，计算机体系结构构建了严格的<strong>内存层级（<em>memory hierarchy</em>）</strong>：一个由容量逐级增大、速度逐级变慢的内存层构成的塔式结构。这一层级之所以能够奏效，完全依赖于真实程序普遍展现出的<strong>时间局部性（<em>temporal locality</em>）</strong>（如果代码现在读取了某个张量元素或循环计数器，不久后大概率会再次读取它）与<strong>空间局部性（<em>spatial locality</em>）</strong>（如果代码读取了 <code>tensor[i]</code>，下一步大概率会读取 <code>tensor[i+1]</code>）。硬件通过将最近使用的数据及其邻近数据保留在紧邻 ALU 的极小、超高速片上 <em><strong>SRAM caches</strong></em> 中，自动利用这两种局部性。</p>
+<hr />
+<h2>2. 内存层级的定量剖析</h2>
+<p>下表列出了代表现代服务器平台（例如双路 AMD EPYC Genoa/Turin 或 Intel Xeon Emerald/Granite Rapids 搭配 PCIe Gen4/Gen5 GPU 和 NVMe 硬盘）的具体硬件指标。从上到下阅读时，请注意其中的根本权衡：<strong>容量增长了 9 个以上数量级（从 KB 到 TB），而延迟恶化了 5 个数量级（从亚纳秒到数十微秒），同时带宽急剧萎缩</strong>。</p>
+<p>同时请注意最右侧一列——<strong>管理方式 / 传输单元（<em>Management / Unit of Transfer</em>）</strong>。在 Python 或 PyTorch 中，你习惯以单个 <code>float32</code>（4 字节）或任意张量切片来思考。但硬件绝不会在片外总线上一次只搬运 4 个字节——它总是以固定大小的块（64 字节 <em>cache lines</em>、4 KB 操作系统 <em>pages</em> 或 128 KB SSD 突发块）为单位移动数据，以此摊销控制开销。</p>
+<table><thead><tr><th>层级</th><th>典型容量</th><th>访问延迟（周期数 / 挂钟时间）</th><th>持续带宽</th><th>管理方式 / 传输单元</th></tr></thead><tbody><tr><td><strong>CPU 架构寄存器（<em>Registers</em>）</strong></td><td>~1–4 KB（16–32 个 GPRs + 32 个 AVX-512 ZMMs = ~2.2 KB；由 ~200–300+ 物理 PRF 条目支撑）</td><td>0–1 周期（~0.2–0.3 ns @ 3.5–4.5 GHz）</td><td>跨核心聚合 &gt;20–50 TB/s</td><td>编译器 / 硬件寄存器重命名；4–64 字节</td></tr><tr><td><strong>L1 缓存（<em>L1i</em> + <em>L1d</em>）</strong></td><td>每核 32–64 KB（指令/数据分离）</td><td>3–5 周期（~0.8–1.4 ns）</td><td>每核 ~200–400 GB/s</td><td>硬件管理；<strong>64 字节 <em>cache line</em></strong></td></tr><tr><td><strong>L2 缓存</strong></td><td>每核 512 KB – 2 MB（私有）</td><td>12–16 周期（~3.5–5 ns）</td><td>每核 ~100–200 GB/s</td><td>硬件管理；64 字节 <em>cache line</em></td></tr><tr><td><strong>L3 缓存（<em>LLC</em>）</strong></td><td>32 MB – 384+ MB（按 CCD/<em>socket</em> 共享；搭配 3D V-Cache 可达 &gt;1 GB）</td><td>40–80 周期（~12–25 ns）</td><td>聚合 ~400–1,200+ GB/s</td><td>硬件管理（<em>ring/mesh</em> 互联）；64 字节 <em>cache line</em></td></tr><tr><td><strong>DDR5 系统 RAM（<em>Local NUMA</em>）</strong></td><td>每 <em>socket</em> 128 GB – 4+ TB</td><td>~250–350 周期（<strong>70–100 ns</strong>；<em>row-hit</em> ~14–20 ns，<em>row-miss</em> ~100+ ns）</td><td><strong>~300–460 GB/s</strong>（8–12 通道 DDR5-4800/5600）</td><td>硬件内存控制器 + OS <em>Pages</em>（4 KB / 2 MB）</td></tr><tr><td><strong>DDR5 系统 RAM（<em>Remote NUMA</em>）</strong></td><td>远端 <em>socket</em> 容量</td><td>~450–750 周期（<strong>140–220 ns</strong>）</td><td><strong>~64–128 GB/s</strong>（受限于 <em>UPI</em> / <em>xGMI</em>）</td><td>跨 <em>socket</em> 互联总线</td></tr><tr><td><strong>PCIe Gen4 x16 总线</strong></td><td>互联通道（CPU Root Complex $\leftrightarrow$ GPU/NIC）</td><td>~0.8–1.5 $\mu$s RTT（MMIO/DMA 描述符）</td><td>理论 <strong>31.51 GB/s</strong>（持续 DMA ~25–28 GB/s）</td><td><em>TLP</em> 数据包（128B–512B <em>MPS</em>）</td></tr><tr><td><strong>PCIe Gen5 x16 总线</strong></td><td>互联通道（CPU Root Complex $\leftrightarrow$ GPU/NIC）</td><td>~0.7–1.2 $\mu$s RTT</td><td>理论 <strong>63.02 GB/s</strong>（持续 DMA ~50–56 GB/s）</td><td><em>TLP</em> 数据包（128B–512B <em>MPS</em>）</td></tr><tr><td><strong>NVMe SSD（PCIe Gen4 / Gen5 x4）</strong></td><td>每盘 1 TB – 61+ TB</td><td><strong>10–80 $\mu$s</strong>（SLC 缓存 ~10 $\mu$s；TLC NAND 读取 ~25–75 $\mu$s）</td><td><strong>~7 GB/s</strong>（Gen4 x4）/ <strong>~14 GB/s</strong>（Gen5 x4）</td><td>4 KB 逻辑块（<em>LBA</em>），128 KB–1 MB 顺序突发</td></tr></tbody></table>
+<div class="mermaid">
+flowchart TD
+    CPU["CPU Core 执行单元 (0.25 ns 时钟)"]
+    REG["架构与物理 Registers (~2 KB, 0-1 cycle, &gt;20 TB/s)"]
+    L1["L1d / L1i Cache (每核 32-64 KB, ~1 ns, ~300 GB/s/core)"]
+    L2["L2 私有 Cache (每核 1-2 MB, ~4 ns, ~150 GB/s/core)"]
+    L3["L3 共享 Last-Level Cache (32-384 MB, ~15 ns, ~800 GB/s)"]
+    MC["集成内存控制器 (IMC)"]
+    DDR5["DDR5 Local RAM (8-12 通道, 70-100 ns, 300-460 GB/s)"]
+    NUMA["远端 Socket DDR5 via UPI / xGMI (140-220 ns, 64-128 GB/s)"]
+    RC["PCIe Root Complex (Gen4/Gen5)"]
+    NVME["NVMe SSD x4 (10-80 us, 7-14 GB/s)"]
+    GPU["GPU via PCIe x16 (Gen4 ~26 GB/s, Gen5 ~54 GB/s) -&gt; HBM3e (3-5 TB/s)"]
+
+    CPU --&gt; REG
+    REG --&gt; L1
+    L1 --&gt; L2
+    L2 --&gt; L3
+    L3 --&gt; MC
+    MC --&gt; DDR5
+    MC -.-&gt;|"跨 Socket 跳数"| NUMA
+    L3 --&gt; RC
+    RC --&gt; NVME
+    RC --&gt; GPU
+</div>
+<hr />
+<h2>3. CPU 缓存与 64 字节 <em>Cache Line</em> 机制</h2>
+<p>当你的代码从 NumPy 数组或 PyTorch CPU 张量中读取单个 4 字节 <code>float32</code> 时，CPU <strong>并不会</strong>只从 RAM 中提取 4 个字节。在硬件缓存中追踪单个字节所需的地址元数据（“<em>tags</em>”）甚至会比实际存储的数值还要大。相反，x86-64 和服务器 ARM64 CPU 以固定的 <strong>64 字节块</strong>管理缓存内存，称为 <em><strong>cache lines</strong></em>（注：Apple Silicon M 系列芯片使用 128 字节 <em>cache lines</em>）。一条 64 字节的 <em>cache line</em> 可以同时容纳 16 个 <code>float32</code> 值或 32 个 <code>bf16</code> 值——这就是为什么沿着行主序张量的最后一维连续遍历（<code>x[i, :]</code>）会比跨列跳跃遍历（<code>x[:, j]</code>）快出几个数量级。</p>
+<h3>3.1 物理地址分解</h3>
+<p>为了在不逐槽扫描的情况下判断所请求的内存地址是否已经位于 L1d 缓存中，硬件将每个 64 位物理地址拆分为三个比特字段。对于 64 字节的 <em>cache line</em>，最低 6 位指定行内的字节偏移（$2^6 = 64$）：</p>
+<div class="math-block">$$\text{Physical Address} = [\underbrace{\text{Tag}}_{\text{remaining upper bits}} \mid \underbrace{\text{Set Index}}_{\log_2(\text{Sets})\text{ bits}} \mid \underbrace{\text{Byte Offset}}_{6\text{ bits}}]$$</div>
+<p>考虑一个经典的 <strong>32 KB、8 路组相联 <em>L1d cache</em></strong>（64 字节行，即缓存被划分为多个“组 <em>sets</em>”，每组可容纳 8 个候选 <em>cache lines</em>）：</p>
+<ul><li>总行数：$\frac{32,768}{64} = 512$ 行。</li><li>组数：$\frac{512}{8\text{-way}} = 64$ 组 $\implies$ 需要 6 比特作为 <em>Set Index</em>（第 6–11 位）。</li><li><em>Offset</em> 比特：6 比特（第 0–5 位）。</li><li>注意第 0–11 位（$6 + 6 = 12$ 比特 = 4 KB）完全落在一个 <strong>4 KB 虚拟内存页</strong>之内！由于虚拟到物理地址的翻译只会改变高位页号比特（第 12 位及以上），而保持 <code>[11:0]</code> 位不变，因此 L1d 可以采用 <strong><em>VIPT</em>（虚拟索引、物理标签）<strong>设计：硬件使用虚拟地址比特 <code>[11:6]</code> 索引 L1 组，同时</strong>并行</strong>进行物理 <em>tag</em> <code>[47:12]</code> 的 TLB 查找，从而在 L1 命中时完全隐藏地址翻译延迟。</li></ul>
+<h3>3.2 发生 <em>Cache Miss</em> 时会发生什么</h3>
+<p>当所请求地址的 <em>tag</em> 在 L1d、L2 和 L3 中均未找到时，就会发生 <em><strong>cache miss</strong></em>，硬件随即触发多步恢复序列：</p>
+<ol><li><strong>合并填充（<em>Coalesced Fill</em> / 关键字优先 <em>Critical-Word-First</em>）：</strong> 如果核心读取偏移量 24 处的 4 字节并发生 L1/L2/L3 未命中，内存控制器会从 RAM 抓取<strong>整个 64 字节对齐的块</strong>（<code>addr &amp; ~0x3F</code>）。DDR5 每次事务突发传输 64 字节（在 DDR5 中，每个子通道宽 32 比特 + 8 比特 ECC，突发长度为 16，每个独立子通道恰好传输 $32\text{ bits} \times 16 / 8 = 64\text{ bytes}$！）。所请求的 8 字节字会立即前递给核心（“<em>critical word first</em>”），使停顿的指令得以恢复执行，同时其余 56 字节填充进 <em>Line Fill Buffer</em>（<em>LFB</em>）。</li><li><strong>空间利用率惩罚：</strong> 由于每次未命中无论你实际使用多少字节都会传输 64 字节，内存布局直接决定了有效带宽。如果一个设计不佳的调度器扫描一个 128 字节结构体的数组，却只读取每个结构体中单个 4 字节的 <code>status</code> 标志，那么 <strong>96.875% 的已抓取 DRAM 带宽都被浪费了</strong>（每 64 字节仅用到 4 字节，若跨步更大则每 128 字节仅用到 4 字节）。这正是 **结构体数组拆分（<em>SoA</em>, <em>Structure-of-Arrays</em>）**布局——将每个字段存放在各自连续的数组中，就像列式 DataFrame 或 PyTorch 张量那样——远胜于 **结构体数组（<em>AoS</em>, <em>Array-of-Structures</em>）**布局的硬件根源。</li><li><strong>硬件预取器（<em>Hardware Prefetchers</em>）：</strong> 每个核心内部的流式与跨步预取器会观察连续的 L1/L2 未命中（例如 <code>addr</code>、<code>addr+64</code>、<code>addr+128</code>），并在程序执行<strong>之前</strong>推测性地发出 DRAM 读请求，从而隐藏 80 ns 的延迟。相反，<strong>指针追踪（<em>pointer chasing</em>）</strong>——沿着散布在堆内存中的地址跳转，例如遍历 Python 字典组成的 <code>list</code>、链表或不平衡树——是不可预测的，会彻底击穿硬件预取器，使每一跳都暴露完整的 ~80–100 ns DRAM 延迟。</li><li><strong>一致性协议（<em>MESI</em> / <em>MOESI</em>）：</strong> 每个核心的私有 L1/L2 缓存以 <strong>64 字节粒度</strong>在所有核心之间维护单一、一致的内存视图。Core 0 对单个字节的写入，都需要通过 **<em>RFO</em>（<em>Read-For-Ownership</em>）**使 Core 1–63 中该整条 64 字节缓存行失效；如果线程共享相邻的变量，就会引发剧烈的延迟尖峰（<strong>伪共享 <em>false sharing</em></strong>，详见 <a href="04-c-cpp-and-rust-on-the-hot-path.html">04 — 热路径上的 C/C++ 与 Rust</a>）。</li><li><strong>非临时存储（<em>Non-Temporal Stores</em>）：</strong> 当拷贝数 GB 模型权重或将 CPU 近期不会再读取的大型缓冲区清零时，普通写入会污染 L1/L2/L3 缓存（RFO 会先将旧的 64B 行从 RAM 拉入缓存仅仅为了覆盖它，同时逐出热点数据）。非临时指令（<code>MOVNTDQ</code> / <code>VMOVNTDQ</code>）完全绕过缓存，将写入缓冲在<strong>写合并（<em>Write-Combining</em>, <em>WC</em>）缓冲区</strong>中，并将完整的 64B 行直接刷回 RAM。</li></ol>
+<hr />
+<h2>4. DDR5 RAM 物理特性与带宽计算</h2>
+<p>DDR5（<em>Double Data Rate 5</em>）在时钟信号的上升沿和下降沿同时传输数据。市场标称速度——例如 <strong>DDR5-4800</strong> 或 <strong>DDR5-6400</strong>——是以 **MT/s（<em>Megatransfers per second</em>）**而非 MHz 衡量的（实际的 I/O 时钟频率只有一半：2400 MHz 或 3200 MHz）。</p>
+<h3>4.1 理论峰值带宽公式</h3>
+<p>每个 DDR5 DIMM 通道提供一条 <strong>64 位（8 字节）数据总线</strong>（内部拆分为两个独立的 32 位子通道，以提升 64 字节 <em>cache-line</em> 请求的并发性）：</p>
+<div class="math-block">$$\text{Peak Bandwidth} = \text{Transfer Rate (MT/s)} \times 8\text{ bytes/channel} \times N_{\text{channels}}$$</div>
+<p>具体服务器配置示例：</p>
+<ul><li><strong>单通道 DDR5-4800：</strong> $4.8 \times 10^9 \times 8\text{ B} = \mathbf{38.4\text{ GB/s}}$。</li><li><strong>8 通道 Intel Xeon（DDR5-5600）：</strong> $5.6 \times 10^9 \times 8 \times 8 = \mathbf{358.4\text{ GB/s}}$ 理论值（持续 <em>STREAM Triad</em> 实测约 ~270–300 GB/s）。</li><li><strong>12 通道 AMD EPYC Genoa（DDR5-4800）：</strong> $4.8 \times 10^9 \times 8 \times 12 = \mathbf{460.8\text{ GB/s}}$ 理论值（持续实测约 ~360–390 GB/s）。</li></ul>
+<h3>4.2 DRAM 行缓冲区机制（为何随机访问很慢）</h3>
+<p>与 <em>SRAM</em>（行为类似于扁平查找表）不同，<em>DRAM</em> 将每个比特存储在微型电容中，读取时电容电量会略微泄放。为了读取单条 64 字节 <em>cache line</em>，内存控制器必须先将一整行 <strong>8–16 KB 的行（<em>row</em>）<strong>复制到一排</strong>感测放大器（<em>sense amplifiers</em>）</strong>（称为 <em><strong>row buffer</strong></em>）中，将微弱的电容电压放大为干净的 0 和 1。</p>
+<p>因此，DRAM 芯片按层级组织为 <strong>Channels $\rightarrow$ Ranks $\rightarrow$ Bank Groups $\rightarrow$ Banks $\rightarrow$ 2D Rows（Pages，通常 8–16 KB）$\times$ Columns</strong>。根据目标行是否已经在感测放大器中打开，读取会走两条截然不同的路径：</p>
+<ol><li><strong><em>Row-Buffer Hit</em>（行缓冲区命中）：</strong> 目标行已经在 <em>bank</em> 的感测放大器中打开（常见于顺序张量扫描）。只需发出 <code>CAS</code>（列地址选通，<code>tCL</code>）即可选中目标列：<strong>~14–20 ns</strong>。</li><li><strong><em>Row-Buffer Miss</em>（关闭/冲突）：</strong> 当前打开的是另一行。内存控制器必须先将旧行写回其电容（<code>PRECHARGE</code>，<code>tRP</code>），再将新行打开至感测放大器（<code>ACTIVATE</code>，<code>tRCD</code>），然后才读取列（<code>tCL</code>）：DRAM 内部耗费 <strong>~45–60 ns</strong> + 内存控制器排队 + PHY/<em>uncore</em> 穿越 = CPU 核心观测到的 <strong>70–100 ns</strong>。</li></ol>
+<hr />
+<h2>5. PCIe Gen4 / Gen5 带宽与协议开销</h2>
+<p>当你在 PyTorch 中调用 <code>tensor.to(&quot;cuda&quot;)</code> 时，张量从系统 DDR5 RAM 出发，经过 CPU 的 <strong>Root Complex（<em>RC</em>）</strong>，穿过主板上的 <strong><em>PCIe</em>（<em>Peripheral Component Interconnect Express</em>）<strong>插槽，进入 GPU 显存。<em>PCIe</em> 是一种</strong>点对点、全双工串行互联总线</strong>：为了避免高速下多根并行导线之间的时序偏斜（<em>skew</em>），PCIe 不采用 64 根线并行传输，而是通过 $N$ 对称为 <em><strong>lanes</strong></em> 的独立双向导线（x1、x4、x8、x16）以数千兆赫兹速率串行发送比特。</p>
+<h3>5.1 GT/s、编码开销（<code>128b/130b</code>）与原始链路带宽</h3>
+<p>原始信号速率以 **GT/s（<em>Gigatransfers per second</em>）<em><em>表示——即每条 <em>lane</em> 每秒传输的原始比特数，其中</em>包含</em>物理层线路编码开销。由于 <em>PCIe</em> 不会在数据线旁单独发送一根时钟线，接收端必须直接从数据流本身的电压跳变中恢复时钟时序；如果出现连续长串的 <code>0</code> 或 <code>1</code>，接收端时钟就会漂移。线路编码保证了频繁的电平跳变：</p>
+<ul><li><strong>PCIe Gen1 / Gen2</strong> 使用 <code>8b/10b</code> 编码（20% 开销：每 8 比特载荷需发送 10 比特）。</li><li><strong>PCIe Gen3、Gen4 与 Gen5</strong> 使用 <strong><code>128b/130b</code> 编码</strong>：每 128 比特载荷前附加一个 2 比特同步头（<code>01</code> 表示数据块， <code>10</code> 表示有序集），以确保时钟恢复与直流平衡（<em>DC balance</em>）。</li></ul>
+<div class="math-block">$$\text{Line Coding Efficiency} = \frac{128}{130} \approx \mathbf{98.46\%} \quad (\text{1.538\% 开销})$$</div>
+<ul><li><em>（注：PCIe Gen6 转向 64 GT/s 的 PAM4 信号，采用固定 256 字节 FLIT 帧，携带 242B 载荷 + 6B TLP/DLP + 8B CRC/FEC，FLIT 效率约 ~94.5%，x16 单向带宽约 ~121 GB/s。）</em></li></ul>
+<p>每条 <em>lane</em> 及 x16 插槽的精确单向原始载荷带宽如下：</p>
+<table><thead><tr><th>PCIe 代际</th><th>信号速率</th><th>编码方式</th><th>单向 / <em>Lane</em></th><th>单向 x16 理论值</th><th>典型持续 x16 DMA 载荷</th></tr></thead><tbody><tr><td><strong>PCIe Gen3</strong></td><td>8.0 GT/s</td><td>128b/130b</td><td>$0.985\text{ GB/s}$</td><td>$15.75\text{ GB/s}$</td><td>~12–13 GB/s</td></tr><tr><td><strong>PCIe Gen4</strong></td><td>16.0 GT/s</td><td>128b/130b</td><td>$1.969\text{ GB/s}$</td><td><strong>$31.51\text{ GB/s}$</strong></td><td><strong>~25–28 GB/s</strong></td></tr><tr><td><strong>PCIe Gen5</strong></td><td>32.0 GT/s</td><td>128b/130b</td><td>$3.938\text{ GB/s}$</td><td><strong>$63.02\text{ GB/s}$</strong></td><td><strong>~50–56 GB/s</strong></td></tr></tbody></table>
+<p>PCIe Gen5 x16 的计算验证：</p>
+<div class="math-block">$$\text{BW}_{\text{Gen5 x16}} = 16\text{ lanes} \times \frac{32 \times 10^9\text{ bits/s}}{8\text{ bits/byte}} \times \frac{128}{130} = 64 \times 0.984615 = \mathbf{63.015\text{ GB/s}}$$</div>
+<h3>5.2 为何实际 DMA 带宽约为理论值的 ~85–88%</h3>
+<p>即使经过 <code>128b/130b</code> 编码，PCIe 传输数据时仍需封装在 **<em>TLPs</em>（事务层数据包）**和 **<em>DLLPs</em>（数据链路层数据包）**中：</p>
+<ul><li>每个 TLP 都会增加 <strong>12–16 字节的 TLP 头部</strong>（32 位/64 位寻址占用 3–4 个 DWORD）+ <strong>2 字节序列号</strong> + <strong>4 字节 LCRC</strong> + <strong>2 字节帧定界</strong> = <strong>20–24 字节数据包开销</strong>。</li><li><strong>最大载荷大小（<em>MPS</em>, <em>Max Payload Size</em>）：</strong> 在 BIOS/OS 枚举阶段由 <em>Root Complex</em> 与 GPU/NVMe 协商确定（常见为 <strong>256 字节</strong>或 <strong>512 字节</strong>，但在配置不当的平台上有时会被限制在 128B！）。<ul><li>当 <code>MPS = 256B</code> 且数据包开销为 24B 时：$\frac{256}{256 + 24} = 91.4\%$。结合 <code>128b/130b</code>（$0.9846$），峰值线路效率为 $0.914 \times 0.9846 = 90.0\% \implies 64 \times 0.90 = 57.6\text{ GB/s}$，再加上流控 ACK DLLP 与根复合体周转开销，持续 <em>throughput</em> 降至 <strong>~50–56 GB/s</strong>。</li><li>当 <code>MPS = 128B</code>（一种常见的隐蔽 BIOS 错误配置）时：在计入 DLLP/周转之前效率就只有 $\frac{128}{128 + 24} = 84.2\%$，会悄无声息地将实际 H2D 带宽拉低至 Gen5 约 ~45 GB/s 或 Gen4 约 ~21 GB/s。</li></ul></li><li><strong>PCIe Switch / Root Complex 拓扑：</strong> 如果两张 GPU 或一块 NVMe 硬盘与一张 GPU 共享同一个上游 PCIe switch 端口或 Root Complex 链路，并发流量就会争抢同一组 <em>lanes</em>。你可以通过以下命令检查协商后的链路速度、宽度与 MPS：</li></ul>
+<pre><code class="language-bash">  sudo lspci -vvv -s 0000:c1:00.0 | grep -E "LnkCap:|LnkSta:|MaxPayload|MaxReadReq"</code></pre>
+<hr />
+<h2>6. NVMe 存储物理特性</h2>
+<p><em>NVMe</em>（<em>Non-Volatile Memory Express</em>）直接挂载到 PCIe <em>lanes</em> 上（通常为 <strong>PCIe x4</strong>，企业级插卡偶尔为 x8），用多达 <strong>64,000 个提交/完成队列</strong>取代了传统 SATA/AHCI 的单队列 32 条命令限制，每个队列在直接映射到 CPU 核心的无锁环形缓冲区（<em>ring buffers</em>）中可支持 <strong>64,000 条命令</strong>。</p>
+<ul><li><strong>带宽上限：</strong><ul><li>PCIe Gen4 x4 NVMe：理论值 $7.88\text{ GB/s}$，实际顺序读取 <strong>~7.0–7.4 GB/s</strong>。</li><li>PCIe Gen5 x4 NVMe：理论值 $15.75\text{ GB/s}$，实际顺序读取 <strong>~13.8–14.5 GB/s</strong>。</li></ul></li><li><strong>延迟特征：</strong><ul><li>NAND 闪存单元感测 + ECC（<em>LDPC</em>）解码对 TLC NAND 耗时 <strong>~25–75 $\mu$s</strong>（QLC 则 &gt;100 $\mu$s）；控制器 SLC 写缓冲可在 <strong>~10–15 $\mu$s</strong> 内返回写入确认。</li><li><strong>队列深度（<em>QD</em>）敏感性：</strong> 在 <code>QD=1</code> 且使用 4 KB 随机读取时，一块 50 $\mu$s 延迟的硬盘仅能提供 $\frac{1}{50\times 10^{-6}} = 20,000\text{ IOPS} \approx \mathbf{80\text{ MB/s}}$——不到其 14 GB/s 标称带宽的 1%！要达到峰值顺序带宽，必须使用大块 I/O（128 KB–1 MB）以及深度的异步队列。</li></ul></li></ul>
+<hr />
+<h2>7. 访问延迟 vs. 吞吐量与 <em>Little's Law</em></h2>
+<p>工程师常常混淆<strong>延迟（<em>latency</em>）</strong>（单次操作完成的时间，$L$）与<strong>吞吐量/带宽（<em>throughput/bandwidth</em>）</strong>（每秒传输的字节速率，$B$）。一个系统完全可能同时拥有极差的延迟与极高的带宽：高速公路上一辆装满 NVMe 硬盘的卡车延迟高达 10 小时，但它每天仍能交付数 PB 的数据。</p>
+<p>**利特尔法则（<em>Little's Law</em>）<strong>给出了连接带宽、延迟以及打满任何硬件链路所需的</strong>并发量（在途字节数，<em>bytes in flight</em>）**之间的精确数学桥梁：</p>
+<div class="math-block">$$\text{Concurrency (Bytes in Flight)} = \text{Bandwidth (Bytes/s)} \times \text{Latency (s)}$$</div>
+<p>为了达到某条总线或内存层级 100% 的带宽，请求方必须让至少 $B \times L$ 字节同时处于挂起（流水线化）状态存在于硬件队列中。如果你的代码发出一次读取、等待它完成、然后再发出下一次读取（同步执行），那么无论总线有多宽，带宽都会塌缩为 $\frac{\text{Request Size}}{L}$——这正是 PyTorch <code>DataLoader(num_workers=0)</code> 会让 GPU 饥饿，而 <code>num_workers=8</code> 配合 <code>pin_memory=True</code> 能让流水线保持满载的同一物理原因。</p>
+<h3>具体的 <em>Little's Law</em> 计算</h3>
+<ol><li><strong>为什么 1 个 CPU 核心无法打满 DDR5：</strong><ul><li>假设 12 通道 DDR5 在 $L = 90\text{ ns}$ 延迟下提供 $B = 400\text{ GB/s}$ 带宽：</li></ul></li></ol>
+<div class="math-block">$$\text{In-Flight Bytes} = 400 \times 10^9\text{ B/s} \times 90 \times 10^{-9}\text{ s} = \mathbf{36,000\text{ bytes}} = \mathbf{562.5\text{ cache lines (64B)}}$$</div>
+<ul><li>单个现代 x86 核心通常只有 **10 到 16 个行填充缓冲区（<em>LFBs</em> / <em>MSHRs</em>）**来追踪未完成的缓存未命中。即使所有 16 个 LFB 同时满载，单核的最大 DDR5 带宽也受限于：</li></ul>
+<div class="math-block">$$B_{\text{1 core}} \le \frac{16 \times 64\text{ bytes}}{90\text{ ns}} = \frac{1024\text{ B}}{90 \times 10^{-9}\text{ s}} \approx \mathbf{11.4\text{ GB/s}}$$</div>
+<ul><li><strong>结论：</strong> 你需要 <strong>~35 个以上活跃核心</strong>（或跨核心的硬件预取器 + 非阻塞流）才能打满一套 400 GB/s 的 DDR5 子系统！</li></ul>
+<ol><li><strong>打满 PCIe Gen5 x4 NVMe：</strong><ul><li>$B = 14\text{ GB/s}$，$L = 60\text{ }\mu\text{s}$：</li></ul></li></ol>
+<div class="math-block">$$\text{In-Flight Bytes} = 14 \times 10^9 \times 60 \times 10^{-6} = \mathbf{840\text{ KB}}$$</div>
+<ul><li>若采用 4 KB 读取，你需要 $\frac{840\text{ KB}}{4\text{ KB}} = \mathbf{210\text{ 个并发 I/O}}$ 的队列深度。若采用 128 KB 顺序读取，你只需要 $\text{QD} \ge \mathbf{7}$。</li></ul>
+<ol><li><strong>打满 PCIe Gen5 x16 GPU DMA：</strong><ul><li>$B = 55\text{ GB/s}$，$L = 1.2\text{ }\mu\text{s}$：</li></ul></li></ol>
+<div class="math-block">$$\text{In-Flight Bytes} = 55 \times 10^9 \times 1.2 \times 10^{-6} = \mathbf{66\text{ KB}}$$</div>
+<ul><li>逐 <em>token</em> 的小数据搬运（例如通过同步 <code>cudaMemcpy</code> 发送一个 4 字节的 <em>token ID</em> 或 4 KB 的激活值切片）永远无法填满 66 KB 的流水线——它们是 **100% 延迟受限（<em>latency-bound</em>）<strong>的（无论 Gen4 还是 Gen5，每次调用都需要 ~1–5 $\mu$s）。只有批量传输（&gt;1–4 MB）才是</strong>带宽受限（<em>bandwidth-bound</em>）**的。</li></ul>
+<hr />
+<h2>8. 执行时间线：<em>Cache Hit</em> vs. <em>DDR5 Miss</em> vs. <em>NVMe-to-GPU</em> 传输</h2>
+<p>下面的时序图对比了三种典型场景下的精确硬件交互：<em>L1d</em> 命中（~1 ns）、本地 DDR5 未命中（~85 ns）以及冷态 NVMe 到 GPU 的权重加载（每块 ~100 $\mu$s+）。</p>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Core as "CPU Core"
+    participant L1 as "L1d Cache (VIPT)"
+    participant L3 as "L3 Shared Cache"
+    participant IMC as "DDR5 内存控制器"
+    participant RC as "PCIe Root Complex"
+    participant NVMe as "NVMe SSD"
+    participant GPU as "GPU Copy Engine"
+
+    Note over Core,L1: 情况 1 - L1d Cache 命中 (~1 ns)
+    Core-&gt;&gt;L1: 读取 8B (VIPT 索引 + TLB tag 检查)
+    L1--&gt;&gt;Core: 4 周期内返回字数据 (~1 ns)
+
+    Note over Core,IMC: 情况 2 - L1/L2/L3 未命中并访问 DDR5 (~85 ns)
+    Core-&gt;&gt;L1: 读取 8B (Miss，分配 LFB 条目)
+    L1-&gt;&gt;L3: 查找 64B cache line (Miss, ~15 ns)
+    L3-&gt;&gt;IMC: 发出 64B 读请求
+    IMC-&gt;&gt;IMC: PRECHARGE + ACTIVATE + CAS (~55 ns)
+    IMC--&gt;&gt;L1: 流式返回 64B 行 (关键字优先)
+    L1--&gt;&gt;Core: 解除停顿指令阻塞 (总计 ~85 ns)
+
+    Note over Core,GPU: 情况 3 - 冷态 NVMe 权重加载至 GPU VRAM
+    Core-&gt;&gt;RC: 通过 MMIO doorbell 提交 NVMe Read SQE
+    RC-&gt;&gt;NVMe: PCIe TLP 读请求
+    NVMe-&gt;&gt;NVMe: NAND flash 感测 + LDPC ECC (25-75 us)
+    NVMe-&gt;&gt;RC: DMA 将 128 KB 块写入主机 DDR5 Page Cache
+    RC--&gt;&gt;Core: MSI-X 完成中断 / 轮询 CQE
+    Core-&gt;&gt;GPU: 入队 cudaMemcpyAsync H2D DMA 描述符
+    GPU-&gt;&gt;RC: 发出 PCIe Memory Read TLPs (MRRS=512B-4KB)
+    RC-&gt;&gt;IMC: 获取 pinned 主机 RAM 缓存行
+    IMC--&gt;&gt;GPU: 以 ~26-54 GB/s 将 TLP 完成包流式写入 HBM
+</div>
+<hr />
+<h2>9. 对 LLM 推理的直接影响</h2>
+<h3>9.1 模型权重加载与自动扩缩容冷启动</h3>
+<p>以 BF16 精度部署一个 <strong>Llama-3 70B</strong> 模型（<strong>140 GB</strong> 权重）为例：</p>
+<ul><li><strong>来自单块 PCIe Gen4 x4 NVMe（7.0 GB/s）：</strong> 物理耗时下限 = $\frac{140\text{ GB}}{7.0\text{ GB/s}} = \mathbf{20.0\text{ 秒}}$，这仅仅是磁盘读取时间（尚未计入张量反序列化或 H2D 拷贝！）。</li><li><strong>来自 RAID-0 4x Gen5 NVMe（~50 GB/s）或温热 <em>Linux Page Cache</em>：</strong> 磁盘读取降至 <strong>0–2.8 秒</strong>。</li><li><strong>通过 PCIe Gen4 x16（~26 GB/s）vs. Gen5 x16（~54 GB/s）传输到 GPU：</strong> 若使用 <em><strong>pinned memory</strong></em>，H2D 传输在 Gen4 上耗时 <strong>5.4 秒</strong>，在 Gen5 上耗时 <strong>2.6 秒</strong>（未锁页的 <code>cudaMemcpy</code> 会停滞在 ~10–14 GB/s，将 H2D 拉长到 <strong>10–14 秒</strong>）。</li><li>对于 <em>serverless</em>/自动扩缩容 GPU <em>pod</em>（<em>KEDA</em> / <em>Ray Serve</em>），<em>PCIe</em> 代际、NVMe 条带化以及主机暖缓存直接决定了冷启动 <em>SLA</em> 是 5 秒还是 45 秒。</li></ul>
+<h3>9.2 <em>KV-Cache Offloading</em> 与 <em>MoE</em> 中的 H2D / D2H 传输</h3>
+<p>假设一个长上下文推理引擎为 70B <em>GQA</em> 模型（8 个 KV 头、80 层、<code>head_dim=128</code>、BF16 $\implies$ <strong>每个 <em>token</em> 327.68 KB</strong>）卸载或恢复 <em>KV Cache</em> 块：</p>
+<ul><li>卸载或恢复一个 <strong>32,768 <em>token</em> 的上下文</strong>需要搬运 $32,768 \times 327.68\text{ KB} = \mathbf{10.74\text{ GB}}$。</li><li>通过 <strong>PCIe Gen4 x16（~26 GB/s）</strong>：耗时 <strong>413 ms</strong>（几乎半秒的 <em>TTFT</em>！）。</li><li>通过 <strong>PCIe Gen5 x16（~54 GB/s）</strong>：耗时 <strong>199 ms</strong>。</li><li>如果引擎不慎使用了非锁页主机缓冲区或遭遇跨 <em>NUMA</em> 跳数，有效带宽会跌至 <strong>~10 GB/s</strong>，将这次恢复拉长到 <strong>1.07 秒</strong>；若未在异步 <em>CUDA copy stream</em> 上与计算重叠，更会直接卡死 GPU <em>decode</em> 循环。</li><li>同理，<strong>CPU 卸载的 <em>MoE</em></strong>（每个 <em>token</em> 都从 DDR5 向 GPU 流式传输激活的专家权重）严格受限于 <em>PCIe</em> 带宽：通过 PCIe Gen5 x16 每个 <em>token</em> 流式传输哪怕区区 10 GB 的激活专家权重，就会将 <em>decode</em> 速度限制在 <strong>&lt;5.4 tokens/s</strong>（$\sim 185\text{ ms/token}$），完全独立于 GPU <em>Tensor Cores</em> 本身有多快。</li></ul>
+<h3>9.3 CPU 侧 <em>Hot Paths</em>（<em>Tokenization</em>、调度、<em>Logit</em> 处理）</h3>
+<p><em>serving engine</em> 的 Python/C++/Rust 控制循环在相邻两次 GPU 迭代之间持续运行：</p>
+<ul><li>词表掩码（例如 FP32 精度下 128,256 <em>token</em> 词表的位掩码/<em>logits</em>，每个请求占用 <strong>512 KB</strong>）如果连续存储，可以轻松装入单个核心的 <strong>L2/L3 缓存</strong>（512 KB–32 MB）中。</li><li>然而，如果一个设计糟糕的 <em>grammar-constrained decoder</em> 在超过 50 MB 的堆对象之间追踪零散的指针树，就会跌出 L3 缓存，陷入 <strong>80–100 ns 的 DDR5 未命中</strong>，使每步 CPU 延迟暴增 10x–50x，并在 GPU 时间线上制造大量空闲气泡（<em>bubbles</em>）。</li></ul>
+<hr />
+<h2>页面导航</h2>
+<ul><li><strong>上级：</strong> <a href="README.html">关卡 1 目录</a></li><li><strong>下一篇：</strong> <a href="02-hardware-execution-models.html">02 — 硬件执行模型</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

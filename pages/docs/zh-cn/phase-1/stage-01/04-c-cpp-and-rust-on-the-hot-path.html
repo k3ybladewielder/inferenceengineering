@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — 热路径上的 C/C++ 与 Rust — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-1/stage-01/04-c-cpp-and-rust-on-the-hot-path.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-01/04-c-cpp-and-rust-on-the-hot-path.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-01/04-c-cpp-and-rust-on-the-hot-path.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-01/04-c-cpp-and-rust-on-the-hot-path.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04 — 热路径上的 C/C++ 与 Rust</h1>
+<p><a href="03-linux-internals-for-io-and-memory.html">上一篇：03 — 面向 I/O 与内存的 Linux 内部机制</a> | <a href="README.html">关卡 1 目录</a> | <a href="05-python-profiling.html">下一篇：05 — Python 性能剖析</a></p>
+<hr />
+<p>本文档解释为什么 Python 会在 GPU 操作之间的 CPU 步骤中成为瓶颈，以及系统级语言（C、C++ 与 Rust）如何通过可预测的内存管理、缓存友好的数据布局、并行执行与 <em>zero-copy</em> 张量共享来彻底消除这些开销。下文先以平实的语言界定涉及的每一项系统、硬件与 AI 推理术语。</p>
+<h2>核心概念与术语</h2>
+<h3>1. Python 开销与为何系统语言至关重要</h3>
+<ul><li><strong>热路径（<em>Hot Path</em> / <em>Critical Path</em>）：</strong> 在每一个生成 <em>token</em> 上都会执行的精确代码序列——此处的任何延迟都会直接增加用户感知的延迟。</li><li><strong><em>CPython</em>、字节码（<em>Bytecode</em>）与装箱（<em>Boxing</em>）：</strong> 标准 Python（<em><strong>CPython</strong></em>）将源代码编译为<strong>字节码</strong>指令，并在一个软件<strong>解释器循环（<em>interpreter loop</em>）</strong>（<code>_PyEval_EvalFrameDefault</code>）中逐条执行。每一个 Python 整数（<code>PyLongObject</code>）或浮点数（<code>PyFloatObject</code>）都是<strong>装箱的（<em>boxed</em>）</strong>——被包裹在一个约 ~28 字节且带有**引用计数（<em>reference count</em>）**的堆对象中，而非以原始 4 字节数字的形式存储。</li><li><strong>指针追踪（<em>Pointer Chasing</em>）与 <em>GIL</em>：</strong> Python 的 <code>list[int]</code> 本质上是一个由散布在 RAM 各处的内存地址（<strong>指针</strong>）组成的数组。顺着这些随机地址跳转（<em><strong>pointer chasing</strong></em>）会引发缓慢的 <em><strong>DDR5</strong></em> 内存未命中。此外，CPython 的 **<em>GIL</em>（全局解释器锁）**同一时刻仅允许一个线程运行 Python 字节码，彻底阻断了多核 CPU 并行。</li></ul>
+<h3>2. 内存管理范式（C、C++ 与 Rust）</h3>
+<ul><li><strong>堆（<em>Heap</em>）vs. 栈（<em>Stack</em>）、<code>malloc</code>/<code>free</code> 与分配器锁竞争（<em>Allocator Contention</em>）：</strong> 程序将临时局部变量存放在高速的每线程<strong>栈</strong>上，而将动态大小的数据存放在共享<strong>堆</strong>上（通过 <code>malloc</code>/<code>free</code> 或对齐的 <code>aligned_alloc</code>）。通用分配器（如 glibc 的 <strong><code>ptmalloc2</code></strong>）使用内部锁，会拖慢多线程代码。手动 <code>malloc</code>/<code>free</code> 则存在<strong>内存泄漏（<em>memory leaks</em>）</strong>（忘记释放）、<strong>释放后使用（<em>use-after-free</em>）</strong>（读取已释放内存）以及**双重释放（<em>double-free</em>）**等 Bug 风险。</li><li><strong>区域 / 线性碰撞分配器（<em>Arena / Bump Allocator</em>）：</strong> 与其反复分配和释放数千个小对象，<em><strong>arena (bump) allocator</strong></em> 预先保留一整块连续内存，分配时只需简单地将偏移指针向前推进，并在一步结束时将偏移量重置为 <code>0</code>。</li><li><strong>C++ <em>RAII</em>、<code>std::unique_ptr</code>、<code>std::span</code> 与 <em>Sanitizers</em>：</strong> <strong><em>RAII</em>（资源获取即初始化，<em>Resource Acquisition Is Initialization</em>）<strong>将资源清理（堆内存、文件句柄、</strong><code>mmap</code></strong> 区域、<em><strong>CUDA streams</strong></em>、<em>pinned buffers</em>）绑定到对象生命周期上：<strong>构造函数</strong>获取资源，<strong>析构函数</strong>在离开作用域时自动释放资源，避免了<strong>垃圾回收器（<em>GC</em>）停顿</strong>。<strong><code>std::unique_ptr</code></strong> 强制单一所有权；<strong><code>std::span</code></strong> 是轻量级的 <code>(pointer, length)</code> 视图（但若底层缓冲区发生扩容，C++ 仍允许出现<strong>悬空视图 <em>dangling views</em></strong> 或<strong>迭代器失效 <em>iterator invalidation</em></strong>，需在测试阶段配合 <code>-fsanitize=address,thread</code> 等 <em><strong>Sanitizers</strong></em> 捕获）。</li><li><strong>Rust 所有权（<em>Ownership</em>）、仿射类型（<em>Affine Types</em>）、借用检查器（<em>Borrow Checker</em>）、生命周期（<em>Lifetimes</em>）与 <code>Send</code>/<code>Sync</code>：</strong> Rust 在编译期以零运行时成本强制保证内存与线程安全。其<strong>仿射类型系统</strong>赋予每个值<strong>唯一所有者</strong>（<strong>移动 <em>moving</em></strong> 会转移所有权并使旧变量失效）。<strong>借用检查器</strong>强制执行 <strong>XOR 可变性规则（<em>XOR Mutability Rule</em>）</strong>：在任意时刻，一个值要么拥有<em>多个</em>只读共享引用（<code>&amp;T</code>），要么拥有<em>唯一一个</em>独占可变引用（<code>&amp;mut T</code>），而<strong>生命周期（<code>&#x27;a</code>）<strong>证明没有任何引用能活得比其所有者更久。</strong><code>Send</code></strong>（可安全跨线程移动）和 <strong><code>Sync</code></strong>（可安全跨线程共享 <code>&amp;T</code>）<em>traits</em> 在编译期即消灭了<strong>数据竞争（<em>data races</em>）</strong>。</li></ul>
+<h3>3. CPU 缓存、数据布局与多核并发</h3>
+<ul><li><strong><em>L1d</em> / <em>L2</em> / <em>L3</em> 缓存、64 字节 <em>Cache Lines</em> 与硬件预取器：</strong> CPU 核心以固定的 <strong>64 字节 <em>cache lines</em></strong> 为单位将 RAM 读入高速片上 <em><strong>L1d/L2/L3</strong></em> 缓存。**硬件步长预取器（<em>hardware stride prefetcher</em>）**会预测顺序读取并提前抓取后续 <em>cache lines</em>。</li><li><strong><em>AoS</em>（结构体数组，<em>Array of Structures</em>）vs. <em>SoA</em>（数组结构体，<em>Structure of Arrays</em>）：</strong> 按条目存储为一个结构体数组（<em><strong>AoS</strong></em>）会把不相关的字段混在一起，当循环只需要其中一个字段时会严重浪费缓存空间。将每个字段分别归组到各自连续的数组中（<em><strong>SoA</strong></em>），可在每条 64 字节 <em>cache line</em> 内紧密打包 16 个 4 字节值，实现峰值缓存与向量效率。</li><li><strong>缓存一致性、<em>RFO</em> 与伪共享（<em>False Sharing</em>）：</strong> CPU 核心通过 <strong>ring/mesh 互联</strong>以 64 字节粒度保持私有 L1/L2 缓存同步。写入单个字节会通过 <strong><em>RFO</em>（<em>Read-For-Ownership</em>）<strong>申请整个 64 字节行的独占所有权，使其他核心上的副本失效。当两个线程更新位于</strong>同一条</strong> 64 字节 <em>cache line</em> 中的<em>不同</em>变量时，就会发生 <em><strong>false sharing</strong></em>；修复方法是将每个槽位填充对齐到 64 字节（C++ 中用 <code>alignas(64)</code>，Rust 中用 <code>#[repr(align(64))]</code>）。</li></ul>
+<h3>4. <em>SIMD</em> 向量化与多线程并行</h3>
+<ul><li><strong><em>SIMD</em>（单指令流多数据流）、<em>AVX-512</em> 与 <em>ARM NEON</em>：</strong> <em><strong>SIMD</strong></em> 指令同时对整向量数字执行相同的数学运算——例如 <strong>x86 AVX-512</strong> 上的 512 位 <strong><code>__m512</code></strong> 寄存器可装入 16 个 <code>float</code>（使用 <em><strong>FMA</strong></em> 融合乘加，或 <code>vpgatherdd</code> 等聚集指令），而 <strong>ARM64 NEON</strong> 上的 128 位 <strong><code>float32x4_t</code></strong> 寄存器可装入 4 个 <code>float</code>。</li><li><strong>自动向量化（<em>Auto-Vectorization</em>）、内建函数（<em>Intrinsics</em>）、别名（<em>Aliasing</em>）与浮点结合律：</strong> 编译器会尝试自动生成 <em>SIMD</em>（<em><strong>auto-vectorization</strong></em>），但只要指针可能重叠（<strong>指针别名 <em>pointer aliasing</em></strong>，可通过 C++ 的 <code>__restrict__</code> 或 Rust 的 <code>&amp;mut</code> 规则解决）或循环存在顺序求和（<strong>循环携带依赖 <em>loop-carried dependency</em></strong>，因为 <strong>IEEE-754 浮点</strong>运算不满足结合律：$(a+b)+c \neq a+(b+c)$，除非使用 <code>-ffast-math</code> 或<strong>展开 <em>unrolling</em></strong> 多个累加器），编译器就会放弃。**编译器内建函数（<em>Compiler intrinsics</em>）**允许程序员直接调用 <em>SIMD</em> 指令。</li><li><strong>线程池（<em>Thread Pools</em>）、屏障（<em>Barriers</em>）、<em>OpenMP</em> 与 <em>Rayon</em>：</strong> 与其为每个任务创建新的操作系统线程，<strong>线程池</strong>会复用持久化的工作线程（在<strong>屏障 <em>barrier</em></strong> 处同步）。<em><strong>OpenMP</strong></em>（C/C++）通过 <code>#pragma omp parallel for</code> 并行化循环（<code>schedule(static)</code> vs. <code>schedule(dynamic, 1)</code>），并配合 <code>OMP_PROC_BIND</code>、<code>OMP_PLACES</code> 和 <code>OMP_NUM_THREADS</code> 调优以使线程保持在同一个 <em><strong>NUMA / L3 CCX（Core Complex）</strong></em> 域内，避免<strong>超额订阅（<em>oversubscription</em>）</strong>。<em><strong>Rayon</strong></em>（Rust）采用<strong>工作窃取双端队列（<em>work-stealing deques</em>）</strong>，使空闲线程自动从繁忙线程窃取任务。</li></ul>
+<h3>5. <em>Zero-Copy FFI</em> 与 <em>DLPack</em> 协议</h3>
+<ul><li><strong><em>FFI</em>（外部函数接口）、<em>C ABI</em> 与 <code>.so</code>：</strong> <em><strong>FFI</strong></em> 允许 Python 调用打包在共享库（<strong><code>.so</code></strong>）中的已编译 C/C++/Rust 函数。**<em>ABI</em>（应用二进制接口）**定义了精确的二进制内存布局与调用约定（<em><strong>C ABI</strong></em> 是通用标准）。</li><li><strong><code>PyO3</code> / <code>maturin</code> 与 <code>nanobind</code>：</strong> <strong><code>PyO3</code></strong>（搭配 <strong><code>maturin</code></strong> 与 Rust 的 <strong>Cargo</strong> 构建工具）直接从 Rust 构建 <strong>PEP-517</strong> Python 包，并通过 <code>py.allow_threads()</code> 释放 <em>GIL</em>。<strong><code>nanobind</code></strong>（比 <code>pybind11</code> 更快、更小的继任者）向 Python 暴露 C++17 函数与 <strong><code>nb::ndarray</code></strong> 视图，并通过 <code>nb::gil_scoped_release</code> 释放 <em>GIL</em>。</li><li><strong><em>DLPack</em>（<code>dlpack.h</code>、<code>DLManagedTensor</code>、<code>PyCapsule</code>）：</strong> <em><strong>DLPack</strong></em> 是一个 <em>zero-copy C ABI</em> 标准，用于在框架（PyTorch、NumPy、C++、Rust）之间共享多维张量，而无需跨 <em><strong>PCIe</strong></em>（<em><strong>H2D</strong></em>）或在 <em><strong>GPU HBM</strong></em> 内部（<em><strong>D2D</strong></em>）拷贝字节。<code>DLTensor</code> 描述原始 <code>data</code> 指针、<code>DLDevice</code>、<code>DLDataType</code>、<code>shape</code>、<strong><code>strides</code></strong>（每个维度的元素步长）和 <code>byte_offset</code>。<strong><code>__dlpack__</code></strong> 将 <code>DLManagedTensor</code>（外加清理 <strong><code>deleter</code></strong> 回调）封装在名为 <code>&quot;dltensor&quot;</code> 的 Python <strong><code>PyCapsule</code></strong> 中；<strong><code>from_dlpack</code></strong> 将其重命名为 <code>&quot;used_dltensor&quot;</code> 并在活动的 <em><strong>CUDA stream</strong></em> 上同步，从而使双方共享完全相同的 <em><strong>pinned host</strong></em> 或 GPU HBM 内存。</li></ul>
+<h3>6. LLM 推理热路径任务</h3>
+<ul><li><strong><em>Decode Loop</em>、<em>ITL</em>、<em>SLA</em> 与 <em>Speculative Decoding</em>：</strong> 在 <em>token</em> 生成（<em><strong>decode loop</strong></em>）期间，**<em>ITL</em>（词元间延迟）**是相邻两个输出 <em>token</em> 之间的时间间隔，受严格的延迟 <em><strong>SLAs</strong></em> 约束。<em><strong>Speculative decoding</strong></em> 每步草拟多个候选 <em>token</em>，进一步压缩了单步的延迟预算。</li><li><strong><em>Tokenization</em>、<em>Grammar Masking</em>、<em>Sampling</em> 与量化：</strong> <strong><em>BPE</em>（字节对编码）</strong> <em>tokenization</em>（包含<strong>正则预分词 <em>regex pre-tokenization</em></strong> 与 <strong>ASCII/UTF-8</strong> 扫描）将文本转换为 <em>token IDs</em>。<em><strong>Logits</strong></em>（原始词表得分）可由 <strong><em>FSM</em> 词表位掩码</strong>过滤以强制结构化输出，随后进行 <em><strong>Top-$k$</strong></em> 与 <em><strong>Softmax</strong></em> <em>sampling</em>。其他 CPU <em>hot paths</em> 还包括 <strong>INT4/FP8 权重反量化</strong>、语义路由器中的<strong>余弦相似度（<em>cosine similarity</em>）</strong>、<em><strong>beam search</strong></em>、<em><strong>Continuous Batching</strong></em> 调度器以及 <em><strong>KV-block tables</strong></em>。</li></ul>
+<hr />
+<h2>1. 为何 Python 会在推理热路径上折戟</h2>
+<p>在离线模型训练或批量分析中，Python 感觉很快，因为单次 PyTorch 调用（<code>y = x @ W</code>）99.9% 的时间都花在操作大张量的已编译 C++/CUDA <em>kernels</em> 内部。然而在<strong>在线 LLM <em>serving</em></strong> 中，<strong>逐 <em>token</em> 的 <em>decode loop</em></strong> 在每两次 GPU 前向传播之间都要在 Python 中跑一遍——更新请求队列、检查停止符、应用语法掩码以及分派下一批请求。消耗在 Python 中的每一微秒都直接位于**词元间延迟（<em>ITL</em>）**的关键路径上。对于一个以 10 ms/token（或在 <em>speculative decoding</em> 下以 2 ms/token）解码的 8B 快速模型，在 Python 中浪费 3 ms 会直接击穿延迟 <em>SLAs</em>：</p>
+<ul><li><strong>字节码分派与装箱：</strong> CPython 执行解释器循环（<code>_PyEval_EvalFrameDefault</code>），每条字节码操作码耗时 ~30–100 ns。每个整数（<code>PyLongObject</code>）或浮点数（<code>PyFloatObject</code>）都在堆上分配并带有引用计数（~28+ 字节而非 4 字节），彻底破坏 CPU L1/L2 缓存密度。</li><li><strong>指针追踪：</strong> 包含 128,256 个词表 <em>token</em> 的 Python <code>list[int]</code> 是一个散布在堆各处的 8 字节指针数组——必然导致 DDR5 缓存未命中并使 <em>SIMD</em> 向量化失效。</li><li><strong><em>GIL</em>：</strong> 阻碍了 CPU 密集型的 <em>BPE tokenization</em>、正则预分词、JSON 语法位掩码以及批处理调度的多核并行。</li></ul>
+<p>将这些 <em>hot paths</em> 迁移到 <strong>C/C++</strong> 或 <strong>Rust</strong> 可以消除解释器开销，启用缓存对齐的连续内存，释放多核并行 + <em>SIMD</em> 威力，并通过 <em><strong>zero-copy FFI</strong></em> 和 <em><strong>DLPack</strong></em> 与 PyTorch/CUDA 无缝对接。</p>
+<hr />
+<h2>2. 内存管理范式：手动、<em>RAII</em> 与所有权/借用</h2>
+<h3>2.1 手动内存管理（C）与自定义 <em>Arenas</em></h3>
+<p>每个程序都使用两个 RAM 区域：一个高速的每线程<strong>栈</strong>（随着函数进入与返回自动分配和弹出固定大小的局部变量）以及一个共享<strong>堆</strong>（用于大小或生命周期超出单次函数调用的动态缓冲区）。在原生 C（<code>malloc</code>/<code>free</code>、<code>aligned_alloc(64, size)</code>）中，堆分配的生命周期完全由人工管理：</p>
+<ul><li><strong>失效模式：</strong> 内存泄漏（长期运行的 <em>serving</em> 进程在数天内缓慢 OOM）、释放后使用（破坏分配器元数据或 <em>logits</em>）、双重释放，以及通用分配器锁竞争（跨线程的 <code>ptmalloc2</code> arena 锁）。</li><li><strong>推理模式 — <em>Arena / Bump Allocators</em>：</strong> 与其为每个请求或 <em>token</em> 步骤调用 <code>malloc</code>/<code>free</code>，推理引擎预先分配一块连续大内存（例如对齐到 64B/2MB 的 64 MB 块），分配时仅用 <strong>1–2 条 CPU 指令</strong>推进单个偏移指针（<code>offset += aligned_size</code>），并在 <em>decode</em> 步骤结束时直接将 <code>offset = 0</code> 重置，完全无需逐对象的 <code>free()</code> 调用。</li></ul>
+<h3>2.2 C++ <em>RAII</em>（资源获取即初始化）</h3>
+<p>C++ 将资源生命周期（堆内存、文件描述符、<code>mmap</code> 区域、<em>CUDA streams</em>、<em>pinned host buffers</em>）绑定到词法对象作用域：</p>
+<ul><li>构造函数获取资源（<code>cudaHostAlloc</code> / <code>mmap</code>）；析构函数（<code>~PinnedBuffer()</code>）在对象离开作用域时确定性地释放资源（<code>cudaFreeHost</code> / <code>munmap</code>）——即使发生异常也不例外，且<strong>零垃圾回收停顿</strong>。</li><li><strong>现代惯用法：</strong><ul><li><code>std::unique_ptr&lt;T, CustomDeleter&gt;</code> 用于对原始/CUDA/MMAP 句柄的独占所有权。</li><li><code>std::span&lt;T&gt;</code>（C++20）用于跨缓冲区的非拥有、零开销 <code>(pointer, length)</code> 切片。</li></ul></li><li><strong>隐蔽隐患：</strong> C++ 仍然允许出现<strong>悬空视图</strong>（<code>std::span</code> 活得比其背后发生重分配的 <code>std::vector</code> 更久）以及跨线程的<strong>迭代器失效</strong>——这要求严格的工程纪律并借助 <em>sanitizers</em>（<code>-fsanitize=address,thread</code>）排查。</li></ul>
+<h3>2.3 Rust 所有权、借用与无畏并发</h3>
+<p>Rust 通过其仿射类型系统在编译期静态强制保证 <em>RAII</em> <strong>外加</strong>别名/生命周期安全——且运行时成本为零：</p>
+<ol><li><strong>单一所有者：</strong> 每个值恰好只有一个所有者；移动一个 <code>Vec&lt;u32&gt;</code> 会按值转移 <code>(ptr, len, cap)</code> 三元组，并在编译期使先前的绑定失效（彻底消除 <em>double-free</em>）。</li><li><strong>XOR 可变性规则（借用检查器）：</strong> 在任意时间点，一个资源要么拥有：<ul><li><strong>任意数量的不可变共享引用（<code>&amp;T</code>）</strong>，要么拥有</li><li><strong>唯一一个独占可变引用（<code>&amp;mut T</code>）</strong>。</li></ul></li><li><strong>生命周期（<code>&#x27;a</code>）：</strong> 编译器静态证明没有任何引用/切片（<code>&amp;&#x27;a [f32]</code>）能活得比它所借用的缓冲区更久——使悬空 <em>span</em> 绝无可能。</li><li><strong><code>Send</code> 与 <code>Sync</code> <em>Traits</em>：</strong><ul><li><code>Send</code>：可安全地跨线程转移所有权。</li><li><code>Sync</code>：可安全地跨线程并发共享 <code>&amp;T</code>。</li><li><strong>对推理的影响：</strong> Rust 在<strong>编译期</strong>就能捕获多线程 <em>continuous-batch</em> 调度器、<em>KV-block</em> 表和并行 <em>tokenizers</em> 中的数据竞争，无需 <em>GIL</em>，也无需围绕只读共享词表/<em>trie</em> 表加运行时锁。</li></ul></li></ol>
+<hr />
+<h2>3. 面向数据的内存布局与缓存机制</h2>
+<h3>3.1 结构体数组（<em>AoS</em>）vs. 数组结构体（<em>SoA</em>）</h3>
+<p>考虑在调度器或 <em>beam-search sampler</em> 中追踪 <code>N = 4,096</code> 个活跃序列状态（每个跟踪 <code>seq_id</code>、<code>cur_len</code>、<code>max_len</code>、<code>temperature</code>、<code>top_p</code>、<code>is_finished</code>，外加 64B 指针/填充）：</p>
+<ul><li><strong><em>AoS</em>（<code>struct SeqState { ... }; SeqState states[4096];</code>）：</strong> 如果一个热循环只需要检查 <code>is_finished</code> 并对全部 4,096 个序列递增 <code>cur_len</code>，每次步进都会跳过例如 64 或 128 字节——把用不到的字段（<code>temperature</code>、<code>top_p</code>、<em>prompt</em> 字符串）全部拉进 L1d 缓存，并<strong>阻止连续 <em>SIMD</em> 加载</strong>（被迫使用昂贵的 AVX-512 <code>vpgatherdd</code> 聚集指令）。</li><li><strong><em>SoA</em>（<code>struct SeqBatch { uint32_t* cur_len; float* temp; uint8_t* finished; ... };</code>）：</strong> 全部 4,096 个 <code>cur_len</code> 值连续存放在 <code>4096 * 4 = 16 KB</code> 中（<strong>完全装入 32 KB L1d 缓存！</strong>）。每条 64 字节 <em>cache line</em> 同时打包 <strong>16 个 <code>cur_len</code> 值</strong>，硬件步长预取器以峰值效率运行，AVX-512 单条指令即可处理 16 个元素。</li></ul>
+<h3>3.2 64 字节一致性缓存行上的伪共享（<em>False Sharing</em>）</h3>
+<p>即使线程写入的是完全不相交的变量，CPU 缓存一致性依然以 <strong>64 字节 <em>cache lines</em></strong> 为粒度运作（参见 <a href="01-memory-hierarchy-and-buses.html">01 — 内存层级与总线</a>）：</p>
+<pre><code class="language-cpp">// BAD: Thread 0..7 递增位于同一条 64 字节 cache line 内的相邻计数器！
+uint64_t tokens_processed[8]; // 8 * 8B = 64 字节 -&gt; 1 条单独的 cache line！</code></pre>
+<p>Core 0 的每一次递增都会向 Core 1–7 发出一次 <em>Read-For-Ownership</em>（<em>RFO</em>）失效请求，使这条单独的 64 字节行在 <em>ring/mesh</em> 互联上反复弹跳（<strong>每次写入停顿 ~40–100 ns</strong>——20x–50x 的性能暴跌！）。</p>
+<p><strong>修复方案 — 显式 <em>Cache-Line</em> 对齐/填充：</strong></p>
+<pre><code class="language-cpp">// C++17: 将每个每线程槽位填充至 64 字节
+struct alignas(64) AlignedCounter {
+    uint64_t count = 0;
+};
+AlignedCounter tokens_processed[8];</code></pre>
+<pre><code class="language-rust">// Rust: 将结构体对齐到 64 字节，确保数组元素绝不共享同一条 cache line
+#[repr(align(64))]
+struct AlignedCounter {
+    count: u64,
+}</code></pre>
+<hr />
+<h2>4. <em>SIMD</em> 向量指令（<em>AVX-512</em> 与 <em>ARM NEON</em>）</h2>
+<p>诸如 <strong>CPU 端 INT4/FP8 权重反量化</strong>、<strong>top-$k$ / softmax <em>logit</em> 过滤</strong>、<strong>语义路由器中的余弦相似度</strong>以及 <strong><em>tokenizer</em> 中的 ASCII/UTF-8 扫描</strong>等 CPU <em>hot paths</em>，借助 <em>SIMD</em> 可以实现 <strong>4x–16x</strong> 的加速。</p>
+<h3>4.1 自动向量化的局限 vs. 显式 <em>Intrinsics</em></h3>
+<p>编译器（<code>gcc -O3</code>、<code>clang -O3</code>、<code>rustc -C target-cpu=native</code>）会尝试自动向量化，但常常因以下原因悄然放弃：</p>
+<ol><li><strong>指针别名（<em>Pointer Aliasing</em>）：</strong> 编译器无法证明 <code>out</code> 不与 <code>in_a</code> 或 <code>in_b</code> 重叠（在 C/C++ 中通过 <code>__restrict__</code> 修复，而在 Rust 中由 <code>&amp;mut</code> 与 <code>&amp;</code> 规则自动保证！）。</li><li><strong>循环携带依赖（<em>Loop-Carried Dependencies</em>）：</strong> 例如顺序累加 <code>sum += x[i]</code> 违背了 IEEE-754 浮点运算的非结合律，除非使用 <code>-ffast-math</code> 或手动多累加器展开。</li><li><strong>控制流 / 分支：</strong> 循环内部存在不可预测的分支。</li></ol>
+<h3>4.2 具体示例：<em>AVX-512</em> vs. <em>ARM NEON</em> 向量化点积</h3>
+<p>同时累加 4 个独立的向量和可以打断 4 周期的 <em>FMA</em> 流水线依赖链：</p>
+<pre><code class="language-cpp">// C++ AVX-512 点积 (16 个 float/通道, 2x/4x 展开 = 32 个 float/迭代)
+#include &lt;immintrin.h&gt;
+#include &lt;cstddef&gt;
+
+float dot_avx512(const float* __restrict__ a, const float* __restrict__ b, size_t n) {
+    __m512 acc0 = _mm512_setzero_ps();
+    __m512 acc1 = _mm512_setzero_ps();
+    size_t i = 0;
+    for (; i + 32 &lt;= n; i += 32) {
+        acc0 = _mm512_fmadd_ps(_mm512_loadu_ps(a + i),      _mm512_loadu_ps(b + i),      acc0);
+        acc1 = _mm512_fmadd_ps(_mm512_loadu_ps(a + i + 16), _mm512_loadu_ps(b + i + 16), acc1);
+    }
+    acc0 = _mm512_add_ps(acc0, acc1);
+    float sum = _mm512_reduce_add_ps(acc0);
+    for (; i &lt; n; ++i) sum += a[i] * b[i];
+    return sum;
+}</code></pre>
+<pre><code class="language-cpp">// ARM64 NEON 等价实现 (4 个 float/通道, 例如 AWS Graviton3/4 或 Apple Silicon)
+#include &lt;arm_neon.h&gt;
+
+float dot_neon(const float* __restrict__ a, const float* __restrict__ b, size_t n) {
+    float32x4_t acc = vdupq_n_f32(0.0f);
+    size_t i = 0;
+    for (; i + 4 &lt;= n; i += 4) {
+        acc = vfmaq_f32(acc, vld1q_f32(a + i), vld1q_f32(b + i));
+    }
+    float sum = vaddvq_f32(acc);
+    for (; i &lt; n; ++i) sum += a[i] * b[i];
+    return sum;
+}</code></pre>
+<hr />
+<h2>5. 线程并行：<em>OpenMP</em>（C/C++）与 <em>Rayon</em>（Rust）</h2>
+<p>一旦摆脱 <em>GIL</em>，CPU 推理任务（批量 <em>tokenization</em>、跨 $B$ 个请求的并行语法掩码构建、CPU embedding 查找）就能随物理核心数线性扩展：</p>
+<h3>5.1 <em>OpenMP</em>（C/C++）</h3>
+<pre><code class="language-cpp">#pragma omp parallel for schedule(static) num_threads(8)
+for (int b = 0; b &lt; batch_size; ++b) {
+    apply_grammar_bitmask(logits[b], fsm_states[b], vocab_size);
+}</code></pre>
+<ul><li><strong>底层原理：</strong> 在首次初始化（~50 $\mu$s 初始拉起，之后每次 <em>barrier</em> 仅 ~1–3 $\mu$s）后复用持久化工作线程池（<code>libgomp</code> / <code>libomp</code>）。</li><li><strong>运维调优：</strong> 务必设置 <code>OMP_PROC_BIND=close</code> 与 <code>OMP_PLACES=cores</code> 使线程保持在同一个 <em>NUMA/L3 CCX</em> 域内，并将 <code>OMP_NUM_THREADS</code> 匹配到物理核心数（避免当 PyTorch 启动自身 OpenMP 池时产生超额订阅！）。</li></ul>
+<h3>5.2 <em>Rayon</em>（Rust）</h3>
+<pre><code class="language-rust">use rayon::prelude::*;
+
+pub fn batch_tokenize(tokenizer: &amp;BpeTokenizer, prompts: &amp;[&amp;str]) -&gt; Vec&lt;Vec&lt;u32&gt;&gt; {
+    // 工作窃取线程池；&amp;BpeTokenizer 满足 Sync -&gt; 零锁且编译期保证无数据竞争
+    prompts.par_iter().map(|p| tokenizer.encode(p)).collect()
+}</code></pre>
+<ul><li><strong>工作窃取双端队列（<em>Work-Stealing Deques</em>）：</strong> 对于 LLM 批量 <em>tokenization</em> 至关重要，因为 <em>prompt</em> 0 可能长达 8,192 <em>tokens</em>，而 <em>prompts</em> 1–31 只有 20 <em>tokens</em>！静态 OpenMP 调度会让 31 个核心干等 Core 0，而 Rayon 的工作窃取（或 OpenMP <code>schedule(dynamic, 1)</code>）能让所有核心保持负载均衡。</li></ul>
+<hr />
+<h2>6. <em>Zero-Copy FFI</em> 与 <em>DLPack</em> 协议</h2>
+<p>为了在不重写整个栈的前提下用 C++/Rust 加速 Python <em>serving engines</em>，原生扩展在跨越 <strong>Python $\leftrightarrow$ Native FFI 边界</strong>时必须做到：</p>
+<ol><li>极小的调用分派开销，</li><li>在原生工作期间立即<strong>释放 <em>GIL</em></strong>，以及</li><li>在 PyTorch、NumPy、C++ 与 Rust 之间传递数 MB 张量（<code>logits</code>、<em>KV block</em> 索引、<em>token</em> 缓冲区）时实现<strong>零数据拷贝</strong>。</li></ol>
+<h3>6.1 <code>PyO3</code> / <code>maturin</code>（Rust）与 <code>nanobind</code>（C++）</h3>
+<ul><li><strong><code>PyO3</code> + <code>maturin</code>（Rust）：</strong> 直接从 Cargo <em>crates</em> 构建 PEP-517 Python <em>wheels</em>（<code>tokenizers</code> 和 <code>safetensors</code> 就是这样构建的）。</li></ul>
+<pre><code class="language-rust">  use pyo3::prelude::*;
+
+  #[pyfunction]
+  fn encode_batch_parallel(py: Python&lt;'_&gt;, texts: Vec&lt;String&gt;) -&gt; PyResult&lt;Vec&lt;Vec&lt;u32&gt;&gt;&gt; {
+      // 释放 GIL，使 asyncio / PyTorch 分派线程能够并发运行！
+      let results = py.allow_threads(|| {
+          texts.par_iter().map(|t| native_bpe_encode(t)).collect()
+      });
+      Ok(results)
+  }</code></pre>
+<ul><li><strong><code>nanobind</code>（C++17）：</strong> <code>pybind11</code> 的继任者（用于现代 PyTorch C++ 扩展与 <em>serving kernels</em>）。它将 C++ 类型元数据存储在紧凑的表中，而非逐类型的 Python 堆对象中，从而实现 <strong>~3x–5x 更快的 Python 到 C++ 调用分派</strong>、<strong>~2x–4x 更小的 <code>.so</code> 二进制体积</strong>，以及带自动 <em>DLPack</em> 协商的原生 <code>nb::ndarray&lt;nb::pytorch, float, nb::device::cuda&gt;</code> 零拷贝封装：</li></ul>
+<pre><code class="language-cpp">  #include &lt;nanobind/nanobind.h&gt;
+  #include &lt;nanobind/ndarray.h&gt;
+  namespace nb = nanobind;
+
+  void mask_logits_cpu(nb::ndarray&lt;float, nb::ndim&lt;2&gt;, nb::c_contig, nb::device::cpu&gt; logits,
+                       nb::ndarray&lt;const uint32_t, nb::ndim&lt;2&gt;, nb::device::cpu&gt; allowed_mask) {
+      float* ptr = logits.data();
+      size_t B = logits.shape(0), V = logits.shape(1);
+      nb::gil_scoped_release release; // 在原生 OpenMP/SIMD 循环期间释放 Python GIL
+      // 直接在 PyTorch 的底层 CPU 张量内存上操作！
+  }</code></pre>
+<h3>6.2 <em>DLPack</em> 协议（<code>DLManagedTensor</code>）</h3>
+<p>当在框架之间（例如 PyTorch $\leftrightarrow$ Rust <code>candle</code>/自定义 CUDA $\leftrightarrow$ C++ $\leftrightarrow$ JAX/CuPy）传递 <strong>GPU CUDA 张量</strong>（或 CPU 张量）时，跨 PCIe 拷贝甚至在 HBM 内部执行设备到设备（D2D）<code>cudaMemcpy</code> 都是极其浪费的。<em><strong>DLPack</strong></em> 是一个极简、稳定的 <strong><em>C ABI</em> 标准</strong>（单个头文件 <code>dlpack.h</code>），无需拷贝任何张量字节即可共享原始设备指针与元数据。</p>
+<h4>精确的 C 结构体解剖（<code>dlpack.h</code>）</h4>
+<pre><code class="language-c">typedef struct {
+    DLDeviceType device_type; // 例如 kDLCPU = 1, kDLCUDA = 2, kDLCUDAHost = 3 (pinned)
+    int32_t device_id;        // GPU 序号 (0, 1, ...)
+} DLDevice;
+
+typedef struct {
+    uint8_t code;  // kDLInt=0, kDLUInt=1, kDLFloat=2, kDLBfloat=4
+    uint8_t bits;  // 8, 16, 32, 64
+    uint16_t lanes;
+} DLDataType;
+
+typedef struct {
+    void* data;          // 指向 GPU HBM 或 Host RAM 缓冲区的原始指针
+    DLDevice device;
+    int32_t ndim;
+    DLDataType dtype;
+    int64_t* shape;      // 维度大小数组
+    int64_t* strides;    // 元素步长 (NULL 或长度为 ndim 的数组)
+    uint64_t byte_offset;
+} DLTensor;
+
+typedef struct DLManagedTensor {
+    DLTensor dl_tensor;
+    void* manager_ctx;                            // 生产者的引用计数上下文 (如 c10::TensorImpl*)
+    void (*deleter)(struct DLManagedTensor* self); // 消费者使用完毕后调用的回调！
+} DLManagedTensor;</code></pre>
+<h4>跨 FFI 的所有权与生命周期协议</h4>
+<ol><li><strong>导出（<code>__dlpack__</code>）：</strong> 生产者（如 PyTorch <code>tensor.__dlpack__()</code>）递增其内部存储的引用计数，将堆分配的 <code>DLManagedTensor</code> 包装进名为 <strong><code>&quot;dltensor&quot;</code></strong> 的 Python <code>PyCapsule</code> 中，并返回该 <em>capsule</em>。</li><li><strong>消费（<code>from_dlpack</code>）：</strong> 消费者（Rust/C++ 扩展）从 <code>PyCapsule</code> 中提取 <code>DLManagedTensor*</code>，校验 <code>device_type</code>、<code>dtype</code> 和 <code>strides</code>，并将 <strong><em>capsule</em> 从 <code>&quot;dltensor&quot;</code> 重命名为 <code>&quot;used_dltensor&quot;</code></strong>（这样 Python 的 <em>capsule</em> 析构函数就不会重复释放它！）。</li><li><strong>零拷贝计算：</strong> 消费者直接在同一个 GPU HBM 或 Host RAM 地址上读写 <code>dl_tensor.data</code>（通过 <code>__dlpack__(stream=...)</code> 同步，确保生产者与消费者使用正确的 CUDA stream！）。</li><li><strong>释放：</strong> 当消费者丢弃其张量句柄时，它会调用 <code>managed_tensor-&gt;deleter(managed_tensor)</code>，从而递减 PyTorch 底层 <code>StorageImpl</code> 的引用计数并释放 <code>DLManagedTensor</code> 包装器。</li></ol>
+<div class="mermaid">
+flowchart LR
+    Py["Python Tensor (GPU 0 上的 torch.Tensor)"] --&gt;|"tensor.__dlpack__(stream)"| Cap["PyCapsule name='dltensor'"]
+    Cap --&gt;|"提取并重命名为 'used_dltensor'"| DMT["DLManagedTensor C 结构体 (data ptr, shape, strides, device, deleter)"]
+    DMT --&gt;|"Zero-Copy 借用 (无 H2D/D2D 拷贝)"| Native["C++ / Rust 原生扩展 (读写同一 HBM 指针)"]
+    Py -.-&gt;|"指向"| HBM["物理 GPU 0 HBM 分配"]
+    Native -.-&gt;|"指向同一块"| HBM
+    Native --&gt;|"Drop 时调用 deleter(self)"| DecRef["递减生产者引用计数"]
+</div>
+<hr />
+<h2>7. 端到端 <em>Zero-Copy Hot Path</em> 时序</h2>
+<p>下面的时序图追踪了单步推理控制流程：在多核 Rust 上完成批量 <em>tokenization</em>（释放 <em>GIL</em>），通过 <em>DLPack</em> 将 <em>pinned token IDs</em> 传入 PyTorch，发射 GPU 前向传播，并通过 FFI 传回 <em>zero-copy</em> GPU/CPU <em>logit</em> 掩码。</p>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Py as "Python Serving 循环 (持有 GIL)"
+    participant Rust as "Rust PyO3 扩展 (Rayon + SIMD)"
+    participant Pinned as "Pinned Host / HBM 内存"
+    participant GPU as "GPU CUDA Stream"
+
+    Py-&gt;&gt;Rust: encode_batch(prompts)
+    Rust-&gt;&gt;Py: py.allow_threads() - 释放 GIL
+    Note over Py: Asyncio / HTTP 服务器并发处理新请求
+    Rust-&gt;&gt;Rust: 跨 8 核运行 Rayon 并行 BPE + SIMD UTF-8 扫描
+    Rust-&gt;&gt;Pinned: 将 token_ids 写入对齐的 DLManagedTensor 缓冲区
+    Rust--&gt;&gt;Py: 重新获取 GIL，返回 PyCapsule("dltensor")
+    Py-&gt;&gt;Py: torch.from_dlpack(capsule) (0 拷贝包装，重命名为 "used_dltensor")
+    Py-&gt;&gt;GPU: cudaMemcpyAsync(H2D) + 发射 Transformer 前向传播
+    GPU--&gt;&gt;Pinned: 直接将 logits [B, V] 写入 GPU HBM
+    Py-&gt;&gt;Rust: apply_grammar_mask(logits.__dlpack__(stream))
+    Rust-&gt;&gt;Py: 释放 GIL，校验 kDLCUDA 指针 + strides
+    Rust-&gt;&gt;GPU: 在同一 CUDA stream 上发射融合掩码 kernel (0 拷贝)
+    Rust--&gt;&gt;Py: 重新获取 GIL、返回，并在 capsule 销毁时调用 deleter()
+</div>
+<hr />
+<h2>页面导航</h2>
+<ul><li><strong>上一篇：</strong> <a href="03-linux-internals-for-io-and-memory.html">03 — 面向 I/O 与内存的 Linux 内部机制</a></li><li><strong>上级：</strong> <a href="README.html">关卡 1 目录</a></li><li><strong>下一篇：</strong> <a href="05-python-profiling.html">05 — Python 性能剖析</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Roteamento Session-Aware e Prefix-Aware — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-4/stage-11/03-session-aware-and-prefix-routing.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-11/03-session-aware-and-prefix-routing.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-11/03-session-aware-and-prefix-routing.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-11/03-session-aware-and-prefix-routing.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03 — Roteamento <em>Session-Aware</em> e <em>Prefix-Aware</em></h1>
+<p><a href="02-semantic-caching.html">← Anterior: 02 — <em>Semantic Caching</em></a> | <a href="README.html">Visão Geral do Estágio 11</a> | <a href="04-traffic-control-and-reliability.html">Próximo: 04 — Controle de Tráfego e Confiabilidade →</a></p>
+<hr />
+<p><em>Load balancers</em> web padrão espalham requisições uniformemente pelos servidores, o que destrói acidentalmente <em>prefix caches</em> na GPU e força toda réplica a recomputar prefixos idênticos de <em>prompt</em>. Este documento explica como roteadores cientes de inferência preservam a localidade do <em>Key-Value cache</em> entre réplicas enquanto previnem sobrecarga por <em>hot-prefix</em>.</p>
+<h2>Conceitos e Terminologia Fundamentais</h2>
+<ul><li><strong><em>KV Cache</em> (<em>Key-Value Cache</em>):</strong> Tensores intermediários de atenção <em>Key</em> e <em>Value</em> computados para <em>tokens</em> do <em>prompt</em> e armazenados na <em><strong>HBM</strong></em> (<em>High-Bandwidth Memory</em>) da GPU ou <em><strong>DRAM</strong></em> da CPU para que passos ou turnos subsequentes não os recomputem.</li><li><strong><em>Prefill</em>, <em>Decode</em> e <em>FLOPs</em>:</strong> <em><strong>Prefill</strong></em> processa todos os <em>tokens</em> do <em>prompt</em> de entrada em paralelo ($\approx 2 \cdot P \cdot L$ operações de ponto flutuante, ou <em><strong>FLOPs</strong></em>, para um modelo de $P$ parâmetros e <em>prompt</em> de $L$ <em>tokens</em>). <em><strong>Decode</strong></em> gera <em>tokens</em> de saída sequencialmente um por vez.</li><li><strong><em>Tensor Parallelism</em> (<em>TP</em>), <em>FP8</em> e <em>Tensor Cores</em>:</strong> <em><strong>Tensor Parallelism</strong></em> divide camadas do modelo entre múltiplas GPUs (ex.: <code>TP=4</code>). <em><strong>FP8</strong></em> é um formato de ponto flutuante de 8 bits executado em unidades matriciais especializadas da GPU (<em><strong>Tensor Cores</strong></em>) classificadas em <em><strong>TFLOP/s</strong></em> ($10^{12}$ FLOP/s) ou <em><strong>PFLOPs</strong></em> ($10^{15}$ FLOPs).</li><li><strong><em>GQA</em> (<em>Grouped-Query Attention</em>):</strong> Um design de atenção onde múltiplas cabeças de <em>query</em> compartilham menos cabeças de <em>Key</em>/<em>Value</em> (ex.: 8 cabeças <em>KV</em>), reduzindo a memória do <em>KV Cache</em> por <em>token</em>.</li><li><strong><em>Prefix Caching</em> (<code>RadixAttention</code> / <code>APC</code> / <code>KV Cache Reuse</code>):</strong> Reuso no nível da <em>engine</em> de blocos <em>KV</em> armazenados entre requisições que compartilham um prefixo inicial de <em>tokens</em>. <strong><code>RadixAttention</code> do <em>SGLang</em></strong> indexa prefixos em uma <em><strong>radix tree</strong></em> (<em>trie</em> de prefixos comprimida), enquanto <strong><code>APC</code> (<em>Automatic Prefix Caching</em>) do <em>vLLM</em></strong> indexa blocos de <em>tokens</em> de tamanho fixo por <em>hash</em>.</li><li><strong><em>TTFT</em> e <em>ITL</em>:</strong> <strong><em>TTFT</em> (<em>Time to First Token</em>)</strong> é a espera até o <em>token</em> 1 ser emitido; <strong><em>ITL</em> (<em>Inter-Token Latency</em>)</strong> é o tempo entre <em>tokens</em> de saída consecutivos.</li><li><strong><em>Round-Robin</em>, <em>Least-Connections</em> e Despejo <em>LRU</em>:</strong> <em>Proxies</em> padrão (<code>kube-proxy</code>, NGINX, Envoy) alternam requisições sequencialmente (<em><strong>Round-Robin</strong></em>) ou escolhem o servidor com menos <em>sockets</em> abertos (<em><strong>Least-Connections</strong></em>). <strong>Despejo <em>LRU</em> (<em>Least Recently Used</em>)</strong> descarta os blocos <em>KV</em> mais antigos sem uso quando a <em>HBM</em> enche.</li><li><strong><em>Consistent Hashing</em> (<code>xxHash64</code>, <code>BLAKE3</code>, <code>Jump</code>, <code>HRW</code>, <code>Maglev</code>):</strong> Mapeamento determinístico de uma chave de roteamento (<code>session_id</code> ou <em>hash</em> rápido de prefixo via <code>xxHash64</code>/<code>BLAKE3</code>) para uma réplica de modo que escalar em 1 nó mova apenas $\sim 1/N$ das chaves. <em><strong>Jump Consistent Hash</strong></em> é um mapeador de <em>buckets</em> sem memória $O(\ln N)$ (apenas escalonamento na cauda), enquanto <strong><em>Rendezvous Hashing</em> (<em>HRW</em>)</strong> e <strong><em>Virtual-Node Hash Rings</em> / <em>Maglev</em></strong> lidam de forma limpa com nós arbitrários que caem.</li><li><strong>Sobrecarga de <em>Hot-Prefix</em> e <em>Bounded-Load Consistent Hashing</em>:</strong> <strong>Sobrecarga de <em>hot-prefix</em></strong> ocorre quando um <em>prompt</em> popular (assimetria Zipfiana) sobrecarrega sua única GPU atribuída. <em><strong>Bounded-load consistent hashing</strong></em> impõe um teto de carga por réplica (<code>Cap</code>) usando fator de desequilíbrio $\epsilon$, transbordando tráfego excedente ao longo de uma sequência determinística de sondagem para réplicas secundárias aquecidas.</li><li><strong>Preempção de <em>KV</em> e <em>Head-of-Line Blocking</em>:</strong> <strong>Preempção de <em>KV</em></strong> ocorre quando uma GPU sobrecarregada despeja ou pausa requisições ativas de <em>decode</em> para liberar <em>HBM</em>. <em><strong>Head-of-line blocking</strong></em> ocorre quando requisições ficam na fila atrás de trabalho pesado de <em>prefill</em>, disparando a latência de cauda (<strong><em>P95</em>/<em>P99</em></strong>).</li><li><strong>Roteadores Nativos de Inferência (<em>SGLang Router</em>, <em>vLLM Production Stack</em> / <em>LMCache</em>, <em>NVIDIA Dynamo</em>):</strong> Roteadores que rastreiam o posicionamento ao vivo de prefixos e a profundidade de fila das réplicas via mensageria <em><strong>Prometheus</strong></em>, <em><strong>ZMQ</strong></em> (<em>ZeroMQ</em>) ou <em><strong>NATS</strong></em> para balancear afinidade de <em>cache</em> contra tempo de espera em fila.</li><li><strong><em>Serving</em> Desagregado, <em>RDMA</em>, <em>NIXL</em> e <em>NVMe</em>:</strong> Separação entre GPUs de <em><strong>Prefill</strong></em> e GPUs de <em><strong>Decode</strong></em> com transferência dos blocos <em>KV</em> computados sobre rede <em>zero-copy</em> <em><strong>RDMA</strong></em> (<em>Remote Direct Memory Access</em>) / <em><strong>NIXL</strong></em>, ou descarregamento (<em>offloading</em>) de blocos <em>KV</em> frios para <em>DRAM</em> da CPU / <em>SSDs</em> <em><strong>NVMe</strong></em>.</li></ul>
+<hr />
+<h2>1. Por que o <em>Load Balancing</em> Ingênuo Destrói o <em>Prefix Caching</em> e o <em>RadixAttention</em></h2>
+<p><em>Serving engines</em> modernas de <em>LLMs</em> — como <em><strong>SGLang</strong></em> (<code>RadixAttention</code>), <em><strong>vLLM</strong></em> (<code>Automatic Prefix Caching / APC</code>) e <em><strong>TensorRT-LLM</strong></em> (<code>KV Cache Reuse</code>) — preservam tensores <em>Key-Value</em> (<em>KV</em>) computados entre requisições na <em>HBM</em> da GPU (e camadas de <em>DRAM</em> da CPU) indexados por blocos de <em>tokens</em> de prefixo ou uma <em>radix tree</em>. Quando uma requisição recebida compartilha um prefixo de $L_{\text{hit}}$ <em>tokens</em> com uma entrada residente no <em>KV Cache</em>, a <em>engine</em> pula completamente o <em>prefill</em> desses $L_{\text{hit}}$ <em>tokens</em>.</p>
+<h3>1.1 A Física do Reuso de Prefixo</h3>
+<p>Considere um agente de código <em>multi-turn</em> ou <em>pipeline RAG</em> corporativo enviando um <strong>prefixo compartilhado de $16.384$ <em>tokens</em></strong> (instruções de sistema + definições de ferramentas + contexto do repositório) seguido por uma nova mensagem de usuário de $256$ <em>tokens</em> em uma implantação <strong>Llama-3-70B <em>FP8</em></strong> ($TP=4$ em $4\times$ H100):</p>
+<ul><li><strong>Custo Computacional de <em>Prefill</em>:</strong> O <em>prefill</em> denso de <em>transformer</em> exige $\approx 2 \cdot P \cdot L$ <em>FLOPs</em>:</li></ul>
+<div class="math-block">$$2 \times 70 \times 10^9 \times 16,384 \approx 2.29 \times 10^{15}\text{ FLOPs (2.29 PFLOPs)}$$</div>
+<p>A $\sim 1.200\text{ TFLOP/s}$ de <em>throughput</em> efetivo agregado <em>FP8</em> dos <em>Tensor Cores</em> em $4\times$ H100 (contabilizando tráfego de memória de atenção e sincronização coletiva), um <strong><em>cache miss</em> frio</strong> incorre em <strong>$\approx 1.900\text{ ms}$</strong> de computação pura de <em>prefill</em> antes de emitir o <em>token</em> 1!</p>
+<ul><li><strong><em>Prefix Cache Hit</em> Quente:</strong> Fazer o <em>prefill</em> apenas dos $256$ novos <em>tokens</em> de sufixo exige $2 \times 70 \times 10^9 \times 256 \approx 35,8\text{ TFLOPs}$ (mais a leitura dos blocos <em>KV</em> em <em>cache</em> durante a atenção), derrubando o <strong><em>TTFT</em> de $\sim 1.900\text{ ms}$ para $\sim 35\text{–}60\text{ ms}$</strong> — uma <strong>redução de $30\times\text{–}50\times$ no <em>TTFT</em></strong> e uma <strong>redução de $98,4\%$ nos <em>FLOPs</em> de <em>prefill</em> da GPU</strong>!</li></ul>
+<h3>1.2 A Catástrofe do <em>Round-Robin</em> / <em>Least-Connections</em></h3>
+<p><em>Services</em> tradicionais do Kubernetes (<code>kube-proxy</code>), NGINX e Envoy usam por padrão <em>load balancing</em> <em><strong>Round-Robin</strong></em> ou <em><strong>Least-Connections</strong></em> sobre uma frota de $N$ réplicas de GPU idênticas. Como cada réplica de GPU mantém seu próprio <em>KV Cache</em> isolado em <em>HBM</em> (como processos Python separados com dicionários independentes em memória), espalhar turnos sequenciais por réplicas aleatórias força toda réplica a recomputar o <em>system prompt</em> compartilhado do zero:</p>
+<ol><li><strong>Colapso da Taxa de Acerto de Sessão Única:</strong> Se um agente executa um <em>loop</em> de 8 turnos sob <em>Round-Robin</em> através de $N=16$ réplicas, o Turno 1 cai na Réplica 0, o Turno 2 cai na Réplica 1, o Turno 3 cai na Réplica 2... <strong>Cada turno individual pousa em uma réplica fria com $0\%$ de taxa de acerto de <em>prefix cache</em>!</strong> Mesmo depois de 16 turnos darem a volta, os blocos <em>KV</em> do Turno 1 na Réplica 0 provavelmente já foram despejados por pressão <em>LRU</em> do tráfego de outros <em>tenants</em>.</li><li><strong>Duplicação de <em>KV</em> na <em>HBM</em> por Toda a Frota (Desperdício de $N\times$):</strong> Para <em>system prompts</em> populares compartilhados (ex.: 500 usuários concorrentes compartilhando o mesmo <em>prompt</em> de assistente de código de 10k <em>tokens</em>), o <em>Round-Robin</em> pulveriza requisições por todas as $N=16$ réplicas. Toda réplica precisa materializar e reter sua própria cópia redundante daquele <em>KV Cache</em> de 10k <em>tokens</em> na <em>HBM</em>!<ul><li>Para Llama-3-70B (<em>GQA</em> com $8$ cabeças <em>KV</em>, $80$ camadas, $d_{\text{head}}=128$, <em>FP8</em> = $1\text{ byte}$):</li></ul></li></ol>
+<div class="math-block">$$\text{KV/token} = 2 \times 80 \times 8 \times 128 \times 1\text{ B} = 163,840\text{ bytes} \approx 160\text{ KB/token}$$</div>
+<p>Um prefixo de 16k <em>tokens</em> consome <strong>$2,56\text{ GB}$ de <em>HBM</em></strong>. Replicá-lo redundantemente entre $16$ réplicas desperdiça <strong>$40,96\text{ GB}$ de <em>HBM</em> preciosa</strong> em vez de fixá-lo uma vez em $1\text{–}2$ réplicas e usar a <em>HBM</em> restante da frota para contextos distintos de usuários!</p>
+<hr />
+<h2>2. <em>Consistent Hashing</em> em <em>Hashes</em> de Prefixo e IDs de Sessão</h2>
+<p>Para restaurar a localidade do <em>KV Cache</em>, o <em>gateway</em> precisa rotear requisições que compartilham um prefixo ou conversa deterministicamente para a <strong>mesma réplica</strong>, minimizando a rotatividade de chaves (<em>key churn</em>) quando réplicas escalam para cima ou caem.</p>
+<h3>2.1 Escolhendo a Chave de Roteamento: <code>session_id</code> vs. <code>prefix_hash</code></h3>
+<table><thead><tr><th>Estratégia de Chave de Roteamento</th><th>Construção</th><th>Pontos Fortes</th><th>Pontos Cegos</th></tr></thead><tbody><tr><td><strong><code>session_id</code> / <code>conversation_id</code></strong></td><td>Cabeçalho HTTP explícito (<code>x-session-id</code>) ou ID de <em>thread</em>.</td><td><em>Hash</em> de <em>string</em> $O(1)$ trivial; isola estado de usuário <em>multi-turn</em> de forma limpa.</td><td>Perde reuso de prefixo <strong>entre usuários</strong> (1.000 usuários compartilhando um <em>system prompt</em> de 12k <em>tokens</em> + doc <em>RAG</em> ainda se espalham pelas $N$ réplicas!).</td></tr><tr><td><strong><em>Hash</em> Canônico de Bloco de Prefixo</strong></td><td>Tokenize ou fatie por bytes os primeiros $K$ caracteres/<em>tokens</em> (ex.: <em>prompt</em> <code>system</code> + <code>tools</code> + <code>documents</code> iniciais, ou blocos alinhados de 512 <em>tokens</em>) e calcule <em>hash</em> via <code>xxHash64</code> / <code>BLAKE3</code>.</td><td>Captura <strong>tanto</strong> reuso <em>multi-turn</em> de usuário único <em>quanto</em> reuso de prefixo compartilhado entre usuários automaticamente com zero cabeçalhos no cliente.</td><td>Precisa de correspondência hierárquica do prefixo mais longo caso <em>prompts</em> diverjam após o <em>token</em> $K$ (ex.: Turno 2 adiciona 500 <em>tokens</em> após o <em>system prompt</em>).</td></tr><tr><td><strong><em>Hashes</em> Hierárquicos de Prefixo</strong></td><td>Calcule <em>hashes</em> rolantes de blocos <code>[h_0, h_1, ..., h_m]</code> sobre blocos fixos de $B$ <em>tokens</em> (ex.: $B=64$ <em>tokens</em>).</td><td>Espelha a tabela exata de blocos <em>APC</em> do <em>vLLM</em>; casa profundidades arbitrárias de prefixo (<code>system</code> + <code>doc</code> + <code>turn_1</code> + <code>turn_2</code>).</td><td><em>Overhead</em> de estado/CPU do roteador ligeiramente maior do que <em>hashing</em> único de <code>session_id</code>.</td></tr></tbody></table>
+<h3>2.2 <em>Hash Ring</em> vs. <em>Jump Consistent Hash</em> vs. <em>Bounded-Load Hashing</em></h3>
+<p>O <code>hash(key) % N</code> padrão falha durante o <em>autoscaling</em> (adicionar 1 réplica de $N=8 \to 9$ remapeia $\sim 89\%$ das chaves, causando uma <strong>tempestade de <em>cache</em> em toda a frota</strong>). <em>Gateways</em> de produção usam algoritmos especializados de <em>consistent hashing</em>:</p>
+<ol><li><strong><em>Jump Consistent Hash</em> (Lamping &amp; Veach, 2014):</strong> Um algoritmo <em>stateless</em> de <strong>zero memória</strong> que mapeia uma chave de 64 bits para um <em>bucket</em> em <code>[0, num_buckets - 1]</code> em <strong>tempo $O(\ln N)$</strong> com balanceamento uniforme exato e movimento mínimo de chaves ($1/N$ das chaves se movem ao adicionar um <em>bucket</em>):</li></ol>
+<pre><code class="language-python">   def jump_consistent_hash(key: int, num_buckets: int) -&gt; int:
+       b = -1
+       j = 0
+       while j &lt; num_buckets:
+           b = j
+           key = ((key * 2862933555777941757) + 1) &amp; 0xFFFFFFFFFFFFFFFF
+           j = int((b + 1) * (1 &lt;&lt; 31) / ((key &gt;&gt; 33) + 1))
+       return b</code></pre>
+<p><em>Limitação:</em> Suporta encolher/crescer apenas pela cauda (<code>bucket N-1</code>). Se a Réplica #3 cair dentre <code>[0..15]</code>, <strong><em>Rendezvous Hashing</em> (<em>HRW</em>)</strong> ou um <strong><em>Virtual-Node Hash Ring</em> / Tabela <em>Maglev</em></strong> é preferível para que réplicas mortas arbitrárias possam ser removidas sem deslocar os IDs restantes.</p>
+<ol><li><strong><em>Bounded-Load Consistent Hashing</em> (Mirrokni et al., Google):</strong> O <em>consistent hashing</em> puro sofre do <strong>Problema de Sobrecarga de <em>Hot-Prefix</em></strong>: se um <em>system prompt</em> de agente viral gera $40\%$ do tráfego do <em>cluster</em>, sua única GPU atribuída derrete com 200 requisições na fila enquanto as outras $15$ GPUs ficam a $5\%$ de utilização!</li></ol>
+<p><em><strong>Bounded-Load Hashing</strong></em> impõe um teto estrito de carga por réplica usando o parâmetro de desequilíbrio $\epsilon \in [0,1, 0,5]$ (ex.: $c = 1 + \epsilon = 1,25$):</p>
+<div class="math-block">$$\text{Cap} = \left\lceil (1 + \epsilon) \cdot \frac{\sum_{i=1}^{N} L_i + 1}{N} \right\rceil$$</div>
+<p>onde $L_i$ é a carga ativa atual da réplica $i$ (requisições em voo ou <em>tokens</em> de <em>prefill</em> pendentes). Se a réplica primária pelo <em>consistent hash</em> $r_0$ satisfaz $L_{r_0} &lt; \text{Cap}$, roteia para $r_0$ (preservando o <em>KV Cache</em> quente). Se $L_{r_0} \ge \text{Cap}$, percorre deterministicamente a sequência de sondagem do <em>hash</em> $(r_1, r_2, \dots)$ até encontrar a primeira réplica abaixo de $\text{Cap}$ — criando uma <strong>réplica secundária aquecida</strong> em vez de espalhar a carga aleatoriamente!</p>
+<hr />
+<h2>3. Roteamento Composto <em>Prefix-Aware</em> + <em>Load-Aware</em></h2>
+<p>O <em>bounded-load consistent hashing</em> usa um limiar binário de capacidade (<code>&lt; Cap</code>). Roteadores modernos nativos de inferência — <em><strong>SGLang Router</strong></em>, <strong><em>vLLM Production Stack</em> (<em>LMCache Router</em>)</strong> e <em><strong>NVIDIA Dynamo</strong></em> — substituem o <em>hashing</em> cego por <strong>roteamento composto <em>KV-aware</em> + <em>Load-aware</em></strong>, rastreando <em>onde</em> os prefixos realmente vivem em tempo real.</p>
+<h3>3.1 Comparando <em>Round-Robin</em> Ingênuo vs. Roteamento <em>Prefix-Aware Bounded-Load</em></h3>
+<div class="mermaid">
+flowchart TD
+    Req["Requisição Recebida (Prefixo Compartilhado 16k + 256 Tokens Novos)"] --&gt; Strat{"Arquitetura de Roteamento"}
+
+    Strat --&gt;|"Round-Robin Ingênuo"| RR["Ciclo: R0 -&gt; R1 -&gt; R2 -&gt; R3"]
+    RR --&gt; RR0["R0: Miss Frio (Prefill 16k)"]
+    RR --&gt; RR1["R1: Miss Frio (Prefill 16k)"]
+    RR --&gt; RR2["R2: Miss Frio (Prefill 16k)"]
+    RR0 --&gt; ResRR["Resultado: ~0% Hit Rate, 4x KV Redundante na HBM, ~1900 ms TTFT"]
+    RR1 --&gt; ResRR
+    RR2 --&gt; ResRR
+
+    Strat --&gt;|"Prefix-Aware Bounded-Load"| Trie["1. Buscar Prefixo na RadixTree / Mapa de Blocos do Roteador"]
+    Trie --&gt; Match["2. Ranquear Réplicas por Comprimento de Prefixo Casado (L_hit)"]
+    Match --&gt; LoadCheck{"3. Carga Réplica Primária &lt; Bounded Cap / Limiar de Custo?"}
+    LoadCheck --&gt;|"Sim (Fila Saudável e KV Livre)"| Primary["Rotear para Réplica Sticky (Hit KV Quente)"]
+    Primary --&gt; ResWarm["Resultado: 98% Prefill Pulado, ~45 ms TTFT"]
+    LoadCheck --&gt;|"Não (Sobrecarga de Hot Prefix)"| Spill["Rotear para Próxima Réplica Ociosa de Menor Custo (Reconstruir e Rastrear)"]
+    Spill --&gt; ResSpill["Resultado: Previne Explosão de Latência de Cauda, Expande Hot Prefix para 2 Réplicas"]
+</div>
+<h3>3.2 Arquiteturas em Produção</h3>
+<h4>A. <em>SGLang Router</em> (<em>RadixTree</em> Aproximada + Comutação por Limiar de <em>Cache</em>)</h4>
+<p>O <em>SGLang Cache-Aware Router</em> mantém uma <strong><em>RadixTree</em> aproximada leve</strong> na memória do <em>gateway</em> (com poda <em>LRU</em> periódica acompanhando a capacidade de <em>HBM</em> dos <em>workers</em>) em vez de consultar tabelas completas de <em>KV</em> pela rede a cada requisição:</p>
+<ol><li>Para o <em>prompt</em> $p$, case o prefixo de <em>tokens</em>/caracteres de $p$ contra a árvore aproximada de cada <em>worker</em> para obter <code>matched_len[w]</code>.</li><li>Verifique o balanço de carga do <em>cluster</em>: compute $\text{imbalance} = \max_w(\text{queue}_w) - \min_w(\text{queue}_w)$ (ou razão $\max/\min$).</li><li><strong>Modo <em>Cache-Affinity</em> (<em>Cluster</em> Balanceado):</strong> Selecione o <em>worker</em> $w^* = \arg\max_w \text{matched\_len}[w]$ para maximizar o reuso de <em>RadixAttention</em>.</li><li><strong>Modo <em>Load-Balancing</em> (Desbalanceado / <em>Hot Prefix</em>):</strong> Quando <code>imbalance &gt; balance_abs_threshold</code> e <code>max / min &gt; balance_rel_threshold</code>, mude para o <strong><em>worker</em> de menor fila</strong> $w_{\min}$ para proteger a latência de cauda, e insira $p$ na árvore aproximada de $w_{\min}$ para que rajadas subsequentes se balanceiem naturalmente entre $w^*$ e $w_{\min}$.</li></ol>
+<h4>B. <em>vLLM Production Stack</em> / Controlador <em>LMCache</em></h4>
+<p>Réplicas expõem métricas da <em>engine</em> em tempo real via Prometheus/<em>ZMQ</em> (<code>vllm:num_requests_running</code>, <code>vllm:num_requests_waiting</code>, <code>vllm:gpu_cache_usage_perc</code>, além de eventos de blocos de <em>prefix-cache</em>). O roteador combina:</p>
+<ul><li><strong>Afinidade de <em>Prefix-Hash</em>:</strong> Correspondência de bloco pelo prefixo mais longo sobre blocos de <code>block_size=16</code> <em>tokens</em>.</li><li><strong>Penalidade de Pressão de <em>KV</em>:</strong> Evita rotear um <em>prompt</em> longo para uma réplica cujo <code>gpu_cache_usage_perc &gt; 90%</code>, pois pousar lá acionaria imediatamente <strong>preempção ou despejo de blocos <em>KV</em></strong> de requisições ativas de <em>decode</em>!</li></ul>
+<h4>C. Planejador <em>KV-Aware NVIDIA Dynamo</em> (Modelo Explícito de Custo de Tempo)</h4>
+<p>Em vez de limiares heurísticos, o <em>Dynamo</em> modela o <strong>custo exato de <em>time-to-first-token</em></strong> de rotear o <em>prompt</em> $p$ (comprimento total $L_{\text{total}}$) para a réplica $r$ usando <strong>eventos de criação/despejo de blocos <em>KV</em></strong> em tempo real publicados pelos <em>workers</em> sobre <em>NATS</em>/<em>ZMQ</em>:</p>
+<div class="math-block">$$\text{Score}(r, p) = w_{\text{overlap}} \cdot \underbrace{\big(L_{\text{total}} - L_{\text{matched}}(r, p)\big)}_{\text{Tokens Exigindo Prefill}} + w_{\text{load}} \cdot \underbrace{\text{PendingPrefillTokens}(r)}_{\text{Trabalho em Espera na Fila}} + w_{\text{decode}} \cdot \underbrace{\text{ActiveDecodeLoad}(r)}_{\text{Pressão de KV e Banda}}$$</div>
+<p>Observe a beleza física dessa formulação: <strong>se a réplica $r_0$ detém 16.000 <em>tokens</em> de prefixo em <em>cache</em> ($L_{\text{matched}} = 16.000$) mas tem 40.000 <em>tokens</em> na fila à sua frente</strong>, uma réplica ociosa $r_1$ ($L_{\text{matched}} = 0$, $\text{PendingPrefillTokens} = 0$) vence sempre que:</p>
+<div class="math-block">$$t_{\text{prefill}}(16,000) &lt; t_{\text{queue\_wait}}(40,000)$$</div>
+<p>Isto é, o roteador transborda <strong>precisamente no ponto físico de cruzamento</strong> onde recomputar o <em>KV Cache</em> do zero em uma GPU ociosa é mais rápido do que esperar na fila pela GPU quente!</p>
+<hr />
+<h2>4. Linha do Tempo de Roteamento <em>Sticky Multi-Turn</em> e Transbordamento <em>Bounded-Load</em></h2>
+<div class="mermaid">
+sequenceDiagram
+    participant Agent as "Agente de Código"
+    participant LB as "Roteador Prefix-Aware"
+    participant R0 as "Réplica 0 (Primária)"
+    participant R1 as "Réplica 1 (Secundária)"
+
+    Note over Agent,R1: "Turno 1: Cold Start -&gt; Atribuição Sticky"
+    Agent-&gt;&gt;LB: "Turno 1 (System Prompt 16k + Consulta 1)"
+    LB-&gt;&gt;LB: "Prefix hash -&gt; R0 (load=2 &lt; Cap=8)"
+    LB-&gt;&gt;R0: "Despachar Turno 1"
+    R0--&gt;&gt;LB: "Prefill 16k + Decode (TTFT 1.9 s) -&gt; KV em cache na HBM de R0"
+    LB--&gt;&gt;Agent: "Transmitir resposta do Turno 1"
+
+    Note over Agent,R1: "Turno 2: Sticky Hit em KV Cache Quente"
+    Agent-&gt;&gt;LB: "Turno 2 (16k + Turno 1 + Consulta 2)"
+    LB-&gt;&gt;LB: "Prefix match -&gt; R0 (L_hit=16.5k, load=3 &lt; Cap=8)"
+    LB-&gt;&gt;R0: "Despachar Turno 2"
+    R0--&gt;&gt;LB: "RadixAttention Hit! Prefill apenas 120 tokens (TTFT 42 ms)"
+    LB--&gt;&gt;Agent: "Transmitir resposta do Turno 2"
+
+    Note over Agent,R1: "Turno 3: Rajada de Hot-Prefix Excede Bounded Load em R0"
+    Agent-&gt;&gt;LB: "Turno 3 (16k + Turnos 1-2 + Consulta 3)"
+    LB-&gt;&gt;LB: "Prefix match -&gt; R0, MAS load R0=12 &gt;= Cap=8 (Pico na Fila!)"
+    LB-&gt;&gt;LB: "Percorrer sondagem / pontuação -&gt; Selecionar R1 ociosa (load=1 &lt; Cap=8)"
+    LB-&gt;&gt;R1: "Transbordar Turno 3 para R1"
+    R1--&gt;&gt;LB: "Reconstruir KV em R1 (TTFT 1.95 s vs &gt;5 s na fila de R0)"
+    LB-&gt;&gt;LB: "Atualizar RadixTree do Roteador: prefixo agora quente em R0 e R1"
+    LB--&gt;&gt;Agent: "Transmitir resposta do Turno 3 (Latência de cauda protegida)"
+</div>
+<hr />
+<h2>5. <em>Trade-Offs</em> de Taxa de Acerto de <em>Cache</em> vs. Latência de Cauda</h2>
+<p>Ajustar o botão de afinidade-versus-balanceamento-de-carga ($\epsilon$ do <em>bounded-load</em>, <code>balance_rel_threshold</code> do <em>SGLang</em> ou razão $w_{\text{overlap}}/w_{\text{load}}$ do <em>Dynamo</em>) governa uma curva clássica de latência de cauda em formato de U:</p>
+<table><thead><tr><th>Regime</th><th>Configuração da Política</th><th>Taxa de Acerto de Prefixo</th><th>Capacidade de <em>Prefill</em> da Frota</th><th>Comportamento de <em>P99 TTFT</em> e <em>ITL</em></th></tr></thead><tbody><tr><td><strong><em>Load-Balance</em> Puro</strong> ($\epsilon \to 0$)</td><td><em>Least-Queue</em> / <em>Round-Robin</em></td><td>$\sim \frac{1}{N} \approx 5\text{–}10\%$</td><td><strong>Severamente degradada</strong> (toda GPU desperdiça ciclos refazendo <em>prefill</em> de <em>tokens</em> idênticos)</td><td>Baixa variância em <em>RPS</em> minúsculo, <strong>abismo de saturação catastrófico</strong> em <em>RPS</em> moderado conforme filas de <em>prefill</em> explodem.</td></tr><tr><td><strong><em>Sticky</em> Puro / Ilimitado</strong> ($\epsilon \to \infty$)</td><td><em>Consistent Hash</em> Estrito</td><td>$\sim 90\text{–}98\%$</td><td>Reuso máximo de <em>FLOPs</em> em tráfego uniforme</td><td><strong>Severo <em>head-of-line blocking</em> e picos de <em>P99</em></strong> sob tráfego Zipfiano/<em>hot-prefix</em>; uma GPU sofre <em>OOM</em>/preempção enquanto pares ficam ociosos.</td></tr><tr><td><strong>Ponto Doce <em>Bounded-Load</em> / <em>Cost-Aware</em></strong> ($\epsilon \approx 0,2\text{–}0,35$)</td><td>Afinidade dentro do teto de carga; transbordamento baseado em custo</td><td>$\sim 75\text{–}90\%$</td><td>Quase ótima (prefixos quentes replicam naturalmente por $2\text{–}k$ GPUs proporcionalmente à demanda!)</td><td><strong>Menor <em>P95</em>/<em>P99 TTFT</em> e <em>ITL</em></strong> tanto em cargas uniformes quanto assimétricas.</td></tr></tbody></table>
+<h3>Sutileza-Chave: Prefixos Quentes Auto-Escalonáveis</h3>
+<p>No roteamento <em>bounded-load</em> ou <em>cost-aware</em>, prefixos quentes <strong>replicam-se automaticamente de forma proporcional à sua taxa de requisições</strong> sem configuração manual:</p>
+<ul><li>Um prefixo frio/raro permanece fixado em <strong>1 réplica</strong> (zero <em>HBM</em> desperdiçada).</li><li>Um prefixo moderadamente popular excedendo o $\text{Cap}$ de 1 GPU transborda deterministicamente para a <strong>sonda #2</strong>, aquecendo uma segunda réplica e dobrando seu <em>throughput</em> efetivo enquanto ainda alcança ~90% de taxa de acerto de <em>cache</em> entre essas 2 réplicas.</li><li>Um <em>system prompt</em> global massivo aquece naturalmente <strong>apenas tantas réplicas quantas seu <em>RPS</em> exigir</strong>, deixando o restante do <em>cluster</em> livre para <em>prompts</em> de cauda longa.</li></ul>
+<h3>Interação com <em>Prefill</em>/<em>Decode</em> Desagregado (Ligação com o Estágio 9)</h3>
+<p>Em <em>clusters</em> desagregados onde <em>pools</em> de <em><strong>Prefill</strong></em> e <em>pools</em> de <em><strong>Decode</strong></em> são separados:</p>
+<ul><li><strong>O roteamento <em>prefix-aware</em> aplica-se primariamente ao <em>pool</em> de <em>Prefill</em></strong> (para pular <em>FLOPs</em> redundantes de <em>prefill</em> via blocos <em>Radix</em>/<em>APC</em> quentes ou armazenamentos <em>KV</em> em CPU/<em>NVMe</em> como <em>Mooncake</em>/<em>LMCache</em>).</li><li>Assim que o nó de <em>Prefill</em> termina, apenas o delta <em>KV</em> recém-gerado (ou blocos <em>KV</em> completos) é transferido via <strong><em>RDMA</em>/<em>NIXL</em></strong> para um <strong>nó de <em>Decode</em></strong> escolhido puramente pela <strong>capacidade livre de <em>KV</em> na <em>HBM</em> e utilização ativa de <em>decode</em> em <em>batch</em></strong> — desacoplando a afinidade de prefixo da pressão de memória de <em>decode</em>!</li></ul>
+<hr />
+<p><a href="02-semantic-caching.html">← Anterior: 02 — <em>Semantic Caching</em></a> | <a href="README.html">Visão Geral do Estágio 11</a> | <a href="04-traffic-control-and-reliability.html">Próximo: 04 — Controle de Tráfego e Confiabilidade →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

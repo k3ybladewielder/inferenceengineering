@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — Arquitetura Desagregada (Desagregação Prefill/Decode) — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-3/stage-09/02-disaggregated-prefill-decode-architecture.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-09/02-disaggregated-prefill-decode-architecture.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-09/02-disaggregated-prefill-decode-architecture.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-09/02-disaggregated-prefill-decode-architecture.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02 — Arquitetura Desagregada (Desagregação <em>Prefill</em>/<em>Decode</em>)</h1>
+<blockquote><p><strong>Navegação:</strong> <a href="01-high-speed-network-fabrics.html">Ant.: 01 — Malhas de Rede de Alta Velocidade</a> | <a href="README.html">Índice do Estágio 9</a> | <strong>Próximo:</strong> <a href="03-kv-state-transport.html">03 — Transporte de Estado <em>KV</em></a></p></blockquote>
+<p>Servir <em>large language models</em> de forma eficiente é difícil porque processar o <em>prompt</em> de um usuário e gerar a resposta impõem demandas completamente opostas ao hardware de GPU. Este documento explica por que rodar ambas as etapas nas mesmas GPUs causa picos de latência e desperdício de hardware, e como separá-las em <em>pools</em> dedicados resolve o problema.</p>
+<hr />
+<h2>Conceitos e Terminologia Principais</h2>
+<p>Cada conceito de inferência, métrica de hardware e termo de sistemas distribuídos usado neste documento é definido abaixo em ordem de dependência:</p>
+<h3>1. <em>Serving</em> de <em>LLM</em> e Ciclo de Vida da Requisição</h3>
+<ul><li><strong><em>Token</em>, <em>Prompt</em> ($L_{\text{in}}$), Saída ($L_{\text{out}}$), <code>EOS</code> e <code>max_tokens</code>:</strong> Um <em>token</em> é um pequeno pedaço de texto. Um usuário envia um <em>prompt</em> de comprimento $L_{\text{in}}$ <em>tokens</em>, e o modelo gera $L_{\text{out}}$ <em>tokens</em> de saída até emitir um <em>token</em> especial de parada (<strong><code>EOS</code></strong>, <em>End of Sequence</em>) ou atingir o limite <strong><code>max_tokens</code></strong>.</li><li><strong><em>Prefill</em> vs. <em>Decode</em> (Autorregressivo) e Colocalização (<em>Co-Location</em>):</strong> O <em>Prefill</em> processa todos os $L_{\text{in}}$ <em>tokens</em> do <em>prompt</em> em paralelo para produzir o primeiro <em>token</em> de saída ($t_1$). O <em>Decode</em> então gera um <em>token</em> de saída por passo, alimentando cada novo <em>token</em> de volta como entrada para o próximo passo (<em>autorregressivo</em>). <strong>Colocalização</strong> (<em>co-location</em>) significa rodar tanto o <em>Prefill</em> quanto o <em>Decode</em> exatamente nas mesmas GPUs.</li><li><strong><em>KV Cache</em> (<em>Key-Value Cache</em>):</strong> Vetores intermediários de atenção (<em>Keys</em> e <em>Values</em>) computados para cada <em>token</em> processado e salvos na memória da GPU para que o <em>Decode</em> não recompute o <em>prompt</em> a cada passo.</li><li><strong><em>LM Head</em> e <em>Logits</em>:</strong> Ao final de um <em>forward pass</em>, a <em><strong>LM Head</strong></em> projeta o vetor oculto final em pontuações do vocabulário chamadas <em><strong>logits</strong></em>, das quais o próximo <em>token</em> é amostrado.</li><li><strong><em>Continuous Batching</em> e <em>Head-of-Line Blocking</em>:</strong> Os primeiros <em>serving engines</em> (<strong>vLLM</strong>, <strong>TensorRT-LLM</strong>, <strong>TGI</strong>) usavam <em>batches</em> estáticos, onde requisições curtas esperavam requisições longas terminarem (<em>head-of-line blocking</em>). O <em><strong>Continuous Batching</strong></em> (agendamento em nível de iteração) adiciona requisições recém-chegadas e remove as finalizadas a cada passo individual de <em>token</em>.</li><li><strong><em>Chunked Prefill</em> (<code>max_num_batched_tokens</code>):</strong> Uma técnica de agendamento (ex.: <em>Sarathi-Serve</em>) que divide um <em>prompt</em> longo em <em>chunks</em> menores limitados por <code>max_num_batched_tokens</code> e mistura um <em>chunk</em> em cada passo de <em>Decode</em> para limitar travamentos em passo único.</li></ul>
+<h3>2. <em>Roofline</em> de Computação, <em>SKUs</em> de Hardware e <em>SLOs</em> de Latência</h3>
+<ul><li><strong><em>GEMM</em>, <em>GEMV</em>, Intensidade Aritmética e Perfil <em>Roofline</em>:</strong> <em><strong>GEMM</strong></em> (<em>General Matrix-Matrix Multiply</em>, usada no <em>Prefill</em>) executa muitas operações matemáticas por byte lido da memória (<strong>alta intensidade aritmética</strong>, $\text{FLOPs}/\text{Byte}$), tornando-a limitada pela velocidade de computação dos <em><strong>Tensor Cores</strong></em> (<code>TFLOP/s</code>). <em><strong>GEMV</strong></em> (<em>Matrix-Vector</em> / <em>Skinny GEMM</em>, usada no <em>Decode</em>) executa pouquíssimas operações por byte carregado (<strong>baixa intensidade aritmética</strong>), tornando-a limitada pela velocidade de transferência (<code>TB/s</code>) e capacidade (<code>GB</code>) da <strong><em>HBM</em> (<em>High Bandwidth Memory</em>)</strong>. Um <strong>perfil <em>Roofline</em></strong> plota essa transição entre execução <em>memory-bound</em> e <em>compute-bound</em>.</li><li><strong><em>FP8</em> / <em>FP4</em>, <em>HBM3</em> / <em>HBM3e</em>, <em>GDDR6</em>, <em>VRAM</em> e <em>KV OOM</em>:</strong> <em><strong>FP8</strong></em> e <em><strong>FP4</strong></em> são formatos compactos de ponto flutuante de 8 bits e 4 bits que reduzem o uso de memória e elevam o <em>throughput</em> dos <em>Tensor Cores</em>. <em><strong>VRAM</strong></em> (<em>Video RAM</em>) é a memória da GPU — implementada como <em><strong>HBM3/HBM3e</strong></em> empilhada ultrarrápida em GPUs <code>H100</code>/<code>H200</code>/<code>B200</code>/<code>MI300X</code>, ou <em><strong>GDDR6</strong></em> mais barata em GPUs <code>L40S</code>. <em><strong>KV OOM</strong></em> (<em>Out of Memory</em>) ocorre quando <em>KV caches</em> ativos esgotam a <em>VRAM</em> disponível.</li><li><strong><em>TTFT</em>, <em>ITL</em>, <em>TPOT</em>, <em>SLO</em>, <em>Goodput</em> e <em>MFU</em>:</strong> <strong><em>TTFT</em> (<em>Time to First Token</em>)</strong> é a latência do <em>prompt</em> até o primeiro <em>token</em>; <strong><em>ITL</em> (<em>Inter-Token Latency</em>)</strong> e <strong><em>TPOT</em> (<em>Time Per Output Token</em>)</strong> medem o atraso entre <em>tokens</em> de saída consecutivos. Um <strong><em>SLO</em> (<em>Service Level Objective</em>)</strong> é um limite alvo de latência (ex.: <em>P99 ITL</em> $\le 30\text{ ms}$). <em><strong>Goodput</strong></em> é o máximo de requisições por segundo (<em><strong>RPS</strong></em>) que satisfaz <em>ambos</em> os <em>SLOs</em> de <em>TTFT</em> e <em>ITL</em>. <strong><em>MFU</em> (<em>Model FLOPs Utilization</em>)</strong> é a fração alcançada dos <em>FLOP/s</em> teóricos de pico da GPU.</li><li><strong>Paralelismo: <em>TP</em>, <em>PP</em>, <em>DP</em> e <code>AllReduce</code>:</strong> <strong><em>Tensor Parallelism</em> (<em>TP</em>)</strong> divide as matrizes de pesos de cada camada entre GPUs, exigindo barreiras de sincronização <code>AllReduce</code> a cada camada. <strong><em>Pipeline Parallelism</em> (<em>PP</em>)</strong> coloca camadas diferentes em GPUs diferentes. <strong><em>Data Parallelism</em> (<em>DP</em>)</strong> executa réplicas independentes do modelo em GPUs separadas.</li><li><strong><em>RAG</em> (<em>Retrieval-Augmented Generation</em>):</strong> Um padrão de carga de trabalho que injeta documentos longos recuperados nos <em>prompts</em>, criando $L_{\text{in}}$ muito alto em relação a $L_{\text{out}}$.</li></ul>
+<h3>3. Desagregação, Armazenamento <em>KV</em> e Controle Distribuído</h3>
+<ul><li><strong>Desagregação <em>Prefill</em>/<em>Decode</em> (<em>P/D</em>):</strong> Dividir um <em>cluster</em> de inferência em um <em><strong>Prefill Pool</strong></em> otimizado para computação e um <em><strong>Decode Pool</strong></em> otimizado para largura de banda/capacidade de memória, conectados por uma malha de rede de alta velocidade. Sistemas marcantes incluem <em><strong>DistServe</strong></em>, <em><strong>Splitwise</strong></em>, <em><strong>Mooncake</strong></em> e <em><strong>NVIDIA Dynamo + NIXL</strong></em>.</li><li><strong><em>NIXL</em>, <em>UCX</em>, <em>GPUDirect RDMA</em>, <em>GPUDirect Storage</em> (<em>GDS</em>), <em>POSIX</em>, <code>rkey</code> e <code>remote_va</code>:</strong> <em><strong>NIXL</strong></em> (<em>NVIDIA Inference Transfer Library</em>) é uma API assíncrona de movimentação de dados unificando <em><strong>UCX</strong></em> (um <em>framework</em> de transporte <em>HPC</em>), <em><strong>GPUDirect RDMA</strong></em> (transferências de rede diretas GPU-para-GPU contornando a <em>RAM</em> do <em>host</em>), <em><strong>NVLink</strong></em> (interconexão GPU intra-nó de alta velocidade), <em><strong>GPUDirect Storage</strong></em> (transferências diretas <em>NVMe SSD</em>-para-GPU) e E/S de arquivos <em><strong>POSIX</strong></em>. Uma <strong><code>rkey</code></strong> (<em>remote key</em>) e um <strong><code>remote_va</code></strong> (<em>remote virtual address</em>) <em>RDMA</em> autorizam uma GPU/<em>NIC</em> remota a escrever diretamente em memória pré-alocada.</li><li><strong><em>PagedAttention</em>, <em>Prefix Cache</em>, <em>Radix Tree</em> e <em>LRU</em>:</strong> <em><strong>PagedAttention</strong></em> divide o <em>KV cache</em> em blocos não contíguos de tamanho fixo (ex.: 16 ou 64 <em>tokens</em>). Um <em><strong>Prefix Cache</strong></em> armazena e reutiliza blocos <em>KV</em> para prefixos repetidos de <em>prompt</em> (ex.: <em>system prompts</em>), indexados via uma <em><strong>Radix Tree</strong></em> (uma <em>prefix trie</em>) e despejados usando ordenação <strong><em>LRU</em> (<em>Least Recently Used</em>)</strong>.</li><li><strong><em>HTTP/gRPC</em>, <em>SSE</em>, <em>RPC</em>, Controle de Admissão, <em>TTL Lease</em> e <em>XID</em>:</strong> Clientes conectam-se via <em><strong>HTTP/gRPC</strong></em> e recebem <em>tokens</em> em <em>streaming</em> via <strong><em>SSE</em> (<em>Server-Sent Events</em>)</strong>. Nós internos coordenam-se via <strong><em>RPCs</em> (<em>Remote Procedure Calls</em>)</strong> leves. O <strong>Controle de Admissão</strong> (<em>Admission Control</em>) reserva blocos <em>KV</em> de destino antes de o <em>Prefill</em> começar; um <strong><em>TTL</em> (<em>Time-To-Live</em>) <em>lease</em></strong> recupera automaticamente blocos órfãos se um trabalhador de <em>Prefill</em> travar (ex.: via um erro fatal de hardware NVIDIA <em><strong>XID</strong></em> na GPU).</li></ul>
+<hr />
+<h2>1. A Patologia da Colocalização: Física da Interferência <em>TTFT</em> vs. <em>ITL</em></h2>
+<p>Nos <em>serving engines</em> tradicionais de <em>LLM</em> (vLLM inicial, TensorRT-LLM, TGI), <em><strong>Prefill</strong></em> e <em><strong>Decode</strong></em> executam <strong>colocalizados</strong> exatamente nas mesmas instâncias de GPU. Embora o <em>Continuous Batching</em> elimine o <em>head-of-line blocking</em> de requisições no nível do <em>batch</em> — permitindo que requisições recém-chegadas entrem a cada passo de <em>token</em> em vez de esperar um <em>batch</em> inteiro terminar — colocalizar dois regimes físicos fundamentalmente opostos no mesmo silício cria severas violações de <em>SLO</em>, baixa utilização de hardware e compromissos rígidos de paralelismo. A <strong>Desagregação <em>Prefill</em>/<em>Decode</em> (<em>P/D</em>)</strong> separa fisicamente o <em>cluster</em> de <em>serving</em> em dois <em>pools</em> especializados — um <em><strong>Prefill Pool</strong></em> e um <em><strong>Decode Pool</strong></em> — conectados por uma malha de transporte de <em>KV Cache</em> de alta velocidade.</p>
+<p>Em termos de PyTorch, toda requisição de <em>LLM</em> consiste em duas fases computacionais sequenciais com perfis <em>Roofline</em> opostos:</p>
+<table><thead><tr><th>Fase</th><th>Operação Dominante</th><th>Intensidade Aritmética ($\text{FLOPs}/\text{Byte}$)</th><th>Gargalo de Hardware</th><th>Métrica Primária de <em>SLO</em></th></tr></thead><tbody><tr><td><em><strong>Prefill</strong></em></td><td>Multiplicação Matriz-Matriz Grande (<em>GEMM</em>) sobre $L_{\text{in}}$ <em>tokens</em></td><td>Alta ($\propto L_{\text{in}}$, frequentemente $&gt; 200\text{ FLOP/B}$)</td><td><strong>Computação dos <em>Tensor Cores</em> (<code>TFLOP/s</code>)</strong></td><td><em><strong>TTFT</strong></em> (<em>Time to First Token</em>)</td></tr><tr><td><em><strong>Decode</strong></em></td><td>Matriz-Vetor / <em>Skinny GEMM</em> (<em>GEMV</em>) + <em>streaming</em> de <em>KV Cache</em></td><td>Baixa ($\approx B$ para pesos, $\approx 1$ para <em>KV cache</em>)</td><td><strong>Largura de Banda <em>HBM</em> (<code>TB/s</code>) e Capacidade (<code>GB</code>)</strong></td><td><strong><em>ITL</em> / <em>TPOT</em></strong> (<em>Inter-Token Latency</em>)</td></tr></tbody></table>
+<p>Durante o <em><strong>Prefill</strong></em>, você multiplica uma matriz de ativação de entrada de formato <code>[L_in, H]</code> (para um <em>prompt</em> de 4.096 <em>tokens</em>) por uma matriz de pesos <code>[H, D]</code>. Uma vez que a GPU carrega um <em>tile</em> de pesos da <em>HBM</em> para a <em>SRAM</em> <em>on-chip</em>, ela reutiliza esses pesos através de todos os 4.096 <em>tokens</em> — produzindo alta intensidade aritmética (centenas de <em>FLOPs</em> por byte carregado) e saturando os <em>Tensor Cores</em>. Durante o <em><strong>Decode</strong></em>, você processa apenas 1 novo <em>token</em> por sequência ativa: <code>[B, H] @ [H, D]</code>. Mesmo em <em>batch size</em> $B=64$, a GPU precisa carregar os pesos inteiros do modelo da <em>HBM</em> para fazer apenas 64 multiplicações-adições por peso, além de transmitir todo o <em>KV cache</em> de todas as 64 sequências da <em>HBM</em> apenas para computar um único passo de atenção. Isso torna o <em>Decode</em> estritamente <em><strong>HBM-bandwidth-bound</strong></em>.</p>
+<h3>Por que a Colocalização Quebra Sob Tráfego de Produção</h3>
+<h4>1. Rajadas de <em>Prefill</em> Travam <em>Decodes</em> em Andamento (Picos de <em>ITL</em>)</h4>
+<p>Em um escalonador em nível de iteração sem desagregação, sempre que um novo <em>prompt</em> de comprimento $L_{\text{in}} = 4,096$ chega, o <em>engine</em> precisa escolher entre:</p>
+<ul><li><strong>Agendamento com Prioridade ao <em>Prefill</em> (padrão do vLLM):</strong> Pausar todas as 64 requisições de <em>decode</em> em andamento por uma iteração para rodar o <em>forward pass</em> de <em>prefill</em> de 4.096 <em>tokens</em>. Em um nó de 8x H100 rodando Llama-3.1-70B <em>FP8</em>, um passo puro de <em>decode</em> em $B=64$ leva <strong>~22 ms</strong>, enquanto um <em>forward pass</em> de <em>prefill</em> de 4.096 <em>tokens</em> leva <strong>~140 ms</strong>. Cada um desses 64 usuários ativos em <em>streaming</em> experimenta um <strong>congelamento de geração de 140 ms</strong> — estilhaçando um <em>SLO</em> de <em>P99 ITL</em> de 30 ms.</li><li><strong><em>Chunked Prefill</em> (<em>Sarathi-Serve</em>):</strong> Divide o <em>prompt</em> de 4.096 <em>tokens</em> em <em>chunks</em> menores (ex.: <code>max_num_batched_tokens = 512</code>) pegando carona nos passos de <em>decode</em>. Embora isso limite o travamento de pior caso em um único passo, acoplar um <em>chunk</em> de <em>prefill</em> de 512 <em>tokens</em> a um <em>batch</em> de <em>decode</em> de 64 <em>tokens</em> <em>ainda</em> desloca a iteração de <em>GEMV</em> <em>memory-bound</em> (~22 ms) para <em>GEMM</em> pesada em computação (~45–55 ms) por 8 passos consecutivos! Assim, o <strong><em>chunked prefill</em> troca picos catastróficos de <em>ITL</em> por inflação crônica de <em>ITL</em> e <em>TTFT</em> degradado</strong> (já que o <em>prompt</em> agora espera através de 8 ciclos de <em>decode</em>).</li></ul>
+<h4>2. Paralelismo Assimétrico e Incompatibilidade de Silício</h4>
+<p>A colocalização força uma única estratégia estática de paralelismo $(TP, PP)$ e um único <em>SKU</em> de GPU para ambas as fases, embora elas queiram configurações opostas:</p>
+<ul><li><strong>Incompatibilidade de <em>Tensor Parallelism</em> (<em>TP</em>):</strong> O <em>Prefill</em> quer <strong><em>TP</em> alto</strong> (ex.: $TP = 8$ dentro de um domínio <em>NVLink</em>) para dividir <em>GEMMs</em> de <em>prompt</em> pelo máximo de <em>Tensor Cores</em> e minimizar o <em>TTFT</em> de requisição única. Inversamente, o <em>Decode</em> em <em>batch sizes</em> moderados sofre retornos decrescentes com <em>TP</em> alto porque 160 barreiras <code>AllReduce</code> por <em>token</em> adicionam latência de interconexão e duplicam <em>overhead</em> de lançamento de <em>kernel</em> — o <em>Decode</em> frequentemente alcança mais <strong><em>tokens</em>/s por dólar</strong> com <em>TP</em> menor ($TP = 2$ ou $TP = 4$) + mais <em>Data Parallelism</em> ou <em>Pipeline Parallelism</em>.</li><li><strong>Incompatibilidade de <em>SKU</em> de Hardware:</strong><ul><li><strong><em>Prefill Pool</em>:</strong> Precisa de densidade extrema de <em>Tensor Cores</em> <em>FP8</em>/<em>FP4</em> (<code>H100 SXM</code> a 1,979 <em>FP8 TFLOP/s</em>, <code>B200</code> a 9,000 <em>FP8 TFLOP/s</em>) e exige pouquíssima <em>VRAM</em> de <em>KV</em> porque o estado <em>KV</em> do <em>prompt</em> é transiente — mantido apenas o tempo suficiente para transferir para o <em>Decode</em>!</li><li><strong><em>Decode Pool</em>:</strong> Precisa de <strong>capacidade massiva de <em>HBM</em></strong> e <strong>largura de banda de <em>HBM</em> por dólar</strong> para comportar enormes <em>KV caches</em> concorrentes ($B \in [64, 512]$) sem atingir <em>KV OOM</em> (<code>H200</code> com 141 GB <em>HBM3e</em> @ 4.8 TB/s, <code>L40S</code> com 48 GB <em>GDDR6</em> a ~1/3 do custo por hora da H100 para modelos menores/quantizados, ou <code>MI300X</code> com 192 GB <em>HBM3</em> @ 5.3 TB/s).</li></ul></li></ul>
+<h4>3. Falha de Escala Acoplada</h4>
+<p>Quando comprimentos de <em>prompt</em> dobram subitamente (ex.: uma rajada de <em>uploads</em> de documentos <em>RAG</em>), um <em>cluster</em> colocalizado não consegue escalar <em>FLOP/s</em> de <em>Prefill</em> independentemente sem também pagar por memória/instâncias ociosas de <em>Decode</em>, e vice-versa quando ocorrem rajadas de geração de saída longa.</p>
+<hr />
+<h2>2. Desagregação Física e Arquiteturas Marcantes</h2>
+<p>Desagregar <em>Prefill</em> e <em>Decode</em> desacopla o grafo de <em>serving</em> em <em>pools</em> especializados coordenados por um plano de controle leve (para roteamento e reservas de memória) e um plano de transporte de <em>KV</em> <em>RDMA</em> de alto <em>throughput</em> (para mover tensores <em>KV</em> computados diretamente entre <em>HBMs</em> de GPUs).</p>
+<table><thead><tr><th>Arquitetura</th><th>Inovação Central</th><th>Transporte de <em>KV</em> e Camadas de Armazenamento</th><th>Estratégia de Agendamento e Paralelismo</th></tr></thead><tbody><tr><td><em><strong>DistServe</strong></em> <em>(OSDI '24)</em></td><td>Primeira formalização de desagregação <em>P/D</em> otimizando <em><strong>Goodput</strong></em> (máx. <em>RPS</em> satisfazendo <em>SLOs</em> de <em>TTFT</em> e <em>ITL</em>).</td><td>Transferência direta de <em>KV</em> GPU-para-GPU sobre <em>NVLink</em> (intra-nó) ou <em>InfiniBand RDMA</em> (inter-nó).</td><td>Busca independentemente $(TP_P, PP_P)$ ótimos para <em>Prefill</em> e $(TP_D, PP_D)$ para <em>Decode</em>; posiciona <em>P</em> e <em>D</em> para evitar saturação de <em>KV</em> inter-nó.</td></tr><tr><td><em><strong>Splitwise</strong></em> <em>(ISCA '24)</em></td><td>Orquestração heterogênea de <em>cluster</em> misturando <em>pools</em> <strong><em>Prompt</em> (H100)</strong>, <strong><em>Token</em> (A100/L40S)</strong> e <em><strong>Mixed</strong></em> de transbordo.</td><td><strong>Transferência de <em>KV</em> em <em>pipeline</em> camada por camada</strong> sobrepondo computação <em>MLP</em>/próxima camada do <em>prefill</em> com transmissão <em>RDMA</em>.</td><td>Roteia dinamicamente tráfego excedente para um pequeno <em>pool</em> misto quando a demanda <em>P/D</em> muda bruscamente.</td></tr><tr><td><em><strong>Mooncake</strong></em> <em>(Kimi / FAST '25)</em></td><td><strong>Arquitetura centrada em <em>KVCache</em></strong>: trata um <em>pool</em> distribuído de <em>KV cache</em> em todo o <em>cluster</em> como o substrato primário de agendamento.</td><td><strong><em>Mooncake Transfer Engine</em> (<em>TE</em>)</strong> sobre <em>RDMA</em> multi-<em>NIC</em>, <em>CPU DRAM</em> e <em>NVMe SSDs</em> (<code>Mooncake Store</code>).</td><td>O escalonador <em><strong>Conductor</strong></em> checa o reuso global de prefixo <em>KV</em> primeiro, roteia <em>prefill</em> apenas para <em>cache misses</em> e executa <strong>rejeição antecipada</strong> antes do <em>prefill</em> se o <em>SLO</em> de <em>Decode</em> não puder ser atendido.</td></tr><tr><td><em><strong>NVIDIA Dynamo + NIXL</strong></em></td><td>Sistema operacional modular de inferência em produção combinando <em><strong>Smart Router</strong></em>, <em><strong>Planner</strong></em> e biblioteca de transporte <em><strong>NIXL</strong></em>.</td><td><em><strong>NIXL</strong></em> abstrai <em>UCX</em>, <em>GPUDirect RDMA</em>, <em>NVLink</em>, <em>GPUDirect Storage</em> e <em>POSIX</em> sob uma API assíncrona.</td><td><em><strong>KV-aware Radix Router</strong></em> direciona requisições para nós <em>Prefill</em>/<em>Decode</em> com maior sobreposição de prefixo quente; <em>Planner</em> alterna dinamicamente papéis de nós entre <em>P</em> e <em>D</em>.</td></tr></tbody></table>
+<h3>Padrão de Atribuição Heterogênea de Hardware</h3>
+<p>Em implantações desagregadas em produção para um modelo <em>FP8</em> de 70B–405B:</p>
+<ul><li><strong><em>Prefill Pool</em>:</strong> Nós <code>8x H100 SXM</code> ou <code>8x B200</code> configurados em <code>TP=8</code>, pequena reserva de <em>KV cache</em> (apenas ~15–20% da <em>VRAM</em> necessária para <em>chunks</em> de <em>prefill</em> em voo + prefixos quentes de <em>system-prompt</em>), <em>MFU</em> máxima dos <em>Tensor Cores</em> (~55–70%).</li><li><strong><em>Decode Pool</em>:</strong> Nós <code>8x H200 SXM</code> (141 GB <em>HBM3e</em>/GPU) configurados em <code>TP=4</code> (duas instâncias independentes de <em>Decode</em> por nó) ou nós <code>L40S</code> para modelos quantizados de 8B–70B, alocando ~70–75% da <em>VRAM</em> para blocos de <em>KV Cache</em> <em>PagedAttention</em> para suportar <em>batch sizes</em> massivos ($B = 128\text{–}512$) e alta retenção de prefixos.</li></ul>
+<hr />
+<h2>3. Topologia de <em>Cluster</em> Desagregado e Ciclo de Vida da Requisição</h2>
+<div class="mermaid">
+flowchart TD
+    Client["Aplicação Cliente (HTTP / gRPC SSE)"] --&gt; Gateway["API Gateway e Smart Router"]
+    
+    subgraph ControlPlane["Plano de Controle e Índice Global de Prefixos"]
+        Gateway &lt;--&gt;|"Consultar Hashes de Blocos (Radix Tree)"| PrefixIdx["Índice Global de Prefix Cache KV"]
+        Planner["Dynamic Pool Planner (Telemetria e Autoscaling)"] -.-&gt;|"Métricas e Controle de Papel"| Gateway
+    end
+
+    Gateway --&gt;|"1. Despachar Prompt + Faixa de Prefix Miss"| PPool
+    Gateway --&gt;|"2. Pré-Reservar Blocos KV (Admission Control)"| DPool
+
+    subgraph PPool["Prefill Pool (Otimizado para Computação: H100 / B200, Alto TP)"]
+        P1["Instância Prefill 1 (TP=8, Alto TFLOP/s)"]
+        P2["Instância Prefill 2 (TP=8, Alto TFLOP/s)"]
+    end
+
+    subgraph Fabric["Plano de Transporte de Estado KV (InfiniBand NDR/XDR ou RoCEv2 + NIXL)"]
+        RDMA["GPUDirect RDMA / Stream KV por Camada"]
+        MKStore["Camada Distribuída de Offload KV (CPU DRAM / NVMe Mooncake Store)"]
+    end
+
+    PPool --&gt;|"3. Transmitir Blocos KV Computados + Primeiro Token t1"| RDMA
+    RDMA --&gt;|"4. Escrita Zero-Copy em HBM Pré-Alocada"| DPool
+    PPool &lt;--&gt;|"Leitura Opcional de Prefixo / Offload Assíncrono"| MKStore
+    MKStore &lt;--&gt;|"Puxar Blocos de Prefixo em Cache"| DPool
+
+    subgraph DPool["Decode Pool (Otimizado para BW de Memória / Capacidade: H200 / L40S)"]
+        D1["Instância Decode 1 (Alta Capacidade HBM, Batch B)"]
+        D2["Instância Decode 2 (Alta Capacidade HBM, Batch B)"]
+    end
+
+    DPool --&gt;|"5. Transmitir Tokens t2...tK via SSE"| Gateway
+    Gateway --&gt;|"6. Resposta em Streaming"| Client
+</div>
+<h3>Ciclo de Vida da Requisição Ponta a Ponta Passo a Passo</h3>
+<p>Entender a <strong>fronteira exata do índice de <em>token</em></strong> entre <em>Prefill</em> e <em>Decode</em> previne <em>bugs</em> sutis de <em>off-by-one</em> e computação duplicada:</p>
+<ol><li><strong>Admissão e Consulta ao <em>Prefix Cache</em> (<em>Smart Router</em>):</strong><ul><li>O cliente envia os <em>tokens</em> do <em>prompt</em> $X = [x_1, x_2, \dots, x_{L_{\text{in}}}]$.</li><li>O <em>Router</em> calcula <em>hashes</em> dos <em>chunks</em> do <em>prompt</em> (ex.: blocos de 16 ou 64 <em>tokens</em>) e consulta o <strong>Índice Global de Prefixos <em>KV</em></strong> (<em>Radix Tree</em>). Suponha que os <em>tokens</em> $[x_1 \dots x_k]$ já existam na <em>VRAM</em> da Instância de <em>Decode</em> $D_2$ (ou <em>Mooncake Store</em>).</li><li>O <em>Router</em> seleciona:<ul><li><strong>Instância de <em>Decode</em> ($D_2$):</strong> Com base na afinidade de acerto de prefixo, contagem de blocos <em>KV</em> livres $\ge \lceil (L_{\text{in}} + L_{\text{max\_out}}) / \text{block\_size} \rceil$ e folga atual de <em>batch</em> sob o <em>SLO</em> de <em>ITL</em>.</li><li><strong>Instância de <em>Prefill</em> ($P_1$):</strong> Com base na menor fila pendente de <em>tokens</em> de <em>prefill</em> ($Q_P$) e acerto local de prefixo.</li></ul></li></ul></li><li><strong>Pré-Alocação / Reserva de <em>KV</em>:</strong><ul><li>O <em>Router</em> (ou $P_1$) envia um <em>RPC</em> leve de metadados para $D_2$ reservando os <em>slots</em> exatos de blocos <em>KV</em> de destino para os <em>tokens</em> $[x_{k+1} \dots x_{L_{\text{in}}}]$ (mais <em>slots</em> iniciais de <em>decode</em>) e recebe os descritores de destino <em>RDMA</em> de $D_2$ (<code>remote_va</code>, <code>rkey</code>).</li><li><em>Por que reservar antes do prefill?</em> Se $D_2$ estiver sem memória <em>KV</em>, rejeitar ou rerrotear <strong>antes</strong> que $P_1$ queime <em>FLOPs</em> dos <em>Tensor Cores</em> evita computação desperdiçada (o princípio de rejeição antecipada do <em>Mooncake</em>).</li></ul></li><li><strong>Execução do <em>Prefill</em> e Geração do Primeiro <em>Token</em> ($t_1$):</strong><ul><li>$P_1$ executa o <em>forward pass</em> através dos <em>tokens</em> de sufixo não cacheados $[x_{k+1} \dots x_{L_{\text{in}}}]$, produzindo tensores <em>KV</em> $K_l, V_l$ para cada camada $l \in [0, L-1]$.</li><li>Na camada final para a posição $L_{\text{in}}$, $P_1$ projeta <em>logits</em> pela <em>LM Head</em> (<code>[d_model, vocab_size]</code>) e amostra o <strong>primeiro <em>token</em> de saída $t_1$</strong>.</li><li><em>Nota Crítica:</em> Os próprios vetores <em>KV</em> de $t_1$ <strong>ainda não foram computados</strong> (porque $t_1$ acabou de ser amostrado da <em>saída</em> da posição $L_{\text{in}}$, e não alimentado como <em>token</em> de <em>entrada</em>)! $P_1$ envia imediatamente $t_1$ de volta ao Cliente/<em>Router</em> (concluindo o <em><strong>TTFT</strong></em>) e garante que o <em>KV</em> para $[x_1 \dots x_{L_{\text{in}}}]$ seja transferido para $D_2$.</li></ul></li><li><strong>Transferência de Estado <em>KV</em> (<code>P1 -&gt; D2</code>):</strong><ul><li>Sobre <em>GPUDirect RDMA</em> (frequentemente em <em>pipeline</em> camada por camada durante o passo 3), $P_1$ escreve os blocos <em>KV</em> para $[x_{k+1} \dots x_{L_{\text{in}}}]$ diretamente nas páginas de <em>HBM</em> reservadas de $D_2$, seguidos por um sinal de conclusão <em>RDMA</em> / notificação de dados imediatos contendo <code>request_id</code> e o ID do <em>token</em> amostrado $t_1$.</li></ul></li><li><strong>Admissão no <em>Decode</em> e Laço Autorregressivo:</strong><ul><li>$D_2$ acorda a requisição em seu escalonador de <em>Continuous Batching</em> na próxima fronteira de iteração.</li><li>No <strong>primeiro passo de <em>decode</em></strong> de $D_2$, $D_2$ alimenta o <em>token</em> $t_1$ como entrada na posição $L_{\text{in}} + 1$, dá atenção sobre o <em>KV cache</em> transferido $[x_1 \dots x_{L_{\text{in}}}]$, armazena o par <em>KV</em> recém-computado de $t_1$ e amostra o <em>token</em> <strong>$t_2$</strong>.</li><li>Passos subsequentes produzem $t_3, \dots, t_K$ em cadência estável de <em>ITL</em> até <code>EOS</code> ou <code>max_tokens</code>.</li></ul></li><li><strong>Conclusão e Retenção de <em>KV</em>:</strong><ul><li>Após a conclusão, $D_2$ retém os blocos <em>KV</em> do <em>prompt</em> em seu <strong><em>LRU Prefix Cache</em> local</strong> (e opcionalmente faz <em>offload</em> assíncrono para o <em>Mooncake CPU/NVMe Store</em>) antes de reciclar os blocos para requisições futuras.</li></ul></li></ol>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Client as "Cliente"
+    participant Router as "Smart Router"
+    participant Prefill as "Instância Prefill (P1)"
+    participant RDMA as "Transporte NIXL / RDMA"
+    participant Decode as "Instância Decode (D2)"
+
+    Client-&gt;&gt;Router: POST /v1/chat/completions (Prompt X[1..L_in])
+    Router-&gt;&gt;Router: Hash dos blocos do prompt e consulta ao Índice Global de Prefixos
+    Router-&gt;&gt;Decode: Reservar blocos KV para sufixo + saída (retorna rkey, VAs dos blocos)
+    Decode--&gt;&gt;Router: ACK de Reserva (lease_id, descritores de destino)
+    Router-&gt;&gt;Prefill: Agendar Prefill(X[k+1..L_in], request_id, descritores_destino)
+    
+    loop Para camadas l = 0 até L-1 (Sobreposição em Pipeline)
+        Prefill-&gt;&gt;Prefill: Computar Atenção K_l, V_l e MLP para camada l
+        Prefill-&gt;&gt;RDMA: GPUDirect RDMA_WRITE Assíncrono (KV Camada l -&gt; Decode HBM)
+    end
+
+    Prefill-&gt;&gt;Prefill: LM Head + Amostrar primeiro token t1 na pos L_in
+    Prefill--&gt;&gt;Router: Emitir t1 imediatamente (fronteira de TTFT)
+    Router--&gt;&gt;Client: Chunk SSE: token t1
+    RDMA-&gt;&gt;Decode: RDMA_WRITE_WITH_IMM (camada final completa + metadados de t1)
+    
+    Decode-&gt;&gt;Decode: Admitir requisição no Laço de Decode Continuous Batching
+    loop Passos de Decode i = 2 até K (Meta ITL &lt;= 30 ms)
+        Decode-&gt;&gt;Decode: Forward pass em t_(i-1) atendendo sobre KV[1..L_in+i-2] -&gt; amostrar t_i
+        Decode--&gt;&gt;Router: Transmitir token t_i
+        Router--&gt;&gt;Client: Chunk SSE: token t_i
+    end
+    Decode-&gt;&gt;Decode: Requisição EOS -&gt; mover blocos KV para Prefix LRU / Free List
+</div>
+<hr />
+<h2>4. Modos de Falha e Casos de Borda em Produção</h2>
+<p>Desagregar o estado entre dois <em>pools</em> de nós introduz modos de falha de sistemas distribuídos ausentes no <em>serving</em> de nó único:</p>
+<h3>1. <em>KV OOM</em> no <em>Decode</em> e <em>Deadlock</em> de <em>Backpressure</em></h3>
+<ul><li><strong>Sintoma:</strong> O <em>Prefill</em> termina de computar tensores <em>KV</em> e bloqueia esperando que uma instância de <em>Decode</em> aceite a transferência; enquanto isso, instâncias de <em>Decode</em> estão 100% cheias com sequências ativas esperando para terminar a geração, fazendo a <em>VRAM</em> da GPU de <em>Prefill</em> encher com <em>KV caches</em> encalhados.</li><li><strong>Mitigação:</strong><ul><li><strong>Pré-Alocação com <em>Leases</em> de <em>Timeout</em>:</strong> Nunca inicie o <em>Prefill</em> até que o <em>Decode</em> confirme a reserva de blocos.</li><li><strong>Preempção de <em>KV</em> / <em>Fallback</em> de <em>Offload</em> para CPU:</strong> Se o <em>Decode</em> atingir 98% da capacidade <em>KV</em> devido a gerações de saída inesperadamente longas, o <em>Decode</em> despeja blocos de <em>prefix cache</em> de menor prioridade ou pausa/troca uma requisição de <em>decode</em> de baixa prioridade para a <em>CPU DRAM</em> via <em>PCIe</em> em vez de travar transferências <em>RDMA</em> entrantes.</li><li><strong>Rejeição Antecipada (<em>Early Rejection</em>):</strong> Rejeite chegadas excedentes no <em>Router</em> com HTTP <code>429 / 503</code> quando a saturação projetada de memória do <em>Decode</em> exceder um limiar de segurança (ex.: 90%).</li></ul></li></ul>
+<h3>2. Reservas Órfãs (Queda do <em>Prefill</em> Após Reserva)</h3>
+<ul><li><strong>Sintoma:</strong> O <em>Decode</em> reserva 2.000 blocos <em>KV</em> para uma requisição de 32k <em>tokens</em>, e então o trabalhador de <em>Prefill</em> sofre <em>OOM</em> ou um <em>reset</em> de GPU <em>XID</em> antes de concluir a transferência <em>RDMA</em>. Esses 2.000 blocos vazam permanentemente no <em>Decode</em>.</li><li><strong>Mitigação:</strong> Toda reserva de <em>KV</em> carrega um <em><strong>TTL lease</strong></em> estrito (ex.: <code>max(5s, 2 * estimated_prefill_time)</code>). Se a notificação de conclusão <em>RDMA</em> não chegar antes do vencimento do <em>lease</em>, o gerenciador de blocos do <em>Decode</em> recupera automaticamente os blocos reservados.</li></ul>
+<h3>3. <em>Timeout</em> de Transferência <em>RDMA</em> / Erro de <em>QP</em> no Meio do <em>Stream</em></h3>
+<ul><li><strong>Sintoma:</strong> Uma oscilação de <em>link</em>, <em>timeout</em> de pausa <em>PFC</em> ou preempção de nó <em>Decode</em> quebra um <em>Queue Pair</em> <em>RDMA</em> ativo enquanto a camada 42 de 80 está em voo.</li><li><strong>Mitigação:</strong><ul><li><strong>Nova Tentativa pelo Lado do <em>Prefill</em> para <em>Decode</em> Par:</strong> Se o <em>Prefill</em> ainda mantiver os blocos <em>KV</em> computados em um anel local de <em>staging</em> de vida curta, o <em>Router</em> seleciona uma instância de <em>Decode</em> reserva saudável $D_3$ e reexecuta a transferência <em>KV</em> sem recomputar o <em>Prefill</em>.</li><li><strong>Recomputação <em>Stateless</em> do <em>Prefill</em>:</strong> Se o <em>Prefill</em> já despejou os blocos, o <em>Router</em> repete transparentemente a requisição em outro par <code>(Prefill, Decode)</code> (antes de emitir $t_1$ ao cliente).</li></ul></li></ul>
+<h3>4. Coerência de <em>Prefix Cache</em> e <em>Caching</em> Assimétrico</h3>
+<ul><li><strong>Sintoma:</strong> O <em>Decode</em> $D_2$ detém um prefixo quente <code>[x_1 .. x_k]</code> na <em>VRAM</em>, mas o <em>Prefill</em> $P_1$ <strong>não</strong> o possui. Para computar a atenção de <code>[x_{k+1} .. x_{L_in}]</code>, $P_1$ precisa do <em>KV cache</em> de <code>[x_1 .. x_k]</code>!</li><li><strong>Mitigação (3 Padrões Arquiteturais):</strong><ol><li><strong>Puxar Prefixo do <em>Decode</em>/<em>Mooncake</em> para o <em>Prefill</em>:</strong> $P_1$ faz <code>RDMA_READ</code> dos blocos <em>KV</em> de prefixo em <em>cache</em> de $D_2$ (ou <em>Mooncake Store</em>) antes de rodar a atenção no sufixo (eficiente apenas quando $k \gg L_{\text{in}} - k$ e a largura de banda da rede é alta).</li><li><strong>Armazenamento Distribuído Compartilhado de <em>KV</em>:</strong> Tanto $P$ quanto $D$ puxam/empurram blocos de prefixo para um armazenamento central <em>RDMA</em> em <em>DRAM</em>/<em>NVMe</em> (<em>Mooncake</em>).</li><li><strong>Recomputação Apenas do Prefixo no <em>Prefill</em> vs. Roteamento Seletivo:</strong> Se $k$ for pequeno em relação ao custo de transferência na rede, recomputar $k$ em $P_1$ a 1.979 TFLOP/s pode ser mais rápido do que buscar pela rede; para prefixos massivos ($k &gt; 8,192$), o <em>Router</em> usa <em><strong>Prefix-Aware Sticky Routing</strong></em> ou puxa do <em>Mooncake Store</em>.</li></ol></li></ul>
+<hr />
+<blockquote><p><strong>Navegação:</strong> <a href="01-high-speed-network-fabrics.html">Ant.: 01 — Malhas de Rede de Alta Velocidade</a> | <a href="README.html">Índice do Estágio 9</a> | <strong>Próximo:</strong> <a href="03-kv-state-transport.html">03 — Transporte de Estado <em>KV</em></a></p></blockquote>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

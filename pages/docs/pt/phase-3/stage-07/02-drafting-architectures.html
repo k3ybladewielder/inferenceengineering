@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02. Arquiteturas de Drafting — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-3/stage-07/02-drafting-architectures.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-07/02-drafting-architectures.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-07/02-drafting-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-07/02-drafting-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02. Arquiteturas de <em>Drafting</em></h1>
+<p><a href="01-speculative-decoding-foundations.html">Anterior: Fundamentos de <em>Speculative Decoding</em></a> | <a href="README.html">Índice do Estágio 7</a> | <a href="03-intra-and-inter-layer-parallelism.html">Próximo: Paralelismo Intra-Camada e Inter-Camada</a></p>
+<p>Embora a verificação especulativa garanta qualidade de saída exata, seu <em>speedup</em> no mundo real depende inteiramente de como os <em>tokens</em> candidatos são propostos. Este guia compara as quatro principais maneiras pelas quais os <em>inference engines</em> geram <em>tokens</em> de <em>draft</em> — variando desde pequenos modelos independentes até correspondência de texto com zero parâmetros.</p>
+<hr />
+<h2>Conceitos e Terminologia Principais</h2>
+<p>Cada termo técnico, componente de modelo e mecanismo de <em>drafting</em> referenciado neste documento é definido abaixo em ordem de dependência:</p>
+<ul><li><strong><em>Token</em>, Vocabulário ($\mathcal{V}$), <em>Logits</em> e <em>Softmax</em>:</strong> Um <em><strong>token</strong></em> é uma unidade de texto; o <strong>vocabulário</strong> $\mathcal{V}$ é o dicionário finito de todos os <em>tokens</em> que um modelo conhece. <em><strong>Logits</strong></em> são pontuações brutas não normalizadas por <em>token</em>, convertidas em uma distribuição de probabilidade pela função <em><strong>softmax</strong></em>.</li><li><strong><em>Speculative Decoding</em>, Modelo <em>Target</em> ($M_p$), Modelo <em>Draft</em> ($M_q$), $\gamma$, $\alpha$ e $c$:</strong> O <em><strong>speculative decoding</strong></em> usa um mecanismo de <em><strong>draft</strong></em> rápido ($M_q$) para propor $\gamma$ <em>tokens</em> candidatos, os quais o grande <strong>modelo <em>target</em></strong> ($M_p$) verifica em uma passagem paralela. O desempenho é governado pela <strong>taxa de aceitação</strong> em passo único ($\alpha$), <strong>média de <em>tokens</em> aceitos por rodada</strong> ($\tau$) e <strong>razão de custo <em>draft-to-target</em></strong> ($c = T_{\text{draft}} / T_{\text{target}}$).</li><li><strong><em>Transformer</em>, <em>Hidden State</em> ($h_t, f_t$), <em>Embedding Table</em> ($E$) e <em>LM Head</em> ($W_{\text{lm}}$):</strong> Um <em><strong>Transformer</strong></em> processa <em>tokens</em> através de camadas sequenciais, produzindo vetores internos chamados <em><strong>hidden states</strong></em> ($h_t$ ou $f_t \in \mathbb{R}^d$, onde $d$ é a dimensão oculta do modelo). A <em><strong>embedding table</strong></em> ($E$) mapeia IDs de <em>tokens</em> em vetores; a <em><strong>LM head</strong></em> ($W_{\text{lm}}$) é a camada linear final que mapeia o <em>hidden state</em> superior para <em>logits</em> do vocabulário.</li><li><strong><em>Prefill</em>, <em>Decode</em>, <em>TTFT</em>, <em>KV Cache</em> e <em>VRAM</em>:</strong> O <em><strong>Prefill</strong></em> processa o <em>prompt</em> em paralelo para popular o <em><strong>KV cache</strong></em> (vetores <em>Key</em>/<em>Value</em> de atenção salvos); <em><strong>TTFT</strong></em> (<em>Time-To-First-Token</em>) é a latência para emitir o primeiro <em>token</em> de saída; o <em><strong>Decode</strong></em> gera <em>tokens</em> subsequentes sequencialmente; <em><strong>VRAM</strong></em> (<em>Video RAM</em>) é a memória da GPU.</li><li><strong><em>Tokenizer</em> (<em>Byte-Level BPE</em> / <em>SentencePiece</em>) e <em>BOS</em>/<em>EOS</em>:</strong> Um <em><strong>tokenizer</strong></em> converte texto bruto em IDs inteiros de <em>tokens</em> usando algoritmos como <em><strong>Byte-Level BPE</strong></em> (<em>Byte-Pair Encoding</em>) ou <em><strong>SentencePiece</strong></em>. <em><strong>BOS</strong></em> e <em><strong>EOS</strong></em> são <em>tokens</em> de controle especiais que marcam o Início e o Fim de uma Sequência (<em>Beginning</em> e <em>End of Sequence</em>).</li><li><strong><em>CUDA Stream</em>, <em>Tensor Parallelism</em> (<em>TP</em>), <code>AllReduce</code>, <em>GEMV</em> e <em>Tensor Cores</em>:</strong> Uma <em><strong>CUDA stream</strong></em> é uma fila independente de execução na GPU que permite que operações se sobreponham. <strong><em>Tensor Parallelism</em> (<em>TP</em>)</strong> divide os pesos do modelo entre múltiplas GPUs (exigindo barreiras de sincronização <strong><code>AllReduce</code></strong> para somar resultados parciais). <em><strong>GEMV</strong></em> é Multiplicação Matriz-Vetor; <em><strong>Tensor Cores</strong></em> são circuitos especializados de matemática matricial em GPUs.</li><li><strong><em>MLP</em>, <em>Residual Connection</em> e <em>SiLU</em>:</strong> Um <strong><em>Multi-Layer Perceptron</em> (<em>MLP</em>)</strong> é um bloco de rede neural <em>feedforward</em>. Uma <em><strong>residual connection</strong></em> soma a entrada de um bloco diretamente à sua saída ($h + f(h)$). <em><strong>SiLU</strong></em> (<em>Sigmoid Linear Unit</em>) é uma função de ativação não linear suave.</li><li><strong>Fatoração Autorregressiva vs. Independência Condicional:</strong> A <strong>fatoração autorregressiva</strong> prevê cada <em>token</em> condicionado a todos os <em>tokens</em> anteriores ($p(x_{t+3} \mid x_{\le t+2})$). A <strong>independência condicional</strong> assume que múltiplas posições futuras são previstas a partir do mesmo estado compartilhado $h_t$ sem ver os <em>tokens</em> amostrados umas das outras.</li><li><strong>Verificação por <em>Tree Attention</em>, <em>Tree Mask</em> ($M_{\text{tree}}$) e <em>RoPE Position IDs</em>:</strong> A <em><strong>tree attention</strong></em> verifica múltiplos caminhos ramificados de <em>draft</em> em uma única passagem do <em>target</em> achatando os nós da árvore em uma sequência 1D. Uma <em><strong>tree attention mask</strong></em> ($M_{\text{tree}}$) garante que cada nó dê atenção apenas aos seus ancestrais (nunca a ramos irmãos), enquanto os <strong><em>RoPE</em> (<em>Rotary Position Embedding</em>) <em>position IDs</em></strong> correspondem à profundidade de cada nó na árvore.</li><li><strong><em>Medusa</em> (<em>Medusa-1</em> / <em>Medusa-2</em>), <em>Cross-Entropy Loss</em> e Divergência <em>KL</em>:</strong> O <em><strong>Medusa</strong></em> acopla $K$ cabeças de predição <em>MLP</em> paralelas ao <em>hidden state</em> final do <em>target</em>. O <em><strong>Medusa-1</strong></em> congela o modelo <em>target</em> e treina apenas as cabeças usando <em><strong>cross-entropy loss</strong></em> (perda padrão de classificação do próximo <em>token</em>). O <em><strong>Medusa-2</strong></em> ajusta conjuntamente o <em>backbone</em> e as cabeças usando <strong>divergência <em>KL</em></strong> (divergência de <em>Kullback-Leibler</em>, medindo como uma distribuição de probabilidade difere de outra) para <em><strong>knowledge distillation</strong></em>.</li><li><strong><em>EAGLE</em> / <em>EAGLE-2</em> / <em>EAGLE-3</em>, <em>Loss</em> $L_2$ e <em>Training-Time Test</em> (<em>TTT</em>):</strong> O <em><strong>EAGLE</strong></em> (<em>Extrapolation Algorithm for Greater Language-model Efficiency</em>) treina uma única camada <em>Transformer</em> leve para prever a próxima <em>hidden feature</em> do <em>target</em> $\hat{f}_{t+1}$ a partir de $[f_t; e_{t+1}]$, reutilizando a <em>LM head</em> congelada do <em>target</em>. O <em><strong>EAGLE-2</strong></em> poda dinamicamente a árvore de <em>draft</em> usando a confiança acumulada do caminho $C(v)$. O <em><strong>EAGLE-3</strong></em> funde <em>features</em> de camadas baixas, médias e altas do <em>target</em>, remove a <strong><em>loss</em> de regressão $L_2$</strong> ($\|\hat{f} - f\|_2^2$) e usa <strong><em>Training-Time Test</em> (<em>TTT</em>)</strong> (alimentando suas próprias <em>features</em> previstas de volta como entrada durante o treinamento) com destilação <em>KL</em> multi-passo.</li><li><strong><em>Model-Free Drafting</em>, <em>N-gram</em>, <em>Prompt Lookup Decoding</em> (<em>PLD</em>), <em>Suffix Automaton</em>, <em>Trie</em> e <em>Hash Index</em>:</strong> Métodos <em><strong>model-free</strong></em> fazem <em>drafting</em> sem pesos neurais extras. O <strong><em>Prompt Lookup Decoding</em> (<em>PLD</em>)</strong> busca no <em>prompt</em> e no histórico por <em><strong>$n$-grams</strong></em> correspondentes (sequências de $n$ <em>tokens</em> consecutivos) usando estruturas rápidas em CPU (<em><strong>Suffix Automaton</strong></em>, <em><strong>Trie</strong></em> ou <em><strong>Hash Index</strong></em>) para propor continuações literais — ideal para <em><strong>RAG</strong></em> (<em>Retrieval-Augmented Generation</em>) e QA de documentos.</li><li><strong><em>Lookahead Decoding</em> e Iteração de Ponto Fixo de <em>Jacobi</em>:</strong> O <em><strong>Lookahead Decoding</strong></em> trata a geração sequencial de <em>tokens</em> como <strong>iteração de ponto fixo de <em>Jacobi</em></strong> — chutando uma janela de $W$ <em>tokens</em> futuros e refinando todas as $W$ posições simultaneamente em um único <em>forward pass</em>, colhendo <em>$n$-grams</em> válidos em um <em>pool</em> para verificação paralela.</li></ul>
+<hr />
+<h2>1. O Espaço de Design do <em>Drafting</em></h2>
+<p>No Tópico 1, provamos que o <em>speedup</em> do <em>speculative decoding</em> é governado por:</p>
+<div class="math-block">$$S(\alpha, \gamma, c) = \frac{1 - \alpha^{\gamma+1}}{(1 - \alpha)(\gamma c + 1)}$$</div>
+<p>Maximizar $S$ exige puxar em duas direções opostas simultaneamente:</p>
+<ol><li><strong>Minimizar a razão de custo <em>draft-to-target</em> $c = T_{\text{draft}} / T_{\text{target}}$:</strong> O <em>drafter</em> deve ser ordens de grandeza mais rápido que o modelo <em>target</em> (ou completamente de computação zero).</li><li><strong>Maximizar a taxa de aceitação em passo único $\alpha$ (e profundidade de aceitação da árvore):</strong> O <em>drafter</em> deve aproximar de perto a distribuição condicional do modelo <em>target</em> $p(x_{t+k} \mid x_{\le t+k-1})$.</li></ol>
+<p>Os sistemas modernos de inferência de <em>LLMs</em> resolvem essa tensão através de quatro paradigmas arquiteturais distintos:</p>
+<ol><li><strong>Modelos <em>Draft</em> Independentes (<em>Draft-Target</em>)</strong></li><li><strong>Cabeças Auxiliares de Decodificação Multi-<em>Token</em> (<em>Medusa</em>)</strong></li><li><strong>Extrapolação Autorregressiva em Nível de <em>Features</em> (<em>EAGLE</em> / <em>EAGLE-2</em> / <em>EAGLE-3</em>)</strong></li><li><strong><em>Drafting</em> <em>Model-Free</em> e <em>Jacobi</em> (<em>Prompt Lookup</em> / <em>N-gram</em> / <em>Lookahead Decoding</em>)</strong></li></ol>
+<hr />
+<h2>2. Modelos <em>Draft</em> Independentes (<em>Draft-Target</em>)</h2>
+<h3>2.1 Arquitetura e Mecânica de Execução</h3>
+<p>A configuração clássica <em>Draft-Target</em> pareia um pequeno <em>Transformer</em> independente $M_q$ (ex.: <code>Llama-3.2-1B</code>, <code>Qwen2.5-0.5B</code>, ou um modelo destilado de 160M–680M) com um grande <em>Transformer</em> <em>target</em> $M_p$ (ex.: <code>70B</code> ou <code>405B</code>) da <strong>mesma família de modelos</strong>.</p>
+<p>Durante cada rodada:</p>
+<ol><li>$M_q$ executa $\gamma$ minúsculos passos autorregressivos de <em>decode</em>, mantendo <strong>seu próprio <em>KV cache</em> separado</strong>. Como $M_q$ tem suas próprias projeções aprendidas $W_K, W_V$ e dimensões ocultas menores, ele não pode reutilizar o <em>KV cache</em> de $M_p$; contudo, seu <em>cache</em> é minúsculo (frequentemente $10\times\text{--}50\times$ menor que o de $M_p$).</li><li>$M_p$ verifica $[x_0, x_1, \dots, x_\gamma]$ em uma única passagem paralela.</li><li>Na rejeição na posição $k$, tanto o <em>KV cache</em> de $M_p$ quanto o <em>KV cache</em> de $M_q$ devem retroceder para <code>L_ctx + (k - 1)</code>, e o <em>token</em> substituto reamostrado $x'_k$ é alimentado em $M_q$ no início da próxima rodada de <em>draft</em>.</li></ol>
+<h3>2.2 Restrições de <em>Tokenizer</em>, Vocabulário e Alinhamento</h3>
+<p>O <em>modified rejection sampling</em> compara $p(x)$ e $q(x)$ <em>token</em> a <em>token</em> sobre um vocabulário discreto idêntico $\mathcal{V}$ (por exemplo, comparando <code>target_probs[token_id]</code> diretamente contra <code>draft_probs[token_id]</code>). Consequentemente, <strong>alinhamento exato de <em>tokenizer</em> e vocabulário</strong> é estritamente necessário:</p>
+<ul><li><strong>Equivalência de <em>Byte-Level BPE</em> / <em>SentencePiece</em>:</strong> Ambos os modelos devem compartilhar exatamente as mesmas regras de fusão (<em>merge rules</em>), IDs de <em>tokens</em> especiais (<code>&lt;|eot_id|&gt;</code>, <code>&lt;|im_end|&gt;</code>, <em>BOS</em>/<em>EOS</em>) e tamanho de vocabulário $|\mathcal{V}|$ (ex.: $128{,}256$ para Llama-3). Se o ID de <em>token</em> <code>421</code> significar <code>&quot;ing&quot;</code> no modelo <em>target</em> e <code>&quot;the&quot;</code> no modelo <em>draft</em>, comparar $p(421)$ com $q(421)$ não faz sentido matemático, causando cascatas silenciosas de rejeição ou texto corrompido.</li><li><strong>Soluções Alternativas <em>Cross-Tokenizer</em> (Raras):</strong> Quando vocabulários diferem, os sistemas precisam alinhar em fronteiras de caractere/byte ou traduzir IDs de <em>tokens</em> via interseção de <em>byte-strings</em>, adicionando <em>overhead</em> de sincronização de CPU e reduzindo $\alpha$.</li><li><strong>Custo de Peso de <em>Embedding</em>/<em>LM-Head</em>:</strong> Mesmo um modelo <em>draft</em> "minúsculo" de 0.5B com $|\mathcal{V}| = 151{,}936$ e $d = 896$ gasta $2 \times 151{,}936 \times 896 \times 2\text{ bytes} \approx 544\text{ MB}$ apenas com pesos de <em>embedding</em> + <em>LM head</em> não compartilhada — e cada passo de <em>draft</em> ainda executa uma <em>GEMV</em> <code>[1, d] @ [d, |V|]</code>!</li></ul>
+<h3>2.3 Compromissos de Sistemas (<em>Tradeoffs</em>)</h3>
+<ul><li><strong><em>Overhead</em> de Sincronização de <em>Prefill</em>:</strong> Antes que $M_q$ possa fazer <em>drafting</em>, $M_q$ também precisa fazer o <em>prefill</em> do <em>prompt</em> do usuário para popular seu próprio <em>KV cache</em>. Em <em>prompts</em> longos ($32\text{k}$ <em>tokens</em>), o <em>prefill</em> do <em>draft</em> adiciona <em>TTFT</em> não trivial a menos que seja sobreposto em uma <em>CUDA stream</em> separada ou executado em <em>pipeline</em>.</li><li><strong>Incompatibilidade de <em>Tensor Parallelism</em>:</strong> Um modelo <em>target</em> de 70B frequentemente roda com $\text{TP}=4$ ou $\text{TP}=8$, enquanto um modelo <em>draft</em> de 1B roda mais rápido em $\text{TP}=1$. Fazer <em>sharding</em> de um modelo minúsculo de 1B entre 8 GPUs fatia suas pequenas matrizes de peso em lascas tão rápidas de computar que a latência de sincronização GPU-para-GPU do <code>AllReduce</code> leva mais tempo que a própria matemática matricial. Os <em>engines</em> de produção (vLLM, TensorRT-LLM) portanto replicam o modelo <em>draft</em> de 1B no <em>rank</em> 0 ou em todos os <em>ranks</em> em vez de fatiá-lo por tensor.</li></ul>
+<hr />
+<h2>3. Cabeças Auxiliares de Decodificação Multi-<em>Token</em> (<em>Medusa</em>)</h2>
+<h3>3.1 Cabeças <em>MLP</em> Paralelas no Topo do Último <em>Hidden State</em></h3>
+<p>O <em><strong>Medusa</strong></em> (Cai et al., 2024) elimina o modelo <em>draft</em> separado — e seu <em>KV cache</em> separado, problemas de alinhamento de <em>tokenizer</em> e laço serial de <em>draft</em> de $\gamma$ passos — ao acoplar $K$ <strong>cabeças de predição</strong> leves diretamente sobre o <em>hidden state</em> final do modelo <em>target</em> $h_t \in \mathbb{R}^d$ (logo antes da <em>LM head</em> original $W_{\text{lm}}$).</p>
+<p>Cada cabeça <em>Medusa</em> $k \in \{1, \dots, K\}$ prevê o <em>token</em> no deslocamento futuro $t + 1 + k$ <strong>em paralelo</strong> usando um único bloco <em>MLP</em> residual seguido por uma projeção de vocabulário:</p>
+<div class="math-block">$$\tilde{h}_t^{(k)} = h_t + \text{SiLU}\!\left(W_1^{(k)} h_t + b_1^{(k)}\right), \qquad q_{t+1+k}(\cdot) = \text{softmax}\!\left(W_2^{(k)} \tilde{h}_t^{(k)}\right)$$</div>
+<p>onde a cabeça $0$ é a <em>LM head</em> original do <em>target</em> prevendo $x_{t+1}$, a cabeça $1$ prevê $x_{t+2}$, e a cabeça $K$ prevê $x_{t+1+K}$ (tipicamente $K = 4$ ou $5$).</p>
+<p>Como todas as $K$ cabeças executam <strong>simultaneamente em um <em>kernel</em> em <em>batch</em></strong> a partir de $h_t$, o custo de <em>drafting</em> é próximo de zero ($c \approx 0.01\text{--}0.03$), e <strong>não há <em>KV cache</em> de <em>draft</em></strong>.</p>
+<h3>3.2 Por que a Independência Condicional Prejudica a Acurácia de Caminho Único — e a <em>Tree Attention</em> Resolve Isso</h3>
+<p>As cabeças <em>Medusa</em> compartilham uma limitação estatística fundamental: a cabeça $2$ prevê $x_{t+3}$ condicionada <em>apenas</em> a $h_t$, <strong>sem ver qual <em>token</em> $x_{t+2}$ foi escolhido pela cabeça $1$</strong>! Pense nisso como tentar prever a terceira palavra de uma frase apenas a partir da primeira palavra, sem saber se a segunda palavra foi <code>&quot;is&quot;</code> ou <code>&quot;was&quot;</code>. Formalmente, o <em>Medusa</em> modela:</p>
+<div class="math-block">$$q(x_{t+2}, x_{t+3} \mid x_{\le t}) = q^{(1)}(x_{t+2} \mid h_t) \cdot q^{(2)}(x_{t+3} \mid h_t)$$</div>
+<p>em vez da fatoração autorregressiva verdadeira $p(x_{t+2} \mid x_{\le t}) \cdot p(x_{t+3} \mid x_{\le t}, x_{t+2})$.</p>
+<p>Se a posição $t+2$ tiver dois <em>tokens</em> plausíveis (ex.: <code>&quot;the&quot;</code> com $45\%$ e <code>&quot;a&quot;</code> com $40\%$), uma única cadeia <em>greedy</em> erraria o chute aproximadamente metade das vezes. O <em>Medusa</em> supera isso via <strong>Verificação por <em>Tree-Based Attention</em></strong>, que transforma uma árvore ramificada de palpites em uma única chamada de atenção em <em>batch</em> no estilo PyTorch:</p>
+<ol><li>De cada cabeça $k$, pegue os <em>top-$s_k$</em> <em>tokens</em> candidatos (ex.: <em>top-$2$</em> da cabeça 1, <em>top-$3$</em> da cabeça 2, etc.) e forme uma <strong>árvore esparsa de candidatos</strong> de caminhos (tipicamente podada para $N_{\text{tree}} \approx 32\text{--}64$ nós totais com base na acurácia empírica das cabeças).</li><li>Achate todos os $N_{\text{tree}}$ nós da árvore em uma única sequência 1D de <em>tokens</em> de comprimento $N_{\text{tree}}$ (formato <code>[1, N_tree]</code>) e construa uma <em><strong>tree attention mask</strong></em> customizada $M_{\text{tree}} \in \{0, -\infty\}^{N_{\text{tree}} \times N_{\text{tree}}}$ (mais <em>RoPE position IDs</em> correspondentes iguais à profundidade de cada nó na árvore, de modo que as codificações de posição reflitam a profundidade da árvore em vez do índice no <em>array</em> achatado).</li><li>Em $M_{\text{tree}}$, o nó $u$ pode dar atenção <strong>apenas aos seus ancestrais</strong> no caminho da raiz até $u$ (e a todos os <em>tokens</em> de <em>KV</em> do prefixo), <strong>nunca a ramos irmãos</strong> — permitindo que dezenas de hipóteses concorrentes coexistam em um tensor sem vazar informação umas para as outras.</li><li>O modelo <em>target</em> verifica toda a árvore de $64$ nós em <strong>um único <em>forward pass</em></strong>! Mesmo com $64$ nós sendo verificados, o modelo <em>target</em> <em>memory-bound</em> ainda carrega os pesos uma única vez, e o maior caminho aceito da raiz até uma folha é confirmado no <em>KV cache</em>.</li></ol>
+<h3>3.3 Treinamento <em>Medusa-1</em> vs. <em>Medusa-2</em></h3>
+<ul><li><strong><em>Medusa-1</em>:</strong> Os pesos do <em>backbone</em> <em>target</em> ficam <strong>congelados</strong>; apenas as $K$ cabeças <em>Medusa</em> são treinadas via <em>cross-entropy loss</em> nos <em>tokens</em> futuros (preservando 100% do comportamento original do modelo, utilizável como um adaptador <em>drop-in</em>). Exige apenas algumas horas em um único nó, rendendo ~2.2x de <em>speedup</em>.</li><li><strong><em>Medusa-2</em>:</strong> Faz <em>fine-tuning</em> conjunto de <strong>todo o <em>backbone</em> <em>target</em> + cabeças <em>Medusa</em></strong> usando uma taxa de aprendizado diferencial e uma <em>loss</em> de <em>knowledge distillation</em> (divergência <em>KL</em> contra os <em>logits</em> originais do <em>target</em> congelado) para que o <em>backbone</em> aprenda a empacotar informação de <em>tokens</em> futuros em $h_t$. Eleva a taxa de aceitação e o <em>speedup</em> para ~2.3x–2.8x, mas modifica os pesos do modelo <em>target</em>.</li></ul>
+<hr />
+<h2>4. Extrapolação Autorregressiva em Nível de <em>Features</em> (<em>EAGLE</em> / <em>EAGLE-2</em> / <em>EAGLE-3</em>)</h2>
+<h3>4.1 Por que o <em>EAGLE</em> Supera Tanto o <em>Draft-Target</em> Quanto o <em>Medusa</em></h3>
+<p>O <em>Medusa</em> falha em condicionar a cabeça $k$ ao <em>token</em> amostrado $x_{t+k}$, enquanto modelos <em>Draft-Target</em> descartam todas as representações contextuais ricas computadas pelo modelo <em>target</em> de 70B e começam o <em>drafting</em> apenas a partir de IDs brutos de <em>tokens</em>.</p>
+<p>O <em><strong>EAGLE</strong></em> (<em>Extrapolation Algorithm for Greater Language-model Efficiency</em>, Li et al., 2024) combina o melhor dos dois mundos:</p>
+<ol><li><strong>Autorregressivo no Nível de <em>Features</em>:</strong> Em vez de prever <em>tokens</em> independentemente em paralelo, o <em>EAGLE</em> usa uma única camada <em>Transformer</em> autorregressiva leve (1 camada <em>decoder</em>, ~0.2B–0.3B parâmetros para um <em>target</em> de 70B) que prevê o <strong>próximo vetor de <em>hidden feature</em> da camada superior do modelo <em>target</em></strong> $\hat{f}_{t+1} \in \mathbb{R}^d$. Em termos de PyTorch, isso é um único <code>nn.TransformerDecoderLayer</code> operando sobre o último <em>hidden state</em> antes da <code>lm_head</code>, em vez de um modelo completo de 80 camadas.</li><li><strong>Resolvendo a Incerteza de Amostragem via Injeção de <em>Embedding</em> do <em>Token</em>:</strong> <em>Hidden features</em> $f_t$ sozinhas têm alta variância porque o próximo <em>token</em> $x_{t+1}$ ainda não foi escolhido (ex.: escolher <code>&quot;I&quot;</code> vs <code>&quot;We&quot;</code> leva a <em>hidden states</em> subsequentes completamente diferentes). Ao concatenar o vetor de <em>features</em> anterior $f_t$ com o <strong><em>embedding</em> do <em>token</em> efetivamente amostrado</strong> $e_{t+1} = E(x_{t+1})$ (<code>torch.cat([f_t, e_next], dim=-1)</code>), o <em>EAGLE</em> informa à sua única camada <em>Transformer</em> qual ramo foi tomado antes de prever $\hat{f}_{t+1}$:</li></ol>
+<div class="math-block">$$\hat{f}_{t+1} = \text{EAGLE\_Layer}\Big(\text{Linear}\big([f_t \,;\, e_{t+1}]\big)\Big)$$</div>
+<ol><li><strong>Reutilizando a <em>LM Head</em> do <em>Target</em> (Zero Parâmetros Extras de Vocabulário):</strong> Para obter os <em>logits</em> de <em>draft</em> $q_{t+2}$, o <em>EAGLE</em> passa $\hat{f}_{t+1}$ diretamente pela <strong><em>LM head</em> congelada do modelo <em>target</em></strong> $W_{\text{lm}}$! Como a <code>lm_head</code> (<code>[d_model, vocab_size]</code>) pode facilmente consumir 0.5–1 GB de <em>VRAM</em> em vocabulários grandes, compartilhá-la evita duplicar a tabela de <em>embedding</em> ou a projeção de saída.</li></ol>
+<p>Como $\hat{f}_{t+1}$ incorpora o <em>token</em> exato $x_{t+1}$ que foi efetivamente amostrado, a incerteza condicional colapsa, alcançando taxas de aceitação muito maiores ($\alpha \approx 0.75\text{--}0.88$) que o <em>Medusa</em> com uma fração minúscula dos parâmetros de um modelo <em>draft</em> independente.</p>
+<h3>4.2 <em>EAGLE-2</em>: Árvores de <em>Draft</em> Dinâmicas Sensíveis ao Contexto</h3>
+<p>O <em>EAGLE</em> original (e o <em>Medusa</em>) usavam uma <strong>árvore de <em>draft</em> de topologia estática e fixa</strong>, independentemente de o contexto atual ser determinístico (ex.: sintaxe <em>boilerplate</em> em Python) ou de alta entropia (<em>brainstorming</em> criativo).</p>
+<p>O <em><strong>EAGLE-2</strong></em> explora a observação empírica de que as probabilidades de saída da camada <em>draft</em> do <em>EAGLE</em> são <em>proxies</em> <strong>bem calibrados</strong> para a probabilidade de aceitação do <em>target</em>:</p>
+<ol><li>Em cada profundidade de expansão da árvore $d$, mantenha os <em>top-$k$</em> filhos por nó ativo e compute a <strong>confiança acumulada do caminho</strong>:</li></ol>
+<div class="math-block">$$C(v) = \prod_{u \in \text{path}(\text{root} \to v)} q(u \mid \text{ancestors}(u))$$</div>
+<ol><li>Mantenha uma fila de prioridade global sobre os nós candidatos; em cada profundidade, expanda apenas os <strong>caminhos de maior confiança</strong> (ex.: <em>top-$m$</em> <em>beams</em>).</li><li>Após atingir a profundidade $D$, selecione os <strong>nós <em>top-$N_{\text{tree}}$</em> globalmente</strong> em todas as profundidades pela pontuação acumulada $C(v)$ para formar o <em>batch</em> de verificação.<ul><li>Em <em>tokens</em> fáceis/previsíveis, a árvore dinâmica se estica automaticamente <strong>profunda e estreita</strong> (aceitando 6–10 <em>tokens</em> em uma passagem).</li><li>Em <em>tokens</em> incertos, a árvore dinâmica se espalha automaticamente <strong>rasa e larga</strong> (cobrindo ramos alternativos de alta probabilidade).</li></ul></li></ol>
+<h3>4.3 <em>EAGLE-3</em>: Fusão de <em>Features</em> Multi-Camada e <em>Training-Time Test</em></h3>
+<p>O <em>EAGLE-1/2</em> treinava sua única camada <em>draft</em> com uma <strong><em>loss</em> de regressão em nível de <em>feature</em></strong> ($\mathcal{L}_{\text{reg}} = \| \hat{f}_{t+1} - f_{t+1} \|_2^2$) mais destilação de <em>logits</em>, forçando a camada <em>draft</em> a imitar as <em>features</em> da <em>camada superior</em> do <em>target</em> $f_t$. Dois gargalos restavam:</p>
+<ol><li>Prever vetores contínuos exatos de <em>features</em> $f_{t+1}$ desperdiça capacidade em dimensões ocultas que não afetam os <em>logits</em> do próximo <em>token</em>.</li><li>As <em>features</em> da camada superior $f_t$ já descartam pistas sintáticas e lexicais das camadas inferiores/médias que são úteis para prever múltiplos <em>tokens</em> à frente.</li></ol>
+<p>O <em><strong>EAGLE-3</strong></em> (2025) introduz duas atualizações arquiteturais principais:</p>
+<ol><li><strong>Fusão de <em>Features</em> Multi-Camada (Baixa + Média + Alta):</strong> Em vez de alimentar apenas o <em>hidden state</em> da última camada do <em>target</em> $f_t^{(L)}$, o <em>EAGLE-3</em> concatena <em>hidden states</em> de camadas iniciais, médias e finais do <em>target</em> (ex.: camadas $\{2, L/2, L-3\}$) e os projeta para baixo até $d$ por meio de uma camada linear de fusão.</li><li><strong>Remoção da <em>Loss</em> de Regressão de <em>Features</em> + <em>Training-Time Test</em> (<em>TTT</em>):</strong> O <em>EAGLE-3</em> abandona completamente a restrição de predição de <em>features</em> $L_2$ e treina unicamente com <strong>destilação <em>KL</em> de próximo <em>token</em></strong> contra os <em>logits</em> do <em>target</em> através de predições desenroladas (<em>unrolled</em>) em múltiplos passos (<em>Training-Time Test</em>: alimentando suas próprias <em>hidden features</em> previstas $\hat{f}_{t+k}$ de volta como entrada durante o treinamento para que o <em>drafter</em> se adapte ao desvio acumulativo do <em>rollout</em>). Isso rende <strong><em>speedups</em> de 4x–6x</strong> em cargas de trabalho de raciocínio/código (frequentemente alcançando média de 3.5–4.5 <em>tokens</em> aceitos por passagem de verificação).</li></ol>
+<hr />
+<h2>5. <em>Drafting</em> <em>Model-Free</em> (Zero Parâmetros Extras)</h2>
+<p>Quando modificar pesos do modelo, treinar cabeças <em>draft</em> ou hospedar um segundo modelo é operacionalmente inviável, técnicas <em><strong>model-free</strong></em> geram <em>tokens</em> de <em>draft</em> puramente a partir de correspondência de contexto ou decodificação paralela de <em>Jacobi</em>.</p>
+<h3>5.1 <em>N-gram</em> / <em>Prompt Lookup Decoding</em> (<em>PLD</em>)</h3>
+<p>Em <em>RAG</em>, sumarização, edição de código, <em>chat</em> multi-turno e QA de documentos, grandes trechos da saída são <strong>copiados literalmente</strong> do <em>prompt</em> ou de turnos anteriores.</p>
+<p>O <em><strong>Prompt Lookup Decoding</strong></em> (Saxena, 2023) funciona assim:</p>
+<ol><li>Pegue os últimos $n$ <em>tokens</em> gerados (ex.: janela de <em>$n$-gram</em> $n \in \{1, 2, 3, 4\}$) como sufixo de busca.</li><li>Varra o <em>prompt</em> + histórico gerado (ou mantenha um <strong><em>Suffix Automaton</em> / <em>Trie</em> / <em>Hash Index</em></strong> de busca $O(1)$) pela ocorrência mais recente correspondente do <em>$n$-gram</em>.</li><li>Se uma correspondência terminar no índice $j$, proponha imediatamente os $\gamma$ <em>tokens</em> subsequentes $[x_{j+1}, \dots, x_{j+\gamma}]$ como candidatos de <em>draft</em>!</li><li>Verifique em 1 passagem do <em>target</em> (<em>greedy</em> exato ou <em>rejection sampling</em> com $q(x) = \mathbb{1}[x = x_{\text{match}}]$; nota: para $q(x) = 1$ determinístico, o <em>rejection sampling</em> aceita se $r \le p(x)$ — o que corresponde à probabilidade exata do <em>target</em> $p(x)$ <em>apenas</em> se também permitirmos reamostrar de $\max(0, p(x) - \mathbb{1}[x = x_{\text{match}}])$!).</li></ol>
+<ul><li><strong><em>Overhead</em>:</strong> <strong>0 bytes</strong> de <em>VRAM</em> extra de GPU, <strong>0 <em>FLOPs</em> de GPU</strong> para <em>drafting</em> ($c \approx 0.001$), <strong>0 treinamento</strong>.</li><li><strong>Limitação:</strong> A taxa de aceitação colapsa ($\alpha \to 0.1$) em raciocínio aberto ou geração criativa com pouca sobreposição lexical, mas atinge <strong><em>speedup</em> de 2x–4x</strong> em edição de código, extração de documentos e repetição de JSON em <em>tool-use</em>.</li></ul>
+<h3>5.2 <em>Lookahead Decoding</em> (Iteração de <em>Jacobi</em> + <em>Pool</em> de <em>N-gram</em>)</h3>
+<p>O <em><strong>Lookahead Decoding</strong></em> (Fu et al., 2024) converte a decodificação autorregressiva em <strong>iteração paralela de ponto fixo de <em>Jacobi</em></strong> dentro de um único <em>forward pass</em> — sem modelo <em>draft</em> e sem treinamento:</p>
+<ol><li><strong>Princípio da Iteração de <em>Jacobi</em>:</strong> A geração autorregressiva de $W$ <em>tokens</em> futuros $(x_{t+1}, \dots, x_{t+W})$ equivale a resolver um sistema de $W$ equações não lineares acopladas $x_{t+k} = \arg\max P(\cdot \mid x_{\le t}, x_{t+1}, \dots, x_{t+k-1})$. Em vez de resolvê-las uma a uma, a iteração de <em>Jacobi</em> chuta todos os $W$ <em>tokens</em> simultaneamente (como preencher uma linha de um quebra-cabeça) e passa todas as $W$ posições pelo modelo em paralelo; cada passagem refina toda posição usando os palpites da passagem anterior, convergindo exatamente para o mesmo ponto fixo em $\le W$ passos (e muito mais rápido sempre que <em>tokens</em> não dependem fortemente de predecessores imediatos).</li><li><strong>Janela <em>Lookahead</em> 2D + Ramo de Verificação:</strong> O <em>Lookahead Decoding</em> divide o único <em>forward pass</em> do modelo <em>target</em> em duas regiões paralelas com máscara de atenção:<ul><li><strong>Ramo <em>Lookahead</em> (tamanho $(N-1) \times W$):</strong> Mantém um <em>buffer</em> deslizante de trajetória 2D dos últimos $N-1$ passos de <em>Jacobi</em> sobre uma janela de comprimento $W$, colhendo <em>$N$-grams</em> candidatos recém-formados para um <strong><em>n-gram pool</em> local</strong> indexado pelo primeiro <em>token</em>.</li><li><strong>Ramo de Verificação (tamanho $G \times N$):</strong> Busca até $G$ <em>$N$-grams</em> candidatos que correspondem ao último <em>token</em> atual $x_t$ e verifica todos eles em paralelo no <strong>exato mesmo <em>forward pass</em></strong>!</li></ul></li><li><strong>Compromisso (<em>Tradeoff</em>):</strong> Diferentemente de <em>Draft-Target</em>, o <em>Lookahead Decoding</em> aumenta significativamente o número de <em>tokens</em> de <em>query</em> por <em>forward pass</em> do <em>target</em> (ex.: $W=5, N=4, G=15 \implies \sim 60$ <em>tokens</em> de <em>query</em> extras por passo), o que consome agressivamente <em>FLOPs</em> ociosos de <em>Tensor Cores</em> — tornando-o eficaz apenas em <strong><em>batch sizes</em> muito pequenos ($B \le 4$)</strong> onde a GPU possui folga abundante de computação não utilizada.</li></ol>
+<hr />
+<h2>6. Análise Comparativa de Arquiteturas e Diagramas</h2>
+<h3>6.1 Tabela Comparativa Quantitativa</h3>
+<table><thead><tr><th>Dimensão</th><th><em>Draft-Target</em> (Independente)</th><th><em>Medusa</em> (1 / 2)</th><th><em>EAGLE</em> / <em>EAGLE-2</em> / <em>EAGLE-3</em></th><th><em>Prompt Lookup</em> / <em>Suffix Automaton</em></th><th><em>Lookahead Decoding</em></th></tr></thead><tbody><tr><td><strong><em>VRAM</em> Extra (<em>Target</em> 70B)</strong></td><td>1–4 GB (pesos + <em>draft KV cache</em>)</td><td>0.5–1.5 GB (cabeças <em>MLP</em> + projeções <em>LM</em>)</td><td>~0.5–1.0 GB (1 camada + <em>draft KV</em> minúsculo; reutiliza <em>LM head</em>)</td><td><strong>0 GB</strong> (<em>hash</em> / <em>suffix automaton</em> em CPU)</td><td><strong>0 GB</strong> (<em>buffer</em> minúsculo de <em>tokens</em>)</td></tr><tr><td><strong>Exige Treinamento?</strong></td><td>Opcional (usar modelo pronto de 0.5B–1B da mesma família)</td><td><strong>Sim</strong> (treinar $K$ cabeças; <em>Medusa-2</em> ajusta <em>backbone</em>)</td><td><strong>Sim</strong> (destilar preditor de <em>features</em> de 1 camada nas saídas do <em>target</em>)</td><td><strong>Não</strong></td><td><strong>Não</strong></td></tr><tr><td><strong>Razão de Custo <em>Draft</em> $c$</strong></td><td>Moderada ($0.03\text{--}0.10$, $\gamma$ passos seriais)</td><td>Muito Baixa ($0.01\text{--}0.03$, 1 passagem paralela de cabeças)</td><td>Baixa ($0.02\text{--}0.05$, $\gamma$ passos de 1 camada)</td><td>Quase Zero ($&lt;0.002$, busca em CPU)</td><td>Amortizada na Passagem de Verificação do <em>Target</em> (adiciona $\sim 40\text{--}80$ <em>tokens</em> de <em>query</em>)</td></tr><tr><td><strong>Média Típica de <em>Tokens</em> Aceitos ($\tau$)</strong></td><td>$2.5\text{--}3.5$</td><td>$2.2\text{--}3.0$</td><td><strong>$3.0\text{--}4.5$</strong> (<em>EAGLE-3</em>)</td><td>$1.2\text{--}4.0$ (altamente dependente da carga)</td><td>$1.5\text{--}2.3$</td></tr><tr><td><strong>Suporte a Amostragem sem Perdas?</strong></td><td>Sim (<em>modified rejection sampling</em> exato)</td><td>Principalmente <em>greedy</em> / aceitação típica (rejeição exata em árvore possível mas complexa)</td><td>Sim (<em>tree rejection sampling</em> exato suportado no <em>EAGLE-2/3</em>)</td><td>Sim (exato quando $q$ é <em>one-hot</em>/suavizado)</td><td>Apenas <em>greedy</em> (ponto fixo exato de <em>Jacobi</em>)</td></tr><tr><td><strong>Melhor Regime de Operação</strong></td><td>Propósito geral, zero treinamento, <em>batch</em> médio-baixo</td><td>Família de modelo fixa onde <em>fine-tuning</em> das cabeças é aceitável</td><td><em>Speedup</em> máximo para requisição única e <em>batch</em> baixo ($B \le 16$)</td><td>Edição de código, <em>RAG</em>, sumarização, chamadas de <em>tools</em> de agentes</td><td><em>Greedy decoding</em> em $B=1$ quando não existe <em>draft</em>/treinamento</td></tr></tbody></table>
+<h3>6.2 Comparação de Todas as 4 Arquiteturas de <em>Drafting</em></h3>
+<div class="mermaid">
+flowchart TD
+    Prefix["Prefixo de Contexto Atual x_1..x_t e Hidden State do Target f_t"]
+
+    Prefix --&gt; DT["1. Draft-Target Independente"]
+    Prefix --&gt; Med["2. Cabeças Paralelas Medusa"]
+    Prefix --&gt; Eag["3. EAGLE / EAGLE-2 / EAGLE-3"]
+    Prefix --&gt; MF["4. Model-Free (PLD / Lookahead)"]
+
+    DT --&gt; DT1["Transformer pequeno M_q executa gamma passos seriais"]
+    DT1 --&gt; DT2["Usa Draft KV Cache separado e própria LM Head"]
+    DT2 --&gt; Verify["Target Model M_p: 1 Passagem Paralela de Verificação"]
+
+    Med --&gt; Med1["K cabeças MLP paralelas leem f_t simultaneamente"]
+    Med1 --&gt; Med2["Constroem árvore esparsa estática de tokens (top-s_k por cabeça)"]
+    Med2 --&gt; Verify
+
+    Eag --&gt; Eag1["Fundem features do target f_t com embedding do token amostrado e_t+1"]
+    Eag1 --&gt; Eag2["1 camada decoder leve prevê próxima feature f_hat"]
+    Eag2 --&gt; Eag3["Reutiliza Target LM Head + constrói árvore dinâmica de confiança"]
+    Eag3 --&gt; Verify
+
+    MF --&gt; MF1["PLD: Suffix match no prompt/histórico | Lookahead: Pool n-gram Jacobi 2D"]
+    MF1 --&gt; Verify
+
+    Verify --&gt; Mask["Causal ou Tree Attention Mask + KV Rollback na Rejeição"]
+</div>
+<h3>6.3 Sequência de Verificação Estruturada em Árvore (<em>Medusa</em> / <em>EAGLE-2</em>)</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Engine as "Serving Engine"
+    participant Draft as "EAGLE Layer / Medusa Heads"
+    participant Target as "Target Model M_p"
+    participant KVCache as "Target KV Cache"
+
+    Engine-&gt;&gt;Draft: Entrada última hidden feature f_t e token x_t
+    activate Draft
+    Note over Draft: Expandir profundidade 1..D usando confiança acumulada C(v)
+    Draft--&gt;&gt;Engine: Árvore candidata podada (N=32 nós, tree mask M_tree, profundidades RoPE)
+    deactivate Draft
+
+    Engine-&gt;&gt;Target: 1 Forward Pass em 32 tree tokens achatados com máscara M_tree
+    activate Target
+    Target-&gt;&gt;KVCache: Ler KV do prefixo (0..t) e escrever KV temporário da árvore (t+1..t+32)
+    KVCache--&gt;&gt;Target: Atenção apenas a ancestrais via M_tree
+    Target--&gt;&gt;Engine: Probabilidades target p_v para todos os 32 nós da árvore
+    deactivate Target
+
+    Note over Engine: Percorrer árvore da raiz via rejection sampling ou greedy match
+    Note over Engine: Caminho aceito: raiz -&gt; n_1 -&gt; n_4 -&gt; n_12 (+ bonus token n_bonus)
+    Engine-&gt;&gt;KVCache: Coletar/compactar slots KV [n_1, n_4, n_12] nas posições t+1..t+3
+    Engine-&gt;&gt;KVCache: Liberar os 29 slots KV restantes dos ramos rejeitados
+    Engine--&gt;&gt;Engine: Avançar passo com tokens aceitos e feature f(n_12)
+</div>
+<hr />
+<p><a href="01-speculative-decoding-foundations.html">Anterior: Fundamentos de <em>Speculative Decoding</em></a> | <a href="README.html">Índice do Estágio 7</a> | <a href="03-intra-and-inter-layer-parallelism.html">Próximo: Paralelismo Intra-Camada e Inter-Camada</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

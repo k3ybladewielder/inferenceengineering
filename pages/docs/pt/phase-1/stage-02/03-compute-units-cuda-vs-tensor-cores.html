@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Unidades de Computação: CUDA Cores vs. Tensor Cores — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-1/stage-02/03-compute-units-cuda-vs-tensor-cores.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-02/03-compute-units-cuda-vs-tensor-cores.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-02/03-compute-units-cuda-vs-tensor-cores.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-02/03-compute-units-cuda-vs-tensor-cores.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03 — Unidades de Computação: <em>CUDA Cores</em> vs. <em>Tensor Cores</em></h1>
+<p><a href="README.html">Índice do Estágio 2</a> | <a href="../../syllabus.html">Syllabus Completo</a> | Anterior: <a href="02-gpu-memory-hierarchy.html">02 — Hierarquia de Memória da GPU</a> | Próximo: <a href="04-occupancy-and-modern-architectures.html">04 — Ocupação e Arquiteturas Modernas</a></p>
+<hr />
+<p>Este documento contrasta os dois motores aritméticos dentro de cada GPU NVIDIA — os <em>CUDA Cores</em> escalares e os <em>Tensor Cores</em> orientados a matrizes — e explica os formatos numéricos de baixa precisão que impulsionam a inferência moderna de <em>LLMs</em>. Entender como essas unidades processam dados e acumulam somas parciais é fundamental para maximizar o <em>throughput</em> sem sacrificar a acurácia do modelo.</p>
+<h2>Conceitos e Terminologia Central</h2>
+<p>Cada termo técnico, sigla, unidade de hardware e formato numérico usado neste guia é definido abaixo em ordem de dependência:</p>
+<ul><li><strong>SM (<em>Streaming Multiprocessor</em>), <em>SM Sub-Partition</em>, <em>Warp</em> e <em>Warpgroup</em>:</strong> Um <strong>SM</strong> é um complexo de processamento independente dentro de uma GPU (dividido em 4 <em>SM Sub-Partitions</em>). Um <em>Warp</em> são 32 <em>threads</em> executando juntas; um <em>Warpgroup</em> (introduzido na Hopper) são 4 <em>warps</em> consecutivos (<strong>128 <em>threads</em></strong>) atuando como uma única unidade coletiva através de todas as 4 sub-partições.</li><li><strong><em>Thread Block</em> (CTA) e <em>Register File</em> / <em>Shared Memory</em> (SMEM):</strong> Um <strong>CTA (<em>Cooperative Thread Array</em>)</strong> é um <em>Thread Block</em> rodando em um SM. O <em>Register File</em> é o armazenamento por SM mais rápido para valores de 32 bits; <em>Shared Memory</em> (SMEM) é memória <em>scratchpad</em> rápida em SRAM <em>on-chip</em> compartilhada por <em>threads</em> em um CTA.</li><li><strong>ALU e <em>CUDA Core</em>:</strong> Uma <strong>ALU (<em>Arithmetic Logic Unit</em>)</strong> realiza matemática básica e lógica. <em>CUDA Cores</em> são os <em>pipelines</em> de ALU escalar do SM, executando uma instrução por <em>thread</em> por ciclo (por exemplo, <code>FFMA</code>, <strong>FMA / <em>Fused Multiply-Add</em></strong>, computando $d = a \times b + c$).</li><li><strong>FLOP, FLOP/s, TFLOPS, PFLOPS e MAC:</strong> Um <strong>FLOP</strong> é uma única operação de ponto flutuante (um FMA conta como 2 FLOPs: uma multiplicação + uma soma). <strong>TFLOPS</strong> = $10^{12}$ FLOP/s; <strong>PFLOPS</strong> = $10^{15}$ FLOP/s. Um <strong>MAC (<em>Multiply-Accumulate</em>)</strong> é um par multiplicação-soma (2 FLOPs).</li><li><strong>TDP (<em>Thermal Design Power</em>):</strong> O calor/potência máxima sustentada (em Watts) que um chip foi projetado para dissipar, o que limita as frequências de <em>boost clock</em> sustentadas sob carga pesada.</li><li><strong><em>Tensor Core</em>, MMA e GEMM:</strong> <em>Tensor Cores</em> são motores de hardware dedicados à matemática matricial que executam <strong>MMA (<em>Matrix Multiply-Accumulate</em>)</strong> — computando $D_{M \times N} = A_{M \times K} \times B_{K \times N} + C_{M \times N}$ ($2MNK$ FLOPs) em uma macro-instrução. <strong>GEMM</strong> é multiplicação densa matriz-matriz.</li><li><strong>Gargalo de Von Neumann / <em>Register-File</em> e <em>Systolic Array</em>:</strong> O <strong>Gargalo de Von Neumann / <em>Register-File</em></strong> ocorre quando <em>cores</em> escalares gastam mais largura de banda buscando/escrevendo operandos de registradores do que fazendo matemática. <em>Tensor Cores</em> usam <strong>arranjos de produto escalar no estilo sistólico</strong> que carregam <em>tiles</em> de matrizes uma vez e os transmitem pelos multiplicadores, transformando $O(MK + KN)$ bytes lidos em $O(MNK)$ MACs.</li><li><strong>Esparsidade Estruturada 2:4 (<em>2:4 Structured Sparsity</em>):</strong> Um modo de aceleração em hardware onde pelo menos 2 em cada 4 pesos contíguos são zero, permitindo que <em>Tensor Cores</em> pulem zeros e dobrem o <em>throughput</em>.</li><li><strong>Instruções Matriciais PTX (<code>mma.sync</code>, <code>ldmatrix</code>, <code>wgmma.mma_async</code>, <code>tcgen05.mma</code>) e TMEM:</strong><ul><li><strong><code>mma.sync</code></strong> (Ampere): MMA síncrona no nível de <em>warp</em> (32 <em>threads</em>) usando registradores de propósito geral, tipicamente carregados da SMEM via <strong><code>ldmatrix</code></strong> (uma carga matricial livre de <em>bank conflict</em>).</li><li><strong><code>wgmma.mma_async</code></strong> (Hopper): MMA assíncrona no nível de <em>warpgroup</em> (128 <em>threads</em>) que lê a matriz $B$ (e opcionalmente $A$) diretamente da SMEM com <em>swizzle</em> através de um <strong>descritor matricial de 64 bits (<code>smem_desc</code>)</strong>, gerenciada com <code>wgmma.fence</code>, <code>wgmma.commit_group</code> e <code>wgmma.wait_group</code>.</li><li><strong><code>tcgen05.mma</code> e TMEM (<em>Tensor Memory</em>)</strong> (Blackwell): MMA de 5ª geração emitida por uma única <em>thread</em> usando <strong>TMEM</strong> — 256 KB de memória acumuladora matricial dedicada por SM separada do <em>register file</em> — e suportando <strong>MMA cooperativa de 2 CTAs</strong> entre SMs pareados.</li></ul></li><li><strong>Anatomia de Ponto Flutuante (Sinal, Expoente, Mantissa/<em>Significand</em>, <em>Bias</em>, <em>Subnormal</em>, <em>Binade</em>, <code>Inf</code>/<code>NaN</code>, ULP):</strong><ul><li>Um número de ponto flutuante codifica $1$ bit de <strong>Sinal ($S$)</strong>, $E$ bits de <strong>Expoente</strong> (deslocados por um <em>Exponent Bias</em> $b$) e $M$ bits fracionários de <strong>Mantissa (<em>significand</em>)</strong>.</li><li>Números <em>subnormal</em> representam valores minúsculos próximos de zero com precisão reduzida; uma <em>binade</em> é um intervalo de potência de 2 $[2^k, 2^{k+1})$.</li><li><strong><code>Inf</code> / <code>NaN</code></strong> são padrões especiais de bits para Infinito e <em>Not-a-Number</em>.</li><li><strong>ULP (<em>Unit in the Last Place</em>)</strong> é a lacuna entre dois números representáveis adjacentes; <em>Swamping</em> (Absorção) acontece quando o ULP de uma grande soma corrente excede pequenos termos entrantes, arredondando-os para zero.</li><li><strong>Acumulação em Precisão Mista (<em>Mixed-Precision Accumulation</em>) e Epílogo:</strong> Multiplicar entradas de baixa precisão e somar em <strong>acumuladores FP32</strong> de alta precisão, convertendo para baixo apenas no <strong>epílogo</strong> (passo final de saída).</li></ul></li><li><strong>Formatos de Baixa Precisão (<code>FP32</code>, <code>FP16</code>, <code>BF16</code>, <code>INT8</code>, <code>FP8 E4M3/E5M2</code>, <code>FP4 E2M1</code>, <code>MXFP4</code>, <code>NVFP4</code>, <code>W4A4</code>):</strong><ul><li><strong>FP32</strong> <code>(1,8,23)</code> e <strong>FP16</strong> <code>(1,5,10)</code> são <em>floats</em> IEEE de 32 bits e 16 bits; <strong>BF16 (<em>Brain Float 16</em>)</strong> <code>(1,8,7)</code> troca bits de mantissa pela ampla faixa dinâmica do FP32. <strong>INT8</strong> é inteiro de 8 bits.</li><li><strong>FP8 (<code>E4M3</code> e <code>E5M2</code>, padrão OFP8):</strong> <em>floats</em> de 8 bits; <code>E4M3</code> omite <code>Inf</code> para precisão extra (ideal para inferência), enquanto <code>E5M2</code> mantém <code>Inf</code> e faixa mais ampla (para gradientes/<em>outliers</em>).</li><li><strong>FP4 (<code>E2M1</code>), MXFP4 e NVFP4:</strong> <em>float</em> de 4 bits (<code>E2M1</code>) tem apenas 16 padrões de bits; <em>Microscaling</em> compartilha um fator de escala por bloco de elementos — <strong>MXFP4</strong> (padrão OCP: 32 elementos + escala potência-de-2 <code>E8M0</code> de 8 bits) e <strong>NVFP4</strong> (Blackwell: 16 elementos + escala <code>E4M3</code>). <strong>W4A4</strong> significa pesos de 4 bits e ativações de 4 bits.</li></ul></li><li><strong>Termos de Inferência de LLMs:</strong> <strong>Camadas Lineares de Transformer (<code>QKV</code>, <code>O</code>, <code>FFN</code>)</strong>, <strong>Ativações (<code>SiLU</code>, <code>GELU</code>)</strong>, <strong><code>RMSNorm</code></strong>, <strong><code>Softmax</code> (<code>exp2</code>, <code>rcp</code>)</strong>, <strong>RoPE</strong>, <em><strong>KV Cache</strong></em>, <em><strong>Perplexity</strong></em> (uma métrica de qualidade de predição de texto; menor é melhor) e <strong>DeepSeek-V3</strong> (um modelo de pesos abertos cuja análise de treinamento/inferência destacou a largura intermediária de acumulação de ~14 bits do FP8 na Hopper).</li></ul>
+<hr />
+<h2>1. <em>CUDA Cores</em> vs. <em>Tensor Cores</em>: Divisão Arquitetural</h2>
+<p>No PyTorch, uma camada Transformer executa dois tipos muito diferentes de matemática: multiplicações densas de matrizes (projeções <code>nn.Linear</code> para blocos <code>QKV</code>, <code>O</code> e <code>FFN</code>) e operações <em>elementwise</em> ou de redução (<code>SiLU</code>, <code>RMSNorm</code>, <code>Softmax</code>, <code>RoPE</code>). Dentro de cada <em>Streaming Multiprocessor</em> (SM), a NVIDIA fornece duas classes fundamentalmente distintas de hardware aritmético casadas a essas duas cargas de trabalho:</p>
+<ol><li><strong><em>CUDA Cores</em> (<em>Pipelines</em> ALU Escalares — FP32, INT32, FP64):</strong> Executam uma instrução escalar por <em>lane</em> de <em>thread</em> por ciclo — tipicamente <strong>FMA (<em>Fused Multiply-Add</em>)</strong> <code>FFMA</code>:</li></ol>
+<div class="math-block">$$d = a \times b + c \quad (2\text{ FLOPs por instrução})$$</div>
+<p>Usados para cálculo de endereços, controle de <em>loops</em>, ativações <em>elementwise</em> (<code>SiLU</code>, <code>GELU</code>), <code>RMSNorm</code>, <code>Softmax</code> (<code>exp2</code>, <code>rcp</code>), trigonometria de RoPE e <em>sampling</em>.</p>
+<ul><li><strong>Contagens na Hopper H100 SXM5:</strong> $128$ <em>cores</em> FP32, $64$ <em>cores</em> INT32 e $64$ <em>cores</em> FP64 por SM ($16.896$ <em>cores</em> FP32 entre $132$ SMs).</li><li><strong>Pico FP32 da H100:</strong> $132\text{ SMs} \times 128\text{ cores} \times 2\text{ FLOPs/ciclo} \times 1{,}98\text{ GHz} \approx \mathbf{67\text{ TFLOPS}}$.</li></ul>
+<ol><li><strong><em>Tensor Cores</em> (Unidades <em>Matrix Multiply-Accumulate</em> — MMA):</strong> Motores matriciais de hardware dedicados que executam uma operação em bloco de <strong>Matrix Multiply-Accumulate</strong> em uma única macro-instrução:</li></ol>
+<div class="math-block">$$D_{M \times N} = A_{M \times K} \times B_{K \times N} + C_{M \times N} \quad (2MNK\text{ FLOPs})$$</div>
+<ul><li><strong>Contagens na Hopper H100 SXM5:</strong> $4$ <strong><em>Tensor Cores</em> de 4ª Geração</strong> por SM ($1$ por sub-partição de SM = $528$ <em>Tensor Cores</em> no total).</li><li><strong>Picos Densos da H100:</strong> <strong>$989\text{ TFLOPS}$</strong> (FP16/BF16), <strong>$1979\text{ TFLOPS}$</strong> (FP8/INT8); <strong>$2\times$</strong> maior com esparsidade estruturada 2:4.</li><li><strong>Picos Densos da Blackwell B200 (<em>Tensor Cores</em> de 5ª Geração):</strong> <strong>$2250\text{ TFLOPS}$</strong> (BF16/FP16), <strong>$4500\text{ TFLOPS}$</strong> (FP8), <strong>$9000\text{ TFLOPS}$</strong> (FP4/MXFP4).</li></ul>
+<h3>Por que <em>Tensor Cores</em> Entregam $15\times$–$30\times+$ Mais FLOPs que <em>CUDA Cores</em></h3>
+<p>Uma pergunta natural é por que a NVIDIA não pode simplesmente adicionar $16\times$ mais <em>CUDA Cores</em> escalares em vez de construir <em>Tensor Cores</em> especializados. A resposta é o <strong>Gargalo de Von Neumann / <em>Register-File</em></strong>: um <em>CUDA Core</em> FP32 escalar ingênuo executando um GEMM de $16 \times 16 \times 16$ ($2 \times 16^3 = 8192$ FLOPs) precisa emitir $4096$ instruções <code>FFMA</code>, lendo $3 \times 4096 = 12.288$ operandos de registradores e escrevendo $4096$ resultados de volta para o <em>register file</em> — <strong>saturando a largura de banda de emissão de instruções e as portas de leitura do <em>register file</em></strong> antes que a computação possa escalar. Em termos simples, os fios alimentando as ALUs escalares ficam sem largura de banda muito antes de o silício ficar sem transistores.</p>
+<p><em>Tensor Cores</em> quebram esse <strong>Gargalo de Von Neumann / <em>Register-File</em></strong> através de <em>dataflow</em> espacial em hardware (árvores de produto escalar / caminhos de dados em arranjo de estilo sistólico):</p>
+<ol><li><strong>Reuso de Operandos em Hardware:</strong> <em>Tiles</em> de matrizes $A_{M \times K}$ e $B_{K \times N}$ são carregados <em>uma vez</em> nos <em>buffers</em> internos de operandos do <em>Tensor Core</em> e transmitidos horizontalmente/verticalmente por um arranjo de árvores multiplicadoras-somadoras. Ler $O(MK + KN)$ bytes dispara $O(MNK)$ operações MAC.</li><li><strong><em>Overhead</em> de Controle Reduzido:</strong> Uma única instrução <code>wgmma</code> da Hopper (<code>m64n256k16</code>) dispara $2 \times 64 \times 256 \times 16 = \mathbf{524.288\text{ FLOPs}}$ a partir de <strong>uma</strong> busca/decodificação de instrução por um <em>warpgroup</em>!</li><li><strong>Escala da Área de Silício em Menor Largura de Bits:</strong> Multiplicar duas mantissas de $b$ bits requer um arranjo multiplicador inteiro $O(b^2)$. Encolher FP32 (significando de 24 bits) $\to$ FP16 (11 bits) $\to$ FP8 (4 bits) $\to$ FP4 (2 bits) encolhe a área do multiplicador quadraticamente, empacotando $16\times$–$64\times$ mais MACs na mesma área de <em>die</em> e envelope de potência.</li></ol>
+<table><thead><tr><th>Métrica (por SM por Ciclo de <em>Clock</em> na H100)</th><th><em>CUDA Cores</em> FP32</th><th><em>Tensor Cores</em> FP16/BF16 (4ª Ger.)</th><th><em>Tensor Cores</em> FP8 (4ª Ger.)</th></tr></thead><tbody><tr><td><strong>Unidades por SM</strong></td><td>$128$ <em>cores</em> escalares</td><td>$4$ <em>Tensor Cores</em></td><td>$4$ <em>Tensor Cores</em></td></tr><tr><td><strong>Ops FMA / SM / Ciclo</strong></td><td>$128$</td><td>$2.048$ ($512$ por TC)</td><td>$4.096$ ($1.024$ por TC)</td></tr><tr><td><strong>FLOPs / SM / Ciclo</strong></td><td>$256$</td><td>$4.096$</td><td>$8.192$</td></tr><tr><td><strong>Razão por Ciclo vs. <em>CUDA Core</em> FP32</strong></td><td>$1\times$</td><td><strong>$16\times$</strong></td><td><strong>$32\times$</strong></td></tr><tr><td><strong>Pico do Sistema H100 SXM5 (Denso)</strong></td><td>$67\text{ TFLOPS}$</td><td>$989\text{ TFLOPS}$ ($14{,}8\times$)</td><td>$1.979\text{ TFLOPS}$ ($29{,}5\times$)</td></tr></tbody></table>
+<p><em>(Nota: A razão de pico do sistema é ligeiramente menor que $16\times$/$32\times$ porque o clock de boost sustentado dos Tensor Cores na H100 SXM5 é $\sim 1{,}83\text{ GHz}$ contra o clock máximo de $1{,}98\text{ GHz}$ em FP32 sob TDP).</em></p>
+<div class="mermaid">
+flowchart LR
+    subgraph CUDA_PIPE["Pipeline FMA Escalar CUDA Core (1 Thread = 1 FMA Escalar)"]
+        direction TB
+        C_RF["Register File (Ler 3 x 32b por thread)"] --&gt; C_DEC["Emitir FFMA (2 FLOPs/thread)"]
+        C_DEC --&gt; C_ALU["128 Unidades FMA Escalares / SM (256 FLOPs/ciclo/SM)"]
+        C_ALU --&gt; C_WB["Writeback no Register File (Todo Ciclo)"]
+    end
+
+    subgraph TC_PIPE["Pipeline MMA Tensor Core Hopper (Warpgroup = 128 Threads)"]
+        direction TB
+        T_SMEM["Shared Memory (Tiles A e B) + Registradores"] --&gt; T_LD["1 Macro Instrução: wgmma.mma_async (m64n256k16)"]
+        T_LD --&gt; T_ARR["4 Arranjos Sistólicos Produto Escalar / SM (Transmitir A por N, B por M)"]
+        T_ARR --&gt; T_RED["Redução Produto Escalar Fusionada Multi-Termo (Acumuladores FP32)"]
+        T_RED --&gt; T_WB["Escrever Tile D nos Registradores (4096 FP16 ou 8192 FP8 FLOPs/ciclo/SM)"]
+    end
+</div>
+<hr />
+<h2>2. Instruções Matriciais e <em>Layouts</em> de Operandos (<code>mma.sync</code>, <code>wgmma</code>, <code>tcgen05</code>)</h2>
+<p>A programação de <em>Tensor Cores</em> evoluiu ao longo de três gerações de instruções PTX:</p>
+<h3>1. MMA Síncrona em Nível de <em>Warp</em> da Ampere (<code>mma.sync</code>)</h3>
+<ul><li><strong>Escopo:</strong> $1$ <em>Warp</em> ($32$ <em>threads</em>) executa sincronamente um pequeno <em>tile</em> como <code>mma.sync.aligned.m16n8k16.f32.f16.f16.f32</code>.</li><li><strong><em>Layout</em> de Operandos:</strong> Todas as $32$ <em>threads</em> seguram cooperativamente fragmentos de $A$ ($16 \times 16$), $B$ ($16 \times 8$) e $C/D$ ($16 \times 8$) dentro de seus <strong>registradores de propósito geral</strong>.<ul><li>A <em>thread</em> $t \in [0, 31]$ guarda elementos não contíguos específicos mapeados por <code>(groupID = t / 4, threadID_in_group = t % 4)</code>.</li><li>O software tipicamente usa <code>ldmatrix.sync.aligned.m8n8.x4.shared.b16</code> para carregar $4$ sub-<em>tiles</em> $8 \times 8$ da <em>Shared Memory</em> diretamente para o <em>layout</em> exato distribuído em registradores esperado por <code>mma.sync</code> sem <em>bank conflicts</em>.</li></ul></li><li><strong>Limitação:</strong> Preparar tanto $A$ quanto $B$ da <em>Shared Memory</em> para os Registradores consome largura de banda massiva de registradores e capacidade do <em>register file</em>, limitando o tamanho do <em>tile</em> $N$ e deixando a ocupação faminta.</li></ul>
+<h3>2. MMA Assíncrona em Nível de <em>Warpgroup</em> da Hopper (<code>wgmma.mma_async</code>)</h3>
+<ul><li><strong>Escopo:</strong> $1$ <em><strong>Warpgroup</strong></em> = <strong>$4$ <em>warps</em> consecutivos ($128$ <em>threads</em>)</strong> trabalhando como uma única unidade coletiva através de todas as $4$ sub-partições do SM simultaneamente!</li><li><strong>Operandos Diretos da <em>Shared Memory</em>:</strong> <code>wgmma</code> lê a matriz $B$ (e opcionalmente a matriz $A$) <strong>diretamente da <em>Shared Memory</em></strong> via descritores matriciais de 64 bits (<code>smem_desc</code>, especificando endereço base, <em>leading dimension</em> e modo de <em>swizzle</em>: <code>128B</code>, <code>64B</code>, <code>32B</code> ou <code>none</code>) — contornando completamente o <em>register file</em> para a matriz $B$!</li><li><strong>Formas de <em>Tile</em>:</strong> <code>m64nNk16</code> para FP16/BF16 (onde $N \in \{8, 16, \dots, 256\}$) e <code>m64nNk32</code> para FP8.</li><li><strong><em>Pipelining</em> Assíncrono:</strong> <code>wgmma</code> executa assincronamente em segundo plano via grupos de hardware:</li></ul>
+<pre><code class="language-text">  wgmma.fence.sync.aligned;                  // Garante visibilidade de escritas prévias em reg/SMEM
+  wgmma.mma_async.sync.aligned.m64n128k16... // Emite multiplicação matricial assíncrona
+  wgmma.commit_group.sync.aligned;           // Sela lote de ops wgmma emitidas
+  wgmma.wait_group.sync.aligned 0;           // Espera até restarem &lt;= 0 grupos em voo</code></pre>
+<h3>3. MMA de 5ª Geração da Blackwell (<code>tcgen05.mma</code> + <em>Tensor Memory</em>)</h3>
+<ul><li><strong>TMEM (<em>Tensor Memory</em>):</strong> A Blackwell adiciona <strong>$256\text{ KB}$ de <em>Tensor Memory</em> dedicada por SM</strong> separada do <em>register file</em> de propósito geral de $256\text{ KB}$. <code>tcgen05.mma</code> escreve acumuladores $D$ diretamente na TMEM e lê $A/B$ da SMEM ou TMEM, emitida por uma <strong>única <em>thread</em></strong> (sem <em>overhead</em> de sincronização de <em>warpgroup</em> de 128 <em>threads</em>!) e suportando até <strong>MMA cooperativa de 2 CTAs</strong> entre SMs pareados em um <em>cluster</em>.</li></ul>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant WG as "Warpgroup (4 Warps / 128 Threads)"
+    participant RF as "Register File (Tile A + Acc D)"
+    participant SMEM as "Shared Memory (Tile B com Swizzle)"
+    participant TC as "4x Hopper Tensor Cores"
+
+    Note over WG,TC: Executando wgmma.mma_async.m64n128k16 (entradas FP16, acum. FP32)
+    WG-&gt;&gt;RF: ldmatrix / carregar Fragmento A e Acumulador prévio C nos registradores
+    WG-&gt;&gt;WG: wgmma.fence.sync.aligned (ordenar visibilidade de registradores e SMEM)
+    WG-&gt;&gt;TC: Emitir wgmma.mma_async (passar handle RF para A/C e descritor SMEM para B)
+    TC-&gt;&gt;SMEM: Transmitir Tile B direto dos banks SMEM com swizzle (contornando RF)
+    TC-&gt;&gt;RF: Transmitir Tile A e Acumulador C do RF
+    WG-&gt;&gt;WG: wgmma.commit_group (warpgroup livre para sobrepor trabalho SFU/TMA)
+    TC-&gt;&gt;TC: Executar 262.144 FLOPs FP16 nos 4 Tensor Cores (acumulação interna FP32)
+    WG-&gt;&gt;WG: wgmma.wait_group 0 (drenar grupo antes de ler D)
+    TC--&gt;&gt;RF: Escrever Acumulador D FP32 atualizado de volta nos Registradores do Warpgroup
+</div>
+<hr />
+<h2>3. Precisão de Acumulação e Sutilezas de Arredondamento em Hardware</h2>
+<p>Em camadas lineares de Transformer (<code>QKV</code>, <code>O</code>, <code>FFN</code>), um único neurônio de saída computa um produto escalar ao longo de dimensões ocultas $K$ que variam de $4096$ a $16384+$. Se você chamar <code>torch.matmul</code> em tensores <code>float16</code>, você pode assumir que o produto escalar inteiro acontece em aritmética de 16 bits. Na realidade, computar produtos escalares de comprimento $K$ inteiramente em baixa precisão causa falhas numéricas severas:</p>
+<ol><li><strong><em>Swamping</em> (Absorção):</strong> Números de ponto flutuante têm um número fixo de bits de precisão (mantissa). Conforme uma soma corrente cresce, a lacuna entre números representáveis adjacentes (<strong>ULP</strong>, <em>Unit in the Last Place</em>) alarga-se. Em FP16 (10 bits de mantissa, arredondamento unitário $\epsilon \approx 2^{-11} \approx 4{,}88 \times 10^{-4}$), uma vez que uma soma parcial corrente atinge $S = 2048$, seu ULP torna-se $2048 \times 2^{-10} = 2{,}0$. Qualquer produto subsequente $&lt; 1{,}0$ arredonda completamente para zero e desaparece!</li><li><strong><em>Overflow</em>:</strong> FP16 satura em $\pm 65.504$; somar milhares de produtos positivos facilmente transborda para <code>Inf</code>/<code>NaN</code>.</li></ol>
+<p><strong>Solução de Hardware — Acumulação em Precisão Mista (<em>Mixed-Precision Accumulation</em>):</strong> <em>Tensor Cores</em> resolvem isso separando a precisão de armazenamento das entradas da precisão interna de somatório: eles multiplicam entradas de baixa precisão ($A_{\text{FP16/BF16/FP8}} \times B_{\text{FP16/BF16/FP8}}$) e acumulam em <strong>acumuladores FP32</strong> (significando de 24 bits, máx. $\sim 3{,}4 \times 10^{38}$), retornando $D$ em FP32 (que só sofre <em>downcast</em> para BF16/FP8 no epílogo após fusão de <em>bias</em>/residual/ativação).</p>
+<blockquote><p><strong>Ressalva Importante de Acumulação FP8 na Hopper:</strong> Embora o <code>wgmma</code> da Hopper para FP8 exponha uma saída acumuladora <code>f32</code> para o software, engenheiros de hardware (e <em>benchmarks</em> empíricos como o DeepSeek-V3) descobriram que a árvore somadora interna do produto escalar do <em>Tensor Core</em> FP8 da Hopper usa <strong>largura intermediária de mantissa reduzida (~14 bits / precisão equivalente a ~FP22)</strong> durante o passo de redução $K=32$ antes de promover para FP32! Ao longo de acumulações muito longas em $K$, isso introduz um sutil desvio de arredondamento de ~14 bits a menos que o software promova periodicamente somas parciais intermediárias para registradores verdadeiros FP32 dos <em>CUDA cores</em> a cada $K_{\text{block}} = 128$ elementos. Os <em>Tensor Cores</em> de 5ª geração da Blackwell restauram caminhos de acumulação de precisão total.</p></blockquote>
+<hr />
+<h2>4. Formatos de Ponto Flutuante de Baixa Precisão (FP16, BF16, FP8, FP4)</h2>
+<p>Todo formato de ponto flutuante estilo IEEE codifica um valor usando $1$ bit de Sinal ($S$), $E$ bits de Expoente (com <em>bias</em> $b = 2^{E-1}-1$) e $M$ bits de Mantissa (fração):</p>
+<div class="math-block">$$\text{Valor Normal} = (-1)^S \times 2^{\text{exp} - b} \times \left(1 + \frac{\text{mant}}{2^M}\right)$$</div>
+<table><thead><tr><th>Formato</th><th><em>Layout</em> <code>(S, E, M)</code></th><th><em>Bias</em> Exp</th><th>Valor Finito Máx.</th><th>Menor Normal</th><th>Precisão (Mantissa)</th><th>Papel Primário na Inferência de LLMs</th></tr></thead><tbody><tr><td><strong>FP32</strong></td><td><code>(1, 8, 23)</code></td><td>$127$</td><td>$3{,}40 \times 10^{38}$</td><td>$1{,}18 \times 10^{-38}$</td><td>$\sim 7$ dígitos decimais</td><td>Acumuladores mestres, estatísticas de Softmax/LayerNorm, ângulos RoPE</td></tr><tr><td><strong>FP16</strong></td><td><code>(1, 5, 10)</code></td><td>$15$</td><td><strong>$65.504$</strong></td><td>$6{,}10 \times 10^{-5}$</td><td>$\sim 3{,}3$ dígitos decimais</td><td>Pesos/ativações legados (propensos a <em>overflow</em> sem escala)</td></tr><tr><td><strong>BF16</strong></td><td><code>(1, 8, 7)</code></td><td>$127$</td><td><strong>$3{,}39 \times 10^{38}$</strong></td><td>$1{,}18 \times 10^{-38}$</td><td>$\sim 2{,}4$ dígitos decimais</td><td>Pesos e ativações padrão de LLMs (faixa dinâmica FP32, 2x menor)</td></tr><tr><td><strong>FP8 E4M3</strong></td><td><code>(1, 4, 3)</code></td><td>$7$</td><td><strong>$448$</strong> (sem <code>Inf</code>)</td><td>$2^{-6} = 0{,}015625$</td><td>$8$ passos por <em>binade</em></td><td><strong>Pesos de <em>forward-pass</em>, ativações e <em>KV cache</em></strong> (maior precisão)</td></tr><tr><td><strong>FP8 E5M2</strong></td><td><code>(1, 5, 2)</code></td><td>$15$</td><td><strong>$57.344$</strong> (tem <code>Inf</code>)</td><td>$2^{-14} \approx 6{,}1 \times 10^{-5}$</td><td>$4$ passos por <em>binade</em></td><td>Gradientes e tensores com <em>outliers</em> extremos (faixa FP16, baixa precisão)</td></tr><tr><td><strong>FP4 (E2M1)</strong></td><td><code>(1, 2, 1)</code></td><td>$1$</td><td><strong>$6{,}0$</strong> (sem <code>Inf</code>/<code>NaN</code>)</td><td>$1{,}0$ (<em>subnormal</em> <code>0,5</code>)</td><td>$2$ passos por <em>binade</em></td><td>Inferência <em>Weight-only</em> ou <strong><em>Block-Scaled</em> (MXFP4/NVFP4)</strong> W4A4</td></tr></tbody></table>
+<h3>FP8: <em>Trade-offs</em> de Design E4M3 vs. E5M2</h3>
+<ul><li><strong>E4M3 (<code>1.4.3</code>):</strong> Para recuperar faixa dinâmica extra apesar de ter apenas 4 bits de expoente, o padrão OFP8 <strong>omite <code>Inf</code></strong> e reserva apenas o único código máximo <code>S.1111.111</code> para <code>NaN</code>. Consequentemente, <code>S.1111.110</code> representa $\pm 2^{(15-7)} \times (1 + 6/8) = \pm 256 \times 1{,}75 = \mathbf{\pm 448}$! Como a inferência de <em>LLM</em> não computa gradientes, evitar <code>Inf</code> e maximizar bits de mantissa ($3$ bits) torna <strong>E4M3</strong> o padrão universal para pesos FP8, ativações e <em>KV Cache</em> FP8.</li><li><strong>E5M2 (<code>1.5.2</code>):</strong> Segue as regras padrão IEEE de <code>Inf</code>/<code>NaN</code> (<code>exp = 31</code> reservado), rendendo faixa máxima de $\pm 57.344$ ao custo de apenas $2$ bits de mantissa (tamanho de passo de quantização relativo de $25\%$). Usado primariamente em gradientes de treinamento ou camadas raras com picos massivos de ativação.</li></ul>
+<h3>FP4 (E2M1) e <em>Microscaling</em> (MXFP4 / NVFP4)</h3>
+<p>Um valor bruto <code>E2M1</code> de 4 bits tem apenas $16$ padrões de bits no total — codificando estritamente as $8$ magnitudes positivas:</p>
+<div class="math-block">$$\{0,\; 0{,}5,\; 1{,}0,\; 1{,}5,\; 2{,}0,\; 3{,}0,\; 4{,}0,\; 6{,}0\}$$</div>
+<p>e seus negativos. Em <em>LLMs</em>, matrizes de pesos e ativações frequentemente contêm alguns canais <em>"outlier"</em> grandes (ex.: magnitudes de $10$–$100$) ao lado de milhões de valores pequenos (em torno de $0{,}01$–$0{,}5$). Aplicar um único fator de escala por tensor para mapear uma matriz inteira <code>[4096, 4096]</code> em $[-6{,}0, +6{,}0]$ força a escala a acomodar o <em>outlier</em>, esmagando 99% dos pesos normais para <code>0</code> ou <code>0.5</code> e destruindo a <em>perplexity</em> do modelo.</p>
+<p>O silício moderno resolve isso em hardware via <strong><em>Microscaling</em> (<em>Block-Scaled FP4</em>)</strong>:</p>
+<ol><li><strong>MXFP4 (Padrão OCP <em>Microscaling</em>, <em>Tensor Core</em> de 5ª Geração da Blackwell):</strong><ul><li>Agrupa cada <strong>$32$ elementos FP4 consecutivos</strong> ao longo da dimensão de redução $K$ com um <strong>fator de escala <code>E8M0</code> compartilhado de 8 bits</strong> (uma potência pura de dois $2^{e-127}$, 0 bits de mantissa).</li><li>Pegada efetiva de memória: $4 + \frac{8}{32} = \mathbf{4{,}25\text{ bits/elemento}}$.</li></ul></li><li><strong>NVFP4 (<em>Microscaling</em> Proprietário NVIDIA Blackwell):</strong><ul><li>Usa um <strong>tamanho de bloco mais apertado de $16$ elementos</strong> pareado com um <strong>fator de escala FP8 <code>E4M3</code></strong> (permitindo escalonamento fracionário de grão fino em vez de potências brutas de 2), além de uma escala secundária FP32 por tensor.</li><li>Pegada efetiva de memória: $4 + \frac{8}{16} = \mathbf{4{,}5\text{ bits/elemento}}$.</li><li>O <em>Tensor Core</em> lê os valores FP4 e suas escalas de bloco diretamente em hardware, aplicando a escala <em>dentro</em> do <em>loop</em> interno de produto escalar em $K$ — entregando <strong>$2\times$ o <em>throughput</em> do FP8 ($9\text{ PFLOPS}$ densos na B200)</strong> e <strong>$2\times$ compressão de largura de banda HBM</strong> com acurácia próxima de BF16.</li></ul></li></ol>
+<hr />
+<p><a href="README.html">Índice do Estágio 2</a> | <a href="../../syllabus.html">Syllabus Completo</a> | Anterior: <a href="02-gpu-memory-hierarchy.html">02 — Hierarquia de Memória da GPU</a> | Próximo: <a href="04-occupancy-and-modern-architectures.html">04 — Ocupação e Arquiteturas Modernas</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

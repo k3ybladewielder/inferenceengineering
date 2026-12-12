@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stage 08: Kernel-Level Optimization — LLM Inference Engineering</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --done: #15803d;
+    --done-soft: rgba(21, 128, 61, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition: none !important; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  .breadcrumb {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    margin-bottom: 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .breadcrumb a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .breadcrumb a:hover { color: var(--accent); }
+  h1 {
+    font-family: var(--font-serif);
+    font-size: clamp(1.85rem, 3.8vw, 2.4rem);
+    font-weight: 500;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    margin: 0 0 12px;
+    text-align: left;
+  }
+  h2 {
+    font-family: var(--font-serif);
+    font-size: 1.4rem;
+    font-weight: 500;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    text-align: left;
+  }
+  .lead {
+    font-size: 1.05rem;
+    color: var(--text-secondary);
+    margin: 0 0 24px;
+  }
+  .status-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 18px;
+    margin-bottom: 28px;
+    gap: 12px;
+  }
+  .status-toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    font-size: 0.9375rem;
+    font-weight: 500;
+  }
+  .status-toggle input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--done);
+    cursor: pointer;
+  }
+  .badge {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .badge.done {
+    background: var(--done-soft);
+    color: var(--done);
+    border-color: rgba(21, 128, 61, 0.25);
+  }
+  .deliverable-box {
+    background: var(--surface);
+    border-left: 2px solid var(--accent);
+    padding: 14px 16px;
+    border-radius: 0 6px 6px 0;
+    margin: 20px 0;
+  }
+  .deliverable-box strong {
+    display: block;
+    margin-bottom: 4px;
+  }
+  .topic-list {
+    padding-left: 18px;
+    margin: 12px 0;
+  }
+  .topic-list li {
+    margin-bottom: 10px;
+  }
+  .topic-list a {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 500;
+  }
+  .topic-list a:hover { text-decoration: underline; }
+  .stage-guide h3 {
+    font-family: var(--font-serif);
+    font-size: 1.18rem;
+    font-weight: 500;
+    margin: 24px 0 8px;
+    text-align: left;
+  }
+  .stage-guide p { margin: 0 0 16px; }
+  .stage-guide a { color: var(--accent); text-decoration: none; }
+  .stage-guide a:hover { text-decoration: underline; }
+  .stage-guide ul, .stage-guide ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  .stage-guide li { margin-bottom: 6px; }
+  .stage-guide ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .stage-guide .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  .stage-guide blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  .stage-guide blockquote p:last-child { margin-bottom: 0; }
+  .stage-guide code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  .stage-guide pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  .stage-guide pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .stage-guide .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .stage-guide .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .stage-guide table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  .stage-guide th, .stage-guide td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  .stage-guide th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  .stage-guide hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  .pager {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 48px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    gap: 12px;
+  }
+  .pager a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .pager a:hover { text-decoration: underline; }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../index.html?lang=en" class="brand">LLM Inference Engineering</a>
+      <nav class="top-links">
+        <a href="../../../index.html?lang=en">Roadmap</a>
+        <a href="./index.html">Phase 3</a>
+        <a href="../../../docs/en/phase-3/stage-08/README.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../pt/phase-3/stage-08.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../en/phase-3/stage-08.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../zh-cn/phase-3/stage-08.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+    <div class="breadcrumb">
+      <a href="../../../index.html?lang=en">Roadmap</a> <span>/</span>
+      <a href="./index.html">Phase 3</a> <span>/</span>
+      <span>Stage 08 · Weeks 13–14</span>
+    </div>
+    <h1>Kernel-Level Optimization</h1>
+    <p class="lead">Triton programming, FlashAttention-3, CUDA Graphs, operator fusion, Nsight Compute, and Roofline analysis.</p>
+
+    <div class="status-bar">
+      <label class="status-toggle">
+        <input type="checkbox" id="stage-check" />
+        <span>Mark Stage 08 as completed</span>
+      </label>
+      <span class="badge" id="stage-badge">Pending</span>
+    </div>
+
+    <div class="deliverable-box">
+      <strong>Practical Project 1 — Custom Triton Kernel Optimizer</strong>
+      Write a fused RMSNorm or FlashAttention kernel in Triton, profile memory bandwidth via Nsight Compute, and benchmark against torch.compile.
+    </div>
+
+    <h2>Study Modules &amp; Topics</h2>
+    <ul class="topic-list">
+            <li><a href="../../docs/en/phase-3/stage-08/README.html">Stage Overview (README)</a></li>
+      <li><a href="../../docs/en/phase-3/stage-08/01-triton-programming-model.html">01 — Triton Programming Model</a>: Block-level SPMD execution, <code>tl.program_id</code>, 2D/3D stride pointer arithmetic, boundary masks &amp; neutral padding (<code>other</code>), compiler-managed TTGIR SRAM layouts &amp; coalescing, <code>@triton.autotune</code> (<code>BLOCK_SIZE</code>, <code>num_warps</code>, <code>num_stages</code>), annotated fused RMSNorm kernel</li>
+      <li><a href="../../docs/en/phase-3/stage-08/02-kernel-memory-optimization.html">02 — Kernel Memory Optimization</a>: 128B cache lines &amp; 32B sectors, coalesced vs. strided HBM access, explicit SRAM tiling, 32-bank Shared Memory physics &amp; XOR swizzling, 128-bit vectorized loads (<code>ld.global.v4.b32</code>), register pressure &amp; HBM local-memory spilling, <code>cp.async</code> &amp; TMA multi-stage software pipelining</li>
+      <li><a href="../../docs/en/phase-3/stage-08/03-operator-fusion-and-cuda-graphs.html">03 — Operator Fusion &amp; CUDA Graphs</a>: HBM byte-traffic reduction via kernel fusion (<code>Residual + RMSNorm + FP8/INT8 Quant</code>, <code>SwiGLU</code>), horizontal vs. vertical fusion, CPU launch overhead physics (~5–20 µs/kernel), <code>cudaStreamBeginCapture</code> / <code>torch.cuda.CUDAGraph</code>, static-shape constraints, batch bucketing &amp; padding</li>
+      <li><a href="../../docs/en/phase-3/stage-08/04-exact-attention-algorithms-flashattention.html">04 — Exact Attention Algorithms</a>: Why standard attention materializes $O(N^2)$ HBM intermediates, single-pass Online Softmax ($m, \ell, \alpha$), FlashAttention-1 vs. FlashAttention-2 outer-$Q$ tiling, FlashAttention-3 Hopper warp-specialization (TMA Producers, WGMMA Consumers, Ping-Pong softmax overlap), FP8 Hadamard incoherent processing</li>
+      <li><a href="../../docs/en/phase-3/stage-08/05-profiling-and-roofline-analysis.html">05 — Profiling &amp; Roofline Analysis</a>: <code>ncu --set full</code> kernel replay mechanics, SpeedOfLight (<code>Memory Throughput %</code> vs. <code>Compute (SM) Throughput %</code>), Warp Stall Reasons (<code>long_scoreboard</code>, <code>math_pipe_throttle</code>, <code>barrier</code>, <code>short_scoreboard</code>), occupancy vs. latency hiding &amp; wave quantization, empirical H100 Roofline plotting</li>
+    </ul>
+
+    <section class="stage-guide">
+<h2>Stage Overview</h2>
+<p>High-level serving engines (vLLM, SGLang, TensorRT-LLM) only realize the theoretical limits of GPU silicon when the underlying compute and memory kernels eliminate wasted HBM traffic, hardware pipeline bubbles, and CPU dispatch latency. In LLM inference, <strong>decode</strong> is overwhelmingly limited by HBM memory bandwidth and kernel-launch overhead, whereas <strong>prefill</strong> is limited by Tensor Core throughput and attention's $O(N^2)$ scaling.</p>
+<p>Stage 8 descends from serving-engine abstractions directly to the <strong>GPU Streaming Multiprocessor (SM)</strong>, <strong>Warp Scheduler</strong>, <strong>Shared Memory (SRAM)</strong>, and <strong>CUDA Driver/Runtime</strong> boundary. It establishes the theoretical and empirical foundations required to author custom fused kernels in Triton, engineer bank-conflict-free memory pipelines, eliminate launch overhead via CUDA Graphs, understand exact tiled attention from FlashAttention-1 through Hopper FlashAttention-3, and diagnose hardware bottlenecks quantitatively using NVIDIA Nsight Compute and hierarchical Roofline modeling.</p>
+<h3>End-to-End Optimization Loop</h3>
+<div class="mermaid">
+flowchart TD
+    A["1. Author Tile Kernel in Triton (SPMD, Pointers, Masks, Autotune)"] --&gt; B["2. Optimize Memory Hierarchy (128B Coalescing, XOR SRAM, cp.async)"]
+    B --&gt; C["3. Eliminate Traffic &amp; Launch Overhead (Vertical/Horizontal Fusion, CUDA Graphs)"]
+    C --&gt; D["4. Tiled Exact Attention (Online Softmax, FA-2 Split-Q, FA-3 TMA/WGMMA)"]
+    D --&gt; E["5. Profile &amp; Validate (ncu SOL, Warp Stalls, Hierarchical Roofline)"]
+    E --&gt;|"Memory-Bound or High Stalls"| B
+    E --&gt;|"Launch-Bound Gaps"| C
+    E --&gt;|"Near Roofline Ceiling"| F["Production Inference Kernel"]
+</div>
+    </section>
+
+    <div class="pager">
+      <a href="./stage-07.html">← Stage 07</a>
+      <a href="./stage-09.html">Stage 09 →</a>
+    </div>
+  </main>
+  <script>
+    const STORAGE_KEY = "inference_engineering_roadmap_v1";
+    const STAGE_ID = "stage-08";
+    const STATUS_DONE = "Completed";
+    const STATUS_PENDING = "Pending";
+    const checkbox = document.getElementById("stage-check");
+    const badge = document.getElementById("stage-badge");
+
+    function syncUI() {
+      const set = new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"));
+      const done = set.has(STAGE_ID);
+      checkbox.checked = done;
+      badge.textContent = done ? STATUS_DONE : STATUS_PENDING;
+      badge.classList.toggle("done", done);
+    }
+
+    checkbox.addEventListener("change", () => {
+      const set = new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"));
+      if (checkbox.checked) set.add(STAGE_ID);
+      else set.delete(STAGE_ID);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify([...set]));
+      syncUI();
+    });
+
+    window.addEventListener("pageshow", syncUI);
+    window.addEventListener("storage", (e) => {
+      if (e.key === STORAGE_KEY) syncUI();
+    });
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+    syncUI();
+  </script>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+</body>
+</html>

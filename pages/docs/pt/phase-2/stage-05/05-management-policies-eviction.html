@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — Políticas de Gerenciamento: Pinning, Admissão, Eviction e Anti-Thrashing — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-2/stage-05/05-management-policies-eviction.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-05/05-management-policies-eviction.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-05/05-management-policies-eviction.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-05/05-management-policies-eviction.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05 — Políticas de Gerenciamento: <em>Pinning</em>, Admissão, <em>Eviction</em> e <em>Anti-Thrashing</em></h1>
+<p><a href="04-offloading-hierarchy.html">← Anterior: Hierarquia de <em>Offloading</em></a> · <a href="README.html">Visão Geral do Estágio 5</a> · <a href="../../README.html">Docs Principais</a> · <a href="../../syllabus.html">Syllabus</a></p>
+<hr />
+<p>Quando a memória da GPU, a RAM do sistema e as unidades de estado sólido enchem todos com históricos de conversa em <em>cache</em>, o servidor precisa decidir quais blocos manter, quais rebaixar (<em>demote</em>) e quais descartar. Esta lição explica as regras que protegem requisições ativas contra corrupção de dados, impedem <em>jobs</em> em <em>batch</em> de uso único de expulsarem <em>prompts</em> compartilhados e evitam que as camadas de memória entrem em <em>thrashing</em>.</p>
+<h2>Conceitos e Terminologia</h2>
+<ul><li><strong><em>KV Cache</em> e Camadas de Memória (<em>Tier 1 VRAM</em>, <em>Tier 2 Pinned RAM</em>, <em>Tier 3 NVMe</em>):</strong> Blocos de atenção <em>Key-Value</em> salvos armazenados em três níveis: <em><strong>Tier 1</strong></em> (<strong><em>VRAM</em> / <em>HBM</em></strong> rápida da GPU), <em><strong>Tier 2</strong></em> (<em><strong>Pinned Host RAM</strong></em> travada em página conectada via <em><strong>PCIe</strong></em>) e <em><strong>Tier 3</strong></em> (armazenamento <em>flash</em> <em><strong>NVMe SSD</strong></em>).</li><li><strong><em>Prefill</em>, <em>Decode</em>, <em>TTFT</em>, <em>ITL</em>, <em>QPS</em> e <em>SLA</em>:</strong> <em><strong>Prefill</strong></em> processa <em>prompts</em> de entrada; <em><strong>Decode</strong></em> gera <em>tokens</em> de saída um a um. <em><strong>TTFT</strong></em> é o <em>time-to-first-token</em>; <em><strong>ITL</strong></em> é a <em>inter-token latency</em>; <em><strong>QPS</strong></em> é <em>queries</em> por segundo; e <strong><em>SLA</em> (<em>Service Level Agreement</em>)</strong> é a meta de latência prometida aos usuários.</li><li><strong><em>Async DMA</em> (<code>d2h_stream</code>, <code>h2d_stream</code>), <code>cudaEvent_t</code>, <code>io_uring</code> e <code>cuFile</code>:</strong> Transferências de hardware em segundo plano movendo blocos entre <em>VRAM</em> e RAM (<strong>D2H</strong> = despejo <em>Device-to-Host</em>; <strong>H2D</strong> = <em>prefetch Host-to-Device</em>) ou entre RAM/GPU e <em>NVMe</em> (<strong><code>io_uring</code></strong>, <strong><code>cuFile</code></strong>). Um <strong><code>cudaEvent_t</code> (<code>dma_fence</code>)</strong> é um marcador de conclusão na GPU verificado via <code>cudaEventQuery(...) == cudaSuccess</code> para confirmar que uma transferência terminou.</li><li><strong><em>Chained-Hash APC</em>, <em>RadixTree</em> e Invariante <em>Leaf-First</em>:</strong> Índices de <em>prefix caching</em> em que blocos posteriores dependem de blocos anteriores. Sob a <strong>invariante <em>leaf-first</em></strong>, blocos mais profundos (fim de sequência) precisam sofrer <em>eviction</em> antes de blocos anteriores (raiz compartilhada) para que prefixos pais nunca fiquem órfãos.</li><li><strong><em>Reference-Counted Pinning</em> (<code>ref_count</code>, <code>dma_pin</code>) e Preempção de Sequência:</strong> Cada bloco físico rastreia um <strong><code>ref_count</code></strong> (número de requisições ativas mais transferências <em>DMA</em> ativas usando-o). Qualquer bloco com <code>ref_count &gt; 0</code> está <strong>fixado (<em>pinned</em>)</strong> e não pode sofrer <em>eviction</em>. Se 100% da <em>VRAM</em> estiver fixada por requisições em execução (<code>free_blocks == 0</code>), o escalonador precisa realizar <strong>preempção de sequência</strong> — pausando e fazendo <em>swap</em>/recomputação de uma requisição em execução de menor prioridade para liberar seus blocos.</li><li><strong><code>dirty_in_vram</code> e <em>Clean-First Eviction</em>:</strong> <code>dirty_in_vram</code> é uma <em>flag</em> booleana indicando que um bloco da <em>VRAM</em> ainda não teve cópia de respaldo na RAM do <em>Tier 2</em> ou no <em>NVMe</em> do <em>Tier 3</em>. <em><strong>Clean-first eviction</strong></em> prefere descartar blocos em que <code>dirty_in_vram == false</code> porque podem ser liberados imediatamente com zero tráfego de escrita no <em>PCIe</em>.</li><li><strong><em>LRU</em>, <em>LFU</em>, <em>W-TinyLFU</em> e <em>Scan Resistance</em>:</strong> <strong><em>LRU</em> (<em>Least Recently Used</em>)</strong> aplica <em>eviction</em> no bloco não acessado há mais tempo (rápido $O(1)$ via lista duplamente ligada + mapa <em>hash</em>, mas falha em <em><strong>scan resistance</strong></em> quando um grande <em>prompt</em> de uso único expulsa <em>prompts</em> compartilhados quentes). <strong><em>LFU</em> (<em>Least Frequently Used</em>)</strong> aplica <em>eviction</em> no bloco menos acessado; <strong><em>W-TinyLFU</em> (<em>Windowed TinyLFU</em>)</strong> usa contagens de frequência com decaimento para que picos antigos de popularidade desapareçam com o tempo.</li><li><strong><em>GDSF</em>, <em>HiCache</em>, <em>LMCache</em>, <em>MoE</em> e <em>Session TTL Lease</em>:</strong> <strong><em>GDSF</em> (<em>Greedy-Dual-Size-Frequency</em>)</strong>, <strong>SGLang <em>HiCache</em></strong> e <em><strong>LMCache</strong></em> são políticas sensíveis a custo que ponderam frequência de acerto, tamanho em <em>bytes</em> e custo de recomputação (especialmente alto para modelos densos grandes ou <strong><em>MoE</em>, <em>Mixture-of-Experts</em></strong>). Um <em><strong>Session TTL (Time-To-Live) lease</strong></em> protege os blocos de um usuário ativo através de <strong>intervalos inter-turnos bimodais</strong> (pausas curtas de ferramentas vs. pausas mais longas de leitura humana).</li><li><strong>Controle de Admissão, <em>Ghost Cache</em>, <em>Write Amplification</em>, <em>DWPD</em> e <em>IOPS</em>:</strong> <strong>Controle de admissão</strong> decide se um bloco recém-criado deve sequer entrar em <em>cache</em> nas camadas inferiores, prevenindo <em><strong>NVMe write amplification</strong></em> (escritas excessivas em <em>flash</em> que desgastam a durabilidade do SSD, medida em <strong><em>DWPD</em>, <em>Drive Writes Per Day</em></strong>) e <em><strong>IOPS</strong></em> (<em>input/output operations per second</em>) desperdiçadas. Um <em><strong>Ghost Cache</strong></em> (ou um <em><strong>Bloom filter</strong></em> compacto) armazena apenas minúsculos <em>hashes</em> de 64 bits de blocos vistos recentemente, de modo que um prefixo só é gravado no <em>NVMe</em> em sua segunda aparição (<em><strong>Write-on-Second-Hit</strong></em>).</li><li><strong><em>Cache Thrashing</em>, <em>Working Set</em> ($W_{\text{active}}$) e Histerese por <em>Watermark</em>:</strong> <em><strong>Cache thrashing</strong></em> ocorre quando os dados ativos (<strong><em>working set</em> $W_{\text{active}}$</strong>) excedem a capacidade da camada, fazendo os blocos ficarem em <em>ping-pong</em> interminável entre camadas. <strong>Histerese de <em>high/low watermark</em></strong> inicia o despejo em segundo plano em um limiar alto (ex.: 90% cheio) e para em um limiar mais baixo (ex.: 80% cheio) para agrupar transferências em lote e deixar folga para rajadas.</li><li><strong>Antioscilação (<code>pin_boost</code>), <em>Backpressure</em> ($B_{\max}$) e <em>Consistent Hashing</em>:</strong> <strong>Antioscilação</strong> detecta blocos recarregados dentro de uma janela de <em>cooldown</em> $\Delta t_{\text{osc}}$ e eleva sua prioridade (<code>pin_boost</code>) ou aplica <em><strong>scheduler backpressure</strong></em> (reduzindo o <em>batch size</em> máximo concorrente $B_{\max}$). <em><strong>Consistent hashing</strong></em> roteia turnos repetidos de uma sessão para a mesma réplica de GPU (<em><strong>sticky sessions</strong></em>) para que seu prefixo em <em>cache</em> permaneça quente.</li></ul>
+<hr />
+<h2>1. Por que a Substituição Ingênua de <em>Cache</em> Falha no <em>Serving</em> Hierárquico de LLMs</h2>
+<p>Em <em>caching</em> tradicional de CPU/web (ex.: Redis, Linux Page Cache), todo <em>cache miss</em> incorre em uma penalidade relativamente uniforme, objetos são independentes e objetos são imutáveis após inseridos. <strong>O gerenciamento de <em>KV cache</em> viola todas as três suposições</strong>:</p>
+<ol><li><strong>Mutabilidade <em>In-Flight</em> e <em>Pinning</em>:</strong> Blocos pertencentes a requisições atualmente em execução ou a transferências <em>DMA</em> assíncronas ativas (<code>d2h_stream</code> / <code>h2d_stream</code>) <strong>não podem</strong> sofrer <em>eviction</em>, independentemente da idade.</li><li><strong>Dependências Estruturais de Prefixo:</strong> No <em>APC</em> com <em>hash</em> encadeado ou em <em>RadixTrees</em>, fazer <em>eviction</em> de um bloco inicial (<code>[0..15]</code>) torna cada bloco descendente (<code>[16..16000]</code>) matematicamente inalcançável ou órfão, a menos que invariantes <em>leaf-first</em> sejam mantidas.</li><li><strong>Custo Heterogêneo de <em>Miss</em>:</strong> Recomputar um prefixo profundo de $32\text{K}$ <em>tokens</em> custa $\sim 3\text{–}6\text{ s}$ de computação dos <em>Tensor Cores</em>, enquanto recomputar um sufixo de $64$ <em>tokens</em> custa $&lt;2\text{ ms}$. Da mesma forma, recarregar um bloco da <em>Pinned RAM</em> leva $\sim 3\ \mu\text{s/token}$ vs. recomputar a $\sim 120\ \mu\text{s/token}$.</li><li><strong><em>Thrashing</em> Severo e Desgaste de SSD:</strong> Sob carga <em>multi-tenant</em> superassinada (<em>oversubscribed</em>), o <em>LRU</em> ingênuo promove todo <em>prompt</em> de uso único para todas as camadas, expulsando <em>system prompts</em> compartilhados quentes e queimando a durabilidade de escrita do <em>NVMe</em>.</li></ol>
+<hr />
+<h2>2. <em>Pinning</em> por Contagem de Referências de Blocos <em>In-Flight</em></h2>
+<p>Cada descritor de bloco <em>KV</em> físico (<code>BlockMeta</code>) mantém um contador explícito de referências (<code>ref_count</code>) e <em>flags</em> de estado antes que possa sequer ser elegível para <em>eviction</em> ou migração entre camadas:</p>
+<pre><code class="language-text">struct BlockMeta {
+    uint32_t phys_id;
+    uint64_t prefix_hash;
+    uint32_t ref_count;       // Sequências ativas + operações DMA ativas fixando este bloco
+    uint32_t prefix_depth;    // Deslocamento de token / índice de bloco na sequência (proxy de custo)
+    uint64_t last_access_ns;  // Timestamp monotônico do último acerto/criação
+    uint32_t hit_frequency;   // Contagem de acessos com decaimento (para LFU / TinyLFU)
+    Tier     tier;            // VRAM | PINNED_RAM | NVME | FREED
+    bool     dirty_in_vram;   // True se ainda não tiver cópia na RAM/NVMe
+    cudaEvent_t dma_fence;    // Não-nulo enquanto cópia assíncrona H2D/D2H está em andamento
+};</code></pre>
+<h3>Invariantes de <em>Pinning</em></h3>
+<p>Pense em <code>ref_count</code> como o contador interno de referências de objeto do Python: enquanto pelo menos uma requisição ativa ou cópia <em>DMA</em> em segundo plano mantiver uma referência para um bloco <em>KV</em> físico, o gerenciador de memória está proibido de recuperar ou sobrescrever aquela fatia de memória da GPU.</p>
+<ul><li><strong><em>Pin</em> de Execução de Sequência (<code>ref_count &gt;= 1</code>):</strong> Quando uma requisição casa 500 blocos de prefixo em <em>cache</em> e aloca 10 novos blocos, todos os 510 blocos têm <code>ref_count += 1</code>. Mesmo que uma sequência leve 15 segundos para transmitir 500 <em>tokens</em> de saída, seus blocos ficam <strong>estritamente fixados (<em>pinned</em>)</strong> (<code>ref_count &gt; 0</code>) e excluídos da fila de <em>eviction</em>.</li><li><strong><em>Pin</em> de <em>DMA</em> Assíncrono (<code>dma_fence</code> / <code>dma_pin</code>):</strong> Enquanto <code>d2h_stream</code> está copiando um bloco da <em>VRAM</em> para a <em>Pinned RAM</em> — ou enquanto <code>h2d_stream</code> está fazendo <em>prefetch</em> para um <em>slot</em> da <em>VRAM</em> — o <code>ref_count</code> do bloco permanece $\ge 1$ (ou <code>dma_in_flight = true</code>). Somente após <code>cudaEventQuery(dma_fence) == cudaSuccess</code> confirmar que a cópia de hardware terminou é que o gerenciador em segundo plano decrementa o <em>pin</em> e transiciona o bloco para <code>Evictable</code> (ou <code>Offloaded</code>).</li><li><strong>Exceção de Preempção:</strong> Se a <em>VRAM</em> ficar 100% fixada por sequências ativas em execução (ex.: todas as requisições ativas cresceram via <em>decode</em> e atingiram <code>free_blocks == 0</code>), <strong>a <em>eviction</em> não consegue liberar nenhum bloco com <code>ref_count == 0</code></strong>. O escalonador precisa disparar <strong>preempção de sequência</strong> (pausando e fazendo <em>swap out</em> ou descartando-para-recomputar a requisição <em>running</em> de menor prioridade, liberando seu <code>ref_count</code> e devolvendo seus blocos ao <em>pool</em> livre).</li></ul>
+<hr />
+<h2>3. Máquina de Estados do Ciclo de Vida do Bloco</h2>
+<p>Um bloco <em>KV</em> físico transiciona por estados bem definidos governados por <code>ref_count</code>, residência em <em>cache</em> e cercas de conclusão de <em>DMA</em>:</p>
+<div class="mermaid">
+stateDiagram-v2
+    [*] --&gt; Freed: Pool Inicializado
+
+    Freed --&gt; Active: Alocar para Prefill / Decode (ref_count = 1)
+    Active --&gt; Active: Acerto Compartilhado por Req Concorrente (ref_count += 1)
+    Active --&gt; Cached: Última Req Ativa Conclui ou Libera (ref_count == 0)
+
+    Cached --&gt; Active: Cache Hit em Nova Req (ref_count += 1)
+    Cached --&gt; Evictable: Rebaixamento Disparado (VRAM Watermark Excedida)
+
+    Evictable --&gt; Active: Acerto Tardio Antes de Recuperação (Resgatado, ref_count = 1)
+    Evictable --&gt; Offloading: Spill Selecionado (Fixa Cerca DMA, Lança D2H / io_uring)
+    Evictable --&gt; Freed: Descartar Sem Spill (Baixo Valor / Já Salvo no Tier 2 ou 3)
+
+    Offloading --&gt; Offloaded: cudaEvent / io_uring Concluído (Reside na RAM ou NVMe)
+    Offloaded --&gt; Prefetching: Acerto no Tier 2 ou Tier 3 (Aloca VRAM, Lança H2D / cuFile)
+    Prefetching --&gt; Active: Cerca de Prefetch Concluída (Residente na VRAM, ref_count = 1)
+    Offloaded --&gt; Freed: Evicted da Camada Mais Baixa (TTL Expirado ou Camada Cheia)
+</div>
+<hr />
+<h2>4. Políticas de <em>Eviction</em>: Do <em>LRU</em>/<em>LFU</em> Clássico às Políticas Sensíveis a Custo</h2>
+<p>Quando a contagem de blocos livres de uma camada cai abaixo de seu limiar de <em>low-watermark</em>, o motor de <em>eviction</em> seleciona blocos vítimas do <em>pool</em> <code>ref_count == 0</code> (impondo <strong>ordenação <em>leaf-first</em></strong> em árvores/cadeias de prefixos para que blocos pais sobrevivam a seus filhos).</p>
+<h3>4.1 <em>Least Recently Used</em> (<em>LRU</em>)</h3>
+<ul><li><strong>Regra:</strong> Aplica <em>eviction</em> no bloco folha não fixado com o menor <code>last_access_ns</code>.</li><li><strong>Ponto Forte:</strong> $O(1)$ usando uma lista duplamente ligada + mapa <em>hash</em>; adapta-se naturalmente a mudanças de recência em conversas <em>multi-turn</em>.</li><li><strong>Ponto Fraco:</strong> Completamente cego à frequência e ao custo de recomputação. Um único <em>job</em> de sumarização em <em>batch</em> de uso único de $64\text{K}$ <em>tokens</em> passa $4{,}000$ blocos pela <em>VRAM</em> e <strong>expulsa um <em>system prompt</em> de $4\text{K}$ usado por 500 <em>QPS</em> de tráfego interativo</strong> ("falha de <em>scan resistance</em>").</li></ul>
+<h3>4.2 <em>Least Frequently Used</em> (<em>LFU</em>) e <em>Windowed TinyLFU</em> (<em>W-TinyLFU</em>)</h3>
+<ul><li><strong>Regra:</strong> Aplica <em>eviction</em> nos blocos com a menor frequência de acesso <code>hit_frequency</code> (com decaimento exponencial ou divisão por 2 periódica para que picos antigos obsoletos não fiquem presos para sempre).</li><li><strong>Ponto Forte:</strong> Imune a varreduras (<em>scans</em>) de <em>prompts</em> longos de uso único; mantém <em>system prompts</em> compartilhados e documentos <em>RAG</em> populares na <em>VRAM</em> do <em>Tier 1</em>.</li><li><strong>Ponto Fraco:</strong> Lento para reagir quando uma carga quente muda, e o <em>LFU</em> puro ignora <em>quão caro</em> é regenerar um bloco.</li></ul>
+<h3>4.3 <em>Eviction</em> Sensível a Prioridade / Custo (<em>GDSF</em> / Pontuação Sensível a Profundidade e Camada)</h3>
+<p><em>Caches</em> modernos de <em>serving</em> de LLMs (inspirados por <em><strong>Greedy-Dual-Size-Frequency</strong></em>, <strong>SGLang <em>HiCache</em></strong> e <em><strong>LMCache</strong></em>) pontuam cada bloco candidato à vítima $b$ pela sua <strong>utilidade líquida esperada por <em>byte</em></strong> — equilibrando probabilidade de acerto, economia de recomputação/recarregamento e vitalidade da sessão:</p>
+<div class="math-block">$$\text{Score}(b) = \text{TierPriority}(b) \times \frac{f_{\text{decay}}(b) \cdot \big(C_{\text{recompute}}(b) - C_{\text{reload}}(b)\big)}{\text{Size}(b)} + \alpha \cdot \text{SessionTTL}(b)$$</div>
+<p>Principais fatores específicos de domínio dentro de $\text{Score}(b)$:</p>
+<ol><li><strong>Profundidade de Prefixo e Penalidade <em>Leaf-First</em>:</strong> Em <em>Transformers</em> causais, o bloco de prefixo $0$ tem <strong>maior valor de <em>fan-out</em></strong> do que o bloco $500$ (milhares de ramos compartilham <code>[0..15]</code>, enquanto <code>[8000..8015]</code> pode pertencer a um único ramo). Ainda mais praticamente, se o bloco $i$ estiver faltando, os blocos $&gt; i$ não podem ser usados como prefixo! Assim, a <em>eviction</em> <strong>estritamente remove blocos folha mais profundos primeiro</strong>, mantendo naturalmente quentes as raízes rasas compartilhadas.</li><li><strong>Custo de Recomputação vs. Latência de Recarregamento:</strong><ul><li>Um bloco pertencente a um modelo <em>MoE</em>/denso grande pesado em computação ($C_{\text{recompute}}$ alto) ou já respaldado na <em>Pinned RAM</em> ($C_{\text{reload}}$ minúsculo, já com <code>dirty_in_vram == false</code>) tem menor perda marginal se sofrer <em>eviction</em> da <em>VRAM</em> para a RAM, em comparação a um descarte limpo onde não existe cópia em RAM/<em>NVMe</em>.</li><li><strong><em>Clean-First Eviction</em>:</strong> Prefira aplicar <em>eviction</em> em blocos da <em>VRAM</em> que <strong>já possuem uma cópia idêntica na RAM do <em>Tier 2</em></strong> (<code>dirty_in_vram == false</code>), porque liberá-los requer <strong>0 largura de banda de escrita no <em>PCIe</em></strong>!</li></ul></li><li><strong><em>Session TTL</em> / <em>Multi-Turn Lease</em> Ativo:</strong> Usuários de chat/agentes interativos exibem <strong>intervalos inter-turnos bimodais</strong> (tempo de leitura humana de $5\text{–}60\text{ s}$, ou tempo de execução de ferramenta de $0.5\text{–}10\text{ s}$). Atribuir um <em><strong>Session TTL lease</strong></em> explícito (ou camada de <em>SLA</em> de <em>tenant</em>: ex.: <code>realtime-agent</code> vs. <code>batch-eval</code>) protege o estado de conversa recente de um usuário ativo na RAM do <em>Tier 2</em> enquanto rebaixa agressivamente sessões expiradas ou apenas de <em>batch</em> para o <em>Tier 3</em> / <em>Freed</em>.</li></ol>
+<hr />
+<h2>5. Políticas de Admissão: Barrando a Poluição no Portão</h2>
+<p>A <em>eviction</em> decide <em>o que sai</em>; o <strong>controle de admissão</strong> decide <em>se um bloco recém-computado merece sequer entrar em uma camada</em>. Um "escrever-tudo-em-todas-as-camadas" incondicional causa <strong>saturação do <em>PCIe</em> e <em>NVMe write amplification</em></strong>.</p>
+<ol><li><strong>Admissão em Dois Acertos / Probatória (<em>Bloom Filter</em> / <em>Ghost Cache</em>):</strong><ul><li><strong>Não</strong> despeje blocos de turno único recém-computados para o <em>NVMe</em> (ou mesmo para a RAM do <em>Tier 2</em>) na primeira aparição.</li><li>Mantenha um minúsculo <em><strong>Ghost Cache</strong></em> em memória (essencialmente um <code>dict</code> leve do Python ou <em>ring buffer</em> armazenando apenas o <code>prefix_hash</code> de 64 bits + <em>timestamp</em> — apenas $\sim 8\text{ B}$ por bloco em vez de $32\text{ KiB}$–$2.5\text{ MiB}$ de tensores <em>KV</em> reais, uma pegada de metadados $4{,}000\times$–$300{,}000\times$ menor!).</li><li>Somente quando um <em>hash</em> de prefixo é visto uma <strong>segunda vez</strong> (um "<em>ghost hit</em>", provando reuso!) ele é admitido na camada persistente de <em>NVMe SSD</em> (<em><strong>Write-on-Second-Hit</strong></em>). Isso corta o tráfego de escrita no <em>NVMe</em> em <strong>$50\%\text{–}80\%$</strong>, preservando a durabilidade do SSD (<em>DWPD</em>) e a largura de banda <em>PCIe</em> para <em>prefetches</em> quentes.</li></ul></li><li><strong>Filtragem de Cauda de <em>Decode</em>:</strong><ul><li>Durante o <em>decode</em>, <em>tokens</em> de saída gerados raramente são compartilhados entre usuários diferentes, a menos que seja uma sessão <em>multi-turn</em> continuando exatamente a transcrição. Completações em <em>batch</em>/sem estado (<code>n_turns == 1</code>, <code>stream_complete</code>) podem marcar blocos de saída gerados como <strong>não armazenáveis em <em>cache</em> (<code>no_admit</code>)</strong> ou pular a persistência no <em>Tier 3</em>, a menos que um <code>session_id</code> <em>multi-turn</em> seja declarado.</li></ul></li><li><strong>Comprimento Mínimo de Prefixo / Portão de Razão Computacional:</strong><ul><li>Evite fazer <em>offloading</em> de caudas minúsculas de $16$ <em>tokens</em> para o <em>NVMe</em>, onde <em>IOPS</em> aleatório de SSD + <em>overhead</em> de metadados excedem o custo de $&lt;1\text{ ms}$ de recomputar $16$ <em>tokens</em>. Faça <em>offloading</em> apenas de <em>chunks</em> contíguos $\ge N_{\min}$ (ex.: $\ge 256$ <em>tokens</em> / $\ge 4\text{ MB}$).</li></ul></li></ol>
+<hr />
+<h2>6. Prevenindo <em>Cache Thrashing</em> Entre Camadas de Memória</h2>
+<p><em><strong>Cache thrashing</strong></em> ocorre quando o <em>working set</em> ativo $W_{\text{active}}$ excede a capacidade de uma camada $C_{\text{tier}}$, fazendo com que blocos fiquem continuamente em <em>ping-pong</em> (<code>VRAM → RAM → VRAM</code> ou <code>RAM → NVMe → RAM</code>), de modo que o sistema gasta mais largura de banda <em>PCIe</em>/E/S movendo blocos do que fazendo inferência útil.</p>
+<h3>Quatro Defesas de Engenharia Contra <em>Thrashing</em> Multi-Camada</h3>
+<ol><li><strong>Histerese de <em>High/Low Watermark</em>:</strong> Nunca execute <em>eviction</em> sincronamente um bloco por vez a $100\%$ de utilização. Configure dois limiares por camada — por exemplo:<ul><li><code>VRAM_HIGH_WATERMARK = 90%</code> (<em>spill</em> assíncrono em segundo plano começa a rebaixar os blocos não fixados mais frios)</li><li><code>VRAM_LOW_WATERMARK = 80%</code> (<em>spill</em> em segundo plano para, deixando um <em>buffer</em> de $10\%$ de folga para <em>prefills</em> em rajada entrantes). A histerese agrupa despejos <em>DMA</em> em grandes varreduras contíguas e absorve picos súbitos de alocação sem bloquear o escalonador.</li></ul></li><li><strong><em>Offloading</em> com Orçamento de Largura de Banda (<em>Throttling</em> de Admissão no <em>PCIe</em>):</strong> Limite o <em>throughput</em> de <em>spill D2H</em> em segundo plano (ex.: $\le 30\%$ da largura de banda <em>PCIe</em> disponível) e dê <strong>prioridade estrita ao <em>Prefetch H2D</em></strong> sobre o <em>Spill D2H</em>. Se o <em>PCIe</em> estiver saturado por <em>prefetches</em>, descarte de forma limpa os blocos da <em>VRAM</em> não fixados de menor valor (<code>Evictable -&gt; Freed</code>) em vez de enfileirar um <em>backlog</em> ilimitado de <em>spills D2H</em> que rouba largura de banda <em>PCIe</em> das requisições ativas!</li><li><strong>Detecção de <em>Thrash</em> via Recarregamento Antes do <em>Cooldown</em> (Antioscilação):</strong> Se um bloco for rebaixado da <em>VRAM</em> para a RAM e então sofrer <em>prefetch</em> imediatamente de volta para a <em>VRAM</em> dentro de uma janela curta de <em>cooldown</em> $\Delta t_{\text{osc}}$ (ex.: $&lt; 500\text{ ms}$), marque-o como <em><strong>thrashing-hot</strong></em> (<code>pin_boost</code>) e pause o <em>offloading</em> de sua coorte, OU encolha a concorrência admitida de <em>batch</em> ($B_{\max}$) via <em>backpressure</em> do escalonador para que o <em>working set</em> ativo caiba dentro da <em>VRAM</em> do <em>Tier 1</em>.</li><li><strong>Roteamento de Requisições <em>Cache-Aware</em> / <em>Sticky Sessions</em>:</strong> Entre múltiplas réplicas de GPU, <em>consistent hashing</em> sobre <code>(prefix_hash[:k], session_id)</code> roteia o turno $t+1$ de volta para o <strong>mesmo nó de GPU</strong> cujo <em>Tier 1</em>/<em>Tier 2</em> já mantém o prefixo — evitando que $N$ réplicas dupliquem e entrem em <em>thrashing</em> no mesmo $W_{\text{active}}$ independentemente.</li></ol>
+<hr />
+<h2>7. Carga <em>Multi-Tenant</em> Superassinada: <em>Thrashing</em> vs. Gerenciamento Sensível a Prioridade</h2>
+<p>Considere uma GPU superassinada ($30\text{ GB}$ de <em>VRAM</em> <em>KV</em>) servindo duas cargas de trabalho concorrentes:</p>
+<ul><li><strong><em>Tenant</em> A (Coorte de Agente Interativo):</strong> $10\text{ GB}$ de prefixo compartilhado de sistema/ferramentas + sessões <em>multi-turn</em> ativas (<code>alta frequência</code>, <code>SLA estrito de ITL/TTFT</code>).</li><li><strong><em>Tenant</em> B (Sumarizador em <em>Batch</em> de Uso Único):</strong> Transmite documentos únicos de $25\text{ GB}$ uma vez (<code>reuso zero</code>, <code>baixa prioridade</code>).</li></ul>
+<div class="mermaid">
+sequenceDiagram
+    participant TenantA as "Tenant A (Prefixo Quente de Agente, 10 GB)"
+    participant TenantB as "Tenant B (Batch Uso Único 25 GB)"
+    participant Naive as "LRU Ingênuo + Spill Incondicional"
+    participant Smart as "Admissão por Prioridade + Ghost Cache + Histerese"
+
+    Note over TenantA,Naive: Cenário 1: Cache Thrashing (LRU Ingênuo)
+    TenantA-&gt;&gt;Naive: Requisição A1 (Acerta prefixo quente de 10 GB na VRAM)
+    TenantB-&gt;&gt;Naive: Transmite doc único de 25 GB (Excede 30 GB VRAM)
+    Naive-&gt;&gt;Naive: Evict no prefixo quente de 10 GB do Tenant A -&gt; Spill para RAM/NVMe!
+    TenantA-&gt;&gt;Naive: Requisição A2 chega -&gt; MISS na VRAM!
+    Naive-&gt;&gt;Naive: Recarrega 10 GB sobre PCIe (fazendo eviction no Tenant B no meio do stream!)
+    Note over Naive: Ping-pong satura PCIe &amp; gera picos de TTFT/ITL para todos!
+
+    Note over TenantA,Smart: Cenário 2: Admissão Sensível a Prioridade &amp; Anti-Thrashing
+    TenantA-&gt;&gt;Smart: Requisição A1 (prefixo 10 GB: alta frequência -&gt; Pinned/Score Alto na VRAM)
+    TenantB-&gt;&gt;Smart: Transmite doc único de 25 GB
+    Smart-&gt;&gt;Smart: Verificação Ghost Cache: prefixo Tenant B visto 1ª vez -&gt; Ignora Tier 3 NVMe!
+    Smart-&gt;&gt;Smart: Eviction por watermark mantém blocos de score alto do Tenant A na VRAM
+    Smart-&gt;&gt;Smart: Evict em chunks não fixados mais antigos do Tenant B conforme janela deslizante avança
+    TenantA-&gt;&gt;Smart: Requisição A2 chega -&gt; 100% VRAM HIT (0 tráfego PCIe, TTFT ~40ms)
+</div>
+<hr />
+<h2>Navegação</h2>
+<ul><li><a href="04-offloading-hierarchy.html">← Anterior: Hierarquia de <em>Offloading</em></a></li><li><a href="README.html">Visão Geral do Estágio 5</a></li><li><a href="../../README.html">Índice Principal da Documentação</a> · <a href="../../syllabus.html">Syllabus Completo</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

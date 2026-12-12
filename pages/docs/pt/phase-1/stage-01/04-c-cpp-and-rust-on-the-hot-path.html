@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — C/C++ e Rust no Hot Path — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-1/stage-01/04-c-cpp-and-rust-on-the-hot-path.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-01/04-c-cpp-and-rust-on-the-hot-path.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-01/04-c-cpp-and-rust-on-the-hot-path.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-01/04-c-cpp-and-rust-on-the-hot-path.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>04 — C/C++ e Rust no <em>Hot Path</em></h1>
+<p><a href="03-linux-internals-for-io-and-memory.html">Anterior: 03 — Internals do Linux para E/S e Memória</a> | <a href="README.html">Índice do Estágio 1</a> | <a href="05-python-profiling.html">Próximo: 05 — Profiling em Python</a></p>
+<hr />
+<p>Este documento explica por que o Python se torna um gargalo nos passos de CPU entre operações da GPU, e como linguagens de sistemas (C, C++ e Rust) eliminam esse <em>overhead</em> por meio de gerenciamento previsível de memória, <em>layouts</em> de dados amigáveis à cache, execução paralela e compartilhamento de tensores <em>zero-copy</em>. Cada termo de sistemas, hardware e inferência de IA usado abaixo é definido primeiro em linguagem clara.</p>
+<h2>Conceitos e Terminologia Central</h2>
+<h3>1. <em>Overhead</em> do Python e Por que Linguagens de Sistemas Importam</h3>
+<ul><li><strong><em>Hot Path</em> (Caminho Crítico):</strong> A sequência exata de código que executa em cada único <em>token</em> gerado — qualquer atraso aqui aumenta diretamente a latência percebida pelo usuário.</li><li><strong>CPython, <em>Bytecode</em> e <em>Boxing</em>:</strong> O Python padrão (<strong>CPython</strong>) compila o código-fonte em instruções de <em>bytecode</em> e as executa uma a uma dentro de um <em>interpreter loop</em> em software (<code>_PyEval_EvalFrameDefault</code>). Todo inteiro Python (<code>PyLongObject</code>) ou <em>float</em> (<code>PyFloatObject</code>) sofre <em>boxing</em> — é envolvido em um objeto de <em>heap</em> de ~28 bytes com um contador de referências (<em>reference count</em>) — em vez de ser armazenado como um número bruto de 4 bytes.</li><li><strong><em>Pointer Chasing</em> e GIL:</strong> Uma <code>list[int]</code> do Python é um <em>array</em> de endereços de memória (<strong>ponteiros</strong>) espalhados pela RAM. Seguir esses endereços aleatórios (<em>pointer chasing</em>) causa <em>misses</em> lentos na memória <strong>DDR5</strong>. Além disso, o <strong>GIL (<em>Global Interpreter Lock</em>)</strong> do CPython permite que apenas uma <em>thread</em> execute <em>bytecode</em> Python por vez, bloqueando o paralelismo <em>multi-core</em> na CPU.</li></ul>
+<h3>2. Paradigmas de Gerenciamento de Memória (C, C++ e Rust)</h3>
+<ul><li><strong><em>Heap</em> vs. <em>Stack</em>, <code>malloc</code>/<code>free</code> e Contenção de Alocador:</strong> Programas armazenam variáveis locais temporárias em uma <em>stack</em> rápida por <em>thread</em>, e dados de tamanho dinâmico no <em>heap</em> compartilhado (via <code>malloc</code>/<code>free</code> ou <code>aligned_alloc</code> alinhado). Alocadores de propósito geral como o <strong><code>ptmalloc2</code></strong> da glibc usam travas internas que deixam código <em>multi-threaded</em> lento. <code>malloc</code>/<code>free</code> manuais trazem risco de vazamentos de memória (<em>memory leaks</em> — esquecer de liberar), <em>use-after-free</em> (ler memória liberada) e <em>bugs</em> de <em>double-free</em>.</li><li><strong><em>Arena / Bump Allocator</em>:</strong> Em vez de alocar e liberar milhares de objetos pequenos, um <em>arena (bump) allocator</em> reserva antecipadamente um grande bloco contíguo de memória e aloca simplesmente somando a um ponteiro de <em>offset</em>, redefinindo o <em>offset</em> para <code>0</code> ao final de um passo.</li><li><strong>RAII em C++, <code>std::unique_ptr</code>, <code>std::span</code> e <em>Sanitizers</em>:</strong> <strong>RAII (<em>Resource Acquisition Is Initialization</em>)</strong> vincula a limpeza de recursos (memória <em>heap</em>, descritores de arquivo, regiões <strong><code>mmap</code></strong>, <em>CUDA streams</em>, <em>buffers pinned</em>) ao tempo de vida de objetos: o <strong>construtor</strong> adquire o recurso e o <strong>destrutor</strong> o libera automaticamente ao sair de escopo, evitando pausas de <em>Garbage Collector</em> (GC). <strong><code>std::unique_ptr</code></strong> impõe posse única; <strong><code>std::span</code></strong> é uma visão leve <code>(ponteiro, comprimento)</code> (embora C++ ainda permita <em>dangling views</em> ou <em>iterator invalidation</em> se o <em>buffer</em> subjacente redimensionar, capturados durante testes com <em>Sanitizers</em> como <code>-fsanitize=address,thread</code>).</li><li><strong><em>Ownership</em> em Rust, <em>Affine Types</em>, <em>Borrow Checker</em>, <em>Lifetimes</em> e <code>Send</code>/<code>Sync</code>:</strong> Rust impõe segurança de memória e de <em>threads</em> em tempo de compilação com custo zero em tempo de execução. Seu <strong>sistema de tipos afim (<em>affine type system</em>)</strong> dá a cada valor um <strong>único dono (<em>single owner</em>)</strong> (mover transfere o <em>ownership</em> e invalida a variável antiga). O <em>Borrow Checker</em> impõe a <strong>Regra de Mutabilidade XOR</strong>: a qualquer momento, um valor pode ter <em>ou</em> muitas referências compartilhadas somente leitura (<code>&amp;T</code>) <em>ou</em> uma referência mutável exclusiva (<code>&amp;mut T</code>), enquanto <em>lifetimes</em> (<code>&#x27;a</code>) provam que nenhuma referência sobrevive ao seu dono. Os <em>traits</em> <strong><code>Send</code></strong> (seguro para mover entre <em>threads</em>) e <strong><code>Sync</code></strong> (seguro para compartilhar <code>&amp;T</code> entre <em>threads</em>) eliminam <em>data races</em> em tempo de compilação.</li></ul>
+<h3>3. Caches de CPU, <em>Layouts</em> de Dados e Concorrência <em>Multi-Core</em></h3>
+<ul><li><strong>Caches L1d / L2 / L3, <em>Cache Lines</em> de 64 Bytes e <em>Hardware Prefetcher</em>:</strong> <em>Cores</em> de CPU leem a RAM para caches rápidas <em>on-die</em> <strong>L1d/L2/L3</strong> em <em>cache lines</em> fixas de <strong>64 bytes</strong>. Um <em>hardware stride prefetcher</em> prevê leituras sequenciais e busca antecipadamente as próximas <em>cache lines</em>.</li><li><strong>AoS (<em>Array of Structures</em>) vs. SoA (<em>Structure of Arrays</em>):</strong> Armazenar um lote de itens como uma <em>struct</em> por item (<strong>AoS</strong>) mistura campos não relacionados, desperdiçando espaço de cache quando um <em>loop</em> precisa apenas de um campo. Agrupar cada campo em seu próprio <em>array</em> contíguo (<strong>SoA</strong>) empacota 16 valores de 4 bytes em cada <em>cache line</em> de 64 bytes para máxima eficiência de cache e vetorização.</li><li><strong>Coerência de Cache, RFO e <em>False Sharing</em>:</strong> <em>Cores</em> de CPU mantêm caches L1/L2 privadas sincronizadas por uma interconexão <em>ring/mesh</em> em granularidade de 64 bytes. Escrever em um único byte reivindica posse exclusiva de toda a sua <em>line</em> de 64 bytes via <strong>RFO (<em>Read-For-Ownership</em>)</strong>, invalidando cópias de outros <em>cores</em>. <em>False sharing</em> acontece quando duas <em>threads</em> atualizam variáveis <em>diferentes</em> que residem na <em>mesma</em> <em>cache line</em> de 64 bytes; corrigir isso exige preencher/alinhar cada <em>slot</em> a 64 bytes (<code>alignas(64)</code> em C++, <code>#[repr(align(64))]</code> em Rust).</li></ul>
+<h3>4. Vetorização SIMD e <em>Threading Multi-Core</em></h3>
+<ul><li><strong>SIMD (<em>Single Instruction, Multiple Data</em>), AVX-512 e ARM NEON:</strong> Instruções <strong>SIMD</strong> realizam a mesma operação matemática em um vetor inteiro de números de uma vez — por exemplo, 16 <code>float</code>s em um registrador <strong><code>__m512</code></strong> de 512 bits em <strong>x86 AVX-512</strong> (usando <strong>FMA</strong>, <em>Fused Multiply-Add</em>, ou instruções <em>gather</em> como <code>vpgatherdd</code>), ou 4 <code>float</code>s em um registrador <strong><code>float32x4_t</code></strong> de 128 bits em <strong>ARM64 NEON</strong>.</li><li><strong><em>Auto-Vectorization</em>, <em>Intrinsics</em>, <em>Aliasing</em> e Associatividade de Ponto Flutuante:</strong> Compiladores tentam gerar SIMD automaticamente (<em>auto-vectorization</em>), mas frequentemente desistem se ponteiros puderem se sobrepor (<em>pointer aliasing</em>, resolvido por <code>__restrict__</code> em C++ ou pelas regras <code>&amp;mut</code> do Rust) ou se um <em>loop</em> soma sequencialmente (<em>loop-carried dependency</em>, já que a matemática <strong>IEEE-754 de ponto flutuante</strong> é não associativa: $(a+b)+c \neq a+(b+c)$ a menos que <code>-ffast-math</code> ou <em>unrolling</em> de múltiplos acumuladores seja usado). <em>Compiler intrinsics</em> permitem aos programadores chamar instruções SIMD diretamente.</li><li><strong><em>Thread Pools</em>, <em>Barriers</em>, OpenMP e Rayon:</strong> Em vez de criar novas <em>threads</em> de SO por tarefa, um <em>thread pool</em> reutiliza <em>threads</em> trabalhadoras persistentes (sincronizando em uma <em>barrier</em>). <strong>OpenMP</strong> (C/C++) paraleliza <em>loops</em> via <code>#pragma omp parallel for</code> (<code>schedule(static)</code> vs. <code>schedule(dynamic, 1)</code>), ajustado com <code>OMP_PROC_BIND</code>, <code>OMP_PLACES</code> e <code>OMP_NUM_THREADS</code> para manter <em>threads</em> dentro de um único domínio <strong>NUMA / L3 CCX (<em>Core Complex</em>)</strong> sem <em>oversubscription</em>. <strong>Rayon</strong> (Rust) usa <em>work-stealing deques</em> para que <em>threads</em> ociosas roubem trabalho automaticamente das ocupadas.</li></ul>
+<h3>5. FFI <em>Zero-Copy</em> e o Protocolo DLPack</h3>
+<ul><li><strong>FFI (<em>Foreign Function Interface</em>), C ABI e <code>.so</code>:</strong> <strong>FFI</strong> permite que Python chame funções compiladas em C/C++/Rust empacotadas em uma biblioteca compartilhada (<strong><code>.so</code></strong>). Uma <strong>ABI (<em>Application Binary Interface</em>)</strong> define <em>layouts</em> binários exatos de memória e convenções de chamada (a <strong>C ABI</strong> é o padrão universal).</li><li><strong><code>PyO3</code> / <code>maturin</code> e <code>nanobind</code>:</strong> <strong><code>PyO3</code></strong> (com <strong><code>maturin</code></strong> e a ferramenta de <em>build</em> <strong>Cargo</strong> do Rust) constrói pacotes Python <strong>PEP-517</strong> a partir do Rust, liberando o GIL via <code>py.allow_threads()</code>. <strong><code>nanobind</code></strong> (um sucessor mais rápido e menor do <code>pybind11</code>) expõe funções C++17 e visões <strong><code>nb::ndarray</code></strong> para o Python, liberando o GIL via <code>nb::gil_scoped_release</code>.</li><li><strong>DLPack (<code>dlpack.h</code>, <code>DLManagedTensor</code>, <code>PyCapsule</code>):</strong> <strong>DLPack</strong> é um padrão C ABI <em>zero-copy</em> para compartilhar tensores multidimensionais entre <em>frameworks</em> (PyTorch, NumPy, C++, Rust) sem copiar bytes pelo <strong>PCIe</strong> (<strong>H2D</strong> = <em>Host-to-Device</em>) ou dentro da <strong>HBM da GPU</strong> (<strong>D2D</strong> = <em>Device-to-Device</em>). Um <code>DLTensor</code> descreve o ponteiro bruto <code>data</code>, <code>DLDevice</code>, <code>DLDataType</code>, <code>shape</code>, <strong><code>strides</code></strong> (espaçamento de elementos por dimensão) e <code>byte_offset</code>. <strong><code>__dlpack__</code></strong> envolve um <code>DLManagedTensor</code> (mais um <em>callback</em> <strong><code>deleter</code></strong> de limpeza) em uma <strong><code>PyCapsule</code></strong> Python chamada <code>&quot;dltensor&quot;</code>; <strong><code>from_dlpack</code></strong> a renomeia para <code>&quot;used_dltensor&quot;</code> e sincroniza na <em>CUDA stream</em> ativa para que ambos os lados compartilhem exatamente a mesma memória <em>pinned</em> do <em>host</em> ou HBM da GPU.</li></ul>
+<h3>6. Tarefas de <em>Hot Path</em> na Inferência de LLMs</h3>
+<ul><li><strong><em>Decode Loop</em>, ITL, SLA e <em>Speculative Decoding</em>:</strong> Durante a geração de <em>tokens</em> (<em>decode loop</em>), <strong>ITL (<em>Inter-Token Latency</em>)</strong> é o tempo entre <em>tokens</em> de saída consecutivos, governado por rigorosos <strong>SLAs</strong> de latência. <em>Speculative decoding</em> rascunha múltiplos <em>tokens</em> candidatos por passo, encolhendo ainda mais os orçamentos de latência por passo.</li><li><strong><em>Tokenization</em>, Mascaramento Gramatical, <em>Sampling</em> e Quantização:</strong> <em>Tokenization</em> <strong>BPE (<em>Byte-Pair Encoding</em>)</strong> (com <em>pré-tokenization</em> por regex e varredura <strong>ASCII/UTF-8</strong>) converte texto em IDs de <em>tokens</em>. <em>Logits</em> (pontuações brutas de vocabulário) podem ser filtrados por uma <strong><em>vocabulary bitmask</em> de FSM (<em>Finite State Machine</em>)</strong> para impor saída estruturada, seguida por <em>sampling</em> <strong>Top-$k$</strong> e <strong>Softmax</strong>. Outros <em>hot paths</em> de CPU incluem <strong>desquantização de pesos INT4/FP8</strong>, <strong>similaridade de cosseno</strong> em roteadores semânticos, <em><strong>beam search</strong></em>, escalonadores de <em>Continuous Batching</em> e <strong>tabelas de blocos KV</strong>.</li></ul>
+<hr />
+<h2>1. Por que o Python Falha no <em>Hot Path</em> da Inferência</h2>
+<p>Em treinamento <em>offline</em> de modelos ou análises em lote, o Python parece rápido porque uma única chamada PyTorch (<code>y = x @ W</code>) passa 99,9% de seu tempo dentro de <em>kernels</em> compilados C++/CUDA operando em grandes tensores. No <strong>serviço <em>online</em> de LLMs</strong>, entretanto, o <strong><em>decode loop</em> por <em>token</em></strong> roda em Python entre cada passagem <em>forward</em> da GPU — atualizando filas de requisições, checando <em>tokens</em> de parada, aplicando máscaras gramaticais e despachando o próximo <em>batch</em>. Cada microssegundo gasto em Python senta-se diretamente no caminho crítico da <strong>ITL (<em>Inter-Token Latency</em>)</strong>. Para um modelo rápido de 8B decodificando a 10 ms/<em>token</em> (ou 2 ms/<em>token</em> sob <em>speculative decoding</em>), gastar 3 ms em Python destrói os SLAs de latência:</p>
+<ul><li><strong>Despacho de <em>Bytecode</em> e <em>Boxing</em>:</strong> O CPython executa um <em>loop</em> interpretador (<code>_PyEval_EvalFrameDefault</code>) levando ~30–100 ns por <em>opcode</em> de <em>bytecode</em>. Todo inteiro (<code>PyLongObject</code>) ou <em>float</em> (<code>PyFloatObject</code>) é alocado no <em>heap</em> e contado por referências (~28+ bytes em vez de 4 bytes), destruindo a densidade de cache L1/L2 da CPU.</li><li><strong><em>Pointer Chasing</em>:</strong> Uma <code>list[int]</code> em Python de 128.256 <em>tokens</em> de vocabulário é um <em>array</em> de ponteiros de 8 bytes espalhados pelo <em>heap</em> — garantindo <em>cache misses</em> na DDR5 e derrotando a vetorização SIMD.</li><li><strong>O GIL:</strong> Impede paralelismo <em>multi-core</em> para <em>tokenization</em> BPE limitada por CPU, <em>pré-tokenization</em> com regex, mascaramento de <em>bitmask</em> gramatical JSON e escalonamento de <em>batch</em>.</li></ul>
+<p>Mover esses <em>hot paths</em> para <strong>C/C++</strong> ou <strong>Rust</strong> elimina o <em>overhead</em> do interpretador, habilita memória contígua alinhada à cache, destrava paralelismo <em>multi-core</em> + SIMD e faz interface limpa com PyTorch/CUDA via <strong>FFI <em>zero-copy</em></strong> e <strong>DLPack</strong>.</p>
+<hr />
+<h2>2. Paradigmas de Gerenciamento de Memória: Manual, RAII e <em>Ownership</em>/<em>Borrowing</em></h2>
+<h3>2.1 Gerenciamento Manual de Memória (C) e <em>Arenas</em> Customizadas</h3>
+<p>Todo programa usa duas regiões da RAM: uma <em>stack</em> rápida por <em>thread</em> (que aloca e desempilha automaticamente variáveis locais de tamanho fixo conforme funções entram e retornam) e um <em>heap</em> compartilhado (para <em>buffers</em> dinâmicos cujo tamanho ou tempo de vida ultrapassa uma única chamada de função). Em C puro (<code>malloc</code>/<code>free</code>, <code>aligned_alloc(64, size)</code>), o tempo de vida da alocação no <em>heap</em> é completamente manual:</p>
+<ul><li><strong>Modos de Falha:</strong> Vazamentos de memória (<em>memory leaks</em> — processos de serviço de longa duração sofrem OOM lentamente ao longo de dias), <em>use-after-free</em> (corrompendo metadados do alocador ou <em>logits</em>), <em>double-free</em> e contenção de travas do alocador de propósito geral (travas de arena do <code>ptmalloc2</code> entre <em>threads</em>).</li><li><strong>Padrão de Inferência — <em>Arena / Bump Allocators</em>:</strong> Em vez de chamar <code>malloc</code>/<code>free</code> por requisição ou passo de <em>token</em>, motores pré-alocam um bloco contíguo (<em>slab</em>, ex. 64 MB alinhados a 64B/2MB) e avançam um único ponteiro de <em>offset</em> (<code>offset += aligned_size</code>) em <strong>1–2 instruções de CPU</strong>, redefinindo <code>offset = 0</code> ao final do passo de <em>decode</em> com zero chamadas <code>free()</code> por objeto.</li></ul>
+<h3>2.2 RAII em C++ (<em>Resource Acquisition Is Initialization</em>)</h3>
+<p>C++ vincula tempos de vida de recursos (memória <em>heap</em>, descritores de arquivo, regiões <code>mmap</code>, <em>CUDA streams</em>, <em>buffers pinned</em> no <em>host</em>) a escopos léxicos de objetos:</p>
+<ul><li>O construtor adquire o recurso (<code>cudaHostAlloc</code> / <code>mmap</code>); o destrutor (<code>~PinnedBuffer()</code>) o libera deterministicamente (<code>cudaFreeHost</code> / <code>munmap</code>) quando o objeto sai de escopo — mesmo se uma exceção ocorrer, com <strong>zero pausas de <em>garbage collector</em></strong>.</li><li><strong>Idiomas Modernos:</strong><ul><li><code>std::unique_ptr&lt;T, CustomDeleter&gt;</code> para <em>ownership</em> exclusivo de <em>handles</em> brutos/CUDA/MMAP.</li><li><code>std::span&lt;T&gt;</code> (C++20) para fatias não proprietárias (<em>non-owning</em>) de <em>overhead</em> zero <code>(ponteiro, comprimento)</code> sobre <em>buffers</em>.</li></ul></li><li><strong>Perigo Sutil:</strong> C++ ainda permite <em>dangling views</em> (<code>std::span</code> sobrevivendo ao seu <code>std::vector</code> de suporte após uma realocação) e <em>iterator invalidation</em> entre <em>threads</em> — exigindo disciplina rigorosa de engenharia e <em>sanitizers</em> (<code>-fsanitize=address,thread</code>).</li></ul>
+<h3>2.3 <em>Ownership</em>, <em>Borrowing</em> e Concorrência Sem Medo em Rust</h3>
+<p>Rust impõe RAII <strong>mais</strong> segurança de <em>aliasing</em>/tempo de vida estaticamente em tempo de compilação através de seu sistema de tipos afim — com custo zero em tempo de execução:</p>
+<ol><li><strong>Dono Único (<em>Single Owner</em>):</strong> Todo valor tem exatamente um dono; mover um <code>Vec&lt;u32&gt;</code> transfere a tripla <code>(ptr, len, cap)</code> por valor e invalida a vinculação anterior em tempo de compilação (eliminando <em>double-free</em>).</li><li><strong>Regra de Mutabilidade XOR (<em>Borrow Checker</em>):</strong> Em qualquer ponto no tempo, um recurso pode ter <strong>ou</strong>:<ul><li><strong>Qualquer número de referências compartilhadas imutáveis (<code>&amp;T</code>)</strong>, OU</li><li><strong>Exatamente uma referência mutável exclusiva (<code>&amp;mut T</code>)</strong>.</li></ul></li><li><strong><em>Lifetimes</em> (<code>&#x27;a</code>):</strong> O compilador prova estaticamente que nenhuma referência/fatia (<code>&amp;&#x27;a [f32]</code>) sobrevive ao <em>buffer</em> do qual empresta — tornando <em>dangling spans</em> impossíveis.</li><li><strong><em>Traits</em> <code>Send</code> e <code>Sync</code>:</strong><ul><li><code>Send</code>: Seguro para transferir <em>ownership</em> entre <em>threads</em>.</li><li><code>Sync</code>: Seguro para compartilhar <code>&amp;T</code> entre <em>threads</em> concorrentemente.</li><li><strong>Impacto na Inferência:</strong> Rust captura <em>data races</em> em escalonadores <em>multi-threaded</em> de <em>continuous-batch</em>, tabelas de blocos KV e <em>tokenizers</em> paralelos <strong>em tempo de compilação</strong>, sem precisar de um GIL ou travas em tempo de execução ao redor de tabelas de vocabulário/<em>trie</em> compartilhadas somente leitura.</li></ul></li></ol>
+<hr />
+<h2>3. <em>Layout</em> de Memória Orientado a Dados e Mecânica de Cache</h2>
+<h3>3.1 <em>Array of Structures</em> (AoS) vs. <em>Structure of Arrays</em> (SoA)</h3>
+<p>Considere rastrear <code>N = 4.096</code> estados de sequência ativos em um escalonador ou amostrador de <em>beam search</em> (cada um rastreando <code>seq_id</code>, <code>cur_len</code>, <code>max_len</code>, <code>temperature</code>, <code>top_p</code>, <code>is_finished</code>, além de um ponteiro/<em>padding</em> de 64B):</p>
+<ul><li><strong>AoS (<code>struct SeqState { ... }; SeqState states[4096];</code>):</strong> Se um <em>hot loop</em> precisa apenas verificar <code>is_finished</code> e incrementar <code>cur_len</code> em todas as 4.096 sequências, cada salto avança por exemplo 64 ou 128 bytes — carregando campos não usados (<code>temperature</code>, <code>top_p</code>, <em>strings</em> de <em>prompt</em>) para a cache L1d e <strong>impedindo cargas SIMD contíguas</strong> (forçando instruções caras <em>gather</em> <code>vpgatherdd</code> do AVX-512).</li><li><strong>SoA (<code>struct SeqBatch { uint32_t* cur_len; float* temp; uint8_t* finished; ... };</code>):</strong> Todos os 4.096 valores de <code>cur_len</code> residem contiguamente em <code>4096 * 4 = 16 KB</code> (<strong>cabe dentro da cache L1d de 32 KB!</strong>). Cada <em>cache line</em> de 64 bytes empacota <strong>16 valores <code>cur_len</code> simultaneamente</strong>, <em>hardware stride prefetchers</em> rodam com eficiência máxima e AVX-512 processa 16 elementos por instrução.</li></ul>
+<h3>3.2 <em>False Sharing</em> em <em>Lines</em> de Coerência de 64 Bytes</h3>
+<p>Mesmo quando <em>threads</em> escrevem em variáveis completamente disjuntas, a coerência de cache da CPU opera em <strong><em>cache lines</em> de 64 bytes</strong> (veja <a href="01-memory-hierarchy-and-buses.html">01 — Hierarquia de Memória e Barramentos</a>):</p>
+<pre><code class="language-cpp">// RUIM: Thread 0..7 incrementam contadores adjacentes dentro da MESMA cache line de 64 bytes!
+uint64_t tokens_processed[8]; // 8 * 8B = 64 bytes -&gt; 1 única cache line!</code></pre>
+<p>Cada incremento pelo Core 0 emite uma invalidação <em>Read-For-Ownership</em> (RFO) para os Cores 1–7, quicando a única <em>line</em> de 64 bytes pela interconexão <em>ring</em>/<em>mesh</em> (<strong>~40–100 ns de <em>stall</em> por escrita</strong> — uma desaceleração de 20x–50x!).</p>
+<p><strong>Correção — Alinhamento/<em>Padding</em> Explícito de <em>Cache Line</em>:</strong></p>
+<pre><code class="language-cpp">// C++17: Alinhar/preencher cada slot por thread para 64 bytes
+struct alignas(64) AlignedCounter {
+    uint64_t count = 0;
+};
+AlignedCounter tokens_processed[8];</code></pre>
+<pre><code class="language-rust">// Rust: Alinhar struct para 64 bytes para que elementos do array nunca compartilhem uma cache line
+#[repr(align(64))]
+struct AlignedCounter {
+    count: u64,
+}</code></pre>
+<hr />
+<h2>4. Instruções Vetoriais SIMD (AVX-512 e ARM NEON)</h2>
+<p><em>Hot paths</em> na CPU como <strong>desquantização de pesos INT4/FP8 na CPU</strong>, <strong>filtragem de <em>logits</em> <em>top-$k$</em> / <em>softmax</em></strong>, <strong>similaridade de cosseno em roteadores semânticos</strong> e <strong>varredura ASCII/UTF-8 em <em>tokenizers</em></strong> podem ser acelerados em <strong>4x–16x</strong> com SIMD.</p>
+<h3>4.1 Limites da <em>Auto-Vectorization</em> vs. <em>Intrinsics</em> Explícitos</h3>
+<p>Compiladores (<code>gcc -O3</code>, <code>clang -O3</code>, <code>rustc -C target-cpu=native</code>) tentam <em>auto-vectorization</em>, mas frequentemente desistem silenciosamente devido a:</p>
+<ol><li><strong><em>Pointer Aliasing</em>:</strong> O compilador não consegue provar que <code>out</code> não se sobrepõe a <code>in_a</code> ou <code>in_b</code> (corrigido em C/C++ via <code>__restrict__</code>, ou garantido automaticamente pelas regras <code>&amp;mut</code> vs. <code>&amp;</code> do Rust!).</li><li><strong><em>Loop-Carried Dependencies</em>:</strong> ex.: acumulação sequencial <code>sum += x[i]</code> viola a não associatividade de ponto flutuante IEEE-754 a menos que <code>-ffast-math</code> ou <em>unrolling</em> manual com múltiplos acumuladores seja usado.</li><li><strong>Fluxo de Controle / Desvios:</strong> Desvios imprevisíveis dentro do <em>loop</em>.</li></ol>
+<h3>4.2 Exemplo Concreto: Produto Escalar Vetorizado AVX-512 vs. ARM NEON</h3>
+<p>Acumular 4 somas vetoriais independentes quebra a cadeia de dependência de 4 ciclos do <em>pipeline</em> FMA:</p>
+<pre><code class="language-cpp">// Produto Escalar AVX-512 em C++ (16 floats/lane, 4x unrolled = 64 floats/iter)
+#include &lt;immintrin.h&gt;
+#include &lt;cstddef&gt;
+
+float dot_avx512(const float* __restrict__ a, const float* __restrict__ b, size_t n) {
+    __m512 acc0 = _mm512_setzero_ps();
+    __m512 acc1 = _mm512_setzero_ps();
+    size_t i = 0;
+    for (; i + 32 &lt;= n; i += 32) {
+        acc0 = _mm512_fmadd_ps(_mm512_loadu_ps(a + i),      _mm512_loadu_ps(b + i),      acc0);
+        acc1 = _mm512_fmadd_ps(_mm512_loadu_ps(a + i + 16), _mm512_loadu_ps(b + i + 16), acc1);
+    }
+    acc0 = _mm512_add_ps(acc0, acc1);
+    float sum = _mm512_reduce_add_ps(acc0);
+    for (; i &lt; n; ++i) sum += a[i] * b[i];
+    return sum;
+}</code></pre>
+<pre><code class="language-cpp">// Equivalente ARM64 NEON (4 floats/lane, ex. AWS Graviton3/4 ou Apple Silicon)
+#include &lt;arm_neon.h&gt;
+
+float dot_neon(const float* __restrict__ a, const float* __restrict__ b, size_t n) {
+    float32x4_t acc = vdupq_n_f32(0.0f);
+    size_t i = 0;
+    for (; i + 4 &lt;= n; i += 4) {
+        acc = vfmaq_f32(acc, vld1q_f32(a + i), vld1q_f32(b + i));
+    }
+    float sum = vaddvq_f32(acc);
+    for (; i &lt; n; ++i) sum += a[i] * b[i];
+    return sum;
+}</code></pre>
+<hr />
+<h2>5. Paralelismo de <em>Threads</em>: OpenMP (C/C++) e Rayon (Rust)</h2>
+<p>Uma vez que o GIL é deixado para trás, tarefas de inferência na CPU (<em>tokenization</em> em lote, construção paralela de máscaras gramaticais para $B$ requisições, consultas de <em>embeddings</em> na CPU) escalam linearmente pelos <em>cores</em> físicos:</p>
+<h3>5.1 OpenMP (C/C++)</h3>
+<pre><code class="language-cpp">#pragma omp parallel for schedule(static) num_threads(8)
+for (int b = 0; b &lt; batch_size; ++b) {
+    apply_grammar_bitmask(logits[b], fsm_states[b], vocab_size);
+}</code></pre>
+<ul><li><strong>Por Baixo dos Panos:</strong> Reutiliza um <em>thread pool</em> persistente de trabalhadores (<code>libgomp</code> / <code>libomp</code>) após a primeira inicialização (~50 $\mu$s de criação inicial, ~1–3 $\mu$s por barreira).</li><li><strong>Ajuste Operacional:</strong> Sempre defina <code>OMP_PROC_BIND=close</code> e <code>OMP_PLACES=cores</code> para que as <em>threads</em> fiquem dentro do mesmo domínio NUMA/L3 CCX, e alinhe <code>OMP_NUM_THREADS</code> aos <em>cores</em> físicos (evitando <em>oversubscription</em> quando o PyTorch cria seu próprio <em>pool</em> OpenMP!).</li></ul>
+<h3>5.2 Rayon (Rust)</h3>
+<pre><code class="language-rust">use rayon::prelude::*;
+
+pub fn batch_tokenize(tokenizer: &amp;BpeTokenizer, prompts: &amp;[&amp;str]) -&gt; Vec&lt;Vec&lt;u32&gt;&gt; {
+    // Thread pool work-stealing; `&amp;BpeTokenizer` é Sync -&gt; zero travas, livre de data-race em tempo de compilação
+    prompts.par_iter().map(|p| tokenizer.encode(p)).collect()
+}</code></pre>
+<ul><li><strong><em>Work-Stealing Deques</em>:</strong> Crucial para <em>tokenization</em> em lote de <em>LLM</em>, onde o <em>prompt</em> 0 pode ter 8.192 <em>tokens</em> e os <em>prompts</em> 1–31 têm 20 <em>tokens</em>! O escalonamento estático do OpenMP deixa 31 <em>cores</em> ociosos esperando o <em>core</em> 0, enquanto o <em>work-stealing</em> do Rayon (ou <code>schedule(dynamic, 1)</code> do OpenMP) mantém todos os <em>cores</em> balanceados.</li></ul>
+<hr />
+<h2>6. FFI <em>Zero-Copy</em> e o Protocolo DLPack</h2>
+<p>Para acelerar motores de serviço em Python sem reescrever toda a <em>stack</em> em C++/Rust, extensões nativas precisam cruzar a <strong>fronteira FFI Python $\leftrightarrow$ Nativo</strong> com:</p>
+<ol><li><em>Overhead</em> mínimo de despacho de chamada,</li><li><strong>Liberação imediata do GIL</strong> durante trabalho nativo, e</li><li><strong>Zero cópias de dados</strong> ao passar tensores de múltiplos megabytes (<code>logits</code>, índices de blocos KV, <em>buffers</em> de <em>tokens</em>) entre PyTorch, NumPy, C++ e Rust.</li></ol>
+<h3>6.1 <code>PyO3</code> / <code>maturin</code> (Rust) e <code>nanobind</code> (C++)</h3>
+<ul><li><strong><code>PyO3</code> + <code>maturin</code> (Rust):</strong> Constrói <em>wheels</em> Python PEP-517 diretamente de <em>crates</em> Cargo (<code>tokenizers</code> e <code>safetensors</code> são construídos dessa forma).</li></ul>
+<pre><code class="language-rust">  use pyo3::prelude::*;
+
+  #[pyfunction]
+  fn encode_batch_parallel(py: Python&lt;'_&gt;, texts: Vec&lt;String&gt;) -&gt; PyResult&lt;Vec&lt;Vec&lt;u32&gt;&gt;&gt; {
+      // Libera o GIL para que threads do asyncio / despachante do PyTorch rodem concorrentemente!
+      let results = py.allow_threads(|| {
+          texts.par_iter().map(|t| native_bpe_encode(t)).collect()
+      });
+      Ok(results)
+  }</code></pre>
+<ul><li><strong><code>nanobind</code> (C++17):</strong> Sucessor do <code>pybind11</code> (usado em extensões C++ modernas do PyTorch e <em>kernels</em> de serviço). Armazena metadados de tipos C++ em tabelas compactas em vez de objetos no <em>heap</em> do Python por tipo, entregando <strong>despacho de chamada Python-para-C++ ~3x–5x mais rápido</strong>, <strong>binários <code>.so</code> ~2x–4x menores</strong> e <em>wrappers zero-copy</em> nativos <code>nb::ndarray&lt;nb::pytorch, float, nb::device::cuda&gt;</code> com negociação automática de DLPack:</li></ul>
+<pre><code class="language-cpp">  #include &lt;nanobind/nanobind.h&gt;
+  #include &lt;nanobind/ndarray.h&gt;
+  namespace nb = nanobind;
+
+  void mask_logits_cpu(nb::ndarray&lt;float, nb::ndim&lt;2&gt;, nb::c_contig, nb::device::cpu&gt; logits,
+                       nb::ndarray&lt;const uint32_t, nb::ndim&lt;2&gt;, nb::device::cpu&gt; allowed_mask) {
+      float* ptr = logits.data();
+      size_t B = logits.shape(0), V = logits.shape(1);
+      nb::gil_scoped_release release; // Libera o GIL do Python durante o loop nativo OpenMP/SIMD
+      // Opera diretamente na memória do tensor CPU de suporte do PyTorch!
+  }</code></pre>
+<h3>6.2 O Protocolo DLPack (<code>dlpack.h</code>, <code>DLManagedTensor</code>)</h3>
+<p>Ao passar um <strong>tensor CUDA da GPU</strong> (ou tensor da CPU) entre <em>frameworks</em> (ex.: PyTorch $\leftrightarrow$ Rust <code>candle</code>/CUDA customizado $\leftrightarrow$ C++ $\leftrightarrow$ JAX/CuPy), copiar dados pelo PCIe ou mesmo <code>cudaMemcpy</code> <em>device-to-device</em> na HBM é desperdício. <strong>DLPack</strong> é um <strong>padrão C ABI</strong> mínimo e estável (um único cabeçalho <code>dlpack.h</code>) que compartilha o ponteiro bruto do dispositivo e metadados sem copiar um único byte de tensor.</p>
+<h4>Anatomia Exata da <em>Struct</em> C (<code>dlpack.h</code>)</h4>
+<pre><code class="language-c">typedef struct {
+    DLDeviceType device_type; // ex., kDLCPU = 1, kDLCUDA = 2, kDLCUDAHost = 3 (pinned)
+    int32_t device_id;        // Ordinal da GPU (0, 1, ...)
+} DLDevice;
+
+typedef struct {
+    uint8_t code;  // kDLInt=0, kDLUInt=1, kDLFloat=2, kDLBfloat=4
+    uint8_t bits;  // 8, 16, 32, 64
+    uint16_t lanes;
+} DLDataType;
+
+typedef struct {
+    void* data;          // Ponteiro bruto para GPU HBM ou RAM do Host
+    DLDevice device;
+    int32_t ndim;
+    DLDataType dtype;
+    int64_t* shape;      // Array com tamanhos das dimensões
+    int64_t* strides;    // Strides em elementos (NULL ou array de comprimento ndim)
+    uint64_t byte_offset;
+} DLTensor;
+
+typedef struct DLManagedTensor {
+    DLTensor dl_tensor;
+    void* manager_ctx;                            // Contexto com refcount do produtor (ex., c10::TensorImpl*)
+    void (*deleter)(struct DLManagedTensor* self); // Callback invocado quando o consumidor termina!
+} DLManagedTensor;</code></pre>
+<h4>Protocolo de <em>Ownership</em> e Tempo de Vida Através da FFI</h4>
+<ol><li><strong>Exportar (<code>__dlpack__</code>):</strong> O produtor (ex.: PyTorch <code>tensor.__dlpack__()</code>) incrementa seu contador interno de referências de armazenamento, envolve um <code>DLManagedTensor</code> alocado no <em>heap</em> dentro de uma <code>PyCapsule</code> Python chamada <strong><code>&quot;dltensor&quot;</code></strong> e retorna a cápsula.</li><li><strong>Consumir (<code>from_dlpack</code>):</strong> O consumidor (extensão Rust/C++) extrai o <code>DLManagedTensor*</code> da <code>PyCapsule</code>, valida <code>device_type</code>, <code>dtype</code> e <code>strides</code>, e <strong>renomeia a cápsula de <code>&quot;dltensor&quot;</code> para <code>&quot;used_dltensor&quot;</code></strong> (para que o destrutor de cápsula do Python não faça <em>double-free</em>!).</li><li><strong>Computação <em>Zero-Copy</em>:</strong> O consumidor lê/escreve <code>dl_tensor.data</code> diretamente no mesmo endereço de HBM da GPU ou RAM do <em>Host</em> (sincronizando em <code>__dlpack__(stream=...)</code> para que produtor e consumidor usem a <em>CUDA stream</em> correta!).</li><li><strong>Liberar:</strong> Quando o consumidor descarta seu <em>handle</em> do tensor, ele chama <code>managed_tensor-&gt;deleter(managed_tensor)</code>, que decrementa o contador de referências do <code>StorageImpl</code> subjacente do PyTorch e libera o <em>wrapper</em> <code>DLManagedTensor</code>.</li></ol>
+<div class="mermaid">
+flowchart LR
+    Py["Tensor Python (torch.Tensor na GPU 0)"] --&gt;|"tensor.__dlpack__(stream)"| Cap["PyCapsule name='dltensor'"]
+    Cap --&gt;|"Extrair e renomear para 'used_dltensor'"| DMT["Struct C DLManagedTensor (ptr data, shape, strides, device, deleter)"]
+    DMT --&gt;|"Empréstimo Zero-Copy (Sem H2D/D2D)"| Native["Extensão Nativa C++ / Rust (Lê/Escreve o Mesmo Ponteiro HBM)"]
+    Py -.-&gt;|"Aponta para"| HBM["Alocação Física na HBM da GPU 0"]
+    Native -.-&gt;|"Aponta para a mesma"| HBM
+    Native --&gt;|"Ao Descartar: invoca deleter(self)"| DecRef["Decrementa Refcount do Produtor"]
+</div>
+<hr />
+<h2>7. Sequência <em>Hot Path Zero-Copy</em> de Ponta a Ponta</h2>
+<p>Os diagramas abaixo traçam um único passo de controle de inferência: <em>tokenization</em> em lote em Rust <em>multi-core</em> (com o GIL liberado), passagem de IDs de <em>tokens pinned</em> para o PyTorch via DLPack, lançamento da passagem <em>forward</em> na GPU e aplicação de uma máscara de <em>logits zero-copy</em> na GPU/CPU de volta através da FFI:</p>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Py as "Loop de Serviço Python (GIL Retido)"
+    participant Rust as "Extensão Rust PyO3 (Rayon + SIMD)"
+    participant Pinned as "Memória Pinned Host / HBM"
+    participant GPU as "CUDA Stream da GPU"
+
+    Py-&gt;&gt;Rust: encode_batch(prompts)
+    Rust-&gt;&gt;Py: py.allow_threads() - Libera o GIL
+    Note over Py: Servidor Asyncio / HTTP trata novas requisições concorrentemente
+    Rust-&gt;&gt;Rust: BPE paralelo com Rayon + varredura UTF-8 SIMD em 8 cores
+    Rust-&gt;&gt;Pinned: Escreve token_ids no buffer alinhado DLManagedTensor
+    Rust--&gt;&gt;Py: Readquire GIL, retorna PyCapsule("dltensor")
+    Py-&gt;&gt;Py: torch.from_dlpack(capsule) (wrap 0-copy, renomeia para "used_dltensor")
+    Py-&gt;&gt;GPU: cudaMemcpyAsync(H2D) + lança passagem forward do Transformer
+    GPU--&gt;&gt;Pinned: Escreve logits [B, V] diretamente na HBM da GPU
+    Py-&gt;&gt;Rust: apply_grammar_mask(logits.__dlpack__(stream))
+    Rust-&gt;&gt;Py: Libera GIL, valida ponteiro kDLCUDA + strides
+    Rust-&gt;&gt;GPU: Lança kernel fusionado de máscara na mesma CUDA stream (0 cópias)
+    Rust--&gt;&gt;Py: Readquire GIL, retorna, e invoca deleter() ao descartar cápsula
+</div>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Anterior:</strong> <a href="03-linux-internals-for-io-and-memory.html">03 — Internals do Linux para E/S e Memória</a></li><li><strong>Subir:</strong> <a href="README.html">Índice do Estágio 1</a></li><li><strong>Próximo:</strong> <a href="05-python-profiling.html">05 — Profiling em Python</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

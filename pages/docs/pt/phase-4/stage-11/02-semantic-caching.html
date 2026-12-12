@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — Semantic Caching — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-4/stage-11/02-semantic-caching.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-11/02-semantic-caching.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-11/02-semantic-caching.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-11/02-semantic-caching.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02 — <em>Semantic Caching</em></h1>
+<p><a href="01-dynamic-routing-and-model-cascading.html">← Anterior: 01 — Roteamento Dinâmico e <em>Model Cascading</em></a> | <a href="README.html">Visão Geral do Estágio 11</a> | <a href="03-session-aware-and-prefix-routing.html">Próximo: 03 — Roteamento <em>Session-Aware</em> e <em>Prefix-Aware</em> →</a></p>
+<hr />
+<p><em>Caches</em> web de correspondência exata raramente acertam em <em>prompts</em> de linguagem natural porque usuários formulam a mesma pergunta de maneiras ligeiramente diferentes. Este documento explica como <em>AI gateways</em> usam <em>embeddings</em> vetoriais densos, índices de similaridade em memória, <em>guardrails</em> estritos de verificação e invalidação com escopo de <em>tenant</em> para servir intenções repetidas em milissegundos com zero computação de GPU.</p>
+<h2>Conceitos e Terminologia Fundamentais</h2>
+<ul><li><strong><em>Exact Byte Caching</em> e <code>SHA-256</code>:</strong> <em>Caching</em> tradicional que indexa respostas por um <em>hash</em> criptográfico exato (<code>SHA-256</code>) da <em>string</em> bruta de entrada, errando requisições parafraseadas.</li><li><strong><em>Embedding</em> Vetorial Denso e <em>Semantic Caching</em>:</strong> Um <em><strong>embedding</strong></em> mapeia texto para um vetor numérico de comprimento fixo em $\mathbb{R}^d$ representando seu significado. <em><strong>Semantic Caching</strong></em> indexa esses vetores para que <em>prompts</em> parafraseados possam corresponder a requisições respondidas anteriormente sem executar <em>prefill</em> ou <em>decode</em> na GPU.</li><li><strong><em>TTFT</em> e Latência <em>E2E</em>:</strong> <strong><em>TTFT</em> (<em>Time to First Token</em>)</strong> é o atraso até o primeiro <em>token</em> de saída chegar; <strong>Latência <em>E2E</em> (<em>End-to-End</em>)</strong> é o tempo total até a resposta terminar.</li><li><strong><em>ANN</em> (<em>Approximate Nearest Neighbor</em>):</strong> Algoritmos de busca que encontram os vetores mais próximos em um conjunto de dados em tempo sublinear com perda mínima de acurácia, evitando uma varredura exaustiva $O(N)$.</li><li><strong><em>RAG</em> (<em>Retrieval-Augmented Generation</em>) e <em>PII</em>:</strong> <em><strong>RAG</strong></em> injeta documentos externos recuperados em um <em>prompt</em> no momento da consulta. <strong><em>PII</em> (<em>Personally Identifiable Information</em>)</strong> são dados sensíveis de usuário ou <em>tenant</em> que nunca devem vazar entre fronteiras organizacionais.</li><li><strong><em>Bi-Encoder</em> vs. <em>Cross-Encoder</em> (e <em>NLI</em>):</strong> Um <em><strong>bi-encoder</strong></em> gera <em>embedding</em> de um único <em>prompt</em> independentemente em um vetor para que entradas em <em>cache</em> possam ser pré-indexadas. Um <em><strong>cross-encoder</strong></em> processa um par <code>(query, candidate)</code> em conjunto através de atenção completa — ideal para verificação limítrofe de acarretamento em <strong><em>NLI</em> (<em>Natural Language Inference</em>)</strong>, mas $O(N)$ e lento demais para busca primária.</li><li><strong><em>Matryoshka Representation Learning</em> (<em>MRL</em>):</strong> Um método de treinamento que concentra as características mais informativas nas dimensões iniciais de um <em>embedding</em> para que vetores possam ser truncados (ex.: $d=768 \to 256$) visando economizar RAM e computação.</li><li><strong><em>ONNX Runtime</em>, <em>TensorRT</em>, Quantização <em>INT8</em> e <em>AVX-512 VNNI</em>:</strong> <em><strong>ONNX Runtime</strong></em> executa modelos exportados no formato aberto <em>ONNX</em>, frequentemente usando <strong>quantização estática <em>INT8</em></strong> (inteiros de 8 bits) acelerada em CPUs por instruções vetoriais <em><strong>AVX-512 VNNI</strong></em>. <em><strong>TensorRT</strong></em> compila e executa modelos quantizados em <em><strong>Tensor Cores</strong></em> de GPU. <em><strong>Sequence unpadding</strong></em> e <em><strong>micro-batching</strong></em> evitam computação desperdiçada em <em>tokens</em> de preenchimento e amortizam carregamentos de pesos entre requisições concorrentes.</li><li><strong>Normalização L2, Similaridade de Cosseno, <em>SIMD</em> e <em>FMA</em>:</strong> <strong>Normalização L2</strong> escala um vetor pelo seu comprimento euclidiano ($\|u\|_2$) para comprimento unitário $1$. <strong>Similaridade de cosseno</strong> mede o ângulo entre dois vetores; em vetores de comprimento unitário, reduz-se a um produto escalar executado via instruções de CPU <em><strong>SIMD</strong></em> (<em>Single Instruction, Multiple Data</em>) <em><strong>FMA</strong></em> (<em>Fused Multiply-Add</em>).</li><li><strong><em>HNSW</em> (<em>Hierarchical Navigable Small World</em>) e <em>SQ8</em>:</strong> <em><strong>HNSW</strong></em> é um grafo de proximidade multicamada em memória (como uma <em>skip list</em>) permitindo busca <em>ANN</em> $O(\log N)$, controlado por <code>M</code> (arestas por nó), <code>efConstruction</code> (largura de feixe na construção) e <code>efSearch</code> (largura de feixe na consulta). <strong><em>SQ8</em> (<em>Scalar Quantization</em>)</strong> comprime coordenadas <code>float32</code> (4 bytes) para <code>int8</code> (1 byte) para economia de $4\times$ de RAM. <em><strong>Filtered HNSW</strong></em> evita travessias de grafo em beco sem saída ou resultados <em>top-$k$</em> vazios ao combinar busca vetorial com filtros de <em>tenant</em>.</li><li><strong><em>IVF-PQ</em> (<em>Inverted File with Product Quantization</em>) e <em>ADC</em>:</strong> <em><strong>IVF</strong></em> particiona $\mathbb{R}^d$ em $K$ células de Voronoi (<code>nlist</code>) e busca apenas as <code>nprobe</code> células mais próximas. <em><strong>PQ</strong></em> divide cada vetor em $m$ subvetores e codifica cada pedaço como um ID de centroide de 1 byte. <strong><em>ADC</em> (<em>Asymmetric Distance Computation</em>)</strong> pré-computa uma pequena tabela de distância consulta-para-centroide para que a pontuação de candidatos leve $m$ consultas em tabela.</li><li><strong>Anisotropia (Fenômeno do Cone Estreito):</strong> Uma propriedade dos <em>embeddings</em> de <em>transformers</em> em que sentenças não relacionadas no mesmo domínio já compartilham $0,55\text{–}0,75$ de similaridade de cosseno, forçando <em>caches</em> semânticos a operar em limiares estritos de $0,98+$.</li><li><strong><em>Guardrails</em> Lexicais, Literais e de Polaridade:</strong> Verificações determinísticas pós-busca garantindo que números, datas, identificadores de código e palavras de negação (<code>not</code>, <code>never</code>, <code>disable</code> vs. <code>enable</code>) correspondam antes de servir um acerto do <em>cache</em>.</li><li><strong><em>SSE</em> (<em>Server-Sent Events</em>):</strong> Um formato de <em>streaming</em> HTTP (<code>data: {...}\n\n</code> + <code>data: [DONE]\n\n</code>) que acertos do <em>cache</em> precisam reproduzir quando um cliente solicita <code>stream=true</code>.</li><li><strong><em>TTL</em> e Versionamento de <em>Snapshot</em> de <em>Corpus</em>:</strong> <strong><em>TTL</em> (<em>Time-to-Live</em>)</strong> limita por quanto tempo entradas em <em>cache</em> permanecem válidas. <strong>Versionamento de <em>snapshot</em> de <em>corpus</em></strong> (<code>corpus_version</code> / <code>doc_id:etag</code>) invalida respostas <em>RAG</em> obsoletas em $O(1)$ quando documentos-fonte são atualizados.</li><li><strong>Anáfora / Correferência e Reescrita Contextual de Consulta:</strong> <strong>Anáfora</strong> refere-se a pronomes ou referências (<code>&quot;Por que ele travou?&quot;</code>) que dependem de turnos anteriores da conversa e precisam ser resolvidos (ou ignorados) antes do <em>semantic caching</em>.</li></ul>
+<hr />
+<h2>1. Motivação: O <em>Token</em> Mais Rápido e Barato é Aquele Nunca Gerado</h2>
+<p><em>Caches</em> web tradicionais indexam por igualdade exata de bytes (<code>SHA-256(URL + query_params)</code>). Para cargas de trabalho de <em>LLMs</em> em linguagem natural, o <em>caching</em> exato de bytes atinge rotineiramente taxas de acerto $&lt;5\%$ porque usuários expressam intenções idênticas com pequena deriva lexical:</p>
+<ul><li><code>&quot;Como eu redefino meu contexto kubeconfig do Kubernetes?&quot;</code></li><li><code>&quot;como redefinir contexto kubeconfig no k8s?&quot;</code></li></ul>
+<p>O <em><strong>Semantic Caching</strong></em> substitui a igualdade exata de <em>strings</em> por similaridade vetorial densa sobre <em>embeddings</em> de <em>prompts</em>, reduzindo a latência ponta a ponta de <strong>$800\text{–}4.000\text{ ms}$</strong> (<em>prefill</em> + <em>decode</em> na GPU) para <strong>$3\text{–}10\text{ ms}$</strong> (<em>embedding</em> em CPU/GPU + busca <em>ANN</em> em memória) e eliminando <strong>$100\%$ do custo computacional de GPU</strong> para acertos de <em>cache</em>.</p>
+<p>Entretanto, o <em>semantic caching</em> ingênuo é uma fonte notória de <em>bugs</em> silenciosos em produção: retornar fatos <em>RAG</em> obsoletos, vazar <em>PII</em> entre <em>tenants</em> ou inverter respostas em negações de uma única palavra (<code>&quot;não&quot;</code>, <code>&quot;sem&quot;</code>, <code>&quot;$100&quot;</code> vs. <code>&quot;$1000&quot;</code>). Um <em>semantic cache</em> de produção exige, portanto, <strong>inferência de <em>embedding</em> abaixo de 5 ms</strong>, <strong>indexação <em>ANN</em> amigável ao <em>cache</em></strong>, <strong>calibração estrita de limiares</strong>, <strong><em>guardrails</em> determinísticos lexicais/de entidades</strong> e <strong>invalidação ciente de contexto</strong>.</p>
+<hr />
+<h2>2. Modelos de <em>Embedding</em> de Baixa Latência Abaixo de 5 ms</h2>
+<p>Para que o <em>semantic cache</em> reduza o <em>TTFT</em>, o <em>pipeline</em> combinado de <em>embedding</em> + busca vetorial + <em>guardrail</em> precisa concluir bem abaixo de <strong>$10\text{ ms}$</strong> (idealmente <strong>$3\text{–}7\text{ ms}$</strong>), deixando ampla folga abaixo do <em>TTFT</em> típico de GPU ($100\text{–}500\text{ ms}$). Assim como <code>F.cosine_similarity</code> compara dois vetores de <em>embedding</em> no PyTorch, um índice <em>Approximate Nearest Neighbor</em> em memória compara o vetor do <em>prompt</em> recebido contra milhões de vetores em <em>cache</em> em tempo sub-milissegundo — desde que um <em>guardrail</em> determinístico verifique que negações ou números não inverteram o significado:</p>
+<h3>2.1 Arquitetura <em>Bi-Encoder</em> e Execução Quantizada</h3>
+<p>O <em>semantic caching</em> usa <em><strong>bi-encoders</strong></em> (gerando <em>embedding</em> do <em>prompt</em> $p$ independentemente em $\mathbb{R}^d$) em vez de <em>cross-encoders</em> (que exigem rodar <em>self-attention</em> completa sobre todo par $(p, c_i)$ no <em>cache</em> e são $O(N)$ por consulta).</p>
+<ul><li><strong>Seleção de Modelo:</strong> <em>Encoders transformer</em> compactos ($22\text{M–}110\text{M}$ parâmetros, $6\text{–}12$ camadas), como <code>all-MiniLM-L6-v2</code> (22M, $d=384$), <code>bge-small-en-v1.5</code> (33M, $d=384$) ou <code>nomic-embed-text-v1.5</code> com <strong><em>Matryoshka Representation Learning</em> (<em>MRL</em>)</strong> — que concentra a informação semântica de maior variância nas dimensões iniciais para que <em>embeddings</em> possam ser truncados de $d=768 \to 256$ com queda mínima de <em>recall</em>, cortando RAM e latência de produto escalar por <strong>$3\times$</strong>.</li><li><strong>Aceleração <em>ONNX Runtime</em> / <em>TensorRT</em>:</strong><ul><li><strong>Quantização Estática (<em>INT8</em>):</strong> Quantizar projeções lineares e <em>matmuls</em> de atenção para <em>INT8</em> em CPUs <em><strong>AVX-512 VNNI</strong></em> (ou <em>Tensor Cores FP16</em>/<em>INT8</em> via <em>TensorRT</em> em uma GPU <em>sidecar</em>) reduz o tráfego de pesos do modelo e entrega <strong>$1,8\text{–}3,5\text{ ms}$</strong> por <em>prompt</em> curto ($32\text{–}128$ <em>tokens</em>) em C++/Rust (<code>ort</code> / <code>onnxruntime</code>).</li><li><strong><em>Sequence Unpadding</em> e <em>Dynamic Batching</em>:</strong> Mesmo uma janela de <em>micro-batch</em> de $2\text{ ms}$ (<code>max_batch_size=16</code>) amortiza carregamentos de pesos entre requisições concorrentes do <em>gateway</em>.</li></ul></li><li><strong>Normalização L2 no Momento da Escrita/Consulta:</strong> Pré-normalizar vetores para comprimento unitário ($\hat{u} = \frac{u}{\|u\|_2}$) reduz a Similaridade de Cosseno a um único produto interno <em>SIMD</em> (produto escalar):</li></ul>
+<div class="math-block">$$\cos(u, v) = \frac{\langle u, v \rangle}{\|u\|_2 \|v\|_2} = \langle \hat{u}, \hat{v} \rangle = \sum_{i=1}^{d} \hat{u}_i \hat{v}_i$$</div>
+<p>Em <em>AVX-512</em>, um produto escalar <code>float32</code> de 384 dimensões leva $384 / 16 = 24$ instruções <em>FMA</em> ($\sim 10\text{–}15\text{ ns}$).</p>
+<hr />
+<h2>3. Bancos Vetoriais em Memória e Internos de Índice</h2>
+<p>Uma vez que o vetor de consulta $\hat{q} \in \mathbb{R}^d$ é computado, o <em>gateway</em> pesquisa $N$ entradas em <em>cache</em> ($N = 10^5\text{–}10^8$).</p>
+<h3>3.1 <em>HNSW</em> (<em>Hierarchical Navigable Small World Graphs</em>)</h3>
+<p><em><strong>HNSW</strong></em> é a estrutura dominante de <em>Approximate Nearest Neighbor</em> (<em>ANN</em>) em memória para <em>semantic caches</em> de baixa latência. Ele constrói um grafo de proximidade multicamada análogo a uma <em>skip list</em> probabilística:</p>
+<ul><li><strong>Hierarquia de Camadas:</strong> A Camada $L_{\max}$ é extremamente esparsa (arestas de "rodovia" de longo alcance); a Camada $0$ contém todo vetor em <em>cache</em> com arestas locais densas.</li><li><strong>Mecânica de Busca ($O(\log N)$):</strong> A consulta entra pelo ponto de entrada da camada superior, salta gulosamente para vizinhos mais próximos de $\hat{q}$ até atingir um mínimo local, desce para a Camada $l-1$ usando aquele nó como novo ponto de entrada e, na Camada $0$, executa uma busca em feixe (<em>beam search</em> <em>best-first</em>) mantendo uma fila de prioridade dinâmica de candidatos de tamanho <code>efSearch</code>.</li><li><strong>Parâmetros-Chave de Ajuste:</strong><ul><li><code>M</code> ($16\text{–}48$): Máximo de ligações bidirecionais por nó nas camadas superiores ($2M$ na Camada $0$). <code>M</code> maior melhora o <em>recall</em> em dados de alta dimensão a custo linear de RAM.</li><li><code>efConstruction</code> ($100\text{–}400$): Largura de feixe durante inserção no índice (maior = melhor conectividade do grafo, escritas mais lentas).</li><li><code>efSearch</code> ($32\text{–}128$): Largura de feixe em tempo de consulta — troca diretamente latência ($0,3\text{–}2\text{ ms}$) por <em>recall</em>.</li></ul></li><li><strong>Pegada Exata de RAM:</strong></li></ul>
+<div class="math-block">$$\text{Bytes}_{\text{HNSW}} \approx N \times \Big( 4 \cdot d_{\text{fp32}} + 8 \cdot M_{\text{avg}} \Big) + \text{payload\_metadata}$$</div>
+<p>Para $N = 10^6$ vetores em $d=384$ (<code>float32</code>) e $M=16$ ($M_{\text{avg}} \approx 32$ ligações bidirecionais <code>uint32</code>/<code>uint64</code> incluindo a Camada 0):</p>
+<div class="math-block">$$10^6 \times (1,536 + 256) \approx 1.79\text{ GB RAM}$$</div>
+<p>Usar <strong>Quantização Escalar (<em>SQ8</em> / <em>INT8</em>)</strong> reduz o armazenamento de vetores $4\times$ para $384\text{ bytes/vec}$ com perda de <em>recall</em> $&lt;0,5\%$ em limiares altos de similaridade.</p>
+<ul><li><strong>Armadilha de <em>Filtered HNSW</em>:</strong> Se um filtro de <em>tenant</em> corresponde a apenas $0,5\%$ dos nós (<code>tenant_id = &quot;acme&quot;</code>), uma <strong>pós-filtragem</strong> ingênua recupera os <em>top-$k$</em> globais e descarta $99,5\%$ (retornando zero resultados!), enquanto uma <strong>pré-filtragem</strong> ingênua quebra a conectividade do grafo <em>HNSW</em> porque nós pulados atuam como becos sem saída. <em>Engines</em> modernas (Qdrant, Redis, Milvus) resolvem isso usando <em><strong>filterable HNSW</strong></em> (travessia dinâmica sobre subgrafos correspondentes / <em>ACORN</em> / <em>fallback</em> para varredura <em>SIMD</em> por força bruta quando seletividade $&lt; 1\%$).</li></ul>
+<h3>3.2 <em>IVF-PQ</em> (<em>Inverted File with Product Quantization</em>)</h3>
+<p>Quando o tamanho do <em>cache</em> escala para $10^7\text{–}10^9$ entradas e a RAM se torna proibitiva para <em>HNSW</em> não comprimido:</p>
+<ol><li><strong><em>IVF</em> (Quantizador Grosseiro):</strong> Particiona $\mathbb{R}^d$ em $K$ células de Voronoi via <em>$k$-means</em> (<code>nlist</code>, ex.: $4.096\text{–}65.536$ centroides). Em tempo de consulta, sonda apenas as <code>nprobe</code> células mais próximas ($8\text{–}64$).</li><li><strong><em>PQ</em> (Compressão Fina):</strong> Divide cada vetor $d$-dimensional em $m$ subvetores contíguos de dimensão $d/m$ (ex.: $d=384, m=48 \implies$ blocos de 8 dimensões). Quantiza cada subvetor para o mais próximo de $256$ subcentroides, armazenando um único <strong>código de 1 byte</strong> ($48\text{ bytes/vetor}$ em vez de $1.536\text{ bytes}$ — <strong>compressão de $32\times$</strong>!).</li><li><strong><em>Asymmetric Distance Computation</em> (<em>ADC</em>):</strong> Pré-computa uma minúscula tabela de distância $[m \times 256]$ entre os subvetores da consulta e todos os centroides uma vez por consulta, reduzindo a pontuação de candidatos a $m$ consultas em tabela e adições.</li></ol>
+<ul><li><strong><em>Trade-Off</em> para <em>Semantic Caching</em>:</strong> <em>PQ</em> introduz ruído de quantização ($\pm 0,02\text{–}0,04$ de erro de cosseno). Como o <em>semantic caching</em> exige <strong>precisão de cosseno $\ge 0,98$</strong>, o <em>IVF-PQ</em> deve sempre incluir uma <strong>etapa de re-ranqueamento</strong> (<code>refine</code> usando vetores exatos <em>INT8</em>/<em>FP16</em> da RAM/<em>SSD</em> para os <em>top-50</em> candidatos <em>PQ</em>) para evitar falsos positivos.</li></ul>
+<h3>3.3 Comparação de Bancos Vetoriais de Produção</h3>
+<table><thead><tr><th><em>Engine</em></th><th>Índice Principal / Arquitetura</th><th>Latência ($1\text{M}$ vetores)</th><th>Filtragem e <em>Multi-Tenancy</em></th><th>Melhor Encaixe para <em>AI Gateway</em></th></tr></thead><tbody><tr><td><strong>Redis Stack (<em>RediSearch</em>)</strong></td><td><em>HNSW</em> + <em>FLAT</em> em memória; <em>loop</em> de eventos <em>single-shard</em> ou em <em>cluster</em></td><td>$0,5\text{–}2,5\text{ ms}$</td><td>Pré-filtro híbrido / <em>HNSW</em>; <em>TTL</em> nativo do Redis (<code>EXPIRE</code>) por chave</td><td><em>Cache</em> L2 de ultrabaixa latência co-alocado com o estado do <em>Rate Limiter</em></td></tr><tr><td><strong>Qdrant</strong></td><td><em>HNSW</em> nativo em Rust + <code>mmap</code> + Quantização <em>SQ8</em>/Binária</td><td>$1,0\text{–}4,0\text{ ms}$</td><td>Subgrafos <strong><em>HNSW</em> cientes de <em>tenant</em></strong> customizados (zero vazamento entre <em>tenants</em>)</td><td><em>Gateways SaaS multi-tenant</em> de alta escala com filtros ricos de metadados</td></tr><tr><td><strong>Milvus / Zilliz</strong></td><td><em>Engine</em> C++ distribuída <em>Knowhere</em> (<em>HNSW</em>, <em>IVF-PQ</em>, <em>DiskANN</em>)</td><td>$2,0\text{–}8,0\text{ ms}$</td><td>Chaves de partição + pré-filtragem <em>bitset</em>; armazenamento de objetos desacoplado</td><td><em>Caches</em> corporativos massivos ($10^8+$ entradas) compartilhados entre regiões</td></tr></tbody></table>
+<hr />
+<h2>4. Calibração de Limiar de Similaridade de Cosseno e <em>Guardrails</em></h2>
+<h3>4.1 Por que <code>0.85</code> Falha e <code>0.98+</code> é Exigido</h3>
+<p>Um erro comum é definir o limiar do <em>cache</em> como <code>0.80</code> ou <code>0.85</code> (limiares padrão de recuperação <em>RAG</em>). Em <em><strong>RAG</strong></em>, recuperar um trecho levemente adjacente em <code>0.82</code> é contexto útil; no <em><strong>Semantic Caching</strong></em>, retornar uma resposta final em <em>cache</em> substitui diretamente o raciocínio do <em>LLM</em> — um único falso positivo entrega uma resposta completamente errada ao usuário.</p>
+<p>Além disso, espaços de <em>embeddings</em> de <em>transformers</em> exibem <strong>anisotropia</strong> (o <em>fenômeno do cone estreito</em>): em vez de se espalharem uniformemente pela hiperesfera unitária, <em>embeddings</em> de sentenças arbitrárias em inglês dentro do mesmo domínio agrupam-se em um cone estreito e já compartilham uma similaridade de cosseno basal de <strong>$0,55\text{–}0,75$</strong>. Consequentemente, perturbações adversariais ou factuais sutis ficam perigosamente altas na escala de cosseno:</p>
+<table><thead><tr><th>Consulta A</th><th>Consulta B (Perturbada)</th><th>Cosseno Típico (<code>bge-small</code> / <code>MiniLM</code>)</th><th>Seguro Servir do <em>Cache</em>?</th></tr></thead><tbody><tr><td><code>&quot;How do I enable TLS 1.3 in Nginx?&quot;</code></td><td><code>&quot;Configure TLS 1.3 on Nginx&quot;</code></td><td><strong><code>0.978</code></strong></td><td>Sim (Verdadeiro Positivo)</td></tr><tr><td><code>&quot;How do I delete my billing account?&quot;</code></td><td><code>&quot;How do I NOT delete my billing account?&quot;</code></td><td><strong><code>0.956</code></strong></td><td><strong>NÃO (Inversão por Negação)</strong></td></tr><tr><td><code>&quot;What is the API rate limit on Pro tier?&quot;</code></td><td><code>&quot;What is the API rate limit on Enterprise tier?&quot;</code></td><td><strong><code>0.964</code></strong></td><td><strong>NÃO (Troca de Entidade)</strong></td></tr><tr><td><code>&quot;Convert 100 USD to EUR&quot;</code></td><td><code>&quot;Convert 1000 USD to EUR&quot;</code></td><td><strong><code>0.987</code></strong></td><td><strong>NÃO (Troca de Literal Numérico)</strong></td></tr><tr><td><code>&quot;Explain Python GIL in 2 sentences&quot;</code></td><td><code>&quot;Explain Python GIL in 2000 words&quot;</code></td><td><strong><code>0.961</code></strong></td><td><strong>NÃO (Mudança de Restrição)</strong></td></tr></tbody></table>
+<p>Observe as duas últimas linhas: mesmo uma similaridade de cosseno <strong><code>0.987</code> NÃO é suficiente sozinha</strong> quando literais numéricos (<code>100</code> vs <code>1000</code>), unidades, datas, identificadores de código ou partículas de negação diferem!</p>
+<h3>4.2 Verificação Multi-Estágio e <em>Pipeline</em> Híbrido de <em>Guardrails</em></h3>
+<p>Para alcançar taxas de falsos positivos próximas de zero ($&lt;0,01\%$) enquanto maximiza o <em>recall</em> em paráfrases genuínas, <em>semantic caches</em> de produção impõem um <strong><em>pipeline</em> em camadas</strong>:</p>
+<div class="mermaid">
+flowchart TD
+    Req["Requisição Recebida (Tenant + Params + Messages)"] --&gt; MultiTurn{"1. Intenção Cacheável e Checagem Turn-0?"}
+    MultiTurn --&gt;|"Sensível ao Tempo / Saída de Tool / Anáfora Não Resolvida"| Miss["Ignorar Cache -&gt; Rotear ao LLM"]
+    MultiTurn --&gt;|"Cacheável"| L1["2. Busca Exata L1 por Hash (SHA-256 Prompt Canônico + Modelo + Temp)"]
+    L1 --&gt;|"L1 Hit (&lt;0.2 ms)"| Hit["Servir Resposta em Cache"]
+    L1 --&gt;|"L1 Miss"| Embed["3. Bi-Encoder ONNX INT8 (&lt;4 ms) -&gt; Vetor Unitário q"]
+    Embed --&gt; HNSW["4. Busca HNSW com Escopo de Tenant (top_k=5, filtro: tenant_id + doc_ver)"]
+    HNSW --&gt; Sim{"5. Similaridade de Cosseno &gt;= 0.98?"}
+    Sim --&gt;|"&lt; 0.98"| Miss
+    Sim --&gt;|"&gt;= 0.98"| Guard1["6a. Guardrail de Correspondência Exata Numérica / Data / Code-ID"]
+    Guard1 --&gt;|"Divergência (ex. 100 vs 1000)"| Miss
+    Guard1 --&gt;|"Todos os Literais Iguais"| Guard2["6b. Diff de Negação e Polaridade (not, no, never, disable vs enable)"]
+    Guard2 --&gt;|"Inversão de Polaridade Detectada"| Miss
+    Guard2 --&gt;|"Aprovado"| Guard3["6c. Sobreposição Entidade/Palavra-Chave ou Mini Checagem NLI"]
+    Guard3 --&gt;|"Contradição / Troca de Entidade"| Miss
+    Guard3 --&gt;|"Hit Verificado Seguro"| Hit
+</div>
+<h4>Regras Concretas de Implementação de <em>Guardrails</em></h4>
+<ol><li><strong><em>Hash</em> Exato Canônico L1 (<code>&lt;0.2 ms</code>):</strong> Normalize espaços em branco, passe para minúsculas fora de aspas/código e compute <code>SHA-256(tenant_id | model_id | temperature_bucket | system_prompt_hash | doc_version | canonical_user_prompt)</code>. Trata retentativas automatizadas idênticas e <em>loops</em> de <em>polling</em> com zero computação de <em>embedding</em>.</li><li><strong>Invariância Numérica, Temporal e de Identificadores:</strong> Extraia todos os números, moedas, versões (<code>v1.2</code>, <code>TLS 1.3</code>), <em>UUIDs</em>, <em>URLs</em> e identificadores entre crases tanto da consulta $Q$ quanto do candidato $C$ via <em>regex</em>. Exija <code>extract_literals(Q) == extract_literals(C)</code>. Se <code>100</code> $\ne$ <code>1000</code>, rejeite imediatamente o acerto do <em>cache</em> mesmo com cosseno <code>0.992</code>.</li><li><strong>Portão de Negação e Polaridade Modal:</strong> Extraia pares de negação e antônimos (<code>not</code>, <code>n&#x27;t</code>, <code>never</code>, <code>without</code>, <code>except</code>, <code>disable</code>, <code>enable</code>, <code>allow</code>, <code>deny</code>, <code>increase</code>, <code>decrease</code>). Qualquer presença assimétrica entre $Q$ e $C$ força um <em>cache miss</em>.</li><li><strong><em>Cross-Encoder NLI</em> Limítrofe (Camada Opcional para <code>0.94–0.98</code>):</strong> Para <em>prompts</em> caindo na zona cinzenta (<code>0.94 &lt;= cos &lt; 0.98</code>), um classificador <em>DeBERTa NLI</em> minúsculo (~$3\text{ ms}$ no par <em>top-1</em>) verifica acarretamento bidirecional ($Q \iff C$) em vez de mera relação tópica.</li></ol>
+<hr />
+<h2>5. Linha do Tempo de Execução em <em>Cache Hit</em> vs. <em>Miss</em></h2>
+<p>Um detalhe crítico de sistemas em um <em><strong>cache miss</strong></em> é manter a gravação de volta no <em>cache</em> <strong>estritamente fora do caminho crítico de resposta</strong> (escrita assíncrona em segundo plano) para que a indexação do <em>cache</em> nunca adicione latência ao <em>TTFT</em> ou à geração <em>E2E</em>. Inversamente, em um <em><strong>cache hit</strong></em> para um cliente em <em>streaming</em> (<code>stream=true</code>), o <em>gateway</em> deve reproduzir a resposta em <em>cache</em> como quadros válidos <strong><em>Server-Sent Events</em> (<em>SSE</em>)</strong> (<code>data: {&quot;choices&quot;: [{&quot;delta&quot;: ...}]}\n\n</code> + <code>data: [DONE]\n\n</code>) para preservar a compatibilidade de protocolo de rede.</p>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as "App Cliente"
+    participant GW as "AI Gateway"
+    participant Emb as "ONNX Embedder"
+    participant Vec as "Qdrant / Redis HNSW"
+    participant LLM as "Réplica de Inferência"
+
+    Note over Client,Vec: "Cenário A: Semantic Cache Hit Verificado (&lt;10 ms)"
+    Client-&gt;&gt;GW: "POST /v1/chat/completions (stream=true)"
+    GW-&gt;&gt;Emb: "Codificar consulta canônica (INT8 ONNX)"
+    Emb--&gt;&gt;GW: "Vetor unitário 384-d (3.1 ms)"
+    GW-&gt;&gt;Vec: "Busca HNSW (tenant=acme, doc_ver=v42, top_k=3)"
+    Vec--&gt;&gt;GW: "Candidato C (cosseno=0.986, 1.4 ms)"
+    GW-&gt;&gt;GW: "Rodar guardrails literal + negação (0.2 ms) -&gt; PASSOU"
+    GW--&gt;&gt;Client: "Reproduzir resposta em cache como chunks SSE (TTFT ~5 ms, $0 GPU)"
+
+    Note over Client,LLM: "Cenário B: Semantic Cache Miss + Write-Back Assíncrono"
+    Client-&gt;&gt;GW: "POST /v1/chat/completions (stream=true)"
+    GW-&gt;&gt;Emb: "Codificar consulta (3.1 ms)"
+    GW-&gt;&gt;Vec: "Busca HNSW -&gt; cosseno máx=0.961 (falha no guardrail: 2024 vs 2025)"
+    GW-&gt;&gt;LLM: "Encaminhar prompt para Inference Engine"
+    LLM--&gt;&gt;GW: "Transmitir tokens SSE (TTFT 240 ms, E2E 1.8 s)"
+    GW--&gt;&gt;Client: "Encaminhar tokens SSE ao vivo"
+    GW-)Vec: "Upsert assíncrono em segundo plano (vetor + texto canônico + TTL + doc_ver)"
+</div>
+<hr />
+<h2>6. <em>TTL</em>, Invalidação Baseada em Contexto e Isolamento de <em>Namespace</em></h2>
+<h3>6.1 <em>TTL</em> e Filtragem de Cacheabilidade Temporal</h3>
+<p>Nem todos os <em>prompts</em> devem ir para o <em>cache</em>, e entradas em <em>cache</em> não vivem para sempre:</p>
+<ul><li><strong>Rejeição de Intenção Volátil:</strong> Consultas que referenciam estado mutável do mundo (<code>&quot;hoje&quot;</code>, <code>&quot;mais recente&quot;</code>, <code>&quot;preço atual&quot;</code>, <code>&quot;status do pod X&quot;</code>) ou requisições com <code>temperature &gt; 0.3</code> / <code>cache_control: no-store</code> explícito devem contornar o <em>caching</em> inteiramente.</li><li><strong><em>TTLs</em> em Camadas:</strong> Consultas de conhecimento estático/documentação recebem <em>TTLs</em> longos ($24\text{ h–}7\text{ d}$), enquanto resumos operacionais recebem <em>TTLs</em> curtos ($5\text{–}60\text{ min}$). Note que o Redis expira chaves <em>HNSW</em> nativamente via <code>EXPIRE</code>, enquanto BDs vetoriais autônomos exigem <em>jobs</em> periódicos de varredura ou um filtro de <em>payload</em> inteiro <code>expires_at</code> (<code>expires_at &gt; now_ts</code>) durante a travessia <em>HNSW</em>.</li></ul>
+<h3>6.2 Invalidação por Versão de Documento em <em>RAG</em></h3>
+<p>Em <em>Retrieval-Augmented Generation</em> (<em>RAG</em>), uma resposta em <em>cache</em> depende não apenas da pergunta $Q$ do usuário, mas do estado exato do conhecimento recuperado $\mathcal{D}_t$:</p>
+<ul><li><strong>Versionamento de <em>Snapshot</em> do <em>Corpus</em>:</strong> Inclua <code>corpus_version</code> ou <code>index_generation_id</code> no filtro de metadados vetoriais (<code>filter: corpus_version == current_v</code>). Atualizar uma única política de RH ou especificação de API incrementa <code>corpus_version</code> (ou <em>tags</em> <code>doc_id:etag</code> por documento), <strong>invalidando instantaneamente respostas obsoletas em $O(1)$</strong> sem varrer ou deletar milhões de vetores sincronamente!</li><li><strong>Marcação Granular de Documentos:</strong> Armazene <code>source_doc_hashes: [&quot;doc_12:a9f1&quot;, &quot;doc_88:3c02&quot;]</code> nas respostas <em>RAG</em> em <em>cache</em>. Quando <code>doc_12</code> for reindexado, invalide apenas as entradas de <em>cache</em> referenciando <code>doc_12</code> por meio de um índice secundário reverso (<code>doc_id -&gt; set[cache_key]</code>).</li></ul>
+<h3>6.3 Isolamento de <em>Namespace</em> por <em>Tenant</em> e <em>User-ID</em> (Fronteira de Segurança)</h3>
+<p><strong>Envenenamento de <em>semantic cache</em> entre <em>tenants</em> é um vetor grave de vazamento de dados.</strong> Se o <em>Tenant</em> A pergunta <code>&quot;Resuma nossos riscos de receita do Q3&quot;</code> (o que injeta o contexto <em>RAG</em> ou <em>system prompt</em> proprietário do <em>Tenant</em> A) e o <em>cache</em> casa com o <em>Tenant</em> B perguntando <code>&quot;Resuma nossos riscos de receita do Q3&quot;</code>, o <em>Tenant</em> B recebe os dados financeiros confidenciais do <em>Tenant</em> A!</p>
+<ul><li><strong>Chave de Particionamento Obrigatória:</strong> Toda busca vetorial e <em>hash</em> exato L1 <strong>precisa</strong> ser estritamente escopada por <code>(tenant_id, user_role_acl, system_prompt_hash, model_id)</code>.</li><li><strong>Isolamento Físico vs. Lógico:</strong> No Qdrant/Milvus, use particionamento nativo de <em>shard</em>/<em>payload</em> por <code>tenant_id</code>; no Redis, prefixe chaves e indexe <em>namespaces</em> por <em>tenant</em> (ou pré-filtro obrigatório de <code>TAG</code> <code>@tenant_id:{acme}</code>). Nunca permita <em>fallback</em> para um índice global não particionado a menos que o <em>prompt</em> seja explicitamente marcado como <code>public_knowledge=true</code> com zero contexto específico de <em>tenant</em>.</li></ul>
+<hr />
+<h2>7. Armadilhas em Conversas <em>Multi-Turn</em></h2>
+<p>Fazer <em>cache</em> de <em>prompts</em> de <em>FAQ</em> de turno único (<em>single-turn</em>) é direto; fazer <em>cache</em> de conversas <em>multi-turn</em> falha catastroficamente se implementado de forma ingênua:</p>
+<ol><li><strong>A Armadilha de Anáfora / Correferência:</strong> O Turno 2 de uma conversa frequentemente depende do contexto: <code>&quot;Por que ele travou?&quot;</code>, <code>&quot;Reescreva isso em Rust&quot;</code> ou <code>&quot;Resuma o terceiro ponto&quot;</code>. Gerar <em>embedding</em> apenas da última mensagem do usuário mapeia <code>&quot;Por que ele travou?&quot;</code> para a explicação de uma conversa arbitrária não relacionada!<ul><li><strong>Regra 1 (<em>Fast Path</em> de <em>Turn-0</em>):</strong> Apenas gere <em>embedding</em> da mensagem isolada do usuário quando <code>len(messages) == 1</code> (excluindo o <em>system prompt</em> estático).</li></ul></li><li><strong>Diluição de Histórico e Colapso Exponencial da Taxa de Acerto:</strong> Se você concatenar todos os turnos anteriores <code>[u1, a1, u2, a2, u3]</code> em uma única <em>string</em> para <em>embedding</em>, dois problemas ocorrem:<ul><li><em>Embeddings</em> truncam em 512 <em>tokens</em>, descartando silenciosamente <code>u3</code> (a pergunta real!) ao final de um histórico longo.</li><li>Pequenas variações em <code>a1</code> ou <code>a2</code> causam divergência combinatória, derrubando as taxas de acerto em direção a $0\%$.</li></ul></li><li><strong>Padrões de Mitigação em Produção para <em>Caching Multi-Turn</em>:</strong><ul><li><strong>Reescrita Contextual de Consulta (Descontextualização):</strong> Para <em>bots</em> de suporte de alto valor, use um modelo pequeno rápido ou heurística para resolver pronomes (<code>&quot;Por que ele travou?&quot;</code> $\to$ <code>&quot;Por que o PostgreSQL WAL writer travou?&quot;</code>) antes da busca no <em>cache</em> — embora isso adicione $30\text{–}80\text{ ms}$, valendo a pena principalmente quando o alvo a jusante é um modelo caro 405B/de raciocínio.</li><li><strong><em>Hashing</em> de Prefixo Exato + Janela de Turno:</strong> Para <em>loops</em> determinísticos automatizados de agentes multi-passo (ex.: fluxos de triagem de <em>CI</em> seguindo transições idênticas de estado de saída de ferramentas), faça <em>hash</em> do prefixo de estado canônico + turno atual (<code>SHA-256(system + tool_history)</code>) como filtro de partição de metadados, e gere <em>embedding</em> apenas do turno <code>user</code> final.</li></ul></li></ol>
+<hr />
+<p><a href="01-dynamic-routing-and-model-cascading.html">← Anterior: 01 — Roteamento Dinâmico e <em>Model Cascading</em></a> | <a href="README.html">Visão Geral do Estágio 11</a> | <a href="03-session-aware-and-prefix-routing.html">Próximo: 03 — Roteamento <em>Session-Aware</em> e <em>Prefix-Aware</em> →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

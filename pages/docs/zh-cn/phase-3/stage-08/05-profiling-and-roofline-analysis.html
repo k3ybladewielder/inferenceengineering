@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — Profiling 与 Roofline 分析 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-3/stage-08/05-profiling-and-roofline-analysis.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-08/05-profiling-and-roofline-analysis.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-08/05-profiling-and-roofline-analysis.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-08/05-profiling-and-roofline-analysis.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05 — <em>Profiling</em> 与 <em>Roofline</em> 分析</h1>
+<p><a href="04-exact-attention-algorithms-flashattention.html">上一篇：精确注意力算法</a> | <a href="README.html">关卡 8 目录</a></p>
+<hr />
+<p>本指南说明如何使用 NVIDIA 的性能剖析工具与 <strong><em>Roofline</em> 模型</strong>来度量 GPU <em>kernel</em> 的硬件效率，从而将性能瓶颈定位从盲目猜测转化为精确的工程修复。下文使用的每一个剖析工具、硬件计数器、停顿指标与 <em>Roofline</em> 术语都在首次使用前按依赖顺序加以定义。</p>
+<h2>核心概念与术语</h2>
+<h3>1. 性能剖析工具与硬件测量</h3>
+<ul><li><strong><em>Nsight Systems</em>（<code>nsys</code>）vs. <em>Nsight Compute</em>（<code>ncu</code>）：</strong> <code>nsys</code> 是系统级时间线剖析器（微秒到秒级），覆盖 CPU 线程、<em>kernel</em> 启动间隙、<em>CUDA Streams</em> 与 <em>PCIe</em>/<em>NVLink</em> 传输。<code>ncu</code> 是单 <em>kernel</em> 微架构剖析器，深入检查 GPU 内部的硬件计数器。</li><li><strong><em>PMU</em>（硬件性能监控单元）、计数器复用（<em>Counter Multiplexing</em>）与 <em>Kernel Replay</em>：</strong> <em><strong>PMUs</strong></em> 是位于每个 <strong><em>SM</em>（流式多处理器）</strong>、缓存与内存控制器内部的物理事件计数器。由于一个 <em>SM</em> 仅有 8–32 个物理计数器槽位，<code>ncu</code> 通过 <em><strong>Kernel Replay</strong></em> 来收集数百个指标：它先为 GPU 显存打快照，用不同的计数器组重放运行该 <em>kernel</em> 15–45+ 遍，并在各遍之间恢复显存。</li></ul>
+<h3>2. GPU 执行、内存层级与指令</h3>
+<ul><li><strong><em>Warp</em>、<em>CTA</em>（线程块）、<em>Warp Scheduler</em> 与 <em>PC</em>（程序计数器）：</strong> <em><strong>warp</strong></em> 是协同执行的 32 个线程；<em><strong>CTA</strong></em> 是单个 <em>SM</em> 上的线程块。每个时钟周期，<em>SM</em> 的 <em><strong>Warp Scheduler</strong></em> 检查每个 <em>warp</em> 的 <em><strong>PC</strong></em>（当前指令地址），挑选一个<strong>就绪（<em>eligible</em>）<strong>的 <em>warp</em> 发射指令，或者记录它为何</strong>停顿（<em>stalled</em>）</strong>。</li><li><strong>GPU 内存层级（<code>HBM/DRAM</code>、<code>L2</code>、<code>L1/TEX</code>、<code>SRAM</code>、<code>Local Memory</code>）：</strong> 片外 <em><strong>HBM/DRAM</strong></em>（约 3.35 TB/s，约 500 周期延迟）、共享 <em><strong>L2 Cache</strong></em>（约 12 TB/s）、每 <em>SM</em> 私有的 <strong><em>L1/TEX Cache</em> 与共享内存（<em>SRAM</em>）</strong>（约 30+ TB/s，约 25 周期，32 <em>banks</em>），以及 <strong>本地内存（<code>lmem</code>）</strong>（线程寄存器溢出时使用的片外 <em>HBM</em>）。</li><li><strong><em>SM</em> 计算流水线（<code>Tensor Pipe</code>、<code>FP32 FMA</code>、<code>INT32</code>、<code>SFU / XU</code>、<code>LSU</code>）：</strong> <em><strong>Tensor Cores</strong></em>（<code>HMMA</code>/<code>GMMA</code>）执行矩阵数学；<strong><em>FP32</em> <code>FMA</code></strong> 与 <em><strong>INT32</strong></em> 运行标量浮点/整数运算；<em><strong>SFU / XU</strong></em>（特殊函数单元）运行 <code>exp2f</code>（<code>MUFU.EX2</code>）与平方根倒数（<code>RSQ</code>）；<em><strong>LSU</strong></em>（加载/存储单元）处理内存操作。</li><li><strong>关键指令与技术（<code>LDG.E.128</code>、<code>LDL</code>/<code>STL</code>、<code>LDS</code>、<code>ldmatrix</code>、<code>SHFL</code>、<code>S2R</code>、<code>cp.async</code>、<em>TMA</em>、<code>bar.sync</code>、<code>mbarrier</code>、<em>XOR Swizzling</em>）：</strong> 128 位全局加载（<code>LDG.E.128</code>）、寄存器溢出加载/存储（<code>LDL</code>/<code>STL</code>）、共享内存加载（<code>LDS</code>、<code>ldmatrix</code>）、<em>warp</em> 洗牌（<code>SHFL</code>）、特殊寄存器读取（<code>S2R</code>）、异步 <em>HBM</em> 到 <em>SRAM</em> <em>DMA</em>（<code>cp.async</code>、Hopper <em><strong>TMA</strong></em>）、屏障（<code>bar.sync</code>、<code>mbarrier</code>）以及无 <em>bank conflict</em> 的 <em><strong>XOR swizzling</strong></em>。</li></ul>
+<h3>3. <em>SpeedOfLight</em>、<em>Warp Stalls</em>、<em>Occupancy</em> 与 <em>Wave</em> 效应</h3>
+<ul><li><strong><em>SpeedOfLight</em>（<code>SOL</code>）、<code>Compute (SM) %</code> 与 <code>Memory %</code>：</strong> <code>ncu</code> 的顶层摘要，展示 <em>kernel</em> 在 <em>SM</em> 计算流水线（<code>sm__throughput...</code>）与内存子系统（<code>gpu__compute_memory_throughput...</code>）上相对于硬件持续峰值的最高利用率。</li><li><strong>关键 <em>Warp</em> 停顿原因（<code>Warp State Statistics</code>）：</strong><ul><li><strong><code>stall_long_scoreboard</code>：</strong> <em>Warp</em> 正在等待一次慢速的片外 <em>SM</em> 加载（命中 L2/<em>HBM</em> 的 <code>LDG</code>，或寄存器溢出的 <code>LDL</code>）。</li><li><strong><code>stall_math_pipe_throttle</code>：</strong> 操作数已就绪，但目标数学单元（<em>Tensor Core</em>、<em>FP32</em> 或 <em>SFU</em>）已 100% 满载。</li><li><strong><code>stall_barrier</code>：</strong> <em>Warp</em> 正在 <code>__syncthreads()</code> / <code>bar.sync</code> / <code>mbarrier</code> 处等待同 <em>CTA</em> 内的其他 <em>warps</em>。</li><li><strong><code>stall_short_scoreboard</code>：</strong> <em>Warp</em> 正在等待一次快速的 <em>SM</em> 本地操作（<code>LDS</code>/<code>ldmatrix</code>、L1 命中、<code>SHFL</code>、<code>S2R</code>），通常因 <em>SRAM bank conflicts</em> 而飙升。</li></ul></li><li><strong>理论 vs. 实测 <em>Occupancy</em>、<em>Little's Law</em> 与 <em>ILP</em>：</strong> <strong>理论 <em>occupancy</em></strong> 是 <em>kernel</em> 的 <em>CTA</em>/寄存器/<em>SRAM</em> 占用所允许的 <em>SM warp</em> 槽位最大比例；<strong>实测 <em>occupancy</em></strong>（<code>sm__warps_active...</code>）是运行期间的时间平均活跃比例。根据 <em><strong>Little's Law</strong></em>（$\text{Concurrency} = \text{Bandwidth} \times \text{Latency}$），具有高 **<em>ILP</em>（指令级并行）**和 <code>LDG.E.128</code> 的 <em>kernels</em> 仅需 25–50% 的 <em>occupancy</em> 即可打满 <em>HBM</em>。</li><li><strong><em>Wave Quantization</em>、持久化 <em>Kernels</em>（<em>Persistent Kernels</em>）与 <em>Split-K</em>：</strong> 启动一个不是 GPU <em>SM</em> 数量整数倍的 <em>CTA</em> 网格（例如在 132 个 <em>SMs</em> 上启动 133 个 <em>CTAs</em>）会让剩余 <em>SMs</em> 在最后一波中闲置（<strong>尾部效应 <em>tail effect</em></strong>）。<strong>持久化 <em>Kernels</em></strong>（每个 <em>SM</em> 常驻 1 个 <em>CTA</em> 从工作队列拉取任务）与 <em><strong>Split-K</strong></em>（跨 <em>CTAs</em> 切分矩阵归约）可消除尾部波次。</li></ul>
+<h3>4. <em>Roofline</em> 模型与 LLM 推理区间</h3>
+<ul><li><strong><em>Roofline</em> 模型、<em>Arithmetic Intensity</em>（$I$）、<em>Ridge Point</em>（$I^*$）与分层 <em>Roofline</em>：</strong> 在双对数坐标图上绘制 $I = \text{FLOPs} / \text{Bytes}$ 与可达成性能 $P = \min(P_{\text{peak}}, \text{BW}_{\text{peak}} \times I)$ 的关系。<em><strong>Ridge Point</strong></em>（$I^* = P_{\text{peak}} / \text{BW}_{\text{peak}}$）分隔了 <em>memory-bound</em> 斜坡与 <em>compute-bound</em> 平台。<strong>分层 <em>Roofline</em></strong> 利用 <em>SASS FLOP</em> 计数器（<code>FADD</code>、<code>FMUL</code>、<code>FFMA</code>、<code>TensorOps</code>）与 <code>gpu__time_duration.sum</code>，在同一张图上分别为 <em>HBM</em>（<code>dram__bytes.sum</code>）、L2（<code>lts__t_bytes.sum</code>）与 L1/<em>SMEM</em>（<code>l1tex__t_bytes.sum</code>）绘制各自的屋顶。</li><li><strong>LLM 区间与优化手段（<code>Prefill GEMM</code>、<code>Decode GEMV</code>、<code>W4A16</code>/<code>FP8</code>、<code>2:4 Sparsity</code>、<code>Operator Fusion</code>、<code>Split-Q</code>、<code>FA-3 Ping-Pong</code>）：</strong> <em><strong>Prefill GEMM</strong></em> 是 <em>compute-bound</em>；<em><strong>Decode GEMV</strong></em> 是 <em>HBM-bound</em>。<strong><code>W4A16</code>/<code>FP8</code> 量化</strong>与 <em><strong>Operator Fusion</strong></em> 提高 $I$；<strong><code>2:4 Sparsity</code></strong> 通过 50% 结构化剪枝使 <em>Tensor Core</em> 峰值翻倍；<em><strong>Split-Q</strong></em> 与 <em><strong>FlashAttention-3 Ping-Pong</strong></em> 减少屏障并将 <em>WGMMA</em> 与 <em>SFU Softmax</em> 重叠。</li></ul>
+<hr />
+<h2>1. NVIDIA <em>Nsight Compute</em>（<code>ncu --set full</code>）工作机制</h2>
+<p>在优化 LLM 推理流水线时，PyTorch 内置的 <code>torch.profiler</code> 仅能显示算子名称和 <em>kernel</em> 总耗时——它无法告诉你为什么某个 <em>kernel</em> 在 GPU 内部跑得慢。为此，你需要在两个不同的时间尺度上使用互补的 NVIDIA 工具：</p>
+<ul><li><strong><em>Nsight Systems</em>（<code>nsys</code>）：</strong> 系统级时间线剖析器（微秒到秒级）。捕获 CPU Python/C++ 线程、CUDA 驱动启动调用、流并发、<em>PCIe</em>/<em>NVLink</em> 传输以及 <em>kernel</em> 间启动间隙——非常适合诊断 <em>CUDA Graph</em> 优化机会与宿主机-设备同步停顿。</li><li><strong><em>Nsight Compute</em>（<code>ncu</code>）：</strong> 单 <em>kernel</em> 微架构剖析器。拦截单个 CUDA <em>kernel</em>，并查询每个 <em>SM</em>、L1/TEX 缓存、L2 分片与 <em>HBM</em> 控制器内部的<strong>硬件性能监控单元（<em>PMUs</em>）</strong>，报告精确的时钟周期数、<em>warp</em> 停顿分布、<em>bank conflicts</em> 以及 <em>Roofline</em> 利用率。</li></ul>
+<h3>生产环境 CLI 调用方式</h3>
+<p>切勿用 <code>--set full</code> 去剖析整段 100-<em>token</em> 的自回归生成循环——每个被剖析的 <em>kernel</em> 都会重放几十遍。应在预热之后隔离出精确的目标 <em>kernel</em> 调用：</p>
+<pre><code class="language-bash"># 跳过预热迭代后，剖析特定 Triton/CUDA kernel 的单次启动
+ncu --set full \
+    --kernel-name "regex:fused_add_rmsnorm.*" \
+    --launch-skip 5 \
+    --launch-count 1 \
+    --target-processes all \
+    -o rmsnorm_profile \
+    python bench_kernel.py</code></pre>
+<ul><li><code>--set full</code>：收集所有内置指标区块（<code>SpeedOfLight</code>、<code>SpeedOfLight_RooflineChart</code>、<code>MemoryWorkloadAnalysis</code>、<code>ComputeWorkloadAnalysis</code>、<code>SchedulerStats</code>、<code>WarpStateStats</code>、<code>Occupancy</code>、<code>SourceCounters</code>）。</li><li><strong>无头模式导出 CSV/CLI 摘要：</strong> <code>ncu --import rmsnorm_profile.ncu-rep --page details</code> 或 <code>--csv --metrics ...</code>。</li></ul>
+<h3>为何 <code>ncu</code> 会重放 <em>Kernels</em>：硬件 <em>PMU</em> 计数器复用</h3>
+<p>一个 NVIDIA <em>SM</em> 仅包含少数固定数量的物理 <em>PMU</em> 计数器寄存器（通常每遍只能同时激活 8–32 个硬件事件计数器）。然而 <code>--set full</code> 需要收集<strong>数百种不同的硬件指标</strong>（<em>DRAM</em> 读写扇区、L2 命中率、<em>Tensor Core</em> 流水线周期、15+ 种 <em>warp</em> 停顿原因、共享内存 <em>bank conflicts</em>）。</p>
+<p>为了在不产生互相干扰的前提下测量全部指标，<code>ncu</code> 使用 <em><strong>Kernel Replay</strong></em>（默认模式）：</p>
+<ol><li>在启动目标 <em>kernel</em> 之前，<code>ncu</code> 将该 <em>kernel</em> 触及（或可能触及）的所有可变 GPU 设备内存页打快照存入保存缓冲区（或宿主机/<em>pinned RAM</em>）。</li><li><code>ncu</code> 以第 1 组 <em>PMU</em> 配置启动第 1 遍 <em>kernel</em>，读取计数器，<strong>将修改过的 GPU 显存精确恢复至 <em>kernel</em> 执行前状态</strong>，然后挂载第 2 组 <em>PMU</em> 重新启动第 2 遍——如此重复 <strong>15 到 45+ 遍重放</strong>。</li><li><strong>关键注意事项：</strong> <strong>千万不要</strong>将 <code>ncu</code> 捕获中的挂钟时间戳当作端到端 <em>serving</em> 延迟；<code>ncu</code> 会串行化流并注入重放开销。但是，<strong>单遍的 <em>SM</em> 周期数（<code>gpc__cycles_elapsed</code>）、吞吐量百分比以及 <em>Roofline FLOPs</em>/字节数</strong>都是精确的物理硬件测量值！</li></ol>
+<div class="mermaid">
+sequenceDiagram
+    participant CLI as "ncu CLI / Profiler 守护进程"
+    participant Target as "CUDA 目标进程"
+    participant Mem as "GPU 显存快照管理器"
+    participant PMU as "SM 与内存硬件 PMUs"
+
+    CLI-&gt;&gt;Target: "拦截 cuLaunchKernel(target_kernel)"
+    Target-&gt;&gt;Mem: "保存可变 GPU 设备显存状态 (Pre-Kernel)"
+    loop "第 k 遍 = 1 .. N (通常 15 到 45 遍)"
+        CLI-&gt;&gt;PMU: "配置第 k 组指标的 PMU 计数器"
+        CLI-&gt;&gt;Target: "确定性地重放 target_kernel"
+        Target-&gt;&gt;PMU: "在 SMs / L2 / HBM 上执行并累加计数器"
+        PMU--&gt;&gt;CLI: "读取第 k 遍的原始硬件计数值"
+        CLI-&gt;&gt;Mem: "将 GPU 显存恢复至 Pre-Kernel 快照"
+    end
+    CLI-&gt;&gt;Target: "恢复正常执行 (Kernel Replay 完成)"
+    CLI-&gt;&gt;CLI: "汇总 SOL %、Warp Stalls、Roofline 生成 .ncu-rep"
+</div>
+<hr />
+<h2>2. 解读 <em>SpeedOfLight</em>（<code>SOL</code>）：内存 vs. 计算吞吐量</h2>
+<p>任何 <code>ncu</code> 报告的第一个面板都是 <strong>GPU <em>Speed Of Light</em> 吞吐量（<em>SOL</em>）</strong>，它报告相对于目标 GPU 持续硬件峰值的两个汇总百分比：</p>
+<ol><li><strong><code>Compute (SM) Throughput [%]</code></strong>（<code>sm__throughput.avg.pct_of_peak_sustained_elapsed</code>）： 所有 <em>SM</em> 执行流水线（<em>Tensor Core</em> <code>HMMA</code>/<code>GMMA</code>、<em>FP32</em> <code>FMA</code>、<em>INT32</em>、<em>SFU</em> <code>XU</code>、加载/存储发射）中的最高利用率。</li><li><strong><code>Memory Throughput [%]</code></strong>（<code>gpu__compute_memory_throughput.avg.pct_of_peak_sustained_elapsed</code>）： GPU 内存子系统所有层级（<code>DRAM/HBM Bandwidth %</code>、<code>L2 Cache Throughput %</code> 以及 <code>L1/TEX / Shared Memory Throughput %</code>）中的最高利用率。</li></ol>
+<h3>解读 <em>SOL</em> 四象限</h3>
+<table><thead><tr><th><code>Compute (SM) %</code></th><th><code>Memory %</code></th><th>物理区间</th><th>典型 LLM <em>Kernel</em> 与诊断行动</th></tr></thead><tbody><tr><td><strong>低（&lt; 50%）</strong></td><td><strong>高（&gt; 75%）</strong></td><td><em><strong>Memory-Bound</strong></em></td><td><em>Decode GEMV</em>、<em>RMSNorm</em>、<em>RoPE</em>、<em>Softmax</em>。检查 <code>Memory Workload Analysis</code>，确认究竟是 <strong><em>DRAM</em>/<em>HBM</em></strong> 饱和（对流式访问而言是最优状态！），还是 <strong><em>L1</em>/<em>SMEM</em></strong> 饱和（<em>bank conflicts</em>！），抑或 <em><strong>L2</strong></em> 饱和。</td></tr><tr><td><strong>高（&gt; 75%）</strong></td><td><strong>低（&lt; 60%）</strong></td><td><em><strong>Compute-Bound</strong></em></td><td>大 <em>batch Prefill GEMM</em>、<em>FlashAttention-3</em>。检查 <code>Compute Workload Analysis</code> -&gt; 验证瓶颈单元是 <em><strong>Tensor Pipe</strong></em>，而非 <em>FP32</em>/<em>SFU</em>（<code>exp2f</code> 节流）。</td></tr><tr><td><strong>高（&gt; 75%）</strong></td><td><strong>高（&gt; 75%）</strong></td><td><strong>均衡 / <em>Ridge-Point</em></strong></td><td>最优的中等 <em>batch GEMM</em> 或充分分块的注意力。接近理论硬件极限。</td></tr><tr><td><strong>低（&lt; 50%）</strong></td><td><strong>低（&lt; 50%）</strong></td><td><strong>延迟 / 停顿受限（<em>Latency / Stall-Bound</em>）！</strong></td><td>网格过小 / <em>SM</em> 波次利用率不足、过多 <code>__syncthreads()</code>、未合并的串行内存停顿，或寄存器溢出。<strong>切勿盲猜——立即检查 <code>Warp State Statistics</code>。</strong></td></tr></tbody></table>
+<hr />
+<h2>3. <em>Warp</em> 停顿原因（<code>Warp State Statistics</code>）</h2>
+<p>在每一个时钟周期，<em>SM Warp Scheduler</em> 都会检查分配到其分区中的所有驻留 <em>warps</em>。每个 <em>warp</em> 要么处于 <strong>就绪（<em>Eligible</em>）</strong>（所有输入操作数均已在寄存器中准备完毕，可立即发射指令），要么 <strong>已发射（<em>Issued</em>）</strong>（被调度器选中在该时钟周期执行），要么处于 <strong>停顿（<em>Stalled</em>）</strong>（阻塞在等待内存、数学硬件或屏障上）。<em>Nsight Compute</em> 通过 <code>smsp__pcsamp_warps_issue_stalled_*</code> 对 <em>PC</em>（程序计数器）停顿原因进行采样，并报告每条指令在各种停顿状态下耗费的平均周期数。</p>
+<p>理解这<strong>四种关键停顿原因</strong>，能将 <em>kernel</em> 优化从盲猜变成确定性工程：</p>
+<h3>1. <code>stall_long_scoreboard</code>（长记分牌 / 全局内存等待）</h3>
+<ul><li><strong>硬件含义：</strong> <em>Warp</em> 试图执行一条指令，但其源寄存器仍在等待一个<strong>变长延迟的片外 <em>SM</em> 内存加载</strong>（命中 L2 或 <em>HBM</em> 的 <code>LDG</code>，或者来自本地内存的寄存器溢出 <code>LDL</code>）返回数据。</li><li><strong>LLM <em>Kernels</em> 中的根本原因：</strong><ul><li>未使用 <code>cp.async</code> / <em>TMA</em> 多级预取的同步全局加载（<code>num_stages = 1</code>）。</li><li>低 <em>occupancy</em>（每 <em>SM</em> 活跃 <em>warp</em> 数过少，无法掩盖约 400–800 周期的 <em>HBM</em> 延迟）。</li><li>未合并读取（32 倍扇区重放拉长了返回时间）或寄存器溢出（<code>LDL</code>/<code>STL</code>）。</li></ul></li><li><strong>具体修复：</strong> 启用多级软件流水线（<code>num_stages = 3..4</code>），配合合并的 <code>stride = 1</code> 使用 128 位向量化加载（<code>LDG.E.128</code>），将寄存器数压低至 255 以下以消除溢出，或增加 <code>num_warps</code> / 每 <em>SM</em> 活跃 <em>CTAs</em>。</li></ul>
+<h3>2. <code>stall_math_pipe_throttle</code>（执行流水线饱和）</h3>
+<ul><li><strong>硬件含义：</strong> <em>Warp</em> 的下一条指令已就绪（全部操作数都在寄存器中），<strong>但目标数学执行单元已经 100% 忙于</strong>服务此前 <em>warps</em> 的指令。</li><li><strong>关键辨析（健康节流 vs. 病态节流）：</strong><ul><li><strong>健康节流：</strong> 在 <em>GEMM</em> 或 <em>FlashAttention</em> <em>kernel</em> 中，如果 <em>Tensor Cores</em>（<code>HMMA</code> / <code>GMMA</code>）达到 85–95% 利用率，高 <code>stall_math_pipe_throttle</code> 意味着你<strong>成功打满了计算硅片</strong>！</li><li><strong>病态节流：</strong> 在注意力或激活 <em>kernels</em> 中，如果 <code>stall_math_pipe_throttle</code> 是由 **<em>SFU / XU</em>（<code>MUFU.EX2</code>、<code>RSQ</code>）**或 <strong><em>FP32</em> 流水线</strong>引起的，同时 <em>Tensor Cores</em> 却在旁边闲坐，那么说明非矩阵乘操作（例如 <em>Softmax</em> <code>exp()</code>、<em>FP32</em> 重缩放或 <code>int64</code> 地址算术）正在拖垮整个 <em>kernel</em>！</li></ul></li><li><strong>具体修复（针对病态情况）：</strong> 用 <code>exp2f</code> 替代 <code>expf</code>，将循环不变除法（<code>1/sqrt(d)</code>）外提，将 <em>Softmax</em> 除法推迟到尾声（<em>FA-2</em>），跨 <em>warpgroups</em> 重叠 <em>SFU</em> 与 <em>WGMMA</em>（<em>FA-3 Ping-Pong</em>），或保持内层偏移量为 <code>int32</code>。</li></ul>
+<h3>3. <code>stall_barrier</code>（<em>CTA</em> 同步等待）</h3>
+<ul><li><strong>硬件含义：</strong> <em>Warp</em> 抵达了线程块屏障（<code>__syncthreads()</code>、<code>bar.sync</code> 或 Hopper <code>mbarrier</code> 等待），正在空闲等待同一 <em>CTA</em> 内的兄弟 <em>warps</em> 抵达。</li><li><strong>根本原因：</strong><ul><li><em>Warp</em> 工作负载不均衡（例如在因果 <em>FlashAttention</em> 中，<em>Warp 0</em> 提前撞上因果掩码早早完工，而 <em>Warp 3</em> 仍在处理完整的 $K$-<em>tiles</em>）。</li><li>内层循环中屏障过多（例如每步都做跨 <em>warp</em> <em>SMEM</em> 归约，而非采用 <em>Split-Q</em> 或 <em>warp shuffles</em>）。</li><li><em>Warp-specialized</em> <em>kernels</em> 中的生产者-消费者速率失配（生产者 <em>TMA warps</em> 跑得比消费者快，或反之）。</li></ul></li><li><strong>具体修复：</strong> 用 <em>warp</em> 内 <code>__shfl_xor_sync</code> 替代 <em>CTA</em> 级 <code>__syncthreads()</code> 归约，将 <em>warps</em> 划分从 <em>Split-K</em> 改为 <em>Split-Q</em>（彻底消除屏障），或重新平衡生产者/消费者 <em>warpgroup</em> 比例。</li></ul>
+<h3>4. <code>stall_short_scoreboard</code>（共享内存 / 短延迟等待）</h3>
+<ul><li><strong>硬件含义：</strong> <em>Warp</em> 正在等待一个<strong>固定/短延迟的 <em>SM</em> 本地操作</strong>——主要是共享内存加载（<code>LDS</code>、<code>ldmatrix</code>）、<em>L1 cache</em> 命中、<em>warp shuffle</em>（<code>SHFL</code>）或特殊寄存器读取（<code>S2R</code>）。</li><li><strong>根本原因：</strong><ul><li><strong>共享内存 <em>Bank Conflicts</em>！</strong> 一个 16 路或 32 路 <em>bank conflict</em> 会把约 25 周期的 <em>SRAM</em> 加载拉长到 400+ 周期，在数据上伪装成巨大的 <code>stall_short_scoreboard</code> 尖峰！</li><li>缺乏指令交错（发出 <code>LDS</code> 后紧接着就在下一条指令上对该寄存器做 <code>FMA</code>/<code>MMA</code>，暴露了 20–30 周期的 <em>SRAM</em> 延迟）。</li></ul></li><li><strong>具体修复：</strong> 对 <em>SRAM</em> 布局应用 <em><strong>XOR swizzling</strong></em>（在 <code>ncu</code> 中验证 <code>l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum</code> 降至 0），并在 <code>ldmatrix</code> 与 <code>mma</code> 之间展开/交错独立数学指令。</li></ul>
+<hr />
+<h2>4. <em>Occupancy</em> vs. 延迟隐藏与 <em>Wave Quantization</em></h2>
+<h3>理论 vs. 实测 <em>Occupancy</em></h3>
+<ul><li><strong>理论 <em>Occupancy</em>：</strong> 给定 <em>kernel</em> 的资源占用，每个 <em>SM</em> 上能够同时驻留的硬件 <em>warp</em> 槽位最大百分比（例如 Hopper H100 / Ampere A100 为 64 <em>warps</em>/<em>SM</em>；GA102/Ada 为 48 <em>warps</em>/<em>SM</em>）：</li></ul>
+<div class="math-block">$$\text{Occupancy}_{\text{theo}} = \frac{\min\left(W_{\max}, \; C_{\max} \cdot W_{\text{CTA}}, \; \left\lfloor \frac{\text{SMEM}_{\max}}{\text{SMEM}_{\text{CTA}}} \right\rfloor \cdot W_{\text{CTA}}, \; \left\lfloor \frac{R_{\max}}{R_{\text{thread}} \cdot 32} \right\rfloor\right)}{W_{\max}}$$</div>
+<ul><li><strong>实测 <em>Occupancy</em>（<code>sm__warps_active.avg.pct_of_peak_sustained_active</code>）：</strong> 执行期间实际观测到的时间平均活跃 <em>warps</em> 占比。即使理论 <em>occupancy</em> 为 100%，如果网格过小或存在尾部不均衡，实测 <em>occupancy</em> 也会暴跌。</li></ul>
+<h3>破除“100% <em>Occupancy</em>”迷思（<em>Little's Law</em>）</h3>
+<p>GPU 优化中一个广为流传的误区是“将 <em>occupancy</em> 拉满到 100% 就能获得最快速度”。<strong>事实上，性能顶尖的 <em>GEMM</em> 和 <em>FlashAttention-3</em> <em>kernels</em> 通常只运行在 25% 到 50% 的 <em>occupancy</em>（每 <em>SM</em> 16–32 个 <em>warps</em>）！</strong></p>
+<p>将 <em><strong>Little's Law</strong></em> 应用于 <em>SM</em> 的内存流水线（类似于保持足够多并发异步 I/O 请求以打满高延迟网络链路），打满 <em>HBM</em> 带宽所需的在途字节数（或独立请求数）为：</p>
+<div class="math-block">$$\text{Required Concurrency} = \text{Bandwidth}_{\text{SM}} \times \text{Latency}_{\text{HBM}}$$</div>
+<p>以一颗 H100 <em>SM</em> 为例：</p>
+<ul><li>全卡 <em>HBM3</em> 带宽 = $3,350\text{ GB/s}$ 分摊到 $132\text{ SMs} \implies$ 每 <em>SM</em> 约 $25.4\text{ GB/s}$。</li><li>在 $1.83\text{ GHz}$ <em>SM</em> 时钟下，即每 <em>SM</em> 每周期 $\approx \mathbf{13.9\text{ bytes/cycle}}$。</li><li>若 $L_{\text{HBM}} \approx 500\text{ cycles}$，则每个 <em>SM</em> 需要 **$13.9 \times 500 \approx 6,950\text{ bytes}$（约 54 条缓存行）**同时在途，才能完全隐藏 <em>HBM</em> 延迟。</li><li>如果一个 <em>kernel</em> 通过**指令级并行（<em>ILP</em>）**和 **128 位向量化加载（<code>LDG.E.128</code>）**实现并发：单个 32 线程 <em>warp</em> 发射一条 <code>LDG.E.128</code> 就会把 $32 \times 16 = 512\text{ bytes}$ 推入在途队列！仅仅 <strong>14 个 <em>warps</em>/<em>SM</em>（约 22% <em>occupancy</em>）</strong>——甚至 <strong>4–8 个 <em>warps</em></strong> 通过 <code>cp.async</code> 发射 2–4 个独立预取——就足以打满整条 <em>HBM</em> 管道！</li><li>反之，强行追求 100% <em>occupancy</em> 会把寄存器压死在每线程 32 个，迫使 <em>tile</em> 尺寸（$B_M, B_N$）萎缩、算术强度暴跌并引发寄存器溢出。</li></ul>
+<h3><em>Wave Quantization</em>（尾部效应）</h3>
+<p>一块 NVIDIA H100 SXM5 有 <strong>132 个 <em>SMs</em></strong>。假设一个 <em>kernel</em> 启动 $G$ 个 <em>CTAs</em>，且每个 <em>SM</em> 恰好能容纳 1 个 <em>CTA</em>：</p>
+<ul><li>启动 $G = 132$ 个 <em>CTAs</em> 在 **1 个完整波次（<em>wave</em>）**内执行完毕（<strong>100% <em>SM</em> 利用率</strong>）。</li><li>启动 $G = 133$ 个 <em>CTAs</em> 会迫使执行 <strong>2 个波次</strong>：第 1 波运行 132 个 <em>CTAs</em>；第 2 波仅运行 **1 个 <em>CTA</em>，而另外 131 个 <em>SMs</em> 彻底闲置！**平均 <em>SM</em> 利用率骤降至 $133 / (2 \times 132) = \mathbf{50.4\%}$——仅仅多出 1 个块就招致近 <strong>2 倍的延迟惩罚</strong>！</li></ul>
+<p>正因如此，生产级 <em>Triton</em>/CUDA <em>kernels</em> 会仔细调优 <code>BLOCK_M</code>/<code>BLOCK_N</code>，或者采用 <strong>持久化 <em>Kernels</em>（<em>Persistent Kernels</em>）</strong>（恰好启动 <code>132</code> 个工作者 <em>CTAs</em>，从原子工作队列中动态拉取 <em>tiles</em>）和 <em><strong>Split-K</strong></em>，以确保总网格尺寸是 <em>SM</em> 数量的整数倍。</p>
+<hr />
+<h2>5. 实证 <em>Roofline</em> 绘图与分层屋顶</h2>
+<p><strong><em>Roofline</em> 模型</strong>（Williams 等，2009）在**双对数坐标（<em>log-log scale</em>）**上绘制 <em>kernel</em> 的实证 <strong>算术强度（<em>Arithmetic Intensity</em>）</strong>（$I$，x 轴）与 <strong>可达成性能（<em>Attainable Performance</em>）</strong>（$P$，y 轴），受限于 GPU 的物理硅片上限。从物理上讲，总 <em>kernel</em> 运行时间受限于两个资源中较慢的一个：$T_{\min} = \max(\text{FLOPs} / P_{\text{peak}}, \; \text{Bytes} / \text{BW}_{\text{peak}})$。将 $\text{FLOPs}$ 除以 $T_{\min}$ 即可得到下方的 <em>Roofline</em> 方程：</p>
+<h3>精确 <em>Roofline</em> 方程与 H100 具体数值</h3>
+<ol><li><strong>算术强度（$I$）：</strong></li></ol>
+<div class="math-block">$$I = \frac{\text{Total Useful FLOPs}}{\text{Total Bytes Transferred (at tier } \tau\text{)}} \quad \left[\frac{\text{FLOPs}}{\text{Byte}}\right]$$</div>
+<ol><li><strong>可达成性能天花板（$P_{\text{roof}}(I)$）：</strong></li></ol>
+<div class="math-block">$$P_{\text{roof}}(I) = \min\left(P_{\text{peak}}, \; \text{BW}_{\text{peak}} \times I\right)$$</div>
+<ol><li><strong><em>Ridge Point</em>（$I^*$）：</strong> 分隔 <strong><em>Memory-Bound</em> 斜坡</strong> 与 <strong><em>Compute-Bound</em> 平台</strong> 的临界强度：</li></ol>
+<div class="math-block">$$I^* = \frac{P_{\text{peak}}}{\text{BW}_{\text{peak}}}$$</div>
+<p>对于 <strong>NVIDIA H100 SXM5</strong>（$3.35\text{ TB/s}$ <em>HBM3</em>，约 $12\text{ TB/s}$ <em>L2</em> 持续带宽）：</p>
+<table><thead><tr><th>计算单元 / 精度</th><th>峰值算力（$P_{\text{peak}}$）</th><th><em>HBM3 Ridge Point</em>（$I^*_{\text{HBM}}$）</th><th><em>L2 Ridge Point</em>（$I^*_{\text{L2}}$）</th></tr></thead><tbody><tr><td><em><strong>FP32 CUDA Cores</strong></em></td><td>$67\text{ TFLOP/s}$</td><td>$67 / 3.35 = \mathbf{20.0\text{ FLOP/B}}$</td><td>$67 / 12 \approx \mathbf{5.6\text{ FLOP/B}}$</td></tr><tr><td><em><strong>FP16 / BF16 Tensor Cores</strong></em></td><td>$989\text{ TFLOP/s}$</td><td>$989 / 3.35 = \mathbf{295.2\text{ FLOP/B}}$</td><td>$989 / 12 \approx \mathbf{82.4\text{ FLOP/B}}$</td></tr><tr><td><em><strong>FP8 Tensor Cores</strong></em></td><td>$1,979\text{ TFLOP/s}$</td><td>$1,979 / 3.35 = \mathbf{590.7\text{ FLOP/B}}$</td><td>$1,979 / 12 \approx \mathbf{164.9\text{ FLOP/B}}$</td></tr></tbody></table>
+<h3>分层 <em>Roofline</em>（<em>HBM</em> + <em>L2</em> + <em>L1</em>/<em>SMEM</em>）</h3>
+<p>当一个 <em>kernel</em> 展现出极高的 <em>L2 cache</em> 复用率时（例如跨多个 <em>token</em> 读取小型权重矩阵，或 <em>FlashDecoding</em> 读取共享查询），单条 <em>HBM Roofline</em> 可能会误导工程师。如果你只用 <em>FLOPs</em> 除以 <code>dram__bytes.sum</code>，一个 <em>kernel</em> 看上去可能<strong>位于 <em>HBM Roofline</em> 上方</strong>——这在物理上是完全可能的，因为那些字节是由更快的 **<em>L2 Cache</em>（约 12 TB/s）**或 **<em>L1</em>/<em>SMEM</em>（约 30+ TB/s）**提供的！</p>
+<p>因此，<em>Nsight Compute</em> 的 <code>--section SpeedOfLight_RooflineChart</code>（以及 <code>HierarchicalRoofline</code>）利用各层级专属的算术强度在同一张图上绘制<strong>三条嵌套的带宽天花板</strong>：</p>
+<ul><li>$I_{\text{HBM}} = \text{FLOPs} / \text{HBM Bytes}$（<code>dram__bytes.sum</code>）对比 <em>HBM3</em> 屋顶（$3.35\text{ TB/s}$）。</li><li>$I_{\text{L2}} = \text{FLOPs} / \text{L2 Bytes}$（<code>lts__t_bytes.sum</code>）对比 <em>L2</em> 屋顶（约 $12\text{ TB/s}$）。</li><li>$I_{\text{L1}} = \text{FLOPs} / \text{L1/SMEM Bytes}$（<code>l1tex__t_bytes.sum</code>）对比 <em>L1</em>/<em>SMEM</em> 屋顶（约 $30+\text{ TB/s}$）。</li></ul>
+<p>如果 $P_{\text{achieved}}$ 在 $I_{\text{HBM}} &lt; I^*$ 处远低于 <strong><em>HBM</em> 屋顶</strong>，说明存在 <em>HBM</em> 低效（未合并读取、停顿、低 <em>wave occupancy</em>）。如果 $I_{\text{HBM}}$ 已经紧贴 <em>HBM</em> 屋顶，<strong>唯一</strong>能跑得更快的办法就是沿着 x 轴向右移动（通过<strong>量化 <code>W4A16</code>/<code>FP8</code></strong> 或 <strong>算子融合</strong>提高 $I$！）。</p>
+<h3>对数坐标 H100 分层 <em>Roofline</em> 图（<em>BF16 Tensor Core</em> 峰值）</h3>
+<p><em>（坐标轴按 $\log_{10}$ 尺度绘制：x 轴显示算术强度 $I \in [0.25, 4096]$ FLOPs/Byte；y 轴显示 $\log_{10}(\text{GFLOP/s})$，其中 $3.0 = 1\text{ TFLOP/s}$，$4.0 = 10\text{ TFLOP/s}$，$5.0 = 100\text{ TFLOP/s}$，$6.0 = 1,000\text{ TFLOP/s}$。）</em></p>
+<div class="mermaid">
+xychart-beta
+    title "H100 SXM5 分层 Roofline (BF16: 989 TFLOP/s 峰值, 3.35 TB/s HBM3, 12 TB/s L2)"
+    x-axis ["0.25", "1", "4", "16", "64", "256", "1024", "4096"]
+    y-axis "Log10 性能 (GFLOP/s)" 2.8 --&gt; 6.2
+    line [2.92, 3.53, 4.13, 4.73, 5.33, 5.93, 6.00, 6.00]
+    line [3.48, 4.08, 4.68, 5.28, 5.89, 6.00, 6.00, 6.00]
+</div>
+<p><em>下方折线 = <em>HBM3</em> 屋顶（$3.35\text{ TB/s}$，<em>Ridge</em> 在 $I^* = 295\text{ FLOP/B}$，<em>BF16 Decode GEMV</em> 位于 $I \approx 1..8$ 附近，<em>Prefill GEMM</em> / <em>FA-3</em> 位于 $I \ge 300$）。上方折线 = <em>L2 Cache</em> 屋顶（约 $12\text{ TB/s}$，<em>Ridge</em> 在 $I^* = 82\text{ FLOP/B}$）。</em></p>
+<h3>从 <em>Nsight Compute</em> 提取 <em>Roofline</em> 坐标</h3>
+<pre><code class="language-bash"># 收集精确的 FLOPs 与 DRAM/L2 字节数以进行实证 Roofline 绘图
+ncu --metrics \
+  sm__sass_thread_inst_executed_op_fadd_pred_on.sum,\
+  sm__sass_thread_inst_executed_op_fmul_pred_on.sum,\
+  sm__sass_thread_inst_executed_op_ffma_pred_on.sum,\
+  sm__ops_path_tensor_src_bf16_dst_fp32.sum,\
+  dram__bytes.sum,\
+  lts__t_bytes.sum,\
+  gpu__time_duration.sum \
+  --csv python bench_kernel.py &gt; roofline_raw.csv</code></pre>
+<p>根据 CSV 输出计算：</p>
+<div class="math-block">$$\text{Total FLOPs} = \text{FADD} + \text{FMUL} + 2 \cdot \text{FFMA} + \text{TensorOps}$$</div>
+<div class="math-block">$$I_{\text{HBM}} = \frac{\text{Total FLOPs}}{\text{dram\_\_bytes.sum}}, \qquad P_{\text{empirical}} = \frac{\text{Total FLOPs}}{\text{gpu\_\_time\_duration.sum (seconds)} \times 10^{9}}\text{ [GFLOP/s]}$$</div>
+<hr />
+<h2>6. 端到端瓶颈诊断决策流</h2>
+<div class="mermaid">
+flowchart TD
+    Start["运行 ncu --set full -&gt; 检查 SOL Throughput %"] --&gt; CheckQuadrant{"Compute % vs Memory %"}
+
+    CheckQuadrant --&gt;|"Memory &gt; 75%, Compute &lt; 50%"| MemBound["Memory-Bound 区间 (Ridge Point 左侧)"]
+    MemBound --&gt; CheckTier{"哪一层级饱和? (HBM vs L2 vs L1/SMEM)"}
+    CheckTier --&gt;|"DRAM/HBM 饱和"| OptHBM["最优流式传输: 融合算子, 量化 (W4A16/FP8) 以提高强度 I"]
+    CheckTier --&gt;|"L1/SMEM 饱和"| OptSMEM["检查 Bank Conflicts -&gt; 应用 XOR Swizzling"]
+    CheckTier --&gt;|"低扇区效率 (&lt; 50%)"| OptCoal["未合并访问 -&gt; 修复 Stride-1 对齐并使用 LDG.E.128"]
+
+    CheckQuadrant --&gt;|"Compute &gt; 75%, Memory &lt; 60%"| CompBound["Compute-Bound 区间 (Ridge Point 右侧)"]
+    CompBound --&gt; CheckPipe{"检查流水线利用率与 stall_math_pipe_throttle"}
+    CheckPipe --&gt;|"Tensor Pipe 饱和"| OptDone["接近硅片峰值 (使用 FP8 / 2:4 Sparsity 抬高屋顶)"]
+    CheckPipe --&gt;|"SFU / FP32 流水线饱和"| OptSFU["削减非矩阵乘 FLOPs: exp2f, 延迟 Softmax, FA-3 Ping-Pong"]
+
+    CheckQuadrant --&gt;|"两者均 &lt; 50% (Latency / Stall-Bound)"| LatBound["Latency-Bound 区间 (低于两个屋顶！)"]
+    LatBound --&gt; CheckStall{"检查排名第一的 Warp Stall 原因"}
+    CheckStall --&gt;|"stall_long_scoreboard"| FixLong["增加 cp.async/TMA 级数, 修复寄存器溢出 (LDL/STL), 提高 Occupancy"]
+    CheckStall --&gt;|"stall_short_scoreboard"| FixShort["修复 SRAM Bank Conflicts (XOR Swizzle), 交错独立数学指令"]
+    CheckStall --&gt;|"stall_barrier"| FixBar["用 Warp Shuffles 替代 bar.sync, 均衡 Causal Tiles / Warpgroups"]
+    CheckStall --&gt;|"低实测 Occupancy / Wave Tail"| FixGrid["调优 BLOCK_SIZE / Split-K / Persistent Kernel 为 SM 数量整数倍"]
+</div>
+<hr />
+<h2>页面导航</h2>
+<ul><li><strong>上一篇：</strong> <a href="04-exact-attention-algorithms-flashattention.html">04 — 精确注意力算法（FlashAttention）</a></li><li><strong>目录：</strong> <a href="README.html">关卡 8 概览</a></li><li><strong>课程体系：</strong> <a href="../../syllabus.html">完整教学大纲</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

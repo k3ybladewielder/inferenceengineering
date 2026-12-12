@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01. Autoscaling Orientado a Métricas de Inferência — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-4/stage-10/01-inference-metric-driven-autoscaling.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-10/01-inference-metric-driven-autoscaling.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-10/01-inference-metric-driven-autoscaling.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-10/01-inference-metric-driven-autoscaling.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01. <em>Autoscaling</em> Orientado a Métricas de Inferência</h1>
+<p><strong>Navegação:</strong> <a href="README.html">← Visão Geral do Estágio 10</a> | <strong>Tópico 01 de 05</strong> | <a href="02-cold-start-mitigation.html">Próximo: Mitigação de <em>Cold Start</em> →</a></p>
+<hr />
+<p>O <em>autoscaling</em> adiciona ou remove servidores computacionais automaticamente conforme a demanda de usuários sobe e desce, mantendo as aplicações rápidas sem desperdiçar dinheiro. Regras padrão de escalonamento para servidores web falham para <em>Large Language Models</em> (<em>LLMs</em>) porque servidores de IA ficam sobrecarregados de maneiras que monitores tradicionais de CPU e memória não conseguem enxergar — exigindo sinais especializados cientes de IA e controles cuidadosos de temporização.</p>
+<h2>Conceitos e Terminologia Fundamentais</h2>
+<p>Cada termo técnico, métrica e componente de sistema usado neste documento é definido abaixo em ordem de dependência, de modo que cada conceito se apoie apenas em linguagem simples ou em termos definidos anteriormente:</p>
+<h3>A. Fundamentos de Inferência de <em>LLMs</em> e Hardware de GPU</h3>
+<ul><li><strong><em>Token</em>:</strong> A unidade básica de texto processada por um <em>LLM</em> (aproximadamente 3–4 caracteres ou 0,75 palavras em inglês). O texto é convertido em IDs numéricos de <em>tokens</em> (<strong>tokenização</strong>) antes do processamento e convertido de volta para texto legível (<strong>detokenização</strong>) depois.</li><li><strong>Pesos ($P$ parâmetros):</strong> Os valores numéricos aprendidos que compõem um modelo treinado de IA. Um modelo "70B" possui 70 bilhões de parâmetros.</li><li><strong><em>FP16</em> e <em>FP8</em> (Ponto Flutuante de 16 bits / 8 bits):</strong> Formatos numéricos compactos usados para armazenar pesos e executar operações matemáticas. <em>FP16</em> usa 2 bytes por número; <em>FP8</em> usa 1 byte por número, reduzindo o tamanho em memória pela metade e dobrando a velocidade matemática.</li><li><strong><em>GPU</em> (<em>Graphics Processing Unit</em>), <em>SM</em> (<em>Streaming Multiprocessor</em>) e <em>Tensor Core</em>:</strong> Um processador especializado construído para matemática massivamente paralela. Um <em>SM</em> é um único bloco computacional dentro da GPU (uma H100 possui 132 <em>SMs</em>), e os <em><strong>Tensor Cores</strong></em> são circuitos de hardware dedicados dentro de cada <em>SM</em> que multiplicam matrizes em altíssima velocidade.</li><li><strong><em>FLOP</em> / <em>GFLOPs</em> / <em>TFLOPS</em>:</strong> Uma <strong>Operação de Ponto Flutuante</strong> (<em>Floating-Point Operation</em>) é um passo aritmético (como multiplicar ou somar dois números decimais). <em>GFLOPs</em> = bilhões ($10^9$) de operações; <em>TFLOPS</em> = trilhões ($10^{12}$) de operações por segundo.</li><li><strong><em>CUDA</em> e <em>CUDA Kernel</em>:</strong> A plataforma de programação da NVIDIA para GPUs. Um <em><strong>CUDA kernel</strong></em> é uma única função paralela executada nos <em>SMs</em> da GPU. A <strong>captura de <em>CUDA Graph</em></strong> registra uma sequência fixa de disparos de <em>kernels</em> na inicialização para que a CPU possa reproduzi-los em uma única chamada com <em>overhead</em> mínimo.</li><li><strong><em>VRAM</em> e <em>HBM</em> / <em>HBM3</em> (<em>High Bandwidth Memory</em>):</strong> <em>VRAM</em> (<em>Video RAM</em>) é a memória dedicada de alta velocidade soldada no pacote da GPU. <em>HBM3</em> é uma variante empilhada de alta velocidade da <em>VRAM</em> (ex.: 80 GB a 3,35 TB/s em uma H100 SXM).</li><li><strong><em>PCIe</em> (<em>Peripheral Component Interconnect Express</em>):</strong> O barramento de expansão de alta velocidade que conecta a CPU do <em>host</em> e a RAM do sistema às GPUs, unidades de armazenamento e placas de rede.</li><li><strong><em>Prefill</em> vs. <em>Decode</em>:</strong> A geração de um <em>LLM</em> acontece em duas fases distintas:<ul><li><strong><em>Prefill</em>:</strong> Processamento de todo o <em>prompt</em> de entrada do usuário em paralelo para produzir o primeiro <em>token</em> de saída. Esta fase é <em><strong>compute-bound</strong></em> (limitada pelos <em>FLOPs</em> dos <em>Tensor Cores</em>).</li><li><strong><em>Decode</em>:</strong> Geração dos <em>tokens</em> de saída subsequentes um de cada vez, sequencialmente. Cada passo lê todos os pesos do modelo da <em>HBM</em>, tornando o <em>decode</em> <em><strong>memory-bandwidth-bound</strong></em> (limitado pela velocidade de transferência da <em>HBM</em> e não pela velocidade matemática).</li></ul></li><li><strong><em>Batch Size</em> ($B$) e <em>GEMV</em>:</strong> <em>Batch size</em> é o número de requisições de usuários processadas juntas em um único passo da GPU. Em <code>batch = 1</code>, o <em>decode</em> executa <strong><em>GEMV</em> (<em>General Matrix-Vector Multiplication</em>)</strong>, lendo todo o modelo da <em>HBM</em> apenas para produzir um <em>token</em>.</li><li><strong><em>MFU</em> (<em>Model FLOPs Utilization</em>) e <em>MBU</em> (<em>Model Bandwidth Utilization</em>):</strong> <em>MFU</em> é a porcentagem da velocidade matemática teórica de pico da GPU (<em>TFLOPS</em>) realmente utilizada. <em>MBU</em> é a porcentagem da largura de banda de pico da memória <em>HBM</em> (TB/s) realmente utilizada.</li><li><strong><em>KV Cache</em> (<em>Key-Value Cache</em>):</strong> Um <em>buffer</em> de memória na <em>VRAM</em> que armazena dados intermediários de atenção de <em>tokens</em> anteriores para que o modelo não precise recomputar todo o histórico da conversa a cada passo de <em>decode</em>.</li><li><strong><em>LLM Serving Engine</em> (<em>vLLM</em>, <em>SGLang</em>, <em>TensorRT-LLM</em>):</strong> Software de servidor especializado que executa <em>LLMs</em> em GPUs. <em><strong>Continuous Batching</strong></em> é uma técnica de escalonamento dentro dessas <em>engines</em> que adiciona novas requisições e remove requisições finalizadas a cada passo individual de <em>token</em>, em vez de esperar um <em>batch</em> inteiro terminar.</li><li><strong><em>PagedAttention</em>, <em>RadixAttention</em> e <em>Automatic Prefix Caching</em> (<em>APC</em>):</strong> Técnicas de gerenciamento de memória dentro das <em>serving engines</em>. O <em><strong>PagedAttention</strong></em> (vLLM) divide o <em>KV Cache</em> em pequenos blocos de tamanho fixo (ex.: 16 <em>tokens</em>/bloco) para eliminar desperdício de <em>VRAM</em>. O <em><strong>RadixAttention</strong></em> (SGLang) e o <em><strong>APC</strong></em> armazenam prefixos compartilhados de <em>prompts</em> (como longas instruções de sistema) em uma árvore de blocos reutilizável para que prefixos repetidos não precisem ser recomputados.</li><li><strong><em>Preemption</em>, <em>Recomputation</em> e <em>Swapping</em>:</strong> Quando uma <em>engine</em> fica sem blocos livres no <em>KV Cache</em> no meio da geração, a <em><strong>preemption</strong></em> pausa requisições ativas e libera seus blocos — descartando os dados de <em>KV</em> para <em><strong>recomputation</strong></em> posterior ou realizando <em><strong>swapping</strong></em> (cópia) via <em>PCIe</em> para a RAM mais lenta do <em>host</em>.</li></ul>
+<h3>B. Telemetria de GPU e Por que Métricas Ingênuas Enganam</h3>
+<ul><li><strong><em>NVML</em> (<code>nvidia-smi</code>) e <em>DCGM</em> (<em>Data Center GPU Manager</em>):</strong> Ferramentas da NVIDIA que reportam saúde da GPU e contadores de hardware.<ul><li><strong><code>GPU-Util</code> (<code>DCGM_FI_DEV_GPU_UTIL</code>):</strong> Mede apenas a <em>porcentagem de tempo em que pelo menos um CUDA kernel estava executando</em> — não quão ocupados estão os <em>Tensor Cores</em>. Um <em>kernel</em> travado esperando memória (<em>memory-bound</em>) ainda reporta ~100%.</li><li><strong><code>DCGM_FI_DEV_SM_ACTIVE</code> e <code>DCGM_FI_DEV_PIPE_TENSOR_ACTIVE</code>:</strong> Contadores de hardware mais profundos que medem a fração de <em>SMs</em> ativos ou a atividade do <em>pipeline</em> dos <em>Tensor Cores</em>.</li><li><strong><code>DCGM_FI_DEV_FB_USED</code>:</strong> Memória total de <em>framebuffer</em> da <em>VRAM</em> alocada na GPU. Como as <em>serving engines</em> pré-alocam um bloco estático de <code>gpu_memory_utilization</code> (ex.: 90% da <em>VRAM</em>) na inicialização para o <em>KV Cache</em>, <code>FB_USED</code> permanece fixo em 90% esteja o servidor ocioso ou sobrecarregado.</li></ul></li><li><strong><em>ZMQ</em> / <em>Ray IPC</em>:</strong> Bibliotecas de Comunicação Entre Processos (<em>Inter-Process Communication</em>) usadas por <em>serving engines</em> em Python/C++ para trocar mensagens entre o servidor HTTP e os processos <em>worker</em> de GPU.</li></ul>
+<h3>C. Métricas de Latência de Inferência, <em>Throughput</em> e <em>SLO</em></h3>
+<ul><li><strong><em>TTFT</em> (<em>Time to First Token</em>):</strong> O tempo total desde a chegada de uma requisição até a produção do primeiro <em>token</em> de saída.</li><li><strong><em>ITL</em> (<em>Inter-Token Latency</em>) / <em>TPOT</em> (<em>Time Per Output Token</em>):</strong> O atraso de tempo entre cada <em>token</em> de saída consecutivo durante o <em>streaming</em>.</li><li><strong><em>SSE</em> (<em>Server-Sent Events</em>):</strong> Um protocolo de <em>streaming</em> HTTP usado para enviar <em>tokens</em> de saída aos clientes um a um conforme são gerados.</li><li><strong><em>QPS</em> e <em>P99</em>:</strong> <em>QPS</em> (<em>Queries Per Second</em>) é a taxa de chegada de requisições; <em>P99</em> é a latência no 99º percentil (o limiar abaixo do qual 99% das requisições terminam).</li><li><strong><em>SLA</em> / <em>SLO</em>, <em>Error Budget</em> e <em>Burn Rate</em>:</strong> Um <em>SLA</em> (<em>Service Level Agreement</em>) ou <em>SLO</em> (<em>Service Level Objective</em>) é uma meta de confiabilidade (ex.: "99% das requisições têm $\text{TTFT} \le 500\text{ ms}$"). O <em><strong>error budget</strong></em> é a taxa de falhas permitida ($1 - 0,99 = 1\%$). A <em><strong>burn rate</strong></em> mede quão rápido esse orçamento está sendo consumido em relação à meta (uma <em>burn rate</em> de <code>6.0</code> significa que os erros estão ocorrendo 6× mais rápido do que o permitido).</li><li><strong>Sinais <code>/metrics</code> da <em>Engine</em>:</strong> Contadores no nível da aplicação expostos por <em>vLLM</em>/<em>SGLang</em>:<ul><li><strong><code>num_requests_waiting</code> (<code>vllm:num_requests_waiting</code> / <code>sglang:num_queue_reqs</code>):</strong> Requisições na fila aguardando blocos de <em>KV Cache</em> ou orçamento de <em>prefill</em> (<code>max_num_batched_tokens</code>).</li><li><strong><code>num_requests_running</code>:</strong> Requisições atualmente ativas no <em>batch</em> de <em>decode</em>.</li><li><strong><code>gpu_cache_usage_perc</code>:</strong> Fração dos blocos lógicos do <em>PagedAttention</em> <em>KV</em> atualmente ocupados (diferentemente de <code>FB_USED</code> estático, isso reflete a pressão real de memória).</li></ul></li></ul>
+<h3>D. Kubernetes, Monitoramento e Teoria de Controle de <em>Autoscaling</em></h3>
+<ul><li><strong>Microsserviços <em>Stateless</em> (<em>REST API</em>, <em>gRPC</em>):</strong> Serviços web tradicionais que não retêm memória por requisição entre chamadas e escalam de forma limpa com CPU ou RAM.</li><li><strong>Primitivas do Kubernetes:</strong><ul><li><strong><em>Pod</em>, <em>Deployment</em> e <em>ReplicaSet</em>:</strong> Um <em>Pod</em> é a menor unidade implantável no Kubernetes (um ou mais contêineres); um <em>ReplicaSet</em> mantém uma contagem alvo de <em>pods</em> idênticos; um <em>Deployment</em> gerencia atualizações de <em>ReplicaSets</em>.</li><li><strong><code>kubelet</code>, <code>kube-scheduler</code> e <code>cAdvisor</code>:</strong> <code>kubelet</code> é o agente do nó que executa <em>pods</em>; <code>kube-scheduler</code> atribui <em>pods</em> pendentes aos nós; <code>cAdvisor</code> coleta uso de CPU/RAM dos contêineres (<code>cpu_usage_seconds_total / cpu_quota</code>, <code>container_memory_working_set_bytes</code>).</li><li><strong><em>CRD</em> (<em>Custom Resource Definition</em>):</strong> Um mecanismo de extensão que adiciona novos tipos de objetos à API do Kubernetes.</li><li><strong><em>Karpenter</em> / <em>Cluster Autoscaler</em> e <em>Device Plugin</em> <code>nvidia.com/gpu</code>:</strong> <em>Autoscalers</em> no nível de nó que provisionam novas máquinas virtuais de GPU na nuvem (ex.: AWS <code>g6e</code> ou <code>p5</code>) sempre que <em>pods</em> ficam presos em <code>Pending</code> aguardando GPUs registradas pelo <em>device plugin</em> da NVIDIA.</li><li><strong><em>AI Gateway</em> / <em>Load Balancer</em> <em>Envoy</em>:</strong> Um <em>proxy</em> reverso inteligente que roteia requisições recebidas para <em>pods</em> saudáveis usando estratégias de <strong>menor fila</strong> (<em>least-queue</em>) ou <strong>cientes de prefixo</strong> (<em>prefix-aware</em>).</li></ul></li><li><strong><em>Prometheus</em>, <em>VictoriaMetrics</em>, <em>PromQL</em> e <em>Recording Rules</em>:</strong> Bancos de dados de monitoramento em séries temporais que fazem <em><strong>scrape</strong></em> (coleta periódica) de <em>endpoints</em> <code>/metrics</code> em um <code>scrape_interval</code> fixo (ex.: 5 segundos). <em>PromQL</em> é a linguagem de consulta usada para agregar essas métricas, e <em>recording rules</em> pré-computam expressões <em>PromQL</em> complexas.</li><li><strong>Kubernetes <em>HPA</em> (<em>Horizontal Pod Autoscaler</em>):</strong> O controlador nativo que escala contagens de <em>pods</em> usando CPU/RAM nativas (<code>metrics.k8s.io</code>) ou métricas externas (<code>external.metrics.k8s.io</code>).</li><li><strong><em>KEDA</em> (<em>Kubernetes Event-Driven Autoscaling</em>):</strong> Um complemento (<code>keda-operator</code> + <code>keda-metrics-apiserver</code>) configurado via um <em>CRD</em> <code>ScaledObject</code> que alimenta consultas <em>PromQL</em> no <em>HPA</em> e adiciona <em><strong>scale-to-zero</strong></em> (<code>0 &lt;-&gt; 1</code> réplicas, opcionalmente acionado pelo <em><strong>KEDA HTTP Add-on</strong></em>).</li><li><strong>Salvaguardas de Teoria de Controle:</strong><ul><li><strong><em>Dilution Trap</em> (Armadilha de Diluição):</strong> Quando um <em>pod</em> recém-inicializado entra com carga <code>0%</code>, uma métrica <code>avg()</code> entre os <em>pods</em> cai subitamente, enganando o <em>HPA</em> para pensar que a carga diminuiu e reduzindo a escala prematuramente.</li><li><strong>Janela de Estabilização (<code>stabilizationWindowSeconds</code>) e Histerese (<em>Schmitt Trigger</em>):</strong> Um período de espera e projeto assimétrico de limiares (<em>scale-out</em> rápido, <em>scale-in</em> lento) com uma <em><strong>deadband</strong></em> (zona de retenção) para evitar <em><strong>flapping</strong></em> rápido de subida/descida e <em>thrashing</em> do <em>KV Cache</em>.</li><li><strong><code>pod-deletion-cost</code> e <code>preStop</code>:</strong> Uma anotação do Kubernetes (<code>controller.kubernetes.io/pod-deletion-cost</code>) que informa ao <em>ReplicaSet</em> qual <em>pod</em> remover primeiro durante o <em>scale-in</em> (menor custo primeiro), em conjunto com um <em>hook</em> de ciclo de vida <strong><code>preStop</code></strong> para drenar <em>streams</em> ativos graciosamente.</li></ul></li></ul>
+<hr />
+<h2>1. Por que Métricas Tradicionais de Infraestrutura Falham Completamente para <em>LLMs</em></h2>
+<p>Em microsserviços <em>stateless</em> convencionais (<em>APIs REST</em>, <em>workers gRPC</em>), o <em>Horizontal Pod Autoscaler</em> (<em>HPA</em>) do Kubernetes depende da <strong>utilização de CPU</strong> do <em>host</em>/contêiner (<code>cpu_usage_seconds_total / cpu_quota</code>) ou do <strong><em>working set</em> de memória</strong> (<code>container_memory_working_set_bytes</code>) para inferir saturação. Aplicar esses sinais — ou telemetria ingênua de GPU vinda do <code>nvidia-smi</code> / <em>DCGM</em> — a <em>LLM serving engines</em> (<em>vLLM</em>, <em>SGLang</em>, <em>TensorRT-LLM</em>) causa erros catastróficos de escalonamento: <em>pods</em> ou escalam para fora permanentemente sob tráfego trivial ou falham em escalar para fora enquanto requisições sofrem <em>timeout</em> em filas. Para um cientista de dados acostumado a ver <code>100%</code> de utilização no <code>nvidia-smi</code> durante um treino em PyTorch e assumir que a GPU está fazendo o máximo de matemática, a inferência se comporta de maneira completamente diferente porque a geração de uma única sequência é limitada pela largura de banda de memória e não pelo <em>throughput</em> aritmético.</p>
+<h3>1.1 A Ilusão do <code>GPU-Util</code> (<code>NVML utilization.gpu</code>)</h3>
+<p>A métrica <code>GPU-Util</code> da <em>NVIDIA Management Library</em> (<em>NVML</em>, exportada pelo <em>DCGM</em> como <code>DCGM_FI_DEV_GPU_UTIL</code>) <strong>não</strong> mede saturação computacional, ocupação de <em>Tensor Cores</em> ou eficiência de <em>FLOPs</em>. Ela mede uma única amostra binária: <em>a porcentagem de tempo durante a última janela de amostragem (tipicamente 166 ms a 1 s) em que pelo menos um CUDA kernel estava executando em pelo menos um Streaming Multiprocessor (SM)</em>.</p>
+<p>Considere uma <strong>NVIDIA H100 SXM</strong> (989 TFLOPS FP16 / 1.979 TFLOPS FP8, 3,35 TB/s de largura de banda HBM3) servindo um modelo <strong>70B FP8</strong> (70 GB de pesos) em <em>decode</em> com <strong><code>batch = 1</code></strong>:</p>
+<ul><li><strong><em>FLOPs</em> por <em>token</em>:</strong> $\approx 2 \times P = 140\text{ GFLOPs}$.</li><li><strong>Tráfego <em>HBM</em> por <em>token</em>:</strong> Ler 70 GB de pesos (+ pequeno <em>KV Cache</em>) a 3,35 TB/s com ~75% de <em>MBU</em> leva:</li></ul>
+<div class="math-block">$$t_{\text{step}} \approx \frac{70\text{ GB}}{3.35\text{ TB/s} \times 0.75} \approx 27.9\text{ ms}$$</div>
+<ul><li><strong>Utilização Efetiva de Computação (<em>MFU</em>):</strong></li></ul>
+<div class="math-block">$$\text{MFU} = \frac{140\text{ GFLOPs} / 0.0279\text{ s}}{1,979,000\text{ GFLOP/s}} = \frac{5.02\text{ TFLOP/s}}{1,979\text{ TFLOP/s}} \approx 0.25\%$$</div>
+<ul><li><strong><code>GPU-Util</code> reportado:</strong> Como os <em>kernels</em> de multiplicação matriz-vetor (<code>GEMV</code>) ficam continuamente travados aguardando transações de memória <em>HBM</em> durante todos os 27,9 ms de cada iteração de <em>token</em>, um <em>kernel</em> está ativo na GPU <strong>98–100% do tempo</strong>.</li></ul>
+<p>Assim, <strong>um único <em>stream</em> <code>batch=1</code> crava <code>GPU-Util</code> em ~100% enquanto 99,75% da capacidade de <em>FLOPs</em> dos <em>Tensor Cores</em> fica ociosa</strong>. Por outro lado, em <em>decode</em> <code>batch=64</code>, <code>GPU-Util</code> ainda marca ~100%, mas o <em>throughput</em> aumenta quase 60×! Um <em>HPA</em> configurado para escalar em <code>GPU-Util &gt; 70%</code> escalará até <code>maxReplicas</code> assim que um único usuário enviar um <em>prompt</em>, queimando orçamento massivo de GPU enquanto atende quase zero carga.</p>
+<pre><code class="language-text">Batch = 1  Decode:  [Tensor Cores: 0.25% ocupados] [Barramento HBM: 75% ocupado] ---&gt; NVML GPU-Util = 99%
+Batch = 64 Decode:  [Tensor Cores:  16% ocupados]  [Barramento HBM: 85% ocupado] ---&gt; NVML GPU-Util = 100%
+Prefill (4K tok):   [Tensor Cores:  55% ocupados]  [Barramento HBM: 30% ocupado] ---&gt; NVML GPU-Util = 100%</code></pre>
+<p>Mesmo métricas mais profundas do <em>DCGM</em> como <code>DCGM_FI_DEV_SM_ACTIVE</code> ou <code>DCGM_FI_DEV_PIPE_TENSOR_ACTIVE</code> falham como gatilhos isolados de <em>autoscaling</em>:</p>
+<ul><li><code>SM_ACTIVE</code> ainda satura durante o <em>decode</em> limitado por memória (<code>batch=1</code> lança blocos em todos os 132 <em>SMs</em> da H100 para redução paralela).</li><li><code>PIPE_TENSOR_ACTIVE</code> dispara durante o <em>prefill</em> limitado por computação (<code>40–70%</code>) e cai perto de zero (<code>&lt;5%</code>) durante o <em>decode</em> — o que significa que um <em>pod</em> completamente sem memória de <em>KV Cache</em> executando 100 <em>streams</em> concorrentes de <em>decode</em> reporta <em>baixa</em> utilização de <em>Tensor Cores</em>!</li></ul>
+<h3>1.2 Pré-Alocação Estática de <em>VRAM</em> Derrota Métricas de Memória</h3>
+<p><em>Serving engines</em> modernas implementam <em><strong>PagedAttention</strong></em> (vLLM) ou <em><strong>RadixAttention</strong></em> (SGLang). Na inicialização do processo, a <em>engine</em> mede a <em>VRAM</em> livre da GPU após carregar os pesos do modelo e os contextos <em>CUDA</em>, e então <strong>aloca imediatamente um único bloco monolítico de <em>KV Cache</em></strong> cobrindo <code>gpu_memory_utilization</code> (tipicamente <code>0.90</code>, ou seja, 90% da <em>VRAM</em> total).</p>
+<p>Para uma H100 de 80 GB executando um modelo de 35 GB com <code>gpu_memory_utilization = 0.90</code>:</p>
+<ul><li><strong>Com 0 requisições concorrentes (completamente ocioso):</strong> <code>DCGM_FI_DEV_FB_USED</code> = <strong>72,0 GB (90%)</strong>.</li><li><strong>Com 100 requisições concorrentes (<em>KV Cache</em> 99% cheio, requisições falhando/sofrendo preempção):</strong> <code>DCGM_FI_DEV_FB_USED</code> = <strong>72,0 GB (90%)</strong>.</li></ul>
+<p>Para o <code>kubelet</code> do Kubernetes, o <code>cAdvisor</code> e o <em>exporter</em> do <em>DCGM</em>, a utilização de memória da GPU é uma linha reta em 90% do nascimento ao encerramento.</p>
+<h3>1.3 Utilização de CPU do <em>Host</em> é Desacoplada da Saturação da GPU</h3>
+<p>O escalonador em Python/C++ e o servidor de API HTTP da <em>serving engine</em> consomem tipicamente 1–3 núcleos de CPU do <em>host</em> para <em>parsing</em> de requisições, tokenização, detokenização e <em>IPC</em> via <em>ZMQ</em>/<em>Ray</em>. Quer a GPU esteja executando 1 requisição de <em>decode</em> ou 150 requisições concorrentes de <em>decode</em>, a CPU do <em>host</em> permanece relativamente baixa (ex.: 15–35% de um limite de 8 núcleos do <em>pod</em>), a menos que a própria tokenização vire gargalo em <em>prompts</em> ultra-longos. Pior: se uma requisição trava esperando blocos <em>KV</em> na fila interna da <em>engine</em>, a utilização de CPU cai para perto de 0% — fazendo um <em>HPA</em> baseado em CPU <strong>reduzir a escala</strong> (<em>scale down</em>) exatamente quando o sistema está sobrecarregado!</p>
+<table><thead><tr><th>Fonte da Métrica</th><th>Valor Reportado Ocioso</th><th>Valor Reportado em <code>batch=1</code></th><th>Valor Reportado na Saturação de <em>KV</em> (Sobrecarregado)</th><th>Veredicto para <em>HPA</em> de <em>LLM</em></th></tr></thead><tbody><tr><td><strong>NVML <code>GPU-Util</code></strong></td><td>0%</td><td>95–100%</td><td>100%</td><td><strong>Inútil</strong> (satura em <code>batch=1</code>)</td></tr><tr><td><strong>DCGM <code>FB_USED</code> (VRAM)</strong></td><td>90%</td><td>90%</td><td>90%</td><td><strong>Inútil</strong> (pré-alocação estática de bloco)</td></tr><tr><td><strong>DCGM <code>TENSOR_ACTIVE</code></strong></td><td>0%</td><td>&lt; 2%</td><td>~5% (<em>decode</em>) / 60% (<em>prefill</em>)</td><td><strong>Enganosa</strong> (cega ao esgotamento de <em>KV</em>)</td></tr><tr><td><strong>Utilização de CPU do <em>Pod</em></strong></td><td>~5%</td><td>~12%</td><td>~15–25% (cai quando travado)</td><td><strong>Perigosa</strong> (reduz escala sob travamento da fila)</td></tr></tbody></table>
+<hr />
+<h2>2. Sinais Reais de <em>Autoscaling</em> no Nível de Inferência</h2>
+<p>Um <em>autoscaling</em> eficaz de <em>LLMs</em> exige coletar <strong>telemetria na camada de aplicação</strong> diretamente do <em>endpoint</em> <code>/metrics</code> do Prometheus da <em>serving engine</em>, pois apenas o gerenciador de blocos e o escalonador de <em>continuous batching</em> da <em>engine</em> conhecem a verdadeira capacidade restante (assim como <code>nvidia-smi</code> não consegue ver quão cheia está uma <code>queue.Queue</code> em Python ou um <em>pool</em> de tensores PyTorch).</p>
+<h3>2.1 Profundidade da Fila de Requisições e <em>Tokens</em> de <em>Prefill</em> na Fila</h3>
+<p>O principal indicador antecedente de sobrecarga é a fila de espera:</p>
+<ul><li><strong><code>vllm:num_requests_waiting</code></strong> (ou <code>sglang:num_queue_reqs</code> no SGLang): Contagem inteira de requisições admitidas via HTTP que <strong>ainda não foram escalonadas</strong> para o <em>batch</em> ativo <code>RUNNING</code> por falta de blocos no <em>KV Cache</em> ou por limites de orçamento de <em>tokens</em> de <em>prefill</em> (<code>max_num_batched_tokens</code>).</li><li><strong>Por que a contagem de requisições sozinha tem um ponto cego (<em>Tokens</em> Aguardando <em>Prefill</em>):</strong> Uma requisição na fila com 64.000 <em>tokens</em> exige aproximadamente $500\times$ mais computação de <em>prefill</em> (e $&gt;500\times$ mais trabalho quadrático de atenção) e $500\times$ mais blocos de <em>KV Cache</em> do que um turno de <em>chat</em> de 128 <em>tokens</em>.<ul><li>Sinal melhor: <strong>Total de <em>tokens</em> de <em>prefill</em> na fila</strong> ($\sum_{r \in \text{WAITING}} L_{\text{prompt}}(r)$) exportado via um <em>gauge</em> customizado de <em>gateway</em>/<em>sidecar</em> ou métrica de <em>tokens</em> em fila da <em>engine</em>.</li><li>Quando <code>num_requests_waiting &gt; 0</code>, <strong>o <em>TTFT</em> de cada requisição recebida aumenta estritamente pelo tempo total de esvaziamento da fila</strong>.</li></ul></li></ul>
+<h3>2.2 Saturação de Blocos do <em>KV Cache</em> (<code>gpu_cache_usage_perc</code>)</h3>
+<p>Diferentemente de <code>FB_USED</code>, a <em>engine</em> rastreia a ocupação lógica da tabela de blocos pré-alocada do <em>PagedAttention</em>:</p>
+<div class="math-block">$$\text{gpu\_cache\_usage\_perc} = \frac{N_{\text{blocks\_allocated\_or\_pinned}}}{N_{\text{blocks\_total}}}$$</div>
+<p><em>(Observação: Com Automatic Prefix Caching habilitado, blocos de prefixo em cache não referenciados são passíveis de despejo e não devem contar como pressão de alocação rígida; engines expõem uso de blocos ativos/não-despejáveis ou distinguem blocos em cache vs. ativos).</em></p>
+<p><strong>O Abismo da Saturação de <em>KV</em> (Por que escalar em 95% já é tarde demais):</strong></p>
+<ol><li>Suponha que uma réplica tenha 10.000 blocos <em>KV</em> (16 <em>tokens</em>/bloco = capacidade de 160.000 <em>tokens</em>) e esteja em <strong>85% de utilização</strong> (8.500 blocos em uso por 40 sequências ativas de <em>decode</em>).</li><li>Cada sequência gera ~50 <em>tokens</em>/s, consumindo $\sim 3,1\text{ blocos/s}$ por sequência $\implies 124\text{ blocos/s}$ de crescimento agregado de <em>KV</em> ao longo do <em>batch</em> ativo!</li><li>Os 1.500 blocos restantes enchem em <strong>12 segundos</strong> — mesmo com zero novas chegadas.</li><li>Assim que <code>free_blocks == 0</code>, o escalonador executa <em><strong>preemption</strong></em>: ele despeja as sequências <code>RUNNING</code> que chegaram mais recentemente, liberando seus blocos <em>KV</em> (descartando seu <em>KV Cache</em> para <em><strong>recomputation</strong></em> posterior ou realizando <em><strong>swapping</strong></em> dos blocos via <em>PCIe</em> para a RAM do <em>host</em>). Ambas as respostas disparam o <em>TTFT</em> e o <em>ITL</em> de cauda em 5×–20×, e requisições em <em>swap</em> consomem largura de banda <em>PCIe</em> que trava o restante do <em>batch</em>.</li></ol>
+<p>Portanto, <strong>os limiares-alvo de <code>gpu_cache_usage_perc</code> devem ficar em torno de <code>0.65–0.75</code></strong> para deixar um <em>buffer</em> estrutural para expansão de <em>decode</em> em voo e atraso de provisionamento de <em>cold start</em>.</p>
+<h3>2.3 Concorrência Ativa de <em>Batch</em> e <em>Throughput</em> de <em>Tokens</em></h3>
+<ul><li><strong><code>vllm:num_requests_running</code></strong>: Número de sequências compartilhando ativamente o passo de <em>decode</em>. Útil como proteção secundária quando <em>prompts</em> são curtos (de modo que o <em>KV Cache</em> fica abaixo de 30%, mas <code>B = 256</code> começa a degradar o <em>ITL</em> devido ao <em>overhead</em> de computação/atenção).</li><li><strong>Taxa de Geração de <em>Tokens</em> vs. <em>Prefill</em></strong>: <code>rate(vllm:generation_tokens_total[1m])</code> e <code>rate(vllm:prompt_tokens_total[1m])</code>. Comparar a taxa de chegada de <em>tokens</em> contra o <em>throughput</em> máximo sustentável da réplica fornece dimensionamento preditivo de capacidade.</li></ul>
+<h3>2.4 Taxas de Consumo (<em>Burn Rates</em>) de <em>Error-Budget</em> de <em>SLO</em> (<em>TTFT</em> e <em>ITL</em>)</h3>
+<p>Profundidade de fila e uso de <em>KV</em> são métricas <em><strong>proxy</strong></em>; o contrato de negócio é a latência:</p>
+<ul><li><strong><em>TTFT</em> (<em>Time to First Token</em>):</strong> <code>vllm:time_to_first_token_seconds_bucket</code></li><li><strong><em>ITL</em> / <em>TPOT</em> (<em>Inter-Token Latency</em>):</strong> <code>vllm:time_per_output_token_seconds_bucket</code></li></ul>
+<p>Em vez de escalar sobre a latência <em>P99</em> bruta (que é ruidosa sob baixo <em>QPS</em> — 1 requisição lenta em 5 faz o <em>P99</em> disparar), sistemas <em>FinOps</em> em produção computam a <strong><em>burn rate</em> de <em>SLO</em> multi-janela</strong>:</p>
+<div class="math-block">$$\text{ErrorRate}(W) = 1 - \frac{\sum_{\text{pod}} \text{increase}(\text{ttft\_bucket}\{\text{le}="0.5"\}[W])}{\sum_{\text{pod}} \text{increase}(\text{ttft\_count}[W])}$$</div>
+<div class="math-block">$$\text{BurnRate}(W) = \frac{\text{ErrorRate}(W)}{1 - \text{SLO}_{\text{target}}}$$</div>
+<p>Por exemplo, se o <em>SLA</em> garante que <strong>99,0% das requisições alcancem $\text{TTFT} \le 500\text{ ms}$</strong> ($\text{error budget} = 1 - 0,99 = 0,01$), e ao longo de uma janela de 2 minutos 6% das requisições excederem 500 ms, a <em>burn rate</em> é $\frac{0,06}{0,01} = 6,0$. Escalar quando $\text{BurnRate}(2\text{m}) &gt; 3,0$ captura cenários em que o <em>KV Cache</em> parece saudável (ex.: 55%) e a profundidade da fila é pequena, mas <em>prefills</em> de contexto longo estão violando <em>SLOs</em> de <em>TTFT</em> devido à saturação computacional.</p>
+<hr />
+<h2>3. <em>Autoscaling</em> via <em>KEDA</em> (<em>Kubernetes Event-Driven Autoscaling</em>)</h2>
+<p>O <em>HPA</em> nativo do Kubernetes entende apenas CPU/Memória (<code>metrics.k8s.io</code>) nativamente; métricas customizadas/externas exigem implantar um adaptador de métricas. O <em><strong>KEDA</strong></em> resolve isso de forma limpa atuando tanto como coletor/avaliador de métricas quanto como servidor de métricas externas (<code>external.metrics.k8s.io</code>) que controla um <em>HPA</em> subjacente do Kubernetes — enquanto adiciona suporte a <strong><em>scale-to-zero</em> (<code>0 -&gt; N</code> e <code>N -&gt; 0</code>)</strong> que o <em>HPA</em> puro não possui (<code>minReplicas &gt;= 1</code>).</p>
+<h3>3.1 Arquitetura de Componentes e Malha de Controle do <em>KEDA</em></h3>
+<ol><li><strong><em>Endpoint</em> <code>/metrics</code> da <em>Engine</em>:</strong> Cada <em>pod</em> <em>vLLM</em>/<em>SGLang</em> expõe métricas do Prometheus na porta <code>8000</code>.</li><li><strong>Prometheus / VictoriaMetrics:</strong> Faz <em>scrape</em> dos <em>pods</em> a cada 5–10 s (<code>scrape_interval: 5s</code> — intervalos padrão de <em>scrape</em> de 30–60 s são lentos demais para tráfego em rajadas de <em>LLMs</em>).</li><li><strong>Operador <em>KEDA</em> (<code>keda-operator</code>):</strong> Observa <em>CRDs</em> <code>ScaledObject</code>. A cada <code>pollingInterval</code> (ex.: <code>10s</code>), ele decide a ativação (<code>0 &lt;-&gt; 1</code> réplicas via <em>HTTP add-on</em> ou sinal de despertar do <em>gateway</em>) e registra um objeto <em>HPA</em> para <code>1 &lt;-&gt; maxReplicas</code>.</li><li><strong>KEDA Metrics APIServer (<code>keda-metrics-apiserver</code>):</strong> Serve resultados de consultas <em>PromQL</em> do Prometheus para o <em>loop</em> de <em>HPA</em> do <code>kube-controller-manager</code> do Kubernetes (que executa a cada <code>--horizontal-pod-autoscaler-sync-period</code>, padrão <code>15s</code>).</li><li><strong><code>kube-scheduler</code> e <em>Karpenter</em> / <em>Cluster Autoscaler</em>:</strong> Quando o <em>HPA</em> aumenta <code>spec.replicas</code>, novos objetos <code>Pod</code> entram em <code>Pending</code> (<code>Insufficient nvidia.com/gpu</code>), acionando o <em>Karpenter</em> para provisionar nós de GPU.</li></ol>
+<h3>3.2 Especificação <code>ScaledObject</code> do <em>KEDA</em> em Produção</h3>
+<p>Abaixo está um <code>ScaledObject</code> multi-sinal combinando <strong>pressão de <em>KV Cache</em></strong>, <strong>pressão de <em>prefill</em> em fila</strong> e <strong><em>burn rate</em> de <em>SLO</em> de <em>TTFT</em></strong>:</p>
+<pre><code class="language-yaml">apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: llama3-70b-autoscaler
+  namespace: inference
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: vllm-llama3-70b
+  pollingInterval: 10          # KEDA verifica ativação e expõe métricas a cada 10s
+  cooldownPeriod: 300          # Aguarda 5 min antes de scale-in 1 -&gt; 0
+  minReplicaCount: 1           # Defina como 0 apenas com KEDA HTTP Add-on / cold-start &lt; 20s
+  maxReplicaCount: 16
+  fallback:
+    failureThreshold: 3
+    replicas: 4                # Contagem de réplicas fail-safe caso Prometheus fique inacessível
+  advanced:
+    restoreToOriginalReplicaCount: false
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 15
+          policies:
+            - type: Percent
+              value: 100       # Permite dobrar a frota rapidamente durante rajadas
+              periodSeconds: 30
+            - type: Pods
+              value: 4         # Ou adicionar até 4 réplicas a cada 30s
+              periodSeconds: 30
+          selectPolicy: Max
+        scaleDown:
+          stabilizationWindowSeconds: 420   # Histerese de 7 minutos contra flapping
+          policies:
+            - type: Pods
+              value: 1         # Drena no máximo 1 réplica a cada 120s
+              periodSeconds: 120
+          selectPolicy: Min
+  triggers:
+    # Sinal 1: Saturação de KV Cache do PagedAttention (alvo &lt;= 70% por pod)
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-operated.monitoring.svc:9090
+        metricName: vllm_kv_cache_usage_avg
+        query: |
+          avg(vllm:gpu_cache_usage_perc{namespace="inference", deployment="vllm-llama3-70b"})
+        threshold: "0.70"
+        activationThreshold: "0.05"
+    # Sinal 2: Profundidade da Fila de Requisições em Espera (alvo &lt;= 2 reqs em espera por pod)
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-operated.monitoring.svc:9090
+        metricName: vllm_num_requests_waiting_avg
+        query: |
+          avg(vllm:num_requests_waiting{namespace="inference", deployment="vllm-llama3-70b"})
+        threshold: "2"
+    # Sinal 3: Burn Rate do SLO de 500ms de TTFT (SLO 99% -&gt; error budget 0.01)
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus-operated.monitoring.svc:9090
+        metricName: vllm_ttft_slo_burn_rate
+        query: |
+          (
+            1 - (
+              sum(rate(vllm:time_to_first_token_seconds_bucket{deployment="vllm-llama3-70b",le="0.5"}[2m]))
+              / clamp_min(sum(rate(vllm:time_to_first_token_seconds_count{deployment="vllm-llama3-70b"}[2m])), 0.001)
+            )
+          ) / 0.01
+        threshold: "3.0"</code></pre>
+<h3>3.3 Matemática de Escalonamento do <em>HPA</em> e a "Armadilha de Diluição" (<em>Dilution Trap</em>)</h3>
+<p>Para cada gatilho, o <em>HPA</em> do Kubernetes calcula:</p>
+<div class="math-block">$$\text{desiredReplicas}_i = \left\lceil \text{currentReadyReplicas} \times \frac{\text{currentMetricValue}_i}{\text{desiredThreshold}_i} \right\rceil$$</div>
+<p>E seleciona $\max_i(\text{desiredReplicas}_i)$ entre todos os gatilhos.</p>
+<p><strong>Caso de Borda — A Armadilha de Oscilação por Diluição de Métrica:</strong> Suponha <code>currentReadyReplicas = 2</code>, ambos os <em>pods</em> têm <code>gpu_cache_usage_perc = 0.85</code>, e <code>threshold = 0.70</code>:</p>
+<div class="math-block">$$\text{desiredReplicas} = \left\lceil 2 \times \frac{0.85}{0.70} \right\rceil = \lceil 2.43 \rceil = 3$$</div>
+<p>Agora o <em>Pod</em> #3 inicializa, fica <code>Ready</code>, e tem <code>0.00</code> de uso de <em>KV Cache</em> (porque o <em>load balancer</em> ainda não roteou sessões longas de <em>decode</em> suficientes para ele). Imediatamente:</p>
+<ul><li><code>avg(gpu_cache_usage_perc)</code> cai para $(0,85 + 0,85 + 0,00)/3 = 0,567$.</li><li>O <em>HPA</em> recalcula: $\lceil 3 \times \frac{0,567}{0,70} \rceil = \lceil 2,43 \rceil = 3$ (seguro se 2 -&gt; 3, <strong>mas</strong> se o tráfego recuou levemente para <code>0.75</code> nos <em>pods</em> 1–2, a média vira $(0,75 + 0,75 + 0)/3 = 0,50$, gerando $\lceil 3 \times 0,50 / 0,70 \rceil = \lceil 2,14 \rceil = 3$, e em <code>0.68</code> a média vira $0,453 \implies \lceil 1,94 \rceil = 2$, acionando um <em>scale-down</em> prematuro!).</li><li>Por outro lado, se um <em>pod</em> tem <code>num_requests_waiting = 12</code> devido a roteamento <em>sticky</em>/de prefixo enquanto 3 outros <em>pods</em> têm <code>0</code>, <code>avg()</code> diz <code>3</code>, subprovisionando o <em>hotspot</em>, enquanto <code>max()</code> aciona <em>scale-out</em> mesmo em desequilíbrio localizado. Usar <strong><code>sum(metric)</code></strong> com <code>metricType: Value</code> (onde o <em>HPA</em> divide <code>sum / target_per_pod</code> diretamente em vez de multiplicar <code>ReadyPods * avg</code>) elimina a diluição quando novos <em>pods</em> entram com carga quente zero.</li></ul>
+<hr />
+<h2>4. Teoria de Controle: Janelas de Estabilização, Histerese e Física de Esvaziamento de Fila</h2>
+<p>Escalar <em>pods</em> de GPU é fundamentalmente mais difícil do que escalar <em>pods</em> de CPU porque a <strong>latência de atuação ($T_{\text{cold}}$) é de 30 a 180 segundos</strong>, enquanto rajadas de tráfego acontecem em <strong>1 a 5 segundos</strong>.</p>
+<h3>4.1 Atraso de Provisionamento e Dimensionamento de Folga (Matemática de Acúmulo em Fila)</h3>
+<p>Sejam:</p>
+<ul><li>$\lambda$: taxa de chegada de <em>tokens</em> (<em>tokens</em>/s).</li><li>$\mu$: taxa sustentável de serviço de <em>tokens</em> por réplica (<em>tokens</em>/s).</li><li>$N$: réplicas ativas atuais.</li><li>$T_{\text{cold}}$: tempo ponta a ponta desde a violação da métrica até o novo <em>pod</em> servir seu primeiro <em>token</em> (atraso de <em>scrape</em> + sincronia do <em>HPA</em> + <em>boot</em> do nó + <em>streaming</em> de pesos + captura de <em>CUDA Graph</em>).</li></ul>
+<p>Durante um pico em degrau onde $\lambda &gt; N \cdot \mu$, o sistema acumula um <em>backlog</em> $Q$ enquanto aguarda o <em>scale-out</em>:</p>
+<div class="math-block">$$Q_{\text{accumulated}} = (\lambda - N \cdot \mu) \cdot T_{\text{cold}}$$</div>
+<p>Suponha $N = 2$ réplicas ($\mu = 1.500$ <em>tok</em>/s cada $\implies 3.000$ <em>tok</em>/s de capacidade), o tráfego salta para $\lambda = 4.500$ <em>tok</em>/s, e $T_{\text{cold}} = 60\text{ s}$:</p>
+<div class="math-block">$$Q_{\text{accumulated}} = (4,500 - 3,000) \times 60 = 90,000\text{ tokens}$$</div>
+<p>Se o <em>HPA</em> escalou para fora apenas quando o <em>KV Cache</em> atingiu <code>0.95</code> (deixando, digamos, 20.000 <em>tokens</em> de espaço <em>KV</em> livre), o <em>cluster</em> sofre <strong>70.000 <em>tokens</em> de preempção/rejeição</strong> durante os 60 segundos de <em>boot</em>! Por outro lado, definindo o limiar de <em>scale-out</em> em <code>0.70</code> (ou reduzindo $T_{\text{cold}}$ de 180s para 15s por meio das técnicas do Tópico 02), o <em>cluster</em> absorve o surto sem violar os <em>SLOs</em> de <em>TTFT</em>.</p>
+<h3>4.2 Histerese Assimétrica (Padrão <em>Schmitt Trigger</em>)</h3>
+<p>Como sessões de <em>KV Cache</em> são com estado (<em>stateful</em>) e de longa duração (ex.: 10–60 s por geração, ou <em>prefix caches</em> de vários minutos), reduzir a escala agressivamente causa <em><strong>KV-cache thrashing</strong></em> e <em>cold-start thrashing</em>:</p>
+<ul><li><strong><em>Scale-Out</em> Rápido:</strong> <code>stabilizationWindowSeconds: 0–15s</code>. Use <code>max_over_time(...[30s])</code> em <em>PromQL</em> se os intervalos de <em>scrape</em> flutuarem, para que quedas transitórias não cancelem um <em>scale-out</em> necessário.</li><li><strong><em>Scale-In</em> Lento:</strong> <code>stabilizationWindowSeconds: 300–600s</code> (5–10 minutos) + redução gradual estrita (<code>1 pod / 2 min</code>). Além disso, uma réplica <strong>só</strong> deve ser elegível para <em>scale-down</em> quando <strong>todos</strong> os sinais de pressão estiverem baixos — um <code>max()</code> do <em>HPA</em> sobre múltiplos gatilhos impõe isso naturalmente (enquanto <em>qualquer</em> um entre <em>KV Cache</em> &gt; alvo <em>ou</em> fila &gt; alvo <em>ou</em> <em>burn rate</em> &gt; alvo for verdadeiro, o <em>HPA</em> se recusa a reduzir a escala; o <em>HPA</em> do Kubernetes também impõe uma <em>deadband</em> padrão de tolerância de $\pm 10\%$ em torno dos valores-alvo).</li><li><strong>Histerese de Limiar Duplo via <em>Recording Rules</em>:</strong> Para <em>deadbands</em> mais amplas (subir em <code>0.75</code>, manter estável entre <code>0.40</code> e <code>0.75</code>, descer apenas abaixo de <code>0.40</code>), envolva a consulta <em>PromQL</em> em uma <em>recording rule</em> do Prometheus que implementa um <em>clamp</em> de limiar duplo, de modo que o <em>HPA</em> veja <code>&gt;= 1.0</code> quando for necessário escalar para cima e <code>&lt; 0.8</code> apenas quando a ociosidade profunda for sustentada.</li></ul>
+<h3>4.3 Seleção de Alvo de <em>Scale-Down</em> e Custo de Deleção de <em>Pod</em></h3>
+<p>Por padrão, o <em>downscaling</em> do <em>ReplicaSet</em> do Kubernetes prefere remover <em>pods</em> que não estão prontos (<em>not ready</em>), depois <em>pods</em> com menos contêineres e, em seguida, <em>pods</em> mais novos — o que pode encerrar acidentalmente um <em>pod</em> mantendo 50 GB de <em>Automatic Prefix Cache</em> quente ou 40 <em>streams SSE</em> ativos de 32K <em>tokens</em>!</p>
+<ul><li>Defina <code>controller.kubernetes.io/pod-deletion-cost</code> dinamicamente via um <em>sidecar</em> leve ou controlador de métricas:</li></ul>
+<div class="math-block">$$\text{deletion\_cost} = (\text{active\_requests} \times 1000) + \text{round}(\text{prefix\_cache\_hit\_rate} \times 500)$$</div>
+<p>O Kubernetes remove primeiro o <em>pod</em> com o <strong>menor</strong> custo de deleção (<em>pods</em> ociosos/mais frios primeiro), protegendo <em>streams</em> ativos e <em>prefix caches</em> aquecidos.</p>
+<hr />
+<h2>5. Arquitetura Ponta a Ponta e Linha do Tempo de Escalonamento</h2>
+<h3>5.1 Coleta de Métricas do <em>KEDA</em> e Malha de Controle de Escalonamento</h3>
+<div class="mermaid">
+flowchart TD
+    P1["vLLM Pod 1 (/metrics: KV=82%, Wait=6)"] --&gt;|"Scrape 5s"| PROM["Prometheus / VictoriaMetrics"]
+    P2["vLLM Pod 2 (/metrics: KV=79%, Wait=4)"] --&gt;|"Scrape 5s"| PROM
+
+    PROM --&gt;|"Gatilhos PromQL (KV, Waiting Tokens, TTFT Burn)"| KEDA["KEDA Operator e Metrics API Server"]
+    KEDA --&gt;|"external.metrics.k8s.io"| HPA["Kubernetes HPA Controller (Sync 15s + Histerese)"]
+
+    HPA --&gt;|"desiredReplicas = max(KV, Wait, Burn)"| DEP["Deployment / ReplicaSet (2 -&gt; 4 Pods)"]
+    DEP --&gt;|"Pods GPU Pending"| KARP["Karpenter / Cluster Autoscaler"]
+    KARP --&gt;|"Provisionar Nós GPU (g6e / p5)"| CLOUD["Cloud Provider API"]
+
+    CLOUD --&gt;|"Nó Ready + GPU Device Plugin"| SCHED["kube-scheduler"]
+    SCHED --&gt;|"Vincular Pod 3 e Pod 4"| ENGINE["Warmup Pod 3 e 4 (Pesos + CUDA Graphs)"]
+    ENGINE --&gt;|"Readiness 200 OK"| LB["AI Gateway / Envoy Load Balancer"]
+    LB --&gt;|"Rotear Novos Prefills (Least-Queue / Prefix-Aware)"| P1
+    LB --&gt;|"Rotear Novos Prefills"| ENGINE
+</div>
+<h3>5.2 Pico de Tráfego -&gt; Saturação de <em>KV</em> -&gt; <em>Scale-Out</em> <em>KEDA</em> -&gt; Esvaziamento da Fila</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Clients as "Clientes da API"
+    participant GW as "AI Gateway / LB"
+    participant Pod1 as "vLLM Pod 1-2 (Ready)"
+    participant Prom as "Prometheus"
+    participant KEDA as "KEDA + HPA"
+    participant Karp as "Karpenter + Cloud"
+    participant Pod3 as "vLLM Pod 3-4 (Novo)"
+
+    Clients-&gt;&gt;GW: "Surto Súbito de Tráfego 3x (Prompts Longos)"
+    GW-&gt;&gt;Pod1: "Encaminhar Streams de Prefill + Decode"
+    Note over Pod1: "Blocos KV atingem 85%, num_requests_waiting salta para 18"
+    Pod1--&gt;&gt;GW: "TTFT degrada de 200ms para 1.4s (SLO Burn &gt; 4x)"
+
+    Prom-&gt;&gt;Pod1: "Scrape /metrics (intervalo 5s)"
+    KEDA-&gt;&gt;Prom: "Avaliar PromQL (avg KV=0.85 &gt; 0.70, Wait=18 &gt; 2)"
+    KEDA-&gt;&gt;KEDA: "HPA calcula max(ceil(2*0.85/0.7), ceil(2*18/2)) -&gt; Escalar 2 para 4"
+    KEDA-&gt;&gt;Karp: "Criar Pod 3 e Pod 4 (Pending nvidia.com/gpu)"
+    Karp-&gt;&gt;Pod3: "Provisionar Nó GPU Spot/On-Demand + Stream de Pesos"
+
+    Note over Pod1: "Buffer de folga (15% KV) absorve expansão de decode durante T_cold"
+    Pod3--&gt;&gt;GW: "Readiness Probe 200 OK (T_cold = 25s)"
+    GW-&gt;&gt;Pod3: "Desviar novas requisições para filas KV vazias"
+    Pod1--&gt;&gt;Clients: "Concluir streams ativos de decode, fila de espera zera"
+
+    Note over KEDA: "Tráfego recua, KV cai para 30%, Wait=0"
+    KEDA-&gt;&gt;KEDA: "Histerese segura janela de estabilização de 420s antes do scale-in"
+    KEDA-&gt;&gt;Pod3: "Scale-in gracioso 4 -&gt; 2 (menor pod-deletion-cost primeiro)"
+</div>
+<hr />
+<h2>6. Modos Comuns de Falha e <em>Checklist</em> Operacional</h2>
+<table><thead><tr><th>Modo de Falha</th><th>Causa Raiz</th><th>Correção</th></tr></thead><tbody><tr><td><strong>Tempestade de Preempção Antes do <em>Scale-Out</em></strong></td><td>Limiar de <code>gpu_cache_usage_perc</code> alto demais (<code>0.90+</code>) ou <code>scrape_interval</code> lento demais (<code>60s</code>).</td><td>Reduzir limiar para <code>0.65–0.70</code>, ajustar <em>scrape</em> do Prometheus para <code>5s</code> e estabilização de <em>scale-up</em> do <em>HPA</em> para <code>0–15s</code>.</td></tr><tr><td><strong><em>Flapping</em> (Sobe/Desce a Cada 2 Min)</strong></td><td><code>scaleDown.stabilizationWindowSeconds</code> curto demais; métrica média diluída quando novo <em>pod</em> entra a <code>0%</code>.</td><td>Definir estabilização de <em>scale-down</em> para <code>300–600s</code>, reduzir no máximo 1 <em>pod</em> por 120s e usar consultas de capacidade <code>sum(metric)</code>.</td></tr><tr><td><strong><em>HPA</em> Cego a Tempestades de <em>Prefill</em> de Contexto Longo</strong></td><td>Escalonar apenas em <code>num_requests_waiting</code> (ex.: 2 requisições de 100K <em>tokens</em> cada parecem minúsculas).</td><td>Adicionar gatilho de <strong><em>tokens</em> de <em>prefill</em> em fila</strong> e gatilho de <strong><em>burn rate</em> de <em>SLO</em> de <em>TTFT</em></strong> no <code>ScaledObject</code>.</td></tr><tr><td><strong><em>Scale-Down</em> Mata <em>Streams SSE</em> Ativos de 2 Minutos</strong></td><td>Kubernetes deleta <em>pod</em> arbitrário mais novo/antigo sem checar carga ativa.</td><td>Atualizar dinamicamente <code>pod-deletion-cost</code> e configurar <em>drain</em> gracioso (<code>preStop</code> + queda de <em>readiness</em>).</td></tr></tbody></table>
+<hr />
+<p><strong>Navegação:</strong> <a href="README.html">← Visão Geral do Estágio 10</a> | <strong>Tópico 01 de 05</strong> | <a href="02-cold-start-mitigation.html">Próximo: Mitigação de <em>Cold Start</em> →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

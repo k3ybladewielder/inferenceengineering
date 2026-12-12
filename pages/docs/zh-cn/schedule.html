@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>24 周执行计划 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../docs/zh-cn/schedule.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../pages/docs/pt/schedule.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../pages/docs/en/schedule.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../pages/docs/zh-cn/schedule.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>24 周执行计划</h1>
+<p><a href="README.html">返回课程概览</a> | <a href="syllabus.html">完整教学大纲</a></p>
+<p>本执行计划共安排 <strong>24 周（6 个月）</strong>，保持可持续且严谨的学习节奏，将底层架构的理论学习与全部 12 个工程项目的代码实现及实证验证紧密结合。</p>
+<p>每周遵循<strong>周一至周六</strong>的节奏（假设每天投入约 1.5–2 小时专注时间）：</p>
+<ul><li><strong>第 1–2 天：</strong> 理论基础学习、论文精读与架构文档梳理。</li><li><strong>第 3–5 天：</strong> 代码、<em>kernel</em> 或基础设施的实战实现与调试。</li><li><strong>第 6 天：</strong> <em>Profiling</em>、严谨 <em>benchmarking</em>（指标采集、压力测试）以及仓库中的技术文档沉淀。</li></ul>
+<hr />
+<h2>第一阶段：硬件基础、芯片物理与模型解剖（第 1–4 周）</h2>
+<p><em>阶段目标：在接触任何 serving framework 之前，掌握硬件物理机制并构建显存与 FLOPs 解析预测工具。</em></p>
+<table><thead><tr><th>周次</th><th>关卡 / 重点</th><th>执行计划</th><th>交付物与验证标准</th></tr></thead><tbody><tr><td><strong>第 1 周</strong></td><td><a href="syllabus.html#关卡-1系统基础"><strong>关卡 1：</strong> 系统基础（上）</a></td><td>• <strong>理论：</strong> 内存层级（L1/L2/L3、RAM、NVMe）、CPU vs. GPU vs. NPU 执行模型、<em>PCIe</em> 总线瓶颈。&lt;br&gt;• <strong>实践：</strong> 使用 <code>py-spy</code> 与 <code>cProfile</code> 对 Python 脚本进行 <em>profiling</em>；定位 <em>GIL</em> 开销与 <em>host-to-device</em> 内存拷贝。</td><td>展示在简单推理流水线中消除 CPU/内存瓶颈的 <em>profiling</em> 报告。</td></tr><tr><td><strong>第 2 周</strong></td><td><a href="syllabus.html#关卡-1系统基础"><strong>关卡 1：</strong> 系统基础（下）</a></td><td>• <strong>理论：</strong> Linux 内核机制（<em>page cache</em>、<code>mmap</code>、<em>zero-copy I/O</em>、<em>NUMA</em> 节点）以及高性能绑定所需的 C++/Rust 基础。&lt;br&gt;• <strong>实践：</strong> 使用 <code>mmap</code> 实现快速张量加载器（<code>safetensors</code>），并测量磁盘到 RAM 的读取耗时。</td><td>在数 GB 权重文件上对比标准加载与 <code>mmap</code> 加载的 <em>benchmark</em>。</td></tr><tr><td><strong>第 3 周</strong></td><td><a href="syllabus.html#关卡-2gpu-架构与现代芯片"><strong>关卡 2：</strong> GPU 架构与现代芯片</a></td><td>• <strong>理论：</strong> <em>CUDA</em> 架构（<em>Warps</em>、<em>Threads</em>、<em>Blocks</em>）、<em>Tensor Cores</em>、<em>HBM3e</em> 带宽、<em>SM occupancy</em> 以及 <em>Hopper</em>（H100）与 <em>Blackwell</em>（B200）架构差异。&lt;br&gt;• <strong>实践：</strong> 使用 <code>nvidia-smi</code> 与 <em>DCGM</em> 实时监控硬件遥测（<em>SM clock</em>、显存带宽利用率、<em>PCIe</em> <em>throughput</em>）。</td><td>用于后续 <em>Roofline</em> 分析的开发 GPU 技术规格图谱（<em>FP16</em>/<em>FP8</em> TFLOPs 与 GB/s 带宽）。</td></tr><tr><td><strong>第 4 周</strong></td><td><a href="syllabus.html#关卡-3transformer-与-moe-推理剖析"><strong>关卡 3：</strong> <em>Transformer</em> 与 <em>MoE</em> 解剖</a></td><td>• <strong>理论：</strong> <em>Prefill</em>（<em>compute-bound</em>）与 <em>Decode</em>（<em>memory-bandwidth-bound</em>）的物理特性、精确 <em>KV Cache</em> 数学、<em>arithmetic intensity</em> 及 <em>MoE</em> 路由。&lt;br&gt;• <strong>实践：</strong> 构建 Python 库/CLI，为稠密与 <em>MoE</em> 架构计算 <em>KV Cache</em> 显存占用与理论 <em>MFU</em>。</td><td><strong>解析推理计算器（<em>Analytical Inference Calculator</em>）</strong>，经 PyTorch 实测分配显存校准验证。</td></tr></tbody></table>
+<hr />
+<h2>第二阶段：<em>Serving Engines</em>、内存与模型压缩（第 5–10 周）</h2>
+<p><em>阶段目标：深入理解最前沿 serving engines 的内部原理，并构建前三个核心工程组件。</em></p>
+<table><thead><tr><th>周次</th><th>关卡 / 项目</th><th>执行计划</th><th>交付物与验证标准</th></tr></thead><tbody><tr><td><strong>第 5 周</strong></td><td><a href="syllabus.html#关卡-4serving-engines-与-constrained-decoding"><strong>关卡 4：</strong> <em>Serving Engines</em> 内部原理</a></td><td>• <strong>理论：</strong> vLLM、SGLang、TGI 与 TensorRT-LLM 架构；<em>Continuous Batching</em> 机制与 <em>PagedAttention</em> 块管理。&lt;br&gt;• <strong>实践：</strong> 在本地启动 vLLM 与 SGLang，观察并发负载下的调度器日志，并分析内存碎片情况。</td><td>记录各 <em>engine</em> 如何管理请求队列与 <em>KV</em> 块分配的技术对比报告。</td></tr><tr><td><strong>第 6 周</strong></td><td><a href="syllabus.html#关卡-4serving-engines-与-constrained-decoding"><strong>项目 4：</strong> <em>Grammar-Constrained Decoding</em></a></td><td>• <strong>理论：</strong> 结构化解码、有限状态机（<em>FSM</em>）以及采样阶段的 <em>logit masking</em>。&lt;br&gt;• <strong>实践：</strong> 使用 <em>Context-Free Grammars</em>（<em>CFG</em>）构建自定义采样循环，确保 100% 遵循 JSON/Pydantic 模式。</td><td><strong>项目 4 完成：</strong> 包含 1,000 条复杂嵌套生成样本的测试套件，语法错误率为 0%，并附带每 <em>token</em> 开销测量。</td></tr><tr><td><strong>第 7 周</strong></td><td><a href="syllabus.html#关卡-5kv-cache-与内存层级"><strong>关卡 5：</strong> <em>KV Cache</em> 与内存层级</a></td><td>• <strong>理论：</strong> <em>Prefix Caching</em>（<em>RadixAttention</em>）、<em>Chunked Prefill</em>、<em>KV Cache</em> 量化（<em>FP8</em>）与淘汰策略（<em>LRU</em>、<em>LFU</em>）。&lt;br&gt;• <strong>实践：</strong> 模拟多轮对话负载，测量在长 <em>system prompt</em> 上启用 <em>prefix caching</em> 后的 <em>TTFT</em>（<em>Time to First Token</em>）收益。</td><td>长多轮对话场景下的 <em>cache hit rate</em> 与延迟下降实证分析。</td></tr><tr><td><strong>第 8 周</strong></td><td><a href="syllabus.html#关卡-5kv-cache-与内存层级"><strong>项目 3：</strong> 分层 <em>KV-Cache Offloader</em></a></td><td>• <strong>理论：</strong> 基于 <em>CUDA Streams</em>（<code>cudaMemcpyAsync</code>）的异步传输、<em>pinned</em>（<em>page-locked</em>）内存与 NVMe 直接 I/O。&lt;br&gt;• <strong>实践：</strong> 实现不活跃 <em>KV</em> 块的分层管理器（<code>VRAM → CPU RAM → NVMe SSD</code>），确保不阻塞 <em>decode</em> 线程。</td><td><strong>项目 3 完成：</strong> 长上下文会话 <em>benchmark</em>（例如 64k+ <em>tokens</em>），证明在无 <em>Out-Of-Memory</em> 错误下显存保持稳定。</td></tr><tr><td><strong>第 9 周</strong></td><td><a href="syllabus.html#关卡-6大规模量化与压缩"><strong>关卡 6：</strong> 量化与压缩</a></td><td>• <strong>理论：</strong> <em>FP4</em>、<em>FP8</em>、<em>INT8</em> 数值格式；训练后校准算法（<em>AWQ</em>、<em>GPTQ</em>）、稀疏性以及 <em>mixed-precision serving</em>。&lt;br&gt;• <strong>实践：</strong> 运行现有量化流水线，分析线性层中激活值 <em>outliers</em> 的分布特征。</td><td>逐层敏感度研究，揭示激进量化在哪些层对表征退化影响最大。</td></tr><tr><td><strong>第 10 周</strong></td><td><a href="syllabus.html#关卡-6大规模量化与压缩"><strong>项目 6：</strong> <em>FP4</em> 量化流水线</a></td><td>• <strong>理论：</strong> 精度退化评估指标：<em>perplexity</em>（WikiText-2）、输出分布 <em>KL divergence</em> 与推理能力基准。&lt;br&gt;• <strong>实践：</strong> 将开源模型校准至 <em>FP4</em>/<em>INT4</em>，运行质量评估套件并测量实际的 <em>tokens/s</em> 提升与显存缩减。</td><td><strong>项目 6 完成：</strong> 在仓库发布量化数学 <em>trade-off</em> 对比表（<em>Perplexity</em> vs. VRAM vs. <em>Throughput</em>）。</td></tr></tbody></table>
+<hr />
+<h2>第三阶段：<em>Kernels</em>、高级并行与分布式系统（第 11–18 周）</h2>
+<p><em>阶段目标：下沉至芯片层编写自定义 kernels，并将大模型（稠密与 MoE）扩展至多 GPU 与多节点。</em></p>
+<table><thead><tr><th>周次</th><th>关卡 / 项目</th><th>执行计划</th><th>交付物与验证标准</th></tr></thead><tbody><tr><td><strong>第 11 周</strong></td><td><a href="syllabus.html#关卡-7speculative-decoding-与高级并行"><strong>关卡 7 &amp; 项目 7：</strong> <em>Speculative Decoding</em></a></td><td>• <strong>理论：</strong> <em>Draft-Target</em> 流水线、<em>Medusa</em>/<em>EAGLE</em> 预测头以及保证输出分布完全一致的 <em>rejection sampling</em> 数学原理。&lt;br&gt;• <strong>实践：</strong> 实现将轻量 <em>draft</em> 模型（如 1B–3B）与大型 <em>target</em> 模型（如 32B–70B）在单步验证中衔接的 <em>harness</em>。</td><td><strong>项目 7 完成：</strong> 绘制不同领域（代码 vs. 文本）下 <em>acceptance rate</em> 与净 <em>decode</em> 加速比曲线图。</td></tr><tr><td><strong>第 12 周</strong></td><td><a href="syllabus.html#关卡-7speculative-decoding-与高级并行"><strong>关卡 7：</strong> 高级并行</a></td><td>• <strong>理论：</strong> <em>Tensor</em>（<em>TP</em>）vs. <em>Pipeline</em>（<em>PP</em>）vs. <em>Expert</em>（<em>EP</em>）vs. <em>Sequence Parallelism</em>（<em>Ring Attention</em>）；<em>NCCL</em> 集合通信原语（<code>AllReduce</code>、<code>AllGather</code>、<code>AllToAll</code>）。&lt;br&gt;• <strong>实践：</strong> 对跨 GPU 的 <em>NCCL</em> 通信开销进行 <em>profiling</em>，计算网络开销抵消计算收益的临界拐点。</td><td>依据模型规模与网络拓扑选择并行策略的架构决策图。</td></tr><tr><td><strong>第 13 周</strong></td><td><a href="syllabus.html#关卡-8kernel-级优化"><strong>关卡 8：</strong> <em>Kernel</em> 级优化</a></td><td>• <strong>理论：</strong> <strong>Triton</strong> 块级编程模型、共享内存（<em>SRAM</em>）、全局内存访问合并（<em>coalescing</em>）、<em>CUDA Graphs</em> 与 <em>operator fusion</em>。&lt;br&gt;• <strong>实践：</strong> 编写基础 Triton <em>kernel</em>（向量加法、<em>fused softmax</em>）并检查生成的 <em>PTX</em>。</td><td>在 <code>atol=1e-5</code> 容差内与 PyTorch 数值验证一致的入门级功能 <em>kernel</em>。</td></tr><tr><td><strong>第 14 周</strong></td><td><a href="syllabus.html#关卡-8kernel-级优化"><strong>项目 1：</strong> 自定义 Triton <em>Kernel</em> 优化器</a></td><td>• <strong>理论：</strong> 在线 <strong>FlashAttention-3</strong> 算法、<em>Roofline</em> 模型分析（算力 vs. 显存带宽）以及 NVIDIA <em>Nsight Compute</em> 指标。&lt;br&gt;• <strong>实践：</strong> 在 Triton 中实现融合 <em>RMSNorm</em> 或 <em>Attention</em> <em>kernel</em>，使用 <em>Nsight Compute</em> 剖析并优化 <em>occupancy</em> 与访存模式。</td><td><strong>项目 1 完成：</strong> <em>Roofline</em> 图表与性能基准测试，展示相比原生 PyTorch 更贴近理论硬件极限的效果。</td></tr><tr><td><strong>第 15 周</strong></td><td><a href="syllabus.html#关卡-9分布式与分离式推理disaggregated-inference"><strong>关卡 9：</strong> 分布式与分离式推理</a></td><td>• <strong>理论：</strong> 分离式 <em>Prefill</em> 与 <em>Decode</em> 资源池架构、<em>NVLink</em>/<em>InfiniBand</em> 互联以及通过 <em>RDMA</em> 直接传输 <em>KV</em>。&lt;br&gt;• <strong>实践：</strong> 配置两个隔离进程/节点之间的通信以模拟角色分离（一个节点生成 <em>KV</em>，另一个节点消费 <em>KV</em>）。</td><td>跨独立实例传输 <em>KV</em> 状态的原型系统及网络延迟测量数据。</td></tr><tr><td><strong>第 16 周</strong></td><td><a href="syllabus.html#关卡-9分布式与分离式推理disaggregated-inference"><strong>项目 2：</strong> 分离式 <em>Prefill</em>/<em>Decode</em> 集群</a></td><td>• <strong>理论：</strong> 基于平均输入与输出长度分布动态平衡 <em>Prefill</em>/<em>Decode</em> 节点比例（<em>P/D ratio tuning</em>）。&lt;br&gt;• <strong>实践：</strong> 构建编排器，将计算密集型请求路由至算力优化实例，将 <em>decode</em> 路由至带宽/成本优化实例。</td><td><strong>项目 2 完成：</strong> 仿真/实机部署证明在长 <em>prompt</em> 突发负载下提升全局 <em>MFU</em> 并稳定 <em>ITL</em>（<em>Inter-Token Latency</em>）。</td></tr><tr><td><strong>第 17 周</strong></td><td><a href="syllabus.html#关卡-9分布式与分离式推理disaggregated-inference"><strong>关卡 9（<em>MoE</em>）：</strong> 稀疏路由内部机制</a></td><td>• <strong>理论：</strong> <em>Mixture-of-Experts</em> 模型物理特性（DeepSeek/Mixtral）、<em>expert load imbalance</em> 与 <em>capacity factor</em>。&lt;br&gt;• <strong>实践：</strong> 对 <em>MoE</em> 模型进行插桩，记录不同数据集上每个 <em>expert</em> 的激活频率。</td><td>路由分布统计分析及 <em>straggler</em> 瓶颈（过载 <em>experts</em>）识别报告。</td></tr><tr><td><strong>第 18 周</strong></td><td><a href="syllabus.html#关卡-9分布式与分离式推理disaggregated-inference"><strong>项目 5：</strong> <em>MoE Expert-Parallel</em> 路由器</a></td><td>• <strong>理论：</strong> 优化多 GPU 网络上的 <em>All-to-All</em> 通信，以实现 <em>token</em> 在分布式 <em>experts</em> 之间的路由。&lt;br&gt;• <strong>实践：</strong> 实现跨 GPU 的 <em>expert</em> 权重 <em>sharding</em> 与动态负载均衡。</td><td><strong>项目 5 完成：</strong> 分布式 <em>MoE</em> 层延迟 <em>benchmark</em>，展示降低 <em>All-to-All</em> 同步耗时的成效。</td></tr></tbody></table>
+<hr />
+<h2>第四阶段：FinOps、智能路由、<em>Edge</em> 与作品集（第 19–24 周）</h2>
+<p><em>阶段目标：将技术基础设施整合为面向 unit economics 优化的高可用平台，并以严谨的科学方法公开发布成果。</em></p>
+<table><thead><tr><th>周次</th><th>关卡 / 项目</th><th>执行计划</th><th>交付物与验证标准</th></tr></thead><tbody><tr><td><strong>第 19 周</strong></td><td><a href="syllabus.html#关卡-10autoscalingfinops-与推理经济学"><strong>关卡 10 &amp; 项目 8：</strong> <em>Autoscaling</em> 与 FinOps</a></td><td>• <strong>理论：</strong> 事件驱动自动扩缩容（<em>KEDA</em>）、<em>cold start</em> 缓解（权重流式加载）、<em>Spot</em> GPU 以及每百万 <em>tokens</em> 成本建模。&lt;br&gt;• <strong>实践：</strong> 构建基于待处理 <em>token</em> 队列深度的 <em>autoscaler</em>，支持优雅 <em>drain</em> 以避免中断进行中的生成请求。</td><td><strong>项目 8 完成：</strong> 合成负载测试（正弦波流量），证明自动扩容能力以及 <em>scale-down</em> 期间零请求丢失。</td></tr><tr><td><strong>第 20 周</strong></td><td><a href="syllabus.html#关卡-11ai-gateway路由与可靠性"><strong>关卡 11 &amp; 项目 9：</strong> <em>Semantic AI Gateway</em></a></td><td>• <strong>理论：</strong> 生产环境 <em>SLO</em>（<em>TTFT</em>、<em>ITL</em>、<em>TPOT</em>）、基于 <em>token</em> 的 <em>rate limiting</em>、可观测性（OpenTelemetry/Prometheus）与向量 <em>semantic caching</em>。&lt;br&gt;• <strong>实践：</strong> 用 Python/Rust 实现 <em>gateway</em>，快速生成 <em>prompt</em> <em>embedding</em>，并在相似度超过 98% 时直接返回缓存响应。</td><td><strong>项目 9 完成：</strong> 可运行的 <em>gateway</em> 及遥测仪表盘，展示 <em>cache hit</em> 率、估算节省金额与亚 10ms 命中延迟。</td></tr><tr><td><strong>第 21 周</strong></td><td><a href="syllabus.html#关卡-11ai-gateway路由与可靠性"><strong>项目 10：</strong> <em>Multi-Model Complexity Router</em></a></td><td>• <strong>理论：</strong> <em>Prompt</em> 复杂度评估（熵值、轻量分类器、结构化启发式规则）与高可用 <em>fallback</em> 链路。&lt;br&gt;• <strong>实践：</strong> 在 <em>gateway</em> 中集成决策路由器，将简单查询路由至本地量化 8B 模型，将复杂推理任务路由至前沿大模型。</td><td><strong>项目 10 完成：</strong> 交叉评估证明在混合基准测试中保持 &gt;95% 质量的同时平均降低约 60% 成本。</td></tr><tr><td><strong>第 22 周</strong></td><td><a href="syllabus.html#关卡-12edge-inference-与作品集"><strong>关卡 12 &amp; 项目 11：</strong> <em>Edge Inference Fallback</em></a></td><td>• <strong>理论：</strong> <em>On-device</em> 执行（浏览器端 <em>WebGPU</em>、Apple Silicon <em>MLX</em>、带 <em>GGUF</em> 的 <code>llama.cpp</code>）与 <em>hybrid-edge</em> 架构。&lt;br&gt;• <strong>实践：</strong> 配置通过 <em>WebGPU</em>/<em>MLX</em> 运行的 ~3B 模型，当云端 <em>gateway</em> 注入故障（HTTP 503 / <em>chaos testing</em>）时自动接管推理。</td><td><strong>项目 11 完成：</strong> 演示视频与代码，展示在模拟网络中断期间平滑的云端到边缘切换。</td></tr><tr><td><strong>第 23 周</strong></td><td><a href="syllabus.html#关卡-12edge-inference-与作品集"><strong>关卡 12（上）：</strong> <em>Benchmark</em> 实验设计</a></td><td>• <strong>理论：</strong> 科学的推理 <em>benchmarking</em> 方法论（GPU <em>warmup</em>、<em>Poisson</em> 到达分布、P50/P95/P99 分位数）。&lt;br&gt;• <strong>实践：</strong> 自动化运行可复现测试套件，在多种负载画像（短对话、长 <em>RAG</em>、高并发）下对比 <strong>vLLM vs. SGLang vs. TensorRT-LLM</strong>。</td><td>完整数据集，记录各 <em>engine</em> 的原始 <em>TTFT</em>、<em>ITL</em>、总 <em>throughput</em> 与每百万 <em>tokens</em> 成本指标。</td></tr><tr><td><strong>第 24 周</strong></td><td><a href="syllabus.html#关卡-12edge-inference-与作品集"><strong>项目 12：</strong> 公开推理 <em>Benchmark Teardown</em></a></td><td>• <strong>理论：</strong> 效率前沿可视化（<em>Pareto</em> 曲线）与系统工程技术写作。&lt;br&gt;• <strong>实践：</strong> 绘制 <em>Pareto</em> 曲线（<strong>成本 vs. <em>TTFT</em> vs. <em>Throughput</em></strong>），完善全部 12 个仓库的文档并发布技术 <em>teardown</em> 文章。</td><td><strong>项目 12 完成：</strong> 公开发表技术文章并附带可复现代码库，圆满完成整个路线图闭环。</td></tr></tbody></table>
+<hr />
+<h2>执行与基础设施建议</h2>
+<ol><li><strong>GPU 成本控制：</strong> <strong>第 1–10 周</strong>与 <strong>第 19–22 周</strong>几乎完全可以在单张本地 GPU 或低成本 <em>Spot</em> 实例（如 RTX 4090 或 L4）上完成。请将云端算力额度集中预留给需要多 GPU 实例（如 2x 或 4x H100/A100 <em>Spot</em>）的 <strong>第 12、14、15–18 与 23–24 周</strong>。</li><li><strong>单一仓库（<em>Study Monorepo</em>）：</strong> 建议维护按阶段划分目录的仓库（<code>/phase-1</code>、<code>/phase-2</code> 等），每个项目均附带一份 <code>README.md</code>，详细说明：<em>所选架构、假设、benchmark 方法论以及结果图表</em>。</li></ol>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

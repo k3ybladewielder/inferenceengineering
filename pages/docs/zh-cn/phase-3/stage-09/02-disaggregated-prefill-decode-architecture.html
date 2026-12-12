@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — 分离式架构（Prefill/Decode Disaggregation） — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-3/stage-09/02-disaggregated-prefill-decode-architecture.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-09/02-disaggregated-prefill-decode-architecture.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-09/02-disaggregated-prefill-decode-architecture.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-09/02-disaggregated-prefill-decode-architecture.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02 — 分离式架构（<em>Prefill/Decode Disaggregation</em>）</h1>
+<blockquote><p><strong>页面导航：</strong> <a href="01-high-speed-network-fabrics.html">上一篇：01 — 高速网络互联</a> | <a href="README.html">关卡 9 目录</a> | <strong>下一篇：</strong> <a href="03-kv-state-transport.html">03 — KV 状态传输</a></p></blockquote>
+<p>高效地服务大语言模型之所以困难，是因为处理用户提示词与生成回复对 GPU 硬件提出了截然相反的需求。本文档解释为何在同一批 GPU 上同时运行这两个步骤会引发延迟毛刺与硬件浪费，以及如何通过将它们分离到专职资源池中来彻底解决这一问题。</p>
+<hr />
+<h2>核心概念与术语</h2>
+<p>下文按依赖顺序定义了本文使用的全部推理概念、硬件指标与分布式系统术语：</p>
+<h3>1. LLM <em>Serving</em> 与请求生命周期</h3>
+<ul><li><strong><em>Token</em>、提示词（$L_{\text{in}}$）、输出（$L_{\text{out}}$）、<code>EOS</code> 与 <code>max_tokens</code>：</strong> <em>token</em> 是文本的小片段。用户发送长度为 $L_{\text{in}}$ 个 <em>token</em> 的提示词，模型生成 $L_{\text{out}}$ 个输出 <em>token</em>，直到输出特殊停止 <em>token</em>（<strong><code>EOS</code></strong>，<em>End of Sequence</em>）或触及 <strong><code>max_tokens</code></strong> 上限。</li><li><strong><em>Prefill</em> vs. <em>Decode</em>（自回归）与共置（<em>Co-Location</em>）：</strong> <em>Prefill</em> 并行处理全部 $L_{\text{in}}$ 个提示词 <em>token</em> 以产出第一个输出 <em>token</em>（$t_1$）。<em>Decode</em> 随后每步生成一个输出 <em>token</em>，并将每个新 <em>token</em> 喂回作为下一步输入（<em>autoregressive</em>）。**共置（<em>Co-location</em>）**指在完全相同的 GPU 上同时运行 <em>Prefill</em> 与 <em>Decode</em>。</li><li><strong><em>KV Cache</em>（键值缓存）：</strong> 为每个已处理 <em>token</em> 计算出的中间注意力向量（<em>Keys</em> 与 <em>Values</em>），保存在 GPU 显存中，使 <em>Decode</em> 无需每步重算提示词。</li><li><strong><em>LM Head</em> 与 <em>Logits</em>：</strong> 在前向传播末尾，<em><strong>LM Head</strong></em> 将最终隐藏向量投影为词表分数即 <em><strong>logits</strong></em>，随后从中采样出下一个 <em>token</em>。</li><li><strong><em>Continuous Batching</em> 与队头阻塞（<em>Head-of-Line Blocking</em>）：</strong> 早期的 <em>serving engines</em>（<strong>vLLM</strong>、<strong>TensorRT-LLM</strong>、<strong>TGI</strong>）采用静态批处理，短请求必须等待长请求结束（<em>head-of-line blocking</em>）。<em><strong>Continuous Batching</strong></em>（迭代级调度）在每一个 <em>token</em> 步都会加入新到达的请求并移除已完成的请求。</li><li><strong><em>Chunked Prefill</em>（<code>max_num_batched_tokens</code>）：</strong> 一种调度技术（例如 <em>Sarathi-Serve</em>），将长提示词切分为上限为 <code>max_num_batched_tokens</code> 的小块，并在每个 <em>Decode</em> 步中混入一小块，以限制单步停顿时间。</li></ul>
+<h3>2. 计算 <em>Roofline</em>、硬件 <em>SKU</em> 与延迟 <em>SLOs</em></h3>
+<ul><li><strong><em>GEMM</em>、<em>GEMV</em>、<em>Arithmetic Intensity</em> 与 <em>Roofline</em> 特征：</strong> <em><strong>GEMM</strong></em>（通用矩阵-矩阵乘法，用于 <em>Prefill</em>）每从内存读取 1 字节都会执行大量数学运算（<strong>高算术强度</strong>，$\text{FLOPs}/\text{Byte}$），受限于 <em><strong>Tensor Core</strong></em> 计算速度（<code>TFLOP/s</code>）。<em><strong>GEMV</strong></em>（矩阵-向量 / 瘦长 <em>GEMM</em>，用于 <em>Decode</em>）每加载 1 字节只执行极少运算（<strong>低算术强度</strong>），受限于 **<em>HBM</em>（高带宽内存）**传输速度（<code>TB/s</code>）与容量（<code>GB</code>）。<strong><em>Roofline</em> 剖面</strong>刻画了 <em>memory-bound</em> 与 <em>compute-bound</em> 执行之间的这种过渡。</li><li><strong><em>FP8</em> / <em>FP4</em>、<em>HBM3</em> / <em>HBM3e</em>、<em>GDDR6</em>、<em>VRAM</em> 与 <em>KV OOM</em>：</strong> <em><strong>FP8</strong></em> 与 <em><strong>FP4</strong></em> 是紧凑的 8 位和 4 位浮点格式，可缩减显存占用并成倍提升 <em>Tensor Core</em> 吞吐。<em><strong>VRAM</strong></em>（<em>Video RAM</em>）即 GPU 显存——在 <code>H100</code>/<code>H200</code>/<code>B200</code>/<code>MI300X</code> GPU 上实现为超高速堆叠的 <em><strong>HBM3/HBM3e</strong></em>，在 <code>L40S</code> GPU 上则为更便宜的 <em><strong>GDDR6</strong></em>。当活跃 <em>KV caches</em> 耗尽可用 <em>VRAM</em> 时发生 <em><strong>KV OOM</strong></em>（显存溢出）。</li><li><strong><em>TTFT</em>、<em>ITL</em>、<em>TPOT</em>、<em>SLO</em>、<em>Goodput</em> 与 <em>MFU</em>：</strong> **<em>TTFT</em>（<em>Time to First Token</em>）**是从提示词到第一个 <em>token</em> 的延迟；**<em>ITL</em>（<em>Inter-Token Latency</em>）**与 **<em>TPOT</em>（<em>Time Per Output Token</em>）**衡量相邻输出 <em>token</em> 间的间隔。**<em>SLO</em>（服务等级目标）**是目标延迟上限（例如 <em>P99 ITL</em> $\le 30\text{ ms}$）。<em><strong>Goodput</strong></em> 是同时满足 <em>TTFT</em> 与 <em>ITL SLOs</em> 的最大每秒请求数（<em><strong>RPS</strong></em>）。**<em>MFU</em>（<em>Model FLOPs Utilization</em>）**是实际达到的 GPU 理论峰值 <em>FLOP/s</em> 比例。</li><li><strong>并行策略：<em>TP</em>、<em>PP</em>、<em>DP</em> 与 <code>AllReduce</code>：</strong> **张量并行（<em>TP</em>）**将每层的权重矩阵跨 GPU 切分，每层都需要 <code>AllReduce</code> 同步屏障。**流水线并行（<em>PP</em>）**将不同层放置在不同 GPU 上。**数据并行（<em>DP</em>）**在独立 GPU 上运行独立的模型副本。</li><li><strong><em>RAG</em>（检索增强生成）：</strong> 一种将长篇检索文档注入提示词的工作负载模式，造成相对于 $L_{\text{out}}$ 极高的 $L_{\text{in}}$。</li></ul>
+<h3>3. 分离架构、<em>KV</em> 存储与分布式控制</h3>
+<ul><li><strong><em>Prefill/Decode</em>（<em>P/D</em>）分离：</strong> 将推理集群拆分为面向算力优化的 <em><strong>Prefill Pool</strong></em> 与面向显存带宽/容量优化的 <em><strong>Decode Pool</strong></em>，两者通过高速网络结构相连。里程碑系统包括 <em><strong>DistServe</strong></em>、<em><strong>Splitwise</strong></em>、<em><strong>Mooncake</strong></em> 以及 <em><strong>NVIDIA Dynamo + NIXL</strong></em>。</li><li><strong><em>NIXL</em>、<em>UCX</em>、<em>GPUDirect RDMA</em>、<em>GPUDirect Storage</em>（<em>GDS</em>）、<em>POSIX</em>、<code>rkey</code> 与 <code>remote_va</code>：</strong> **<em>NIXL</em>（<em>NVIDIA Inference Transfer Library</em>）**是一个异步数据搬运 API，统一封装了 <em><strong>UCX</strong></em>（HPC 传输框架）、<em><strong>GPUDirect RDMA</strong></em>（绕过宿主机内存的直连 GPU 间网络传输）、<em><strong>NVLink</strong></em>（高速节点内 GPU 互联）、<em><strong>GPUDirect Storage</strong></em>（NVMe SSD 直通 GPU 传输）以及 <em><strong>POSIX</strong></em> 文件 I/O。<em>RDMA</em> 的 <strong><code>rkey</code></strong>（远端键）与 <strong><code>remote_va</code></strong>（远端虚拟地址）授权远端 GPU/<em>NIC</em> 直接写入预分配的内存。</li><li><strong><em>PagedAttention</em>、<em>Prefix Cache</em>、<em>Radix Tree</em> 与 <em>LRU</em>：</strong> <em><strong>PagedAttention</strong></em> 将 <em>KV cache</em> 划分为固定大小的非连续块（如 16 或 64 个 <em>token</em>）。<em><strong>Prefix Cache</strong></em> 为重复提示词前缀（如系统提示词）保存并复用 <em>KV</em> 块，通过 <em><strong>Radix Tree</strong></em>（前缀基数树）索引，并按 **<em>LRU</em>（最近最少使用）**策略淘汰。</li><li><strong><em>HTTP/gRPC</em>、<em>SSE</em>、<em>RPC</em>、准入控制（<em>Admission Control</em>）、<em>TTL Lease</em> 与 <em>XID</em>：</strong> 客户端通过 <em><strong>HTTP/gRPC</strong></em> 连接，并经由 **<em>SSE</em>（<em>Server-Sent Events</em>）**接收流式 <em>token</em>。内部节点通过轻量级 <em><strong>RPCs</strong></em>（远程过程调用）协调。<strong>准入控制</strong>在 <em>Prefill</em> 开始前预留目标 <em>KV</em> 块；<strong><em>TTL</em>（生存时间）租约</strong>在 <em>Prefill</em> 工作节点崩溃时（例如遭遇致命的 NVIDIA <em><strong>XID</strong></em> GPU 硬件错误）自动回收孤立块。</li></ul>
+<hr />
+<h2>1. 共置病理学：<em>TTFT</em> 与 <em>ITL</em> 互相干扰的物理根源</h2>
+<p>在传统的 LLM <em>serving engines</em>（早期 vLLM、TensorRT-LLM、TGI）中，<em><strong>Prefill</strong></em> 与 <em><strong>Decode</strong></em> 在完全相同的 GPU 实例上**共置（<em>co-located</em>）**执行。尽管 <em>Continuous Batching</em> 消除了 <em>batch</em> 级别的队头请求阻塞——允许新到达的请求在每个 <em>token</em> 步加入，而无需等待整批完成——但在共享硅片上共置两个物理特性完全相反的计算区态，会导致严重的 <em>SLO</em> 违约、糟糕的硬件利用率以及僵化的并行妥协。<strong><em>Prefill/Decode</em>（<em>P/D</em>）分离</strong>在物理上将推理集群拆分为两个专职资源池——一个 <em><strong>Prefill Pool</strong></em> 与一个 <em><strong>Decode Pool</strong></em>——并通过高速 <em>KV Cache</em> 传输互联相连。</p>
+<p>用 PyTorch 的语言来说，每个 LLM 请求都由两个具有相反 <em>Roofline</em> 特征的顺序计算阶段组成：</p>
+<table><thead><tr><th>阶段</th><th>主导运算</th><th>算术强度（$\text{FLOPs}/\text{Byte}$）</th><th>硬件瓶颈</th><th>首要 <em>SLO</em> 指标</th></tr></thead><tbody><tr><td><em><strong>Prefill</strong></em></td><td>跨越 $L_{\text{in}}$ 个 <em>token</em> 的大型矩阵-矩阵乘（<em>GEMM</em>）</td><td>高（$\propto L_{\text{in}}$，常 $&gt; 200\text{ FLOP/B}$）</td><td><strong><em>Tensor Core</em> 算力（<code>TFLOP/s</code>）</strong></td><td><em><strong>TTFT</strong></em>（首字延迟）</td></tr><tr><td><em><strong>Decode</strong></em></td><td>矩阵-向量 / 瘦长 <em>GEMM</em>（<em>GEMV</em>）+ <em>KV Cache</em> 流式读取</td><td>低（权重约 $\approx B$，<em>KV cache</em> 约 $\approx 1$）</td><td><strong><em>HBM</em> 带宽（<code>TB/s</code>）与容量（<code>GB</code>）</strong></td><td><em><strong>ITL / TPOT</strong></em>（<em>token</em> 间延迟）</td></tr></tbody></table>
+<p>在 <em><strong>Prefill</strong></em> 期间，你将一个形状为 <code>[L_in, H]</code>（对于 4,096 <em>token</em> 的提示词）的输入激活矩阵乘以权重矩阵 <code>[H, D]</code>。GPU 一旦将权重 <em>tile</em> 从 <em>HBM</em> 加载进片上 <em>SRAM</em>，就会在全部 4,096 个 <em>token</em> 上复用这些权重——产生极高的算术强度（每加载 1 字节执行数百次 <em>FLOPs</em>）并打满 <em>Tensor Cores</em>。而在 <em><strong>Decode</strong></em> 期间，每条活跃序列每次只处理 1 个新 <em>token</em>：<code>[B, H] @ [H, D]</code>。即使在 <em>batch size</em> $B=64$ 时，GPU 也必须从 <em>HBM</em> 加载整套模型权重，每个权重却只做区区 64 次乘加，并且还要从 <em>HBM</em> 流式读取全部 64 条序列的整个 <em>KV cache</em> 才能算出单步注意力。这使得 <em>Decode</em> 严格处于 <em><strong>HBM-bandwidth-bound</strong></em> 状态。</p>
+<h3>为何共置会在生产流量下崩溃</h3>
+<h4>1. <em>Prefill</em> 突发会卡死正在进行的 <em>Decodes</em>（<em>ITL</em> 毛刺）</h4>
+<p>在未分离的迭代级调度器中，每当一个长度为 $L_{\text{in}} = 4,096$ 的新提示词到达时，引擎不得不在以下两种糟糕方案中二选一：</p>
+<ul><li><strong><em>Prefill</em> 优先调度（vLLM 默认）：</strong> 暂停全部 64 个正在进行的 <em>decode</em> 请求一个迭代周期，去运行那次 4,096-<em>token</em> 的 <em>prefill forward pass</em>。在运行 Llama-3.1-70B <em>FP8</em> 的 8x H100 节点上，$B=64$ 的纯 <em>decode</em> 步仅需 <strong>~22 ms</strong>，而一次 4,096-<em>token</em> 的 <em>prefill forward pass</em> 需要 <strong>~140 ms</strong>。那 64 个正在流式接收回复的用户中的每一个人都会经历一次 <strong>140 ms 的生成冻结</strong>——彻底击穿 30 ms 的 <em>P99 ITL SLO</em>。</li><li><strong><em>Chunked Prefill</em>（<em>Sarathi-Serve</em>）：</strong> 将 4,096-<em>token</em> 提示词切分为更小的块（例如 <code>max_num_batched_tokens = 512</code>），搭便车混入 <em>decode</em> 步中。虽然这限制了最坏单步停顿，但将 512-<em>token</em> 的 <em>prefill</em> 块塞进 64-<em>token</em> 的 <em>decode batch</em> 中，<em>依然</em>会在连续 8 步内把该迭代从 <em>memory-bound GEMV</em>（~22 ms）推向偏算力的 <em>GEMM</em>（~45–55 ms）！因此，<strong><em>chunked prefill</em> 只是用慢性 <em>ITL</em> 膨胀与恶化的 <em>TTFT</em>（因为提示词现在要等待跨 8 个 <em>decode</em> 周期）换取了不出现灾难性 <em>ITL</em> 尖峰</strong>。</li></ul>
+<h4>2. 非对称并行度与硅片错配</h4>
+<p>共置强迫两个阶段共享同一套静态并行策略 $(TP, PP)$ 和同一款 GPU <em>SKU</em>，尽管它们需要截然相反的配置：</p>
+<ul><li><strong>张量并行（<em>TP</em>）失配：</strong> <em>Prefill</em> 渴望<strong>高 <em>TP</em></strong>（例如 <em>NVLink</em> 域内 $TP = 8$），将提示词 <em>GEMMs</em> 铺满最多的 <em>Tensor Cores</em> 以压低单请求 <em>TTFT</em>。反之，在中等 <em>batch size</em> 下，<em>Decode</em> 从高 <em>TP</em> 中获得的收益迅速递减，因为每 <em>token</em> 160 次 <code>AllReduce</code> 屏障增加了互联延迟并重复产生 <em>kernel</em> 启动开销——<em>Decode</em> 往往在更低的 <em>TP</em>（$TP = 2$ 或 $TP = 4$）+ 更高的 <em>Data Parallelism</em> 或 <em>Pipeline Parallelism</em> 下能获得更高的<strong>每美元 tokens/s</strong>。</li><li><strong>硬件 <em>SKU</em> 错配：</strong><ul><li><strong><em>Prefill Pool</em>：</strong> 需要极致的 <em>FP8</em>/<em>FP4</em> <em>Tensor Core</em> 算力密度（<code>H100 SXM</code> 达 1,979 <em>FP8</em> TFLOP/s，<code>B200</code> 达 9,000 <em>FP8</em> TFLOP/s），且只需要极少的 <em>KV VRAM</em>，因为提示词 <em>KV</em> 状态是瞬时的——仅需保留到传输给 <em>Decode</em> 为止！</li><li><strong><em>Decode Pool</em>：</strong> 需要海量的 <strong><em>HBM</em> 容量</strong>与<strong>高性价比 <em>HBM</em> 带宽</strong>，以容纳庞大的并发 <em>KV caches</em>（$B \in [64, 512]$）而不触发 <em>KV OOM</em>（例如拥有 141 GB <em>HBM3e</em> @ 4.8 TB/s 的 <code>H200</code>，对于较小或量化模型按小时单价仅约 H100 三分之一的 48 GB <em>GDDR6</em> <code>L40S</code>，或者拥有 192 GB <em>HBM3</em> @ 5.3 TB/s 的 <code>MI300X</code>）。</li></ul></li></ul>
+<h4>3. 耦合扩展失效</h4>
+<p>当提示词长度突然翻倍（例如 <em>RAG</em> 文档上传高峰）时，共置集群无法独立扩展 <em>Prefill FLOP/s</em>，必须连带为闲置的 <em>Decode</em> 显存与实例买单；反之，当出现长输出生成高峰时也是如此。</p>
+<hr />
+<h2>2. 物理分离与里程碑架构</h2>
+<p>分离 <em>Prefill</em> 与 <em>Decode</em> 将 <em>serving</em> 计算图解耦为两个专职资源池，由轻量级控制平面（负责路由与内存预留）以及高吞吐 <em>RDMA KV</em> 传输平面（负责直接在 GPU <em>HBMs</em> 之间搬运算好的 <em>KV</em> 张量）协调运作。</p>
+<table><thead><tr><th>架构</th><th>核心创新</th><th><em>KV</em> 传输与存储分层</th><th>调度与并行策略</th></tr></thead><tbody><tr><td><em><strong>DistServe</strong></em> <em>(OSDI '24)</em></td><td>首次形式化提出 <em>P/D</em> 分离，直接优化 <em><strong>Goodput</strong></em>（同时满足 <em>TTFT</em> 与 <em>ITL SLOs</em> 的最大 <em>RPS</em>）。</td><td>经 <em>NVLink</em>（节点内）或 <em>InfiniBand RDMA</em>（跨节点）直接进行 GPU 到 GPU 的 <em>KV</em> 传输。</td><td>独立搜索 <em>Prefill</em> 最优 $(TP_P, PP_P)$ 与 <em>Decode</em> 最优 $(TP_D, PP_D)$；布局 <em>P</em> 与 <em>D</em> 以避免跨节点 <em>KV</em> 拥塞。</td></tr><tr><td><em><strong>Splitwise</strong></em> <em>(ISCA '24)</em></td><td>混合 <strong>Prompt（H100）</strong>、<strong>Token（A100/L40S）</strong> 与 <strong>Mixed</strong> 溢出池的异构集群编排。</td><td><strong>逐层流水线化 <em>KV</em> 传输</strong>，将 <em>prefill MLP</em>/下一层计算与 <em>RDMA</em> 传输重叠。</td><td>当 <em>P/D</em> 需求剧烈波动时，动态将溢出流量路由至小型混合池。</td></tr><tr><td><em><strong>Mooncake</strong></em> <em>(Kimi / FAST '25)</em></td><td><strong>以 <em>KVCache</em> 为中心的架构</strong>：将全集群分布式 <em>KV cache</em> 池作为首要调度基底。</td><td>跨越 <em>multi-NIC RDMA</em>、CPU DRAM 与 NVMe SSD（<code>Mooncake Store</code>）的 <em><strong>Mooncake Transfer Engine (TE)</strong></em>。</td><td><em><strong>Conductor</strong></em> 调度器优先检查全局 <em>KV</em> 前缀复用，仅对缓存未命中部分调度 <em>prefill</em>，并在 <em>Decode SLO</em> 无法满足时于 <em>prefill</em> 前执行<strong>提前拒绝（<em>early rejection</em>）</strong>。</td></tr><tr><td><em><strong>NVIDIA Dynamo + NIXL</strong></em></td><td>生产级模块化推理操作系统，结合 <em><strong>Smart Router</strong></em>、<em><strong>Planner</strong></em> 与 <em><strong>NIXL</strong></em> 传输库。</td><td><em><strong>NIXL</strong></em> 在单一异步 API 下抽象 <em>UCX</em>、<em>GPUDirect RDMA</em>、<em>NVLink</em>、<em>GPUDirect Storage</em> 与 <em>POSIX</em>。</td><td><strong>感知 <em>KV</em> 的 <em>Radix Router</em></strong> 将请求导向拥有最热前缀重叠的 <em>Prefill</em>/<em>Decode</em> 节点；<em>Planner</em> 动态在 <em>P</em> 与 <em>D</em> 间切换节点角色。</td></tr></tbody></table>
+<h3>异构硬件分配模式</h3>
+<p>在面向 70B–405B <em>FP8</em> 模型的生产级分离部署中：</p>
+<ul><li><strong><em>Prefill Pool</em>：</strong> 配置为 <code>TP=8</code> 的 <code>8x H100 SXM</code> 或 <code>8x B200</code> 节点，仅预留极小的 <em>KV cache</em>（仅需约 15–20% <em>VRAM</em> 用于在途 <em>prefill</em> 块 + 热门系统提示词前缀），实现极致的 <em>Tensor Core MFU</em>（约 55–70%）。</li><li><strong><em>Decode Pool</em>：</strong> 配置为 <code>TP=4</code> 的 <code>8x H200 SXM</code>（每 GPU 141 GB <em>HBM3e</em>，每台节点运行两个独立 <em>Decode</em> 实例），或者针对量化 8B–70B 模型使用 <code>L40S</code> 节点，将约 70–75% 的 <em>VRAM</em> 分配给 <em>PagedAttention KV Cache</em> 块，以支撑超大 <em>batch sizes</em>（$B = 128\text{–}512$）与高前缀留存率。</li></ul>
+<hr />
+<h2>3. 分离式集群拓扑与请求生命周期</h2>
+<div class="mermaid">
+flowchart TD
+    Client["客户端应用 (HTTP / gRPC SSE)"] --&gt; Gateway["API Gateway 与 Smart Router"]
+    
+    subgraph ControlPlane["控制平面与全局前缀索引"]
+        Gateway &lt;--&gt;|"查询块哈希 (Radix Tree)"| PrefixIdx["全局 KV 前缀缓存索引"]
+        Planner["动态池规划器 (遥测与自动扩缩容)"] -.-&gt;|"指标与角色控制"| Gateway
+    end
+
+    Gateway --&gt;|"1. 分发 Prompt + 前缀未命中范围"| PPool
+    Gateway --&gt;|"2. 预留 KV 块 (准入控制)"| DPool
+
+    subgraph PPool["Prefill Pool (算力优化: H100 / B200, 高 TP)"]
+        P1["Prefill 实例 1 (TP=8, 高 TFLOP/s)"]
+        P2["Prefill 实例 2 (TP=8, 高 TFLOP/s)"]
+    end
+
+    subgraph Fabric["KV 状态传输平面 (InfiniBand NDR/XDR 或 RoCEv2 + NIXL)"]
+        RDMA["GPUDirect RDMA / 逐层 KV 流式传输"]
+        MKStore["分布式 KV 卸载层 (CPU DRAM / NVMe Mooncake Store)"]
+    end
+
+    PPool --&gt;|"3. 流式发送算好的 KV 块 + 首 Token t1"| RDMA
+    RDMA --&gt;|"4. 零拷贝写入预分配 HBM"| DPool
+    PPool &lt;--&gt;|"可选前缀读取 / 异步卸载"| MKStore
+    MKStore &lt;--&gt;|"拉取缓存前缀块"| DPool
+
+    subgraph DPool["Decode Pool (显存带宽/容量优化: H200 / L40S)"]
+        D1["Decode 实例 1 (高 HBM 容量, Batch B)"]
+        D2["Decode 实例 2 (高 HBM 容量, Batch B)"]
+    end
+
+    DPool --&gt;|"5. 通过 SSE 流式返回 Tokens t2...tK"| Gateway
+    Gateway --&gt;|"6. 流式响应"| Client
+</div>
+<h3>端到端分步请求生命周期</h3>
+<p>厘清 <em>Prefill</em> 与 <em>Decode</em> 之间<strong>精确的 <em>token</em> 索引边界</strong>，能够杜绝隐蔽的差一错误（<em>off-by-one bugs</em>）以及重复计算：</p>
+<ol><li><strong>准入与前缀缓存查找（<em>Smart Router</em>）：</strong><ul><li>客户端发送提示词 <em>token</em> $X = [x_1, x_2, \dots, x_{L_{\text{in}}}]$。</li><li><em>Router</em> 对提示词分块（例如 16-<em>token</em> 或 64-<em>token</em> 块）计算哈希，并查询 <strong>全局 <em>KV</em> 前缀索引</strong>（<em>Radix Tree</em>）。假设 <em>token</em> $[x_1 \dots x_k]$ 已经存在于 <em>Decode</em> 实例 $D_2$ 的 <em>VRAM</em>（或 <em>Mooncake Store</em>）中。</li><li><em>Router</em> 选择：<ul><li><strong><em>Decode</em> 实例（$D_2$）：</strong> 基于前缀命中亲和度、空闲 <em>KV</em> 块数 $\ge \lceil (L_{\text{in}} + L_{\text{max\_out}}) / \text{block\_size} \rceil$，以及在 <em>ITL SLO</em> 下的当前 <em>batch</em> 余量。</li><li><strong><em>Prefill</em> 实例（$P_1$）：</strong> 基于最短的待处理 <em>prefill token</em> 队列（$Q_P$）与本地前缀命中情况。</li></ul></li></ul></li><li><strong>预分配 / <em>KV</em> 预留：</strong><ul><li><em>Router</em>（或 $P_1$）向 $D_2$ 发送轻量级元数据 <em>RPC</em>，为未命中 <em>token</em> $[x_{k+1} \dots x_{L_{\text{in}}}]$（外加初始 <em>decode</em> 槽位）预留精确的目标 <em>KV</em> 块槽位，并取回 $D_2$ 的 <em>RDMA</em> 目标描述符（<code>remote_va</code>、<code>rkey</code>）。</li><li><em>为何要在 prefill 前预留？</em> 如果 $D_2$ 的 <em>KV</em> 显存已满，在 $P_1$ 燃烧 <em>Tensor Core FLOPs</em> <strong>之前</strong>就拒绝或重新路由请求，可防止算力白白浪费（即 <em>Mooncake</em> 的提前拒绝原则）。</li></ul></li><li><strong><em>Prefill</em> 执行与首 <em>Token</em> 生成（$t_1$）：</strong><ul><li>$P_1$ 在未缓存的后缀 <em>token</em> $[x_{k+1} \dots x_{L_{\text{in}}}]$ 上运行前向传播，为每一层 $l \in [0, L-1]$ 生成 <em>KV</em> 张量 $K_l, V_l$。</li><li>在位置 $L_{\text{in}}$ 的最后一层，$P_1$ 通过 <em>LM Head</em>（<code>[d_model, vocab_size]</code>）投影出 <em>logits</em> 并采样出<strong>第一个输出 <em>token</em> $t_1$</strong>。</li><li><em>关键注意：</em> $t_1$ 自己的 <em>KV</em> 向量此时<strong>尚未</strong>计算（因为 $t_1$ 刚刚从位置 $L_{\text{in}}$ 的<em>输出</em>采样得到，尚未作为<em>输入</em> <em>token</em> 喂入模型）！$P_1$ 立即将 $t_1$ 发回客户端/<em>Router</em>（完成 <em><strong>TTFT</strong></em>），并确保 $[x_1 \dots x_{L_{\text{in}}}]$ 的 <em>KV</em> 已传输至 $D_2$。</li></ul></li><li><strong><em>KV</em> 状态传输（<code>P1 -&gt; D2</code>）：</strong><ul><li>通过 <em>GPUDirect RDMA</em>（通常在步骤 3 期间逐层流水线化执行），$P_1$ 将 $[x_{k+1} \dots x_{L_{\text{in}}}]$ 的 <em>KV</em> 块直接写入 $D_2$ 预留的 GPU <em>HBM</em> 页中，随后发送一条包含 <code>request_id</code> 与采样 <em>token ID</em> $t_1$ 的 <em>RDMA</em> 完成信号 / 立即数通知。</li></ul></li><li><strong><em>Decode</em> 准入与自回归循环：</strong><ul><li>$D_2$ 在下一个迭代边界处唤醒其 <em>Continuous Batching</em> 调度器中的该请求。</li><li>在 $D_2$ 的<strong>第一个 <em>decode</em> 步</strong>，$D_2$ 将 <em>token</em> $t_1$ 作为位置 $L_{\text{in}} + 1$ 的输入喂入，关注传输过来的 <em>KV cache</em> $[x_1 \dots x_{L_{\text{in}}}]$，保存 $t_1$ 新算出的 <em>KV</em> 对，并采样出 <em>token</em> <strong>$t_2$</strong>。</li><li>后续步骤以稳定的 <em>ITL</em> 节奏产出 $t_3, \dots, t_K$，直到遇到 <code>EOS</code> 或达到 <code>max_tokens</code>。</li></ul></li><li><strong>完成与 <em>KV</em> 留存：</strong><ul><li>完成后，$D_2$ 将提示词的 <em>KV</em> 块保留在其本地 <strong><em>LRU</em> 前缀缓存</strong>中（并可选地异步卸载到 <em>Mooncake CPU/NVMe Store</em>），之后才回收这些块供未来请求复用。</li></ul></li></ol>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Client as "Client"
+    participant Router as "Smart Router"
+    participant Prefill as "Prefill 实例 (P1)"
+    participant RDMA as "NIXL / RDMA 传输层"
+    participant Decode as "Decode 实例 (D2)"
+
+    Client-&gt;&gt;Router: POST /v1/chat/completions (Prompt X[1..L_in])
+    Router-&gt;&gt;Router: 对提示词分块哈希并查询全局前缀索引
+    Router-&gt;&gt;Decode: 为后缀 + 输出预留 KV 块 (返回 rkey, 块 VAs)
+    Decode--&gt;&gt;Router: 预留确认 ACK (lease_id, 目标描述符)
+    Router-&gt;&gt;Prefill: 调度 Prefill(X[k+1..L_in], request_id, 目标描述符)
+    
+    loop 遍历各层 l = 0 到 L-1 (流水线重叠)
+        Prefill-&gt;&gt;Prefill: 计算第 l 层的 Attention K_l, V_l 与 MLP
+        Prefill-&gt;&gt;RDMA: 异步 GPUDirect RDMA_WRITE(第 l 层 KV -&gt; Decode HBM)
+    end
+
+    Prefill-&gt;&gt;Prefill: LM Head + 在位置 L_in 采样首 token t1
+    Prefill--&gt;&gt;Router: 立即输出 t1 (TTFT 边界)
+    Router--&gt;&gt;Client: SSE 数据块: token t1
+    RDMA-&gt;&gt;Decode: RDMA_WRITE_WITH_IMM (最后一层完成 + t1 元数据)
+    
+    Decode-&gt;&gt;Decode: 将请求准入 Continuous Batching Decode 循环
+    loop Decode 步 i = 2 到 K (目标 ITL &lt;= 30 ms)
+        Decode-&gt;&gt;Decode: 对 t_(i-1) 执行前向传播并关注 KV[1..L_in+i-2] -&gt; 采样 t_i
+        Decode--&gt;&gt;Router: 流式返回 token t_i
+        Router--&gt;&gt;Client: SSE 数据块: token t_i
+    end
+    Decode-&gt;&gt;Decode: 请求触发 EOS -&gt; 将 KV 块移入前缀 LRU / 空闲列表
+</div>
+<hr />
+<h2>4. 失效模式与生产级边界情况</h2>
+<p>将状态分离到两个节点池会引入单节点 <em>serving</em> 中不存在的分布式系统失效模式：</p>
+<h3>1. <em>Decode KV OOM</em> 与背压死锁</h3>
+<ul><li><strong>症状：</strong> <em>Prefill</em> 计算完 <em>KV</em> 张量并阻塞等待某个 <em>Decode</em> 实例接收传输；与此同时，<em>Decode</em> 实例 100% 塞满了正在等待结束生成的活跃序列，导致 <em>Prefill</em> GPU <em>VRAM</em> 被滞留的 <em>KV caches</em> 填满。</li><li><strong>缓解措施：</strong><ul><li><strong>带超时租约的预分配：</strong> 在 <em>Decode</em> 确认块预留之前绝不启动 <em>Prefill</em>。</li><li><strong><em>KV</em> 抢占 / CPU 卸载兜底：</strong> 若由于意外超长的输出生成导致 <em>Decode</em> 触及 98% <em>KV</em> 容量，<em>Decode</em> 应淘汰最低优先级的前缀缓存块，或经由 <em>PCIe</em> 将低优先级 <em>decode</em> 请求暂停/换出至 CPU DRAM，绝不能卡死传入的 <em>RDMA</em> 传输。</li><li><strong>提前拒绝：</strong> 当预测 <em>Decode</em> 显存饱和度超过安全阈值（如 90%）时，在 <em>Router</em> 处直接以 HTTP <code>429 / 503</code> 拒绝多余到达请求。</li></ul></li></ul>
+<h3>2. 孤立预留（预留后 <em>Prefill</em> 崩溃）</h3>
+<ul><li><strong>症状：</strong> <em>Decode</em> 为一个 32k-<em>token</em> 请求预留了 2,000 个 <em>KV</em> 块，随后 <em>Prefill</em> 工作节点在完成 <em>RDMA</em> 传输前发生 <em>OOM</em> 或遭遇 <em>XID</em> GPU 复位。这 2,000 个块在 <em>Decode</em> 上永久泄漏。</li><li><strong>缓解措施：</strong> 每一份 <em>KV</em> 预留都附带严格的 <strong><em>TTL</em> 租约</strong>（例如 <code>max(5s, 2 * estimated_prefill_time)</code>）。如果在租约到期前未收到 <em>RDMA</em> 完成通知，<em>Decode</em> 的块管理器会自动回收预留块。</li></ul>
+<h3>3. 流传输中 <em>RDMA</em> 超时 / <em>QP</em> 错误</h3>
+<ul><li><strong>症状：</strong> 链路闪断、<em>PFC</em> 暂停超时或 <em>Decode</em> 节点被抢占，在 80 层中第 42 层正在传输时打断了活跃的 <em>RDMA Queue Pair</em>。</li><li><strong>缓解措施：</strong><ul><li><strong><em>Prefill</em> 侧向备用 <em>Decode</em> 重试：</strong> 若 <em>Prefill</em> 仍在一块短生命周期的本地暂存环中保留着算好的 <em>KV</em> 块，<em>Router</em> 挑选一个健康的备用 <em>Decode</em> 实例 $D_3$ 并重新执行 <em>KV</em> 传输，无需重算 <em>Prefill</em>。</li><li><strong>无状态 <em>Prefill</em> 重算：</strong> 若 <em>Prefill</em> 已经淘汰了这些块，<em>Router</em> 在向客户端发出 $t_1$ 之前，透明地在另一对 <code>(Prefill, Decode)</code> 上重试该请求。</li></ul></li></ul>
+<h3>4. 前缀缓存一致性与非对称缓存</h3>
+<ul><li><strong>症状：</strong> <em>Decode</em> $D_2$ 的 <em>VRAM</em> 中存有热前缀 <code>[x_1 .. x_k]</code>，但 <em>Prefill</em> $P_1$ <strong>没有</strong>。为了计算 <code>[x_{k+1} .. x_{L_in}]</code> 的注意力，$P_1$ 需要 <code>[x_1 .. x_k]</code> 的 <em>KV cache</em>！</li><li><strong>缓解措施（三种架构模式）：</strong><ol><li><strong>从 <em>Decode</em>/<em>Mooncake</em> 拉取前缀至 <em>Prefill</em>：</strong> $P_1$ 在对后缀运行注意力之前，通过 <code>RDMA_READ</code> 从 $D_2$（或 <em>Mooncake Store</em>）拉取已缓存的前缀 <em>KV</em> 块（仅当 $k \gg L_{\text{in}} - k$ 且网络带宽充裕时划算）。</li><li><strong>共享分布式 <em>KV</em> 存储：</strong> <em>P</em> 与 <em>D</em> 均向同一个中央 DRAM/NVMe <em>RDMA</em> 存储（<em>Mooncake</em>）推/拉前缀块。</li><li><strong>仅前缀 <em>Prefill</em> 重算 vs. 选择性路由：</strong> 如果相对于网络传输开销 $k$ 较小，在 $P_1$ 上以 1,979 TFLOP/s 直接重算 $k$ 可能比跨网拉取更快；对于海量前缀（$k &gt; 8,192$），<em>Router</em> 采用 <strong>感知前缀的粘性路由（<em>Prefix-Aware Sticky Routing</em>）</strong> 或从 <em>Mooncake Store</em> 拉取。</li></ol></li></ul>
+<hr />
+<blockquote><p><strong>页面导航：</strong> <a href="01-high-speed-network-fabrics.html">上一篇：01 — 高速网络互联</a> | <a href="README.html">关卡 9 目录</a> | <strong>下一篇：</strong> <a href="03-kv-state-transport.html">03 — KV 状态传输</a></p></blockquote>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

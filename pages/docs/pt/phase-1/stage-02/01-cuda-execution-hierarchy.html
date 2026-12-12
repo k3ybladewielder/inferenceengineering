@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — Hierarquia de Execução CUDA — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-1/stage-02/01-cuda-execution-hierarchy.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-02/01-cuda-execution-hierarchy.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-02/01-cuda-execution-hierarchy.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-02/01-cuda-execution-hierarchy.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01 — Hierarquia de Execução CUDA</h1>
+<p><a href="README.html">Índice do Estágio 2</a> | <a href="../../syllabus.html">Syllabus Completo</a> | Próximo: <a href="02-gpu-memory-hierarchy.html">02 — Hierarquia de Memória da GPU</a></p>
+<hr />
+<p>Este documento explica como GPUs NVIDIA organizam e escalonam milhares de tarefas paralelas, desde o código que o programador escreve até o hardware de silício que o executa. Compreender essa hierarquia é essencial para diagnosticar por que a inferência de <em>Large Language Models</em> (<em>LLM</em>) trava ou deixa o hardware ocioso.</p>
+<h2>Conceitos e Terminologia Central</h2>
+<p>Cada termo técnico, sigla, unidade de hardware e conceito de inferência usado neste guia é definido abaixo em ordem de dependência:</p>
+<ul><li><strong>GPU (<em>Graphics Processing Unit</em>) e <em>Kernel</em>:</strong> Uma <strong>GPU</strong> é um processador contendo milhares de <em>lanes</em> aritméticas simples projetadas para executar o mesmo programa sobre muitos elementos de dados simultaneamente. Um <em>kernel</em> é uma função escrita para executar em paralelo através de milhares de trabalhadores da GPU.</li><li><strong><em>Host</em> vs. <em>Device</em>:</strong> O <em>host</em> é a CPU e sua memória principal do sistema (RAM); o <em>device</em> é a GPU e sua própria memória dedicada.</li><li><strong>CUDA (<em>Compute Unified Device Architecture</em>) e CUDA C++:</strong> Plataforma de computação paralela da NVIDIA e extensão da linguagem C++ usada para escrever, compilar e lançar <em>kernels</em> de GPU.</li><li><strong>PTX ISA, <code>nvcc</code>, <code>ptxas</code> e SASS:</strong> Uma <strong>ISA</strong> (<em>Instruction Set Architecture</em>) é o conjunto formal de instruções que um processador entende. <strong>PTX</strong> (<em>Parallel Thread Execution</em>) é a linguagem <em>assembly</em> virtual independente de hardware da NVIDIA. O compilador <strong><code>nvcc</code></strong> traduz CUDA C++ para PTX, e o montador <strong><code>ptxas</code></strong> compila PTX para <strong>SASS</strong> (<em>Streaming Assembler</em>), as instruções binárias reais de máquina executadas por um chip de GPU específico.</li><li><strong><em>Compute Capability</em> (<code>cc</code>):</strong> Um número de versão (como <code>cc 9.0</code> para Hopper H100 ou <code>cc 7.0</code> para Volta) que identifica a geração de hardware e os recursos suportados por uma GPU NVIDIA.</li><li><strong>SM (<em>Streaming Multiprocessor</em>) e GPC (<em>Graphics Processing Cluster</em>):</strong> Um <strong>SM</strong> é um complexo de processamento independente e autocontido dentro de uma GPU (por exemplo, uma GPU H100 tem 132 SMs). Um <strong>GPC</strong> é um grupo de hardware de nível superior que agrupa múltiplos SMs juntos no chip de silício.</li><li><strong>Registrador e <em>Register File</em>:</strong> Um <strong>registrador</strong> é o compartimento de armazenamento <em>on-chip</em> mais rápido e menor, guardando um único valor de 32 bits diretamente dentro de um SM. O <em>Register File</em> é o reservatório de todos os registradores de 32 bits dentro de um SM (65.536 registradores por SM na H100).</li><li><strong>SRAM, <em>Shared Memory</em> (SMEM), Cache L1/L2 e <em>Instruction Cache</em> (<em>I-cache</em>):</strong> <strong>SRAM</strong> (<em>Static Random-Access Memory</em>) é memória ultrarrápida construída diretamente no silício do processador. Cada SM tem um reservatório SRAM compartilhado entre <em>Shared Memory</em> (<strong>SMEM</strong>, memória <em>scratchpad</em> rápida gerenciada explicitamente pelo programador) e a <strong>Cache de Dados L1</strong> (cache gerenciada por hardware para leituras recentes de dados). A <strong>Cache L2</strong> é uma cache <em>on-chip</em> maior compartilhada entre <em>todos</em> os SMs. A <em>Instruction Cache</em> (<em>I-cache</em>) armazena instruções SASS buscadas recentemente dentro de cada SM.</li><li><strong><em>Global Memory</em>, <em>Local Memory</em> e HBM3 (<em>High Bandwidth Memory 3</em>):</strong> <em>Global Memory</em> é o reservatório principal de memória de grande capacidade da GPU acessível por todos os SMs, construído fisicamente com <strong>HBM3</strong> fora do chip (chips de memória empilhados em 3D). <em>Local Memory</em> é memória privada de transbordo por <em>thread</em> que também é armazenada fisicamente na HBM3 fora do chip (com cache em L1/L2).</li><li><strong><em>Thread</em>, <em>Thread Block</em> (CTA), <em>Grid</em> e <em>Stream</em>:</strong><ul><li>Uma <em>Thread</em> é a menor unidade de execução: uma sequência independente de instruções com seu próprio índice de <em>thread</em> e registradores privados.</li><li>Um <em>Thread Block</em> — formalmente chamado de <strong>CTA (<em>Cooperative Thread Array</em>)</strong> em PTX — é um grupo de <em>threads</em> (até 1.024) que rodam juntas em um único SM e podem compartilhar SMEM e sincronizar.</li><li>Um <em>Grid</em> é a coleção inteira de <em>Thread Blocks</em> lançados por uma única chamada de <em>kernel</em> (<code>kernel&lt;&lt;&lt;gridDim, blockDim, sharedMemBytes, stream&gt;&gt;&gt;</code>).</li><li>Uma <em>Stream</em> é uma fila ordenada de comandos da GPU (<em>kernels</em> e cópias de memória) que rodam sequencialmente uns em relação aos outros.</li></ul></li><li><strong><em>Thread Block Cluster</em> e <em>Cooperative Grid Launch</em>:</strong> Um <em>Thread Block Cluster</em> (Hopper+) é um grupo de CTAs com garantia de execução simultânea em SMs vizinhos para que possam coordenar diretamente. Um <em>cooperative grid launch</em> (<code>cudaLaunchCooperativeKernel</code>) é um modo especial de lançamento que permite que todos os CTAs em um <em>grid</em> sincronizem globalmente.</li><li><strong><em>GigaThread Engine</em>:</strong> O distribuidor global de trabalho em hardware da GPU que atribui <em>Thread Blocks</em> (CTAs) de um <em>Grid</em> aos SMs com recursos livres suficientes.</li><li><strong><em>Warp</em>, <em>Lane</em> e <em>SM Sub-Partition</em>:</strong> Um <em>Warp</em> é um grupo de hardware de <strong>32 <em>threads</em> consecutivas</strong> que executam juntas dentro de um SM. Cada posição de <em>thread</em> ($0 \dots 31$) dentro de um <em>warp</em> é uma <em>Lane</em>. Cada SM é dividido em 4 <em>SM Sub-Partitions</em> (<em>Processing Blocks</em>), cada uma com seu próprio <em>Warp Scheduler</em> (hardware que escolhe qual <em>warp</em> roda a seguir) e <em>Dispatch Unit</em> (hardware que envia a instrução para os <em>pipes</em> de execução).</li><li><strong><em>Program Counter</em> (PC), SIMD e SIMT:</strong> Um <em>Program Counter</em> (<em>PC</em>) rastreia o endereço de memória da próxima instrução a executar. <strong>SIMD</strong> (<em>Single Instruction, Multiple Data</em>, usado em registradores vetoriais de CPU como <code>__m512</code>) empacota múltiplos escalares em um registrador vetorial largo sob um PC. <strong>SIMT</strong> (<em>Single Instruction, Multiple Thread</em>, usado em GPUs) permite aos programadores escrever código escalar para uma única <em>thread</em> enquanto o hardware agrupa 32 <em>threads</em> em um <em>warp</em> compartilhando busca e decodificação de instruções.</li><li><strong>ALU, <em>CUDA Core</em>, FP32, INT32, <em>Tensor Core</em>, SFU, LSU e Fila MIO:</strong><ul><li><strong>ALU</strong> (<em>Arithmetic Logic Unit</em>) / <em>CUDA Core</em>: Circuitos de hardware que realizam matemática escalar e lógica (ex.: <strong>FP32</strong> = ponto flutuante de 32 bits; <strong>INT32</strong> = inteiro de 32 bits; <code>FFMA</code> = <em>fused multiply-add</em>; <code>FADD</code> = soma <em>float</em>; <code>ISETP</code> = comparação inteira; <code>BRA</code> = desvio).</li><li><em>Tensor Core</em>: Uma unidade de hardware especializada em multiplicação de matrizes no SM.</li><li><strong>SFU (<em>Special Function Unit</em>):</strong> Hardware dedicado à matemática transcendental como <code>exp2</code> (exponencial na base 2) e <code>rsqrt</code> (raiz quadrada recíproca).</li><li><strong>LSU (<em>Load/Store Unit</em>) e Fila MIO (<em>Memory Input/Output</em>):</strong> A <strong>LSU</strong> executa leituras/escritas de memória (<code>LDG</code> = <em>load global</em>, <code>LDS</code> = <em>load shared</em>, <code>STS</code> = <em>store shared</em>, <code>ldmatrix</code> = carregar <em>tile</em> de matriz da SMEM). <strong>MIO</strong> é a fila FIFO (<em>first-in, first-out</em>) de hardware que alimenta SMEM, memória constante/textura e a SFU.</li></ul></li><li><strong><em>Active Mask</em>, <em>Warp Divergence</em>, <em>Predication</em> e <em>Independent Thread Scheduling</em> (ITS):</strong><ul><li><strong><em>Active Mask</em> (<code>__activemask()</code>):</strong> Uma <em>bitmask</em> de 32 bits mostrando quais das 32 <em>lanes</em> em um <em>warp</em> estão habilitadas para a instrução atual.</li><li><strong><em>Warp Divergence</em>:</strong> Ocorre quando <em>threads</em> no mesmo <em>warp</em> tomam caminhos diferentes em um desvio <code>if/else</code>.</li><li><strong><em>Predication</em>:</strong> Uma técnica sem desvios (<em>branchless</em>) onde cada <em>lane</em> define um registrador de predicado de 1 bit (<code>P0</code>) e executa ambos os caminhos suprimindo a escrita nos registradores nas <em>lanes</em> inativas.</li><li><strong>ITS (<em>Independent Thread Scheduling</em>):</strong> Introduzido na Volta (<code>cc &gt;= 7.0</code>), o ITS dá a cada <em>lane</em> seu próprio PC e pilha de chamadas para que <em>threads</em> divergidas possam intercalar e usar travas intra-<em>warp</em> (<code>atomicCAS</code> = <em>atomic compare-and-swap</em>) sem travar em <em>deadlock</em>, coordenadas via <em>Convergence Barriers</em> (<code>BSSY</code>/<code>BSYNC</code>) e primitivas <em>warp-sync</em> (<code>__shfl_sync</code>, <code>__ballot_sync</code>, <code>__shfl_down_sync</code>, <code>__reduce_add_sync</code>).</li></ul></li><li><strong>Barreiras de Hardware (<code>__syncthreads()</code>, <code>bar.sync</code>, <code>mbarrier</code>):</strong> Pontos de sincronização onde <em>threads</em> em um CTA pausam até que todas as <em>threads</em> participantes (ou cópias assíncronas de memória, para a <code>mbarrier</code> da Hopper) terminem.</li><li><strong><em>Occupancy</em>, ILP, IPC, <em>Scoreboard</em> e Dependência RAW:</strong><ul><li><strong><em>SM Occupancy</em>:</strong> A razão entre <em>warps</em> residentes em um SM e a capacidade máxima de <em>warps</em> do SM.</li><li><strong>ILP (<em>Instruction-Level Parallelism</em>):</strong> Executar múltiplas instruções independentes do mesmo <em>warp</em> sem esperar umas pelas outras (frequentemente aumentada via desenrolamento de <em>loops</em> <code>#pragma unroll</code>).</li><li><strong>IPC (<em>Instructions Per Cycle</em>):</strong> Número médio de instruções emitidas por ciclo de <em>clock</em>.</li><li><strong><em>Scoreboard</em> e Dependência RAW (<em>Read-After-Write</em>):</strong> Um <em>scoreboard</em> de hardware rastreia instruções em voo; uma dependência <strong>RAW</strong> ocorre quando uma instrução precisa esperar uma instrução anterior terminar de escrever um registrador antes de lê-lo.</li></ul></li><li><strong>Nsight Compute (<code>ncu</code>) e Contadores de <em>Stall</em>:</strong> <strong><code>ncu</code></strong> é o <em>profiler</em> <em>offline</em> de <em>kernels</em> da NVIDIA, que relata razões exatas de <em>stall</em> de <em>warp</em> por ciclo (<code>stall_long_scoreboard</code>, <code>stall_short_scoreboard</code>, <code>stall_wait</code>, <code>stall_barrier</code>, <code>stall_math_pipe_throttle</code>, <code>stall_mio_throttle</code>, <code>stall_drain</code>, <code>stall_no_instruction</code>, <code>stall_not_selected</code>).</li><li><strong>Termos de Inferência de LLMs e Movimentação de Dados:</strong><ul><li><strong><em>Prefill</em> vs. <em>Decode</em>:</strong> <em>Prefill</em> processa todos os <em>tokens</em> do <em>prompt</em> de entrada em paralelo (pesado em computação); <em>Decode</em> gera um <em>token</em> de saída por vez (pesado em largura de banda de memória).</li><li><strong><em>Continuous Batching</em> / <em>Ragged Batches</em>:</strong> Empacotar dinamicamente requisições de comprimentos de <em>prompt</em> variados em um único <em>batch</em> da GPU.</li><li><strong>FlashAttention / FlashDecoding / PagedAttention (<em>split-K</em>):</strong> Algoritmos de atenção em <em>tiles</em> que mantêm dados intermediários na SRAM e dividem sequências longas entre CTAs (<em>split-K</em>) para reduzir tráfego na HBM e <em>tail latency</em>.</li><li><strong>Quantização (FP8 / FP4), <em>Softmax</em> e FLOP/s:</strong> <strong>Quantização</strong> armazena números em precisão menor (<code>FP8</code> de 8 bits, <code>FP4</code> de 4 bits) para cortar tráfego de memória; <em>Softmax</em> converte pontuações brutas em probabilidades; <strong>FLOP/s</strong> é operações de ponto flutuante por segundo.</li><li><strong><code>cp.async</code>, TMA (<em>Tensor Memory Accelerator</em>) e WMMA:</strong> Mecanismos assíncronos de cópia em hardware (<code>cp.async</code> na Ampere, <code>TMA</code> na Hopper) que movem <em>tiles</em> da HBM/L2 para a SMEM sem travar <em>threads</em>; <strong>WMMA</strong> refere-se às operações <em>Warp Matrix Multiply-Accumulate</em> dos <em>Tensor Cores</em>.</li><li><strong><em>Warp Specialization</em>:</strong> Atribuir <em>warps</em> produtores (carregando dados) e <em>warps</em> consumidores (executando matemática) dentro do mesmo CTA.</li></ul></li></ul>
+<hr />
+<h2>1. Abstração de Software vs. Topologia de Hardware</h2>
+<p>Quando você chama <code>y = x + 1</code> ou <code>torch.matmul(A, B)</code> em um tensor de GPU no PyTorch, o interpretador Python não itera sobre os elementos por conta própria. Em vez disso, o PyTorch despacha um <em>kernel CUDA</em> compilado para a GPU. Dentro desse <em>kernel</em>, o programador escreve lógica para um único trabalhador (<em>Thread</em>), e lança milhões de cópias desse trabalhador simultaneamente.</p>
+<p>Para garantir que exatamente o mesmo <em>kernel</em> compilado rode sem modificações tanto em uma GPU de <em>laptop</em> com 28 SMs quanto em uma GPU H100 de <em>datacenter</em> com 132 SMs, o CUDA desacopla o paralelismo algorítmico das contagens físicas de <em>cores</em> por meio de uma hierarquia de software em três níveis — <em>Grid</em>, <em>Thread Block (CTA)</em> e <em>Thread</em>. O hardware da GPU mapeia dinamicamente essas unidades de software para <em>Streaming Multiprocessors</em> (<em>SMs</em>), <em>SM Sub-Partitions</em> e <em>Warps</em> em tempo de execução:</p>
+<table><thead><tr><th>Conceito de Software</th><th>Mapeamento de Hardware</th><th>Restrições Arquiteturais (Hopper H100 / cc 9.0)</th></tr></thead><tbody><tr><td><em><strong>Grid</strong></em></td><td>GPU inteira (através de todos os GPCs e SMs)</td><td>Dimensões máx. do <em>grid</em>: $(2^{31}-1, 65535, 65535)$ blocos</td></tr><tr><td><strong><em>Thread Block</em> (CTA)</strong></td><td>Atribuído a um único <strong>SM</strong> (roda até completar naquele SM)</td><td>Máx. $1024$ <em>threads</em>/bloco; máx. $32$ blocos residentes/SM</td></tr><tr><td><em><strong>Warp</strong></em> (32 <em>threads</em>)</td><td>Atribuído a uma única <em><strong>SM Sub-Partition</strong></em> (<em>Warp Scheduler</em>)</td><td>Largura fixa de hardware de $32$ <em>threads</em>; máx. $64$ <em>warps</em> residentes/SM</td></tr><tr><td><em><strong>Thread</strong></em></td><td>Uma <em><strong>Lane</strong></em> ($0 \dots 31$) dentro de um <em>Warp</em></td><td>Máx. $255$ registradores de 32 bits por <em>thread</em></td></tr></tbody></table>
+<blockquote><p><strong>Nota sobre CTA (<em>Cooperative Thread Array</em>):</strong> Na terminologia da PTX ISA da NVIDIA, um <em>Thread Block</em> é formalmente chamado de <strong>CTA</strong>. Todas as <em>threads</em> dentro de um CTA podem sincronizar via barreiras rápidas de hardware (<code>__syncthreads()</code> / <code>bar.sync</code>) e compartilhar <em>Shared Memory</em> (SRAM) de baixa latência <em>on-chip</em>. <em>Threads</em> em CTAs <em>diferentes</em> não podem sincronizar com segurança entre si durante um <em>kernel</em> via travas em memória global sem risco de <em>deadlock</em>, a menos que usem <em>Thread Block Clusters</em> da Hopper ou lançamentos de <em>grid</em> cooperativos (<code>cudaLaunchCooperativeKernel</code>).</p></blockquote>
+<h3>Mapeamento <em>Grid</em> $\to$ <em>Block</em> $\to$ <em>Warp</em> $\to$ <em>Thread</em> nos SMs</h3>
+<p>Para mapear essa hierarquia para um modelo mental do PyTorch: se um <code>torch.Tensor</code> de forma <code>[M, N]</code> vive na <em>Global Memory</em> (HBM) fora do chip, um <em>kernel</em> de multiplicação de matrizes divide o tensor de saída em <em>tiles</em> <code>[B_m, B_n]</code>. Cada <em>Thread Block</em> (CTA) computa um <em>tile</em> de saída, usando a <em>Shared Memory</em> (SMEM) <em>on-chip</em> como um <em>array</em> local rápido de rascunho para preparar <em>tiles</em> de entrada, e <strong>Registradores</strong> como variáveis escalares privadas para acumular somas parciais. A coleção inteira de CTAs cobrindo todos os <em>tiles</em> forma o <em>Grid</em>.</p>
+<p>Quando um <em>kernel</em> é lançado via <code>kernel&lt;&lt;&lt;gridDim, blockDim, sharedMemBytes, stream&gt;&gt;&gt;(...)</code>, a <em>GigaThread Engine</em> (o distribuidor global de trabalho em hardware da GPU) percorre os CTAs do <em>Grid</em> e os atribui a SMs que tenham recursos de hardware livres suficientes em quatro dimensões:</p>
+<ol><li><strong><em>Slots</em> de <em>Warp</em></strong> ($\lceil \text{threads\_per\_block} / 32 \rceil$ <em>warps</em> disponíveis).</li><li><strong><em>Slots</em> de Bloco</strong> (1 <em>slot</em> de CTA disponível).</li><li><strong>Registradores</strong> (total de registradores necessários pelo bloco disponíveis no <em>register file</em> de 65.536 registradores do SM).</li><li><em><strong>Shared Memory</strong></em> (bytes dinâmicos + estáticos de SMEM disponíveis no reservatório unificado L1/SMEM do SM).</li></ol>
+<p>Uma vez que um CTA é colocado em um SM, ele <strong>nunca migra</strong> para outro SM — ele executa até o fim naquele SM enquanto retém seus registradores e SMEM alocados. Dentro do SM, o CTA é imediatamente particionado em <em>warps</em> de 32 <em>threads</em> consecutivas, indexadas linearmente por <code>linear_tid</code>:</p>
+<div class="math-block">$$\text{linear\_tid} = t_x + t_y \cdot B_x + t_z \cdot (B_x \cdot B_y)$$</div>
+<div class="math-block">$$\text{warp\_id} = \left\lfloor \frac{\text{linear\_tid}}{32} \right\rfloor, \qquad \text{lane\_id} = \text{linear\_tid} \bmod 32$$</div>
+<p>Se <code>threads_per_block</code> não for múltiplo de $32$ (por exemplo, $100$ <em>threads</em>), o SM ainda aloca $\lceil 100 / 32 \rceil = 4$ <em>warps</em> ($128$ <em>lanes</em> de hardware), e as <em>lanes</em> $4 \dots 31$ do <em>warp</em> final são permanentemente mascaradas (<code>inactive</code>), desperdiçando <em>slots</em> de computação. <strong>Regra prática:</strong> configure sempre <code>blockDim.x</code> (ou total de <em>threads</em> por bloco) como múltiplo de $32$ — idealmente $128$, $256$ ou $512$.</p>
+<div class="mermaid">
+flowchart TD
+    G["Grid do Kernel (ex: 1056 Thread Blocks / CTAs)"] --&gt; GTE["GigaThread Engine (Distribuidor Global de Trabalho)"]
+    GTE --&gt;|"Atribui CTAs com base em Warps, Regs e SMEM livres"| SM0["SM 0 (1 de 132 SMs na H100)"]
+    GTE --&gt;|"Round-Robin / Balanceado"| SM1["SM 1 .. SM 131"]
+
+    subgraph SM_Detail["Dentro do SM 0 (Máx. 64 Warps Residentes / 2048 Threads)"]
+        CTA0["CTA Residente A (256 threads = 8 Warps)"]
+        CTA1["CTA Residente B (256 threads = 8 Warps)"]
+        SP0["Sub-Partition 0: Warp Scheduler 0 + Dispatch"]
+        SP1["Sub-Partition 1: Warp Scheduler 1 + Dispatch"]
+        SP2["Sub-Partition 2: Warp Scheduler 2 + Dispatch"]
+        SP3["Sub-Partition 3: Warp Scheduler 3 + Dispatch"]
+
+        CTA0 --&gt;|"Warps 0, 4"| SP0
+        CTA0 --&gt;|"Warps 1, 5"| SP1
+        CTA0 --&gt;|"Warps 2, 6"| SP2
+        CTA0 --&gt;|"Warps 3, 7"| SP3
+        CTA1 --&gt;|"Distribuído entre Sub-Partitions"| SP0
+        CTA1 --&gt;|"Distribuído entre Sub-Partitions"| SP1
+    end
+
+    SM0 --&gt; SM_Detail
+    SP0 --&gt; W0["Warp 0: 32 Threads (Lanes 0..31) Executando em SIMT"]
+</div>
+<h3>Implicações Físicas para Inferência de LLMs</h3>
+<ul><li><strong><em>Wave Quantization</em>:</strong> Uma NVIDIA H100 SXM5 tem <strong>132 SMs</strong>. Pense em cada rodada de CTAs concorrentes pela GPU como uma "onda" (<em>wave</em>). Se um <em>kernel</em> de <em>decode</em> lança um <em>grid</em> de $133$ CTAs onde cada CTA preenche um SM inteiro (por exemplo, 1 CTA/SM), os primeiros $132$ CTAs rodam concorrentemente na <strong>Onda 1</strong>, e o último $1$ CTA executa sozinho na <strong>Onda 2</strong> enquanto $131$ SMs ($99{,}2\%$ da GPU) ficam ociosos. A latência quase dobra para $0{,}75\%$ de trabalho extra! No PyTorch/TensorRT-LLM, é por isso que escolher <em>batch sizes</em>, divisões <em>tensor-parallel</em> ou tamanhos de <em>tile</em> que produzem contagens de <em>grid</em> próximas de múltiplos de $132$ (ex.: $132, 264, 528$) pode gerar quedas repentinas em degrau na latência.</li><li><strong><em>Tail Latency</em> em <em>Batches</em> de Comprimento Variável:</strong> Como um <em>Grid</em> não termina até que seu CTA mais lento termine, trabalho desbalanceado entre CTAs causa <em>tail latency</em> severa. Em <em>ragged continuous batching</em>, se o CTA $k$ processa um <em>prompt</em> de comprimento $4096$ enquanto outros CTAs processam <em>prompts</em> de comprimento $128$, o CTA mais longo prende seu <em>slot</em> de SM e atrasa a conclusão do <em>kernel</em> (a menos que o trabalho seja dividido em <em>tiles</em> por pedaços da sequência, como no <em>FlashDecoding</em> / <em>PagedAttention split-K</em>).</li></ul>
+<hr />
+<h2>2. Modelo de Execução SIMT</h2>
+<p>Um <em>core</em> de CPU tradicional é otimizado para <strong>baixa latência em uma única <em>thread</em></strong>: ele gasta a grande maioria de sua área de silício em caches grandes, preditores de desvio e <em>buffers</em> de execução <em>out-of-order</em> para que um fluxo de instruções rode o mais rápido possível. Uma GPU faz o <em>trade-off</em> arquitetural oposto para <strong><em>throughput</em> paralelo massivo</strong>: ela remove a lógica pesada de controle por <em>thread</em> e compartilha uma única unidade de busca e decodificação de instruções entre 32 <em>threads</em>.</p>
+<p>CPUs executam <strong>SIMD</strong> (<em>Single Instruction, Multiple Data</em>): o software empacota explicitamente $8$ ou $16$ escalares em um registrador vetorial largo (<code>__m512</code>, conceitualmente semelhante a um minúsculo vetor NumPy de comprimento fixo) e executa uma instrução vetorial sob um <em>program counter</em> (PC). GPUs executam <strong>SIMT</strong> (<em>Single Instruction, Multiple Thread</em>): o software é escrito na perspectiva de uma <em>única thread escalar</em> com seu próprio índice de <em>thread</em> (<code>threadIdx.x</code>), registradores e fluxo de controle, enquanto o hardware agrupa dinamicamente $32$ <em>threads</em> em um <em>Warp</em> que compartilha largura de banda de busca/decodificação de instruções.</p>
+<p>Propriedades arquiteturais-chave do SIMT:</p>
+<ol><li><strong>Lógica de Controle Amortizada:</strong> Apenas $1$ unidade de busca, decodificação e checagem de dependência de instrução é necessária para cada $32$ <em>lanes</em> de execução, dedicando muito mais área de silício a ALUs e <em>Tensor Cores</em> em vez de preditores de desvio ou <em>reorder buffers out-of-order</em>.</li><li><strong>Registradores Privados por <em>Thread</em>, Fluxo de Instrução Compartilhado:</strong> Cada <em>lane</em> $i \in [0, 31]$ tem registradores privados de 32 bits (<code>R0</code>, <code>R1</code>, ...), então <code>ADD R2, R0, R1</code> executa $32$ adições independentes em $32$ conjuntos distintos de registradores em um ciclo de emissão.</li><li><strong><em>Active Mask</em> de 32 bits:</strong> A cada ciclo, um <em>warp</em> carrega uma <em>bitmask</em> de 32 bits (<code>active_mask</code>, consultável em CUDA C++ via <code>__activemask()</code>) indicando quais das $32$ <em>threads</em> estão habilitadas para a instrução emitida.</li></ol>
+<hr />
+<h2>3. <em>Warp Divergence</em>, <em>Active Masks</em> e <em>Independent Thread Scheduling</em></h2>
+<h3>Pilha SIMT Pré-Volta vs. <em>Independent Thread Scheduling</em> Volta+</h3>
+<p>Em Python ou C++ na CPU, duas <em>threads</em> executando um desvio <code>if/else</code> rodam independentemente em <em>cores</em> separados. Dentro de um <em>warp</em> de GPU, contudo, todas as $32$ <em>threads</em> compartilham um único <em>slot</em> de emissão de instrução por ciclo. Quando <em>threads</em> dentro de um único <em>warp</em> avaliam um desvio dependente de dados (<code>if (cond) { A } else { B }</code>) de forma diferente — por exemplo, <code>if (x[tid] &gt; 0)</code> onde metade dos elementos é positiva e metade é negativa — ocorre <em><strong>warp divergence</strong></em>. Como o <em>warp</em> só pode emitir um fluxo de instruções por vez, o hardware precisa mascarar as <em>lanes</em> inativas e serializar os dois caminhos.</p>
+<ul><li><strong>Pré-Volta (Kepler, Maxwell, Pascal — cc $\le 6.x$):</strong> Todas as $32$ <em>threads</em> em um <em>warp</em> compartilhavam um <strong>único <em>Program Counter</em> (PC)</strong> e uma <strong>Pilha de Divergência SIMT</strong> em hardware contendo <code>(reconvergence_PC, active_mask)</code>. Ao divergir, o hardware empilhava o caminho <code>else</code>, rodava o caminho <code>if</code> completamente até o ponto imediato de reconvergência <em>post-dominator</em>, depois desempilhava e rodava o caminho <code>else</code>. Consequentemente, <em>threads</em> em desvios diferentes <strong>nunca podiam intercalar</strong> — se uma <em>thread</em> girasse em um <em>loop</em> <code>while (atomicCAS(...))</code> esperando outra <em>thread</em> no <em>mesmo warp</em> liberar uma trava, a GPU entrava em <em><strong>deadlock</strong></em>.</li><li><strong>Volta e Mais Recentes (Volta, Turing, Ampere, Ada, Hopper, Blackwell — cc $\ge 7.0$):</strong> A NVIDIA introduziu o <em>Independent Thread Scheduling</em> (<strong>ITS</strong>). O hardware mantém um <strong>PC por <em>thread</em> e pilha de chamadas/estado por <em>thread</em></strong> para todas as $32$ <em>lanes</em>.<ul><li>O <em>warp scheduler</em> pode intercalar a execução de subgrupos divergidos em granularidade de instrução sub-<em>warp</em> (garantindo progresso para travas/<em>mutexes</em> intra-<em>warp</em>).</li><li>Como as <em>threads</em> podem sair do <em>lockstep</em>, a <strong>programação <em>warp-synchronous</em> implícita</strong> (assumir que as <em>threads</em> $0..31$ estão sempre no mesmo PC sem barreiras) é ilegal em cc $\ge 7.0$. Primitivas como <code>__shfl_sync(mask, ...)</code> e <code>__ballot_sync(mask, ...)</code> exigem uma <code>mask</code> explícita e realizam reconvergência em hardware via instruções de Barreira de Convergência (<strong><code>BSSY</code> / <code>BSYNC</code></strong>) emitidas pelo <code>ptxas</code>.</li></ul></li></ul>
+<h3><em>Predication</em> vs. Penalidades de Serialização de Divergência</h3>
+<p>O compilador CUDA (<code>nvcc</code> / <code>ptxas</code>) escolhe entre duas estratégias de geração de código para desvios divergentes:</p>
+<ol><li><strong>Execução Predicada (Mascaramento Sem Desvio):</strong> Para corpos de desvio curtos (tipicamente $\le 4$–$8$ instruções sem <em>loops</em> aninhados ou barreiras de memória), <code>ptxas</code> evita desviar completamente. Ele computa um <strong>registrador de predicado</strong> de 1 bit por <em>thread</em> (<code>P0</code>) e marca instruções com <code>@P0</code> ou <code>@!P0</code>:</li></ol>
+<pre><code class="language-text">   ISETP.GT.AND P0, PT, R2, 0, PT   ; P0 = (R2 &gt; 0) por lane
+   @P0  FFMA R4, R2, R3, R4         ; Executado pelo warp; lanes com !P0 suprimem escrita no registrador
+   @!P0 FADD R4, R2, 1.0            ; Executado pelo warp; lanes com P0 suprimem escrita no registrador</code></pre>
+<ul><li><strong>Custo:</strong> Total de ciclos = $|\text{if}| + |\text{else}|$ instruções, zero <em>overhead</em> de desvio/reconvergência, nenhuma disrupção na <em>instruction-cache</em>. Mesmo se $100\%$ das <em>lanes</em> tomarem <code>P0</code>, a instrução <code>@!P0</code> ainda consome um <em>slot</em> de emissão.</li></ul>
+<ol><li><strong>Desvio Divergente e Serialização:</strong> Para corpos de desvio grandes ou <em>loops</em> com contagens de iteração diferentes por <em>lane</em>, o compilador emite instruções de desvio condicional (<code>@P0 BRA</code>). O hardware executa o subgrupo ativo para o Caminho A (<code>mask = 0x0000FFFF</code>) enquanto as <em>lanes</em> do Caminho B ficam mascaradas, depois troca para o Caminho B (<code>mask = 0xFFFF0000</code>) enquanto as <em>lanes</em> do Caminho A ficam mascaradas.<ul><li><strong>Penalidade de Serialização no Pior Caso:</strong> Em um <code>switch (threadIdx.x % 32)</code> de 32 vias onde cada <em>lane</em> executa um caminho de código distinto de comprimento $L$, o <em>warp</em> precisa emitir $32 \times L$ ciclos de instrução utilizando apenas $1/32 = 3{,}125\%$ de suas <em>lanes</em> de execução — um <strong>colapso de <em>throughput</em> de $32\times$</strong>.</li><li><strong>Divergência de Contagem de Iterações de <em>Loop</em> na Inferência de LLMs:</strong> Suponha que um <em>warp</em> processe $32$ <em>tokens</em> em um <em>kernel</em> esparso/<em>ragged</em> onde $31$ <em>tokens</em> terminam após $10$ iterações e $1$ <em>token</em> itera $1000$ vezes. Todos os $32$ <em>slots</em> de <em>lane</em> permanecem ocupados no SM por $1000$ iterações com eficiência de $1/32$!</li></ul></li></ol>
+<h3>Mitigação Prática em <em>Kernels</em> de LLMs</h3>
+<ul><li><strong>Fluxo de Controle Uniforme no <em>Warp</em>:</strong> Garanta que condições de desvio dependam apenas de <code>warp_id</code> ou <code>blockIdx</code> em vez de <code>lane_id</code> (ex.: mascaramento de atenção causal em <strong>granularidade de <em>tile</em></strong> — pulando <em>tiles</em> inteiros $64 \times 64$ de <em>key/value</em> acima da diagonal no FlashAttention em vez de desviar por <em>thread</em>).</li><li><strong>Primitivas no Nível de <em>Warp</em>:</strong> Substitua reduções em <em>shared memory</em> intra-<em>warp</em> por <code>__shfl_down_sync(0xffffffff, val, offset)</code> ou <code>__reduce_add_sync</code> (cc $8.0+$) para que todas as $32$ <em>threads</em> sigam fluxo de controle idêntico.</li></ul>
+<hr />
+<h2>4. Troca de Contexto com <em>Overhead</em> Zero e Escalonamento de <em>Warps</em></h2>
+<p>Em uma CPU, trocar da <em>Thread</em> A para a <em>Thread</em> B é caro: o sistema operacional precisa fazer <em>trap</em> para o modo <em>kernel</em>, salvar dezenas de registradores na memória principal (RAM) e carregar o estado da <em>Thread</em> B — custando centenas a milhares de nanossegundos. Para ocultar a latência de memória sem trocar <em>threads</em>, CPUs dependem de caches massivas de múltiplos megabytes.</p>
+<p>GPUs adotam a abordagem oposta: elas usam caches minúsculas e em vez disso mantêm <strong>dezenas de <em>warps</em> residentes simultaneamente em cada SM</strong>, executando <strong>troca de contexto de <em>warp</em> com <em>overhead</em> zero em cada único ciclo de <em>clock</em></strong>. Sempre que o Warp 0 trava esperando dados da HBM (~400 ciclos de distância), o SM imediatamente emite uma instrução do Warp 1 logo no próximo pulso de <em>clock</em>, mantendo as unidades aritméticas ocupadas enquanto a requisição de memória do Warp 0 viaja pelo chip.</p>
+<h3>Por que a Troca de Contexto Custa Zero Ciclos</h3>
+<p>O <em>register file</em> do SM (<strong>256 KB = 65.536 registradores $\times$ 32 bits por SM</strong>) é <strong>estaticamente particionado</strong> entre todos os <em>warps</em> residentes no momento do lançamento do CTA. Pense nisso como pré-alocar uma mesa dedicada e permanentemente cabeada para cada <em>warp</em> residente em vez de compartilhar uma mesa e empacotar/desempacotar caixas a cada troca. Como os registradores, predicados e PCs de cada <em>warp</em> residente ficam fisicamente cabeados dentro do silício do SM por todo o tempo de vida do CTA:</p>
+<ul><li>Trocar do Warp $3$ para o Warp $17$ exige <strong>zero cópias de memória</strong> e <strong>zero salvamentos de registradores</strong>.</li><li>O <em>warp scheduler</em> simplesmente aciona um multiplexador selecionando o PC do Warp $17$ e o <em>offset</em> base do <em>bank</em> de registradores logo na próxima borda de <em>clock</em>.</li></ul>
+<h3>Por Dentro de uma <em>SM Sub-Partition</em> (Ampere / Hopper / Blackwell)</h3>
+<p>Cada SM é dividido em <strong>4 <em>SM Sub-Partitions</em> idênticas</strong> (<em>Processing Blocks</em>). Cada sub-partição abriga:</p>
+<ul><li><strong>1 <em>Warp Scheduler</em></strong> + <strong>1 <em>Dispatch Unit</em></strong> (capaz de emitir $1$ instrução por ciclo de <em>clock</em> de um <em>warp</em> elegível — ou $2$ instruções independentes em arquiteturas <em>dual-issue</em> como Turing/Ampere sob regras estritas, embora o <em>throughput</em> primário em Hopper/Ampere seja $1$ instrução de <em>warp</em> por sub-partição por ciclo = $4$ instruções de <em>warp</em>/SM/ciclo).</li><li>Um grupo de até $16$ <em>warps</em> residentes (já que $64\text{ warps/SM} \div 4\text{ sub-partições} = 16\text{ warps/sub-partição}$).</li><li>Unidades de execução dedicadas: 32 <em>CUDA cores</em> FP32 (na Hopper), 16 <em>cores</em> INT32, 1 <em>Tensor Core</em>, acesso a Load/Store/SFU.</li></ul>
+<p>A cada ciclo de <em>clock</em>, cada <em>Warp Scheduler</em> avalia seus $\le 16$ <em>warps</em> atribuídos em dois estágios:</p>
+<ol><li><strong>Filtragem de <em>Stall</em> (Ativo $\to$ Elegível):</strong> Um <em>warp</em> é <em>Ativo</em> se pertence a um CTA residente. Ele se torna <em>Elegível</em> apenas se sua próxima instrução tiver todos os operandos-fonte prontos, nenhuma barreira pendente e seu <em>pipe</em> de execução alvo não estiver congestionado.</li><li><strong>Política de Escalonamento (Elegível $\to$ Emitido):</strong> Do grupo de <em>warps</em> elegíveis, o escalonador seleciona um <em>warp</em> usando uma heurística de prioridade em hardware — tipicamente <strong>GTO (<em>Greedy Then Oldest</em>)</strong> ou <strong>LRR (<em>Loose Round Robin</em>)</strong>:<ul><li><strong>GTO:</strong> Continuar emitindo instruções do <em>mesmo warp</em> até que ele trave (maximizando <em>Instruction-Level Parallelism</em> e localidade na cache L1), e então trocar para o <em>warp</em> pronto mais antigo.</li></ul></li></ol>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant WS as "Warp Scheduler (Sub-Partition 0)"
+    participant W0 as "Warp 0 (Active Mask 0xFFFFFFFF)"
+    participant W1 as "Warp 1 (Active Mask 0xFFFFFFFF)"
+    participant Pipe as "Pipelines de ALU / Memória"
+
+    Note over WS,Pipe: Ciclos 0-1: Troca de Contexto com Overhead Zero em Stall de Memória
+    WS-&gt;&gt;W0: Selecionar Warp 0 (política GTO), emitir LDG.E.128 R4, [addr]
+    W0-&gt;&gt;Pipe: Despachar Leitura Global na HBM (~400 ciclos de latência)
+    Note over W0: Warp 0 marcado STALLED (stall_long_scoreboard)
+    WS-&gt;&gt;W1: Ciclo 1: Troca em 0 ciclos para Warp 1 Elegível
+    WS-&gt;&gt;W1: Emitir FFMA R8, R2, R3, R8
+    W1-&gt;&gt;Pipe: Executar no Pipe FP32
+
+    Note over WS,Pipe: Ciclos 2-5: Desvio Divergente e Serialização dentro do Warp 1
+    WS-&gt;&gt;W1: Emitir ISETP + BRA Divergente (16 lanes True, 16 lanes False)
+    W1-&gt;&gt;Pipe: Caminho A executado (Mask 0x0000FFFF, 50 pct lanes ociosas)
+    WS-&gt;&gt;W1: Trocar subgrupo de PC dentro do Warp 1 (ITS)
+    W1-&gt;&gt;Pipe: Caminho B executado (Mask 0xFFFF0000, 50 pct lanes ociosas)
+    WS-&gt;&gt;W1: Executar Barreira de Reconvergência BSYNC (Mask restaurada 0xFFFFFFFF)
+
+    Note over WS,Pipe: Ciclo 400+: Dados Chegam da HBM3
+    Pipe--&gt;&gt;W0: LDG escreve R4, scoreboard limpo
+    Note over W0: Warp 0 transiciona de STALLED para ELIGIBLE
+    WS-&gt;&gt;W0: Retomar Warp 0 imediatamente com overhead 0 de restauração
+</div>
+<hr />
+<h2>5. Razões de <em>Stall</em> de <em>Warp</em> em Hardware (Taxonomia do Nsight Compute)</h2>
+<p>Quando um <em>Warp Scheduler</em> não consegue emitir uma instrução porque <strong>zero</strong> de seus <em>warps</em> está elegível, o SM incorre em um <strong>ciclo de <em>stall</em> não ocultado</strong>, reduzindo diretamente os FLOP/s ou largura de banda de memória alcançados. Ferramentas de <em>profiling</em> (<code>ncu</code> / Nsight Compute) categorizam a razão exata pela qual cada <em>warp</em> não foi emitido a cada ciclo:</p>
+<table><thead><tr><th>Razão de <em>Stall</em> (Contador <code>ncu</code>)</th><th>Condição Subjacente de Hardware</th><th>Causa Típica na Inferência de LLMs e Remediação</th></tr></thead><tbody><tr><td><strong><code>stall_long_scoreboard</code></strong></td><td>Esperando uma leitura da <em><strong>Global/Local Memory</strong></em> (L1 <em>miss</em> $\to$ L2/HBM3) ou <em>pipe</em> de textura.</td><td><strong><em>Stall</em> dominante no <em>Decode</em>.</strong> Correção: aumentar <em>occupancy</em>/ILP, vetorizar cargas (<code>float4</code>), usar <code>cp.async</code> / <em>prefetching</em> TMA da Hopper ou quantizar pesos (FP8/FP4) para reduzir bytes buscados.</td></tr><tr><td><strong><code>stall_short_scoreboard</code></strong></td><td>Esperando <strong><em>Shared Memory</em> (SRAM)</strong>, <em>Special Function Unit</em> (<code>SFU</code> como <code>exp2</code>/<code>rsqrt</code>) ou retorno de <em>Tensor Core</em> / fila MIO.</td><td><em>Bank conflicts</em> na SMEM, ou longas cadeias de <code>exp2f</code> em <em>Softmax</em> não fusionado. Correção: preencher/<em>swizzle</em> <em>tiles</em> na SMEM, sobrepor <code>SFU</code> com <code>FFMA</code> ou <code>MMA</code>.</td></tr><tr><td><strong><code>stall_wait</code> (Dependência de Execução)</strong></td><td>Esperando risco de <em>pipeline</em> de latência fixa (ex.: dependência RAW na latência de ~4 ciclos de <code>FFMA</code> FP32).</td><td>Baixo ILP dentro do <em>loop</em> interno. Correção: desenrolar <em>loops</em> (<code>#pragma unroll</code>) e manter 2–4 acumuladores independentes por <em>thread</em>.</td></tr><tr><td><strong><code>stall_barrier</code></strong></td><td>O <em>warp</em> chegou a <code>__syncthreads()</code> (<code>bar.sync</code>) ou <code>mbarrier</code> e espera por <em>warps</em> mais lentos no mesmo CTA.</td><td>Desbalanceamento de carga entre <em>warps</em> (ex.: apenas o Warp 0 carrega dados ou comprimentos de desvio irregulares). Correção: usar <code>mbarrier</code> assíncrona produtor-consumidor (<em>warp specialization</em>) em vez de barreiras grossas para todo o CTA.</td></tr><tr><td><strong><code>stall_math_pipe_throttle</code></strong></td><td>O <em>warp</em> está pronto, mas a unidade matemática alvo (FP32, <em>Tensor Core</em>, SFU) está com fila de entrada cheia.</td><td><strong>Indicador saudável</strong> quando <em>Tensor Cores</em> estão saturados (<em>Prefill compute-bound</em>). Se na <code>SFU</code>, reduza transcendentais (ex.: aproximações rápidas).</td></tr><tr><td><strong><code>stall_mio_throttle</code></strong></td><td>A fila FIFO <em>Memory Input/Output</em> (<code>MIO</code>) alimentando <em>Shared Memory</em> / Constante / Textura / SFU está cheia.</td><td>Emitir cargas/escritas de SMEM estreitas de 32 bits em excesso em sequência. Correção: alargar para <code>LDS.128</code> / <code>STS.128</code> de 128 bits ou <code>ldmatrix</code>.</td></tr><tr><td><strong><code>stall_drain</code></strong></td><td>O <em>warp</em> executou <code>EXIT</code> e espera escritas globais pendentes ou escritas assíncronas TMA/WMMA completarem.</td><td>Cauda de fim de <em>kernel</em>; geralmente benigno a menos que os <em>kernels</em> sejam minúsculos.</td></tr><tr><td><strong><code>stall_no_instruction</code></strong></td><td><em>Miss</em> na <em>Instruction cache</em> (<code>I-cache</code>); buscando <em>opcodes</em> SASS da L2/HBM.</td><td><em>Loops</em> desenrolados em excesso inflando o binário SASS além da L1 I-cache (~12–32 KB/SM). Correção: moderar fatores de <code>#pragma unroll</code>.</td></tr><tr><td><strong><code>stall_not_selected</code></strong></td><td>O <em>warp</em> <strong>ESTÁ Elegível</strong>, mas o escalonador escolheu outro <em>warp</em> elegível neste ciclo.</td><td><strong>Estado ideal!</strong> Prova que existe concorrência suficiente para ocultar completamente a latência de hardware.</td></tr></tbody></table>
+<h3>Interpretando Razões de <em>Stall</em></h3>
+<p>Se um <em>kernel</em> mostra <strong>60% <code>stall_not_selected</code></strong> e <strong>30% <code>stall_math_pipe_throttle</code></strong>, a sub-partição do SM está emitindo a quase 100% de IPC e os <em>pipes</em> de computação estão saturados. Por outro lado, se <strong>75% dos ciclos são <code>stall_long_scoreboard</code></strong> com <strong>0% <code>stall_not_selected</code></strong>, cada <em>warp</em> na sub-partição está simultaneamente bloqueado esperando a HBM — o que significa que você precisa ou ocultar essa latência com maior ILP/<em>occupancy</em>/<em>prefetching</em> ou reduzir os bytes transferidos por FLOP.</p>
+<hr />
+<p><a href="README.html">Índice do Estágio 2</a> | <a href="../../syllabus.html">Syllabus Completo</a> | Próximo: <a href="02-gpu-memory-hierarchy.html">02 — Hierarquia de Memória da GPU</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

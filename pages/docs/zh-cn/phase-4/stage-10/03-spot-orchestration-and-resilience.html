@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03. Spot 编排与高可用韧性 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-4/stage-10/03-spot-orchestration-and-resilience.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-10/03-spot-orchestration-and-resilience.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-10/03-spot-orchestration-and-resilience.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-10/03-spot-orchestration-and-resilience.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03. <em>Spot</em> 编排与高可用韧性</h1>
+<p><strong>导航：</strong> <a href="README.html">← 关卡 10 概览</a> | <a href="02-cold-start-mitigation.html">← 上一篇：<em>Cold Start</em> 缓解</a> | <strong>主题 03 / 05</strong> | <a href="04-inference-unit-economics.html">下一篇：推理 <em>Unit Economics</em> →</a></p>
+<hr />
+<p>云厂商以 60% 至 85% 的折扣出售闲置未用的 GPU 服务器——称为 <em><strong>Spot</strong></em> 或 <em><strong>Preemptible</strong></em>（可抢占）实例——但它们可能仅提前 30 至 120 秒发出通知便收回这些服务器。本章讲解如何可靠地在 <em>Spot</em> GPU 上运行 AI 推理，使得当某台服务器被回收时，活跃的用户流能够干净地完成，或在另一台机器上无缝继续而不发生连接中断。</p>
+<h2>核心概念与基础术语</h2>
+<p>下文按依赖顺序定义了本文中引用的每一个云端、网络、Kubernetes 与 LLM 机制：</p>
+<h3>A. 云端 GPU 容量、定价与区域</h3>
+<ul><li><strong><em>COGS</em>（<em>Cost of Goods Sold</em>）与毛利率（<em>Gross Margin</em>）：</strong> <em><strong>COGS</strong></em> 是交付 AI <em>tokens</em> 所需的直接基础设施成本；<strong>毛利率</strong>是从营收中扣除 <em>COGS</em> 后剩余的利润。</li><li><strong><em>Hyperscalers</em> 与 <em>Neoclouds</em>：</strong> 大型通用云厂商（<strong>AWS</strong>、<strong>GCP</strong>、<strong>Azure</strong>）以及专注于 GPU 的新兴专业云厂商。</li><li><strong><em>On-Demand</em>、<em>Reserved Instances</em> / <em>Savings Plans</em> 与 <em>Spot</em> / <em>Preemptible</em> GPUs：</strong> <em><strong>On-Demand</strong></em>（按需）GPU 按全价租用且无计划性中断。<strong><em>Reserved Instances</em> / <em>Savings Plans</em></strong> 为 1–3 年承诺期提供 30–45% 的折扣。<strong><em>Spot Instances</em> / <em>Spot VMs</em></strong> 是以 60–85% 折扣出售的富余容量，云厂商可在短时间内随时收回。</li><li><strong><em>Region</em>、<em>Availability Zone</em>（<em>AZ</em>）、<em>GPU SKU</em> 与 <code>InsufficientInstanceCapacity</code>（<em>ICE</em>）：</strong> <em><strong>Region</strong></em> 是一个地理区域（如 <code>us-east-1</code>），内部划分为彼此隔离的数据中心，称为<strong>可用区（<em>AZs</em>）</strong>（<code>us-east-1a/b/c</code>）。<em><strong>SKU</strong></em> 指具体的服务器/GPU 型号（如 AWS <code>g6e</code>、<code>p4d</code>、<code>p5</code>；GCP <code>a2</code>、<code>a3</code>、<code>g2</code>；Azure <code>ND</code>、<code>NC</code>）。<em><strong>ICE</strong></em> 是当容量池中没有富余 <em>Spot</em> GPU 可用时返回的错误。</li></ul>
+<h3>B. 中断信号、操作系统信号与 Kubernetes 排空</h3>
+<ul><li><strong><em>IMDS</em> / <em>IMDSv2</em>（<code>169.254.169.254</code>）、<em>Metadata Server</em> 与 <em>Scheduled Events</em>：</strong> 每台云虚拟机都在链路本地 IP <code>169.254.169.254</code>（或在 GCP 上为 <code>metadata.google.internal</code>）暴露一个本地<strong>实例元数据服务（<em>IMDS</em>）</strong>。轮询该接口可在 AWS 上提前 120 秒检测到回收通知（<em><strong>IMDSv2</strong></em>）、在 GCP 上提前 30 秒检测到（<em><strong>Metadata Server</strong></em> / <em><strong>ACPI G2 Soft Off</strong></em> 电源信号），或在 Azure 上提前 30 秒检测到（<em><strong>Scheduled Events</strong></em>）。</li><li><strong><em>AWS Rebalance Recommendation</em>、<em>EventBridge</em> 与 <em>SQS</em>：</strong> 当某个 <em>Spot</em> 池面临较高回收风险时，AWS 会在 120 秒倒计时开始<em>之前</em>发出的早期预警，通过 <em><strong>EventBridge</strong></em>（事件总线）路由至 <em><strong>SQS</strong></em> 消息队列。</li><li><strong><em>Karpenter</em>、<code>NodePool</code> 与 <em>AWS Node Termination Handler</em>（<em>NTH</em>）：</strong> <em><strong>Karpenter</strong></em> 是一款 Kubernetes 节点自动扩缩器，负责供应替补 GPU 并按 <strong><code>weight</code></strong>（权重）排定池优先级（例如 <em>Spot</em> <code>weight: 100</code>，<em>On-Demand</em> 兜底 <code>weight: 10</code>），随后当 <em>Spot</em> 容量恢复时通过 <em><strong>descheduler</strong></em> 将工作负载**整合（<em>consolidating</em>）**回 <em>Spot</em>。<em><strong>NTH</strong></em> 是一个监听 <em>IMDS</em>/<em>SQS</em> 并发起 <em>graceful draining</em> 的集群控制器/<em>DaemonSet</em>。</li><li><strong><code>kubectl cordon</code>（<code>node.spec.unschedulable</code>）、<code>SIGTERM</code>、<code>SIGKILL</code> 与 <code>terminationGracePeriodSeconds</code>：</strong> <em><strong>Cordoning</strong></em> 将节点标记为不可调度，使新 <em>Pod</em> 不会再落到该节点上。<strong><code>SIGTERM</code></strong> 是礼貌的 Unix 关停信号；若进程在 <strong><code>terminationGracePeriodSeconds</code></strong> 之后仍未退出，<strong><code>SIGKILL</code></strong> 会强制终止进程（在 AWS 上必须设为 <code>110s</code>，在 GCP/Azure 上必须设为 <code>25s</code>，而不能沿用 Kubernetes 默认的 <code>30s</code>）。</li></ul>
+<h3>C. 网络、代理与入口切断</h3>
+<ul><li><strong><em>TCP Socket</em>、<em>TLS</em> 与 <em>SSE</em>（<code>text/event-stream</code>）：</strong> <em><strong>TCP socket</strong></em> 是一条持久化的网络连接（经 <em><strong>TLS</strong></em> 加密）。<em><strong>SSE</strong></em> 是一种 HTTP 流式传输格式，通过单条长连接将生成的 <em>tokens</em> 逐个推送出去。</li><li><strong>HTTP 状态码（<code>200</code>、<code>502</code>、<code>503</code>）、<code>EOF</code> 与 <code>Retry-After</code>：</strong> <code>200 OK</code> 表示成功；<code>502 Bad Gateway</code> / <code>EOF</code>（<em>End-of-File</em>）表示流传输中途连接断裂；带 <code>Retry-After: 0</code> 的 <code>503 Service Unavailable</code> 告知代理立即在另一台服务器上重试尚未开始的请求。</li><li><strong><code>readinessProbe</code>、<code>EndpointSlice</code>、<code>kube-proxy</code>（<code>iptables</code>/<code>IPVS</code>）与 <em>Envoy <code>xDS</code></em> / <em>ALB</em>：</strong> Kubernetes 通过 <strong><code>readinessProbe</code></strong> 检查 <em>Pod</em> 健康状态。当 <em>Pod</em> 变为 <code>NotReady</code> 时，Kubernetes 更新 <strong><code>EndpointSlice</code></strong> 记录，并传播至 <strong><code>kube-proxy</code></strong>（内核 <code>iptables</code>/<code>IPVS</code> 路由规则）和负载均衡器（<em><strong>Envoy <code>xDS</code></strong></em> 或 AWS <em><strong>ALB</strong></em>）以停止发送新流量。</li><li><strong>惊群重试风暴（<em>Thundering-Herd Retry Storm</em>）：</strong> 一种级联故障，几十个被切断的客户端同时向存活 <em>Pod</em> 重试完整 <em>prompt</em>，瞬间打满它们的 <em>KV Cache</em>。</li></ul>
+<h3>D. <em>Token</em> 续传与在线 <em>KV</em> 状态迁移</h3>
+<ul><li><strong>自回归解码（<em>Autoregressive Decoding</em>）、<code>token_ids</code>、<code>max_tokens</code>、<code>temperature</code> 与 RNG <code>seed</code>：</strong> LLM 基于所有前置 <em>tokens</em>（<code>token_ids</code>）每次生成一个 <em>token</em>，在达到 <code>max_tokens</code> 时停止，其随机性由 <code>temperature</code> 与随机数生成器 <strong><code>seed</code></strong> 控制。</li><li><strong><em>Token-State Continuation</em>（<code>event: drain_handoff</code>）：</strong> 一种由 <em><strong>AI Gateway</strong></em> 缓存已发送给用户的 <em>tokens</em> 的模式；如果 <em>Spot Pod</em> 必须提前退出，它会发送 <code>drain_handoff</code>，<em>gateway</em> 随后在保持客户端 <em>SSE socket</em> 不断开的前提下，于健康 <em>Pod</em> 上透明地重做 <code>prompt + emitted_tokens</code> 的 <em>prefill</em>。</li><li><strong><em>GQA</em>（<em>Grouped-Query Attention</em>）、<code>KV heads</code> 与 <em>FP16</em>：</strong> 一种让多个查询头共享更少 Key/Value 头的注意力设计（<code>n_kv = 8</code>），大幅缩小 <em>FP16</em>（2 字节/数）<em>KV Cache</em> 的显存占用。</li><li><strong><em>GPUDirect RDMA</em>、<em>InfiniBand</em> / <em>RoCEv2</em> 与分离式 <em>KV</em> 传输（<em>NIXL</em> / <em>Mooncake</em> / <em>LMCache</em>）：</strong> <em><strong>RDMA</strong></em>（<em>Remote Direct Memory Access</em>）通过超高速 <em><strong>InfiniBand</strong></em> 或 <em><strong>RoCEv2</strong></em>（<em>RDMA over Converged Ethernet</em>）网络（200 Gbps = 25 GB/s）直接将内存从一台服务器的 GPU <em>VRAM</em> 拷贝至另一台服务器，并由 <em>NIXL</em>、<em>Mooncake</em> 或 <em>LMCache</em> 等 <em>KV</em> 传输引擎编排。</li></ul>
+<hr />
+<h2>1. <em>Spot</em> / <em>Preemptible</em> GPU 经济学与波动性</h2>
+<p>对于任何 LLM 推理平台而言，云端 GPU 基础设施都是 <em>COGS</em>（销售成本）中占比最大的支出项。<em>Hyperscalers</em> 与 <em>neoclouds</em> 将富余、未预留的 GPU 容量以 <strong><em>Spot Instances</em>（AWS）</strong>、<strong><em>Spot VMs</em>（GCP）</strong> 或 <strong><em>Spot Virtual Machines</em>（Azure）</strong> 的形式大幅打折出售，代价是云厂商保留在短通知期内随时收回 <em>VM</em> 的权利。</p>
+<h3>1.1 折扣套利 vs. 中断通知窗口</h3>
+<table><thead><tr><th>云厂商</th><th>相比 <em>On-Demand</em> 的典型 GPU 折扣</th><th>中断通知窗口</th><th>信号机制</th></tr></thead><tbody><tr><td><strong>AWS EC2 Spot</strong></td><td><strong>60% – 75%</strong>（如 <code>g6e</code> / <code>p4d</code> / <code>p5</code>）</td><td><strong>120 秒</strong>硬性通知（+ 更早的 <em>Rebalance Recommendation</em>）</td><td><em>IMDSv2</em>（<code>spot/instance-action</code>）、<em>EventBridge</em> -&gt; <em>SQS</em></td></tr><tr><td><strong>GCP Spot VMs</strong></td><td><strong>60% – 85%</strong>（如 <code>a2</code> / <code>a3</code> / <code>g2</code>）</td><td><strong>30 秒</strong>硬性通知</td><td>Metadata（<code>instance/preempted</code>）、<em>ACPI G2 Soft Off</em>、<code>SIGTERM</code></td></tr><tr><td><strong>Azure Spot VMs</strong></td><td><strong>60% – 80%</strong>（如 <code>ND</code> / <code>NC</code> 系列）</td><td><strong>30 秒</strong>硬性通知</td><td><em>Azure Scheduled Events IMDS</em>（<code>scheduledevents</code>）</td></tr></tbody></table>
+<p><em>单位成本示例：</em> 若一台 8× H100 节点的价格从 <strong><em>On-Demand</em> \$32.00/hr</strong> 降至 <strong><em>Spot</em> \$11.50/hr</strong>（64% 折扣），每百万 <em>tokens</em> 的原始算力成本会直接下降 <strong>2.78 倍</strong>——这往往就是负毛利与正毛利之间的全部差距。</p>
+<h3>1.2 朴素 <em>Spot</em> 执行为何会摧毁 LLM 可靠性</h3>
+<p>将传统的无状态微服务 <em>Spot</em> 模式直接套用到 LLM 推理引擎上，会引发四种严重故障：</p>
+<ol><li><strong>长寿命 <em>SSE</em> 流断裂：</strong> 一次活跃的对话或智能体推理生成会在单条有状态的 HTTP <code>text/event-stream</code>（<em>SSE</em>）<em>TCP</em> 连接上持续 10–90 秒。Kubernetes 默认的 <code>SIGTERM</code> + 30 秒 <code>SIGKILL</code> 会在句子说到一半时直接切断 30–100 条并发用户流。</li><li><strong>浪费 <em>KV Cache</em> 与 <em>Prefill</em> 算力：</strong> 杀掉一个持有 60 GB 温热 <em>KV</em> 状态的 <em>Pod</em>，会使此前为这些请求执行的所有 <em>prefill FLOPs</em> 付诸东流。</li><li><strong>惊群重试风暴：</strong> 当 100 条客户端流同时因 HTTP <code>502/EOF</code> 失败时，客户端/SDK 会立刻向剩余副本重试完整的 <em>prompt</em>——瞬间打爆健康 <em>Pod</em> 的 <em>KV</em> 饱和度并引发级联抢占！</li><li><strong>缓慢的 Kubernetes 端点摘除：</strong> 即使在收到 <code>SIGTERM</code> 之后，<code>kube-proxy</code> 的 <code>iptables</code>/<code>IPVS</code> 规则与入口负载均衡器（<code>Envoy</code>、<code>ALB</code>）仍会在 2–15 秒内继续将<em>新</em>到达的请求路由给垂死的 <em>Pod</em>，除非显式将其切断。</li></ol>
+<hr />
+<h2>2. 云端中断信号检测与控制面钩子</h2>
+<p>具备韧性的 <em>Spot</em> <em>serving</em> 取决于能否在 <strong>&lt; 2 秒</strong>内检测到云厂商的回收通知，并立即将**准入切断（<em>admission cut-off</em>）<strong>与</strong>执行终止（<em>execution termination</em>）**分离。从概念上讲，如果一颗 <em>Spot</em> GPU 在生成中途被回收，剩余工作完全可以在另一颗健康 GPU 上恢复，就像调用 <code>model.generate(input_ids=torch.cat([prompt_ids, generated_ids]))</code> 一样——既可以在 <em>gateway</em> 重新对 <em>token IDs</em> 执行 <em>prefill</em>，也可以直接通过 <em>RDMA</em> 拷贝已计算好的 <em>KV Cache</em> 张量。</p>
+<h3>2.1 实例元数据轮询与 <em>EventBridge</em> 队列</h3>
+<p>每家云厂商都会在节点链路本地的实例元数据服务（<code>169.254.169.254</code>）中暴露抢占通知：</p>
+<ul><li><strong>AWS <em>IMDSv2</em>：</strong> 每 2 秒轮询一次 <code>GET http://169.254.169.254/latest/meta-data/spot/instance-action</code>（需携带 <em>IMDSv2</em> 会话令牌）。正常时返回 HTTP <code>404</code>；在强制终止前整整 120 秒返回 HTTP <code>200</code> 及 JSON <code>{&quot;action&quot;: &quot;terminate&quot;, &quot;time&quot;: &quot;2026-11-24T21:10:00Z&quot;}</code>。<ul><li><strong><em>AWS Rebalance Recommendation</em>：</strong> 轮询 <code>spot/rebalance-recommendation</code>（或通过由 <em><strong>Karpenter</strong></em> 或 <strong><em>AWS Node Termination Handler</em>（<em>NTH</em>）</strong> 队列处理模式消费的 <strong><em>EventBridge</em> -&gt; <em>SQS</em></strong> 进行订阅）。当 AWS 检测到某 <em>Spot</em> 池回收风险升高时，该信号甚至会在中断通知到来的<em>数分钟前</em>触发——让集群在 120 秒排空倒计时开始<strong>之前</strong>就提前启动替补 GPU 节点！</li></ul></li><li><strong>GCP <em>Metadata Server</em>：</strong> 使用 <code>wait_for_change=true</code> 轮询 <code>GET http://metadata.google.internal/computeMetadata/v1/instance/preempted</code>（请求头 <code>Metadata-Flavor: Google</code>）（挂起的 GET 请求会在状态从 <code>FALSE</code> 翻转为 <code>TRUE</code> 时瞬时返回，提供完整的 30 秒时间）。</li><li><strong>Azure <em>Scheduled Events</em>：</strong> 轮询 <code>GET http://169.254.169.254/metadata/scheduledevents?api-version=2020-07-01</code>（请求头 <code>Metadata: true</code>），查找 <code>EventType: &quot;Preempt&quot;</code>。</li></ul>
+<h3>2.2 收到通知后的 Kubernetes 控制面动作</h3>
+<p>当 <em><strong>Karpenter</strong></em>（原生 <em>SQS</em> 中断处理器）或 <strong><em>Node Termination Handler</em>（<em>DaemonSet</em>）</strong> 检测到中断的那一刻：</p>
+<ol><li><strong>隔离节点（<code>kubectl cordon</code>）：</strong> 将 <code>node.spec.unschedulable = true</code> 标记生效，使 <code>kube-scheduler</code> 无法再将任何新 <em>Pod</em> 调度到该垂死 <em>VM</em> 上。</li><li><strong>触发替补供应：</strong> <em>Karpenter</em> 立即创建替补 GPU 节点（选择当前未在发生回收的替代 <em>AZ</em> 或 <em>GPU SKU</em>），使 <em>cold-start</em> 与排空窗口重叠执行！</li><li><strong>通知 <em>Pod</em> 排空 <em>Sidecar</em> / 就绪端点：</strong> 节点代理并非直接发送 <code>SIGTERM</code>（或者即使发送 <code>SIGTERM</code>，也确保引擎能干净捕获），而是调用推理 <em>Pod</em> 上的本地排空钩子（<code>POST http://pod-ip:8080/admin/drain</code>），并配置<strong>较长的 <code>terminationGracePeriodSeconds</code></strong>：<ul><li>AWS（120 秒通知）：设置 <code>terminationGracePeriodSeconds: 110</code>。</li><li>GCP / Azure（30 秒通知）：设置 <code>terminationGracePeriodSeconds: 25</code>。</li></ul></li></ol>
+<hr />
+<h2>3. 活跃 <em>SSE</em> 连接的 <em>Graceful Draining</em> 与状态迁移</h2>
+<p>一旦 <em>Pod</em> 进入 <code>DRAINING</code> 状态，两条严格的不变量将支配整个倒计时窗口：<strong>零新请求准入</strong>，以及<strong>零在途 <em>token</em> 丢失</strong>。</p>
+<h3>3.1 瞬时入口切断（就绪摘除 + 引擎拒绝）</h3>
+<p>仅依赖 Kubernetes <code>SIGTERM</code> 来将 <em>Pod</em> 从 Service <code>EndpointSlice</code> 对象中移除会引入危险的 <strong>2–10 秒竞态窗口</strong>：</p>
+<ul><li><code>kubelet</code> 周期性运行 <code>readinessProbe</code>（默认 <code>periodSeconds: 10, failureThreshold: 3</code> $\implies$ 在 Kubernetes 将该 <em>Pod</em> 标记为 <code>NotReady</code> 之前就要耗费 <strong>30 秒</strong>！）。</li><li>即便标记为 <code>NotReady</code> 之后，<code>EndpointSlice</code> 的更新还必须传播到 <code>kube-proxy</code> 或 Envoy <em>xDS</em> 端点。</li></ul>
+<p><strong>生产级修复 —— 纵深防御：</strong></p>
+<ol><li><strong>快速就绪探针：</strong> 将 <code>readinessProbe</code> 设为 <code>periodSeconds: 1, failureThreshold: 1, timeoutSeconds: 1</code>，探测 <code>/health/ready</code>。当 <code>/admin/drain</code> 被触发（或收到 <code>SIGTERM</code>）时，<code>/health/ready</code> 在 <strong>&lt; 1 ms</strong> 内翻转为 <code>503 Service Unavailable</code>，约 1–2 秒内即可将 <em>Pod</em> 从 Envoy/<em>Gateway</em> 路由中摘除。</li><li><strong>引擎级准入闸门（<code>503</code> + <code>Retry-After: 0</code>）：</strong> 在那 1–2 秒传播竞态窗口内到达垂死 <em>Pod</em> 的任何请求，都会在进入等待队列或执行 <em>prefill</em> <em>之前</em>被直接拒绝，返回 HTTP <code>503</code> 及响应头 <code>X-Inference-Draining: true</code>。<em>AI Gateway</em> 立即将该未开始的请求透明重试到健康副本上，实现<strong>零 GPU 算力浪费</strong>与 <strong>&lt; 5 ms 重试延迟</strong>。</li><li><strong>切勿缓慢关闭空闲 Keep-Alive，切勿直接杀掉活跃 <em>SSE</em>：</strong> 确保 Envoy/<em>Gateway</em> 能够区分流开始前的 <code>503</code> 拒绝（可安全重试）与流传输中途的 <code>EOF</code>。</li></ol>
+<h3>3.2 方案 A：排空至自然完成（AWS 120 秒窗口）</h3>
+<p>对于标准交互式对话/补全工作负载（剩余生成通常为 100–2,000 <em>tokens</em>，以 40–80 tokens/s 计算约需 <strong>2 至 50 秒</strong>），<strong>110 秒足以让约 98–99.9% 的活跃 <em>SSE</em> 流自然完成</strong>：</p>
+<ul><li>引擎冻结 <code>WAITING</code> 队列（或将等待中的请求拒绝并重新路由回 <em>gateway</em>），同时继续推进 <code>RUNNING</code> <em>continuous batch</em>，直至 <code>num_requests_running == 0</code>。</li><li>由于没有新的 <em>prefills</em> 进入该 <em>Pod</em>，GPU <em>batch size</em> 单调缩小，反而会<strong>加速剩余排空请求的 <em>ITL</em></strong>，使它们更快完成！</li><li>一旦 <code>active_streams == 0</code>，引擎立即以状态码 <code>0</code> 干净退出，提前释放节点。</li></ul>
+<h3>3.3 方案 B：无缝客户端续传与 <em>KV</em> 状态迁移（30 秒窗口 / 长推理）</h3>
+<p>在 **GCP/Azure（30 秒通知）**上，或者在 <strong>AWS</strong> 上遇到某条智能体/推理请求在距离 <code>SIGKILL</code> 仅剩 $T - 10\text{ s}$ 时仍有 4,000+ <em>tokens</em> 尚未生成的情况：</p>
+<h4>模式 1：<em>Gateway</em> 缓冲的 <em>Token</em> 状态续传（零客户端连接断开）</h4>
+<p>由于 LLM 自回归解码在给定精确前缀 <code>prompt + generated_tokens_so_far</code> 时是确定性/无状态的：</p>
+<ol><li><strong>AI Gateway / 编排代理</strong>（负责终结客户端的公网 <em>TLS</em>/<em>SSE</em> <em>TCP socket</em>）会为每条活跃请求缓冲已经流式发送给客户端的 <code>token_ids</code>（或文本分块）序列。</li><li>在 $T_{\text{deadline}}$（例如 AWS 上距离 <code>SIGKILL</code> 前 10 秒，或 GCP 上前 5 秒），正在排空的 <em>Pod</em> 发出一条干净的内部控制帧（<code>event: drain_handoff</code>，包含 <code>last_token_id</code> 与 <code>finish_reason: &quot;preempted&quot;</code>）并关闭上游后端连接。</li><li><em>AI Gateway</em> <strong>保持客户端的下游 <em>SSE socket</em> 持续打开</strong>，拼接 <code>original_prompt + tokens_emitted_so_far</code>，向一个健康副本派发续传请求（设置 <code>max_tokens = original_max_tokens - emitted_count</code> 并保留 <code>temperature=0</code> 或 RNG <code>seed</code>）。</li><li><strong>成本与延迟：</strong> 在一台 H100 <em>FP8</em> 副本上重新 <em>prefill</em> 一个 4,000 <em>token</em> 的上下文仅需 <strong>~100–200 ms</strong>。在终端用户看来，输出流只是轻微停顿了 150 ms 便在句中继续输出，全程没有丢失任何 <em>token</em> 或出现 HTTP 错误！</li></ol>
+<h4>模式 2：基于 <em>RDMA</em> / 共享 <em>NVMe</em> 的在线 <em>KV Cache</em> 块迁移</h4>
+<p>当上下文极其庞大（<strong>64K–128K <em>tokens</em></strong>）时，在目标副本上重新计算 <em>prefill</em> 需要 <strong>5–15 秒</strong>，这会在 30 秒 GCP 通知窗口下破坏连续性。</p>
+<ul><li>借助分离式 <em>KV</em> 传输引擎（<strong>基于 <em>GPUDirect RDMA</em> 的 <em>NIXL</em> / <em>Mooncake</em> / <em>LMCache</em></strong>）：<ul><li>在 **Llama-3-70B（8 个 <em>KV heads</em> 的 <em>GQA</em>，80 层，<em>FP16</em>）**上，一个 128K <em>token</em> 上下文占用：</li></ul></li></ul>
+<div class="math-block">$$2 \times 80 \times 8 \times 128 \times 2\text{ bytes} \times 128{,}000 = 41.94\text{ GB}$$</div>
+<ul><li>通过 <strong>200 Gbps <em>InfiniBand</em> / <em>RoCEv2 RDMA</em>（25 GB/s）</strong>，将整份 128K <em>KV</em> 状态直接从垂死 <em>Spot</em> GPU 的 <em>VRAM</em> 迁移至健康副本的 <em>VRAM</em> 仅需 <strong>~1.7 秒</strong>——游刃有余地落在哪怕 30 秒的 GCP 抢占窗口之内！</li><li>若使用标准 <strong>10–25 Gbps 以太网（1.2–3.0 GB/s）</strong>，搬运 42 GB 需要 <strong>14–35 秒</strong>——对于 30 秒抢占而言太慢，此时更宜采用 <em>Token</em> 状态续传（模式 1），或在更早收到 <code>Rebalance Recommendation</code> 时提前向高速共享 <em>NVMe</em>/<em>Redis</em> 写入检查点。</li></ul>
+<hr />
+<h2>4. 混合 <em>On-Demand</em> 基座 + <em>Spot</em> 突发容量架构</h2>
+<p>对于严格 <em>SLA</em> 等级，生产级推理平台绝不会 100% 运行在 <em>Spot</em> 上，因为云厂商会周期性地出现<strong>区域性 <em>Spot</em> 容量枯竭（<code>InsufficientInstanceCapacity</code>）</strong>，导致整个 <em>Region</em> 内零 <em>Spot</em> GPU 可用。</p>
+<h3>4.1 三层容量池策略</h3>
+<ol><li><strong>第一层 —— <em>On-Demand</em> / <em>Reserved</em> 基座池（占峰值的 20%–40%，覆盖昼夜低谷的 100%）：</strong><ul><li>按可预测的 24/7 基础流量谷底设定规模（使基座利用率保持 &gt;75%，最大化 <em>Reserved Instance</em> / <em>Savings Plan</em> 的 30–45% 折扣）。</li><li>永不被抢占；当 <em>Spot</em> 容量暂时消失时可瞬间承接流量。</li><li><strong>超长上下文会话</strong>或<strong>粘性前缀缓存</strong>的理想归宿，因为这些请求的迁移成本最高。</li></ul></li><li><strong>第二层 —— 多 <em>AZ</em> / 多 <em>SKU</em> 分散化 <em>Spot</em> 突发池（占峰值的 60%–80%）：</strong><ul><li><strong>跨 <em>AZ</em> 分散：</strong> <em>Spot</em> 容量池按 <code>(Region, AvailabilityZone, InstanceType)</code> 相互隔离。将 <em>Karpenter</em> <code>NodePool</code> 配置横跨所有 <em>AZs</em>（<code>us-east-1a/b/c/d</code>）及多种兼容的 GPU 机型系列（例如 <code>g6e.12xlarge</code> [4× L40S]、<code>p4d.24xlarge</code> [8× A100]、<code>p5.48xlarge</code> [8× H100]，或单卡 <code>g6e.xlarge</code> vs <code>g6e.2xlarge</code>），可避免单一池耗尽。</li><li><strong>跨 <em>SKU</em> 等效性说明：</strong> 不同 <em>GPU SKU</em> 需要匹配各自的服务配置（例如 70B <em>FP8</em> 可运行在 1× H200、2× H100 或 4× L40S 上）。应在统一 <em>AI Gateway</em> 路由器背后为每种 <em>SKU</em> 系列维护独立的 <em>Deployment</em>/<em>KEDA</em> 目标，并按延迟/队列深度加权调度，而非将异构 GPU 混入同一个 <em>Deployment</em> 中。</li></ul></li><li><strong>第三层 —— 自动 <em>On-Demand</em> 溢出兜底（<em>Spillover</em>）：</strong><ul><li>配置双 <em>Karpenter</em> <code>NodePool</code> 优先级（或设定 <code>capacity-type: [&quot;spot&quot;, &quot;on-demand&quot;]</code>，其中 <em>Spot</em> 池 <code>weight: 100</code>，<em>On-Demand</em> 兜底 <code>weight: 10</code>）。</li><li>若 <em>Spot</em> 供应返回 <code>InsufficientInstanceCapacity</code>，<em>Karpenter</em> 在数秒内自动回落至 <em>On-Demand</em>，使 <em>KEDA</em> 扩容绝不会卡死在 <code>Pending</code> <em>Pod</em> 上。一旦 <em>Spot</em> 容量恢复，定时运行的 <strong><em>descheduler</em> / <em>Karpenter consolidation</em></strong> 循环会优雅地将 <em>On-Demand</em> 突发节点排空并迁回更便宜的 <em>Spot</em> 节点。</li></ul></li></ol>
+<hr />
+<h2>5. 架构与抢占时序图</h2>
+<h3>5.1 混合 <em>On-Demand</em> 基座 + <em>Spot</em> 突发容量架构</h3>
+<div class="mermaid">
+flowchart TD
+    REQ["入站推理流量"] --&gt; GW["AI Gateway (SSE 代理 + 流式 Token 缓冲区)"]
+
+    GW --&gt;|"基线流量 + 有状态长上下文"| OD_POOL["第一层: On-Demand / Reserved 基座池 (始终可用)"]
+    GW --&gt;|"弹性突发流量"| SPOT_POOL["第二层: 多 AZ / 多 SKU Spot 池 (便宜 60-80%)"]
+    GW --&gt;|"Spot 枯竭兜底"| SPILL["第三层: On-Demand 溢出池 (自动整合回迁)"]
+
+    KEDA["KEDA + HPA (队列 / KV 饱和度)"] --&gt;|"扩容 Pending Pods"| KARP["Karpenter 调度器"]
+    KARP --&gt;|"权重 100 (主突发池)"| SPOT_POOL
+    KARP --&gt;|"权重 10 (ICE 兜底)"| SPILL
+
+    SQS["AWS EventBridge / SQS + IMDS 轮询器"] --&gt;|"Rebalance 通知 (主动预判)"| KARP
+    SQS --&gt;|"120s / 30s 抢占通知"| NTH["Node Termination / Drain 控制器"]
+    NTH --&gt;|"Cordon + /admin/drain"| SPOT_POOL
+</div>
+<h3>5.2 <em>Spot</em> 抢占通知 -&gt; 就绪摘除 -&gt; 优雅 <em>SSE</em> 排空与续传</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Cloud as "云端 IMDS / EventBridge"
+    participant Drain as "Karpenter / Drain 控制器"
+    participant SpotPod as "Spot vLLM Pod"
+    participant GW as "AI Gateway (SSE 代理)"
+    participant HealthyPod as "健康副本 (On-Demand/Spot)"
+    participant Client as "终端用户客户端"
+
+    Client-&gt;&gt;GW: "活跃 SSE 流 A (短请求) 与流 B (长推理)"
+    GW-&gt;&gt;SpotPod: "为 A 和 B 流式生成 tokens"
+
+    Cloud--&gt;&gt;Drain: "T=0s: 抢占通知 (AWS 120s / GCP 30s)"
+    par 瞬时切断与主动替补
+        Drain-&gt;&gt;Drain: "Cordon 节点 + 立即拉起替补 GPU 节点"
+        Drain-&gt;&gt;SpotPod: "POST /admin/drain (将 /health/ready 翻转为 503)"
+    end
+
+    Note over SpotPod: "新入站 POST 请求收到 503 Retry-After:0 并反弹至 HealthyPod"
+    SpotPod--&gt;&gt;Client: "T=25s: 流 A 经由 GW 自然完成 (零影响)"
+
+    Note over SpotPod,GW: "T=105s (T-15s 硬截止期限): 流 B 仍在生成"
+    SpotPod--&gt;&gt;GW: "发送内部事件: drain_handoff (最后输出的 token)"
+    Drain-&gt;&gt;SpotPod: "SIGTERM -&gt; 干净退出 (其余流已全部排空)"
+
+    GW-&gt;&gt;HealthyPod: "重放 prompt + 流 B 已缓冲 tokens (150ms FP8 prefill)"
+    HealthyPod--&gt;&gt;GW: "无缝恢复增量 token 流"
+    GW--&gt;&gt;Client: "沿用同一条 SSE TCP socket 继续输出 (客户端零断连)"
+</div>
+<hr />
+<h2>6. 运维边界情况与常见陷阱</h2>
+<table><thead><tr><th>边界情况</th><th>影响</th><th>缓解措施</th></tr></thead><tbody><tr><td><strong>AWS 上 <code>terminationGracePeriodSeconds</code> 保留默认 30 s</strong></td><td><code>kubelet</code> 提前 90 秒发送 <code>SIGKILL</code>，无谓切断活跃的 <em>SSE</em> 流。</td><td>在 AWS <em>Spot Pod</em> 上设为 <code>terminationGracePeriodSeconds: 110</code>；在 GCP/Azure 上设为 <code>25</code>。</td></tr><tr><td><strong><em>Gateway</em> 对流中途的 HTTP 200 <em>SSE</em> 断连盲目重试</strong></td><td>客户端收到重复的响应开头（例如两遍 <code>&quot;Sure, here...&quot;</code>）。</td><td><em>Gateway</em> 缓冲已输出 <em>token</em> 计数，并<strong>从精确的字节/<em>token</em> 偏移量</strong>无感拼接续传。</td></tr><tr><td><strong>非确定性采样破坏续传语气</strong></td><td>句中切换随机采样会产生轻微的措辞偏移。</td><td>传递请求 <code>seed</code>，或使用 <code>prompt + generated_tokens</code> 无缝续传（实践中几乎不可察觉）。</td></tr><tr><td><strong>单个 <em>Spot AZ</em> 内的所有副本同时被回收</strong></td><td>集群在 30 秒内损失 50% 容量（该 <em>AZ</em> 出现 <code>InsufficientInstanceCapacity</code>）。</td><td>分散部署在 $\ge 3$ 个 <em>AZ</em> + $\ge 2$ 种 GPU 实例类型，并保留第一层 <em>On-Demand</em> 基座。</td></tr></tbody></table>
+<hr />
+<p><strong>导航：</strong> <a href="README.html">← 关卡 10 概览</a> | <a href="02-cold-start-mitigation.html">← 上一篇：<em>Cold Start</em> 缓解</a> | <strong>主题 03 / 05</strong> | <a href="04-inference-unit-economics.html">下一篇：推理 <em>Unit Economics</em> →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05. 多租户治理（Multi-Tenant Governance） — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-4/stage-10/05-multi-tenant-governance.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-10/05-multi-tenant-governance.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-10/05-multi-tenant-governance.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-10/05-multi-tenant-governance.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05. 多租户治理（<em>Multi-Tenant Governance</em>）</h1>
+<p><strong>导航：</strong> <a href="README.html">← 关卡 10 概览</a> | <a href="04-inference-unit-economics.html">← 上一篇：推理 <em>Unit Economics</em></a> | <strong>主题 05 / 05</strong></p>
+<hr />
+<p>当多个团队或付费客户共享同一个 AI 集群时，平台必须防止任何单一用户霸占 GPU 显存、拖慢他人速度、窥探其他用户的缓存数据，或者产生未被计费的算力开销。本章涵盖如何精确统计每一类 <em>token</em>、实施公平的 <em>rate limiting</em> 与 GPU 调度隔离，以及构建一条绝不会拖慢实时推理的可靠计费流水线。</p>
+<h2>核心概念与基础术语</h2>
+<p>下文按依赖顺序定义了本文中使用的每一个治理、调度、安全与计费术语：</p>
+<h3>A. 多租户、认证与 <em>Token</em> 计量分类法</h3>
+<ul><li><strong>多租户平台（<em>Multi-Tenant Platform</em>）与租户（<em>Tenant</em>）：</strong> 同时服务多个独立团队、产品或外部客户（<strong>租户</strong>）的共享推理集群。</li><li><strong><em>AuthN</em>（身份认证）、<em>API Key</em>、<em>JWT</em> 与 <em>ACL</em>：</strong> <em><strong>AuthN</strong></em> 使用 <em><strong>API Key</strong></em> 或 **<em>JWT</em>（<em>JSON Web Token</em>）**验证调用者身份；**<em>ACL</em>（访问控制列表）**强制约束该租户被允许调用哪些模型或 <em>adapters</em>。</li><li><strong><em>Token</em> 成本类别：</strong> 由于不同 <em>tokens</em> 消耗的 GPU 资源差异悬殊，治理体系将其分开归类：<ul><li><strong>未缓存 <em>Prompt Tokens</em>（$N_{\text{in, miss}}$）：</strong> 需要执行完整并行 <em>prefill</em> 矩阵运算（<em><strong>GEMMs</strong></em>）并向 <em>HBM</em> 写入 <em>KV Cache</em> 的新输入 <em>tokens</em>。</li><li><strong>已缓存前缀 <em>Tokens</em>（$N_{\text{in, hit}}$）：</strong> 在 **<em>Automatic Prefix Caching</em>（<em>APC</em>）**或 <em><strong>RadixAttention</strong></em> 中命中的重复 <em>prompt</em> 前缀，可跳过 <em>prefill</em> 计算，仅产生 <em>KV</em> 读取开销。</li><li><strong>可见补全 <em>Tokens</em>（$N_{\text{out, vis}}$）：</strong> 流式返回给用户的生成输出 <em>tokens</em>。</li><li><strong>推理 / 隐藏 <em>Tokens</em>（$N_{\text{out, reason}}$）：</strong> 推理模型（例如 DeepSeek-R1、QwQ）在给出最终答案前于 <code>&lt;think&gt;...&lt;/think&gt;</code> 块内部生成的思维链 <em>tokens</em>；它们消耗完整的 <em>decode</em> 带宽与 <em>VRAM</em>。</li><li><strong>工具调用与语法 <em>FSM</em> 掩码：</strong> 由**有限状态机（<em>FSM</em>）**语法掩码在每一步限制允许的下一个 <em>token</em> 而强制生成的结构化 JSON 输出。</li><li><strong>投机采样被拒草稿 <em>Tokens</em>（<em>EAGLE</em> 头）：</strong> 由快速草稿模型/头猜测、但在验证阶段未通过而被丢弃的候选 <em>tokens</em>。</li></ul></li><li><strong><em>Tokenizer</em> 差异与 <code>stream_options: {&quot;include_usage&quot;: true}</code>：</strong> 不同模型将文本拆分为不同数量的 <em>tokens</em>（例如 OpenAI 的 <code>cl100k_base</code> vs. Llama-3 的 <em>tokenizer</em>）。在 **<em>SSE</em>（<em>Server-Sent Events</em>）**流上传递 <code>include_usage: true</code> 会指示 <em>serving engine</em> 在流结束时上报权威的 <em>token</em> 计数。</li></ul>
+<h3>B. 限流与两阶段配额控制</h3>
+<ul><li><strong><em>RPM</em>、<em>TPM</em>（<em>ITPM</em> / <em>OTPM</em> / <em>Weighted TPM</em>）与最大并发度：</strong> <em><strong>RPM</strong></em> 限制每分钟请求数（<em>Requests Per Minute</em>）；<em><strong>TPM</strong></em> 限制每分钟 <em>Tokens</em> 数（<em>Tokens Per Minute</em>，可拆分为输入 <em><strong>ITPM</strong></em> 与输出 <em><strong>OTPM</strong></em>，或合并为加权 <em><strong>Weighted TPM</strong></em>，其中输出 <em>tokens</em> 乘以系数 $\alpha \in [3, 5]$）；<em><strong>Max Concurrency</strong></em> 限制同时处于活跃状态的请求数/<em>KV tokens</em>。</li><li><strong><em>Redis</em>、<em>Lua</em>（<code>EVALSHA</code>）、令牌桶 / 滑动窗口与 <em>TTL</em>：</strong> <em><strong>Redis</strong></em> 是一个内存键值存储。执行一段 <strong><em>Lua</em> 脚本（<code>EVALSHA</code>）<strong>会将配额检查与更新作为单次</strong>原子（<em>atomic</em>）</strong>（不可分割的）操作运行，从而消除竞态条件。**<em>TTL</em>（<em>Time-To-Live</em>）**会在 <em>gateway</em> 崩溃时自动过期清理泄漏的并发锁。</li><li><strong>两阶段配额记账与 HTTP <code>429</code>：</strong> **第一阶段（预检 <em>Pre-Flight</em>）**在将请求转发给 GPU 前先按最坏情况预留 <em>tokens</em>（超限调用方直接被 <strong><code>429 Too Many Requests</code></strong> 与 <code>Retry-After</code> 响应头拒绝）；**第二阶段（后检 <em>Post-Flight</em>）**根据引擎返回的实际 <code>usage</code> 进行对账并退还多余预留额度。</li><li><strong>保障级（<em>Guaranteed Tier</em>）vs. 机会性突发级（<em>Opportunistic Burst Tier</em>）：</strong> 付费的基线保障容量（<em><strong>Guaranteed</strong></em>）与仅当集群 <em>KV</em> 及队列压力较低时才授予的临时额外吞吐（<em><strong>Burst</strong></em>）。</li></ul>
+<h3>C. 公平调度、<em>VRAM</em> 隔离与 <em>Multi-LoRA</em></h3>
+<ul><li><strong><em>FCFS</em> 与队头阻塞（<em>Head-of-Line / HoL Blocking</em>）：</strong> **先来先服务（<em>First-Come, First-Served</em>）**排队会让单个租户的庞大 <em>batch</em> 阻塞排在其后的所有交互式用户（<em><strong>HoL blocking</strong></em>）。</li><li><strong><em>Deficit Round Robin</em>（<em>DRR</em>）与虚拟 <em>Token</em> 计数器（<em>VTC</em>）：</strong> 公平排队调度器，为每个租户维护独立的虚拟子队列，并依据消耗的加权 <em>token</em> 工作量（<code>virtual_work[i] / w_i</code>）交错准入，使突发流量租户无法饿死交互式租户。</li><li><strong><em>Chunked Prefill</em>（<code>max_num_batched_tokens</code>）：</strong> 将长 <em>prompt prefill</em> 切分为有界切片并与 <em>decode</em> 步交错执行，以保护其他租户的 <em>ITL</em>。</li><li><strong>每租户 <em>KV</em> 块上限与前缀缓存侧信道（<code>namespace_isolation</code>）：</strong> 限制单个租户可占用的 <em>PagedAttention KV</em> 块数，并用 <code>(tenant_id, prefix_hash)</code> 为 <em>KV</em> 前缀哈希加盐（<em>salting</em>），防止某租户通过测量 <em>TTFT</em> 缓存命中加速来探测另一租户是否查询过机密文本或 <strong><em>PII</em>（个人身份信息）</strong>。</li><li><strong><em>S-LoRA</em> / <em>Punica</em> 与 <em>SGMV Kernels</em>：</strong> 在单个共享基座模型上托管 50–500 个微调 <strong><em>LoRA</em> <em>adapters</em></strong>（$W = W_{\text{base}} + B_i A_i$）的技术。<strong><em>SGMV</em>（<em>Segmented Gather Matrix-Vector/Matrix-Multiply</em>）</strong> <em>kernels</em> 在单次批处理遍历中执行异构租户 <em>adapters</em>，由分层 **<em>LRU</em>（最近最少使用）**缓存支撑（<em>VRAM</em> 中为 <code>--max-loras</code>，宿主机 RAM 中为 <code>--max-cpu-loras</code>）。</li></ul>
+<h3>D. 成本分摊（<em>Chargeback</em>）、成本展示（<em>Showback</em>）与异步计量</h3>
+<ul><li><strong><em>Showback</em> vs. <em>Chargeback</em>、<em>GL Codes</em> 与 <em>ERP</em>：</strong> <em><strong>Showback</strong></em> 展示各团队的 <em>token</em>/美元消耗以提升透明度；<em><strong>chargeback</strong></em> 则从团队预算、会计总账（<em><strong>GL</strong></em>）科目或 <em><strong>ERP</strong></em>/<em>Stripe</em> 账单中扣减真实费用。</li><li><strong>热路径（<em>Hot Path</em>）与幂等异步计量：</strong> <strong>热路径</strong>是对延迟敏感的请求主循环；计费写入必须<strong>异步</strong>脱离热路径，且具备<strong>幂等性（<em>idempotent</em>）</strong>（重试不会重复扣费）。</li><li><strong><em>Kafka</em> / <em>Redpanda</em> / <em>NATS JetStream</em>、<em>Protobuf</em> 与 <em>UUIDv7</em>：</strong> 持久化消息队列，用于缓冲带时间有序唯一 <strong><code>UUIDv7</code></strong> ID 的不可变 <code>UsageEvent</code> 记录（以 JSON 或二进制 <em><strong>Protobuf</strong></em> 序列化），确保下游实现<strong>精确一次（<em>exactly-once</em>）去重</strong>。</li><li><strong><em>ClickHouse</em>（<code>ReplacingMergeTree</code>）、<em>Apache Flink</em>、物化视图与费率表（<em>Rate Card</em>）：</strong> 高速流处理器（<em><strong>Flink</strong></em>）与分析型数据库（<em><strong>ClickHouse</strong></em>），对事件去重、将 <em>token</em> 数乘以版本化的 <strong>Rate Card</strong>（<code>$/1M tokens</code>），并维护预聚合汇总视图。</li><li><strong>云账单对账（<em>AWS CUR</em>、<em>GCP BigQuery</em>、<em>Kubecost</em>）与集群回收率（<em>Fleet Recovery Ratio</em>）：</strong> 将归属到各租户的账单与实际云厂商账单（<em><strong>AWS Cost &amp; Usage Report</strong></em>、<em><strong>GCP BigQuery</strong></em>、<em><strong>Kubecost</strong></em>）核对，衡量已付出的 GPU 容量中有多少被有效计费回收，又有多少损耗在闲置时间（$1 - U_{\text{avg}}$）中。</li></ul>
+<hr />
+<h2>1. 细粒度 <em>Token</em> 计量分类法</h2>
+<p>在多租户推理平台（无论是企业内部 <em>AI Gateway</em> 还是商业 API）中，朴素的 <em>token</em> 计数（<code>len(prompt) + len(completion)</code>）会造成严重的计费失真、套利漏洞与利润流失。现代治理流水线会将每个 <em>token</em> 划分至与其真实芯片开销相匹配的成本类别：</p>
+<table><thead><tr><th><em>Token</em> 类别</th><th>实际执行的物理工作负载</th><th>计费 / 计量规则</th></tr></thead><tbody><tr><td><strong>1. 未缓存 <em>Prompt Tokens</em>（$N_{\text{in, miss}}$）</strong></td><td>完整的 <em>prefill GEMMs</em> + 注意力计算 + 向 <em>HBM</em> 写入 <em>KV</em>。</td><td>标准输入费率（<strong>1.0× 输入</strong>）。</td></tr><tr><td><strong>2. 已缓存前缀 <em>Tokens</em>（$N_{\text{in, hit}}$）</strong></td><td>在 vLLM <em>APC</em> 或 SGLang <em>RadixAttention</em> 中命中；<strong>跳过 <em>prefill GEMMs</em></strong> 与 <em>KV</em> 写入，仅在后缀注意力计算时产生 <em>KV</em> 读取。</td><td>折扣输入费率（<strong>0.1× – 0.5× 输入</strong>，即 50%–90% 折扣）。必须精确追踪至块粒度（如 16-<em>token</em> 块）。</td></tr><tr><td><strong>3. 可见补全 <em>Tokens</em>（$N_{\text{out, vis}}$）</strong></td><td>跨 $N_{\text{out}}$ 步的自回归 <em>decode</em> 步 + <em>KV Cache</em> 驻留。</td><td>全额输出费率（<strong>1.0× 输出</strong>，为输入费率的 3×–10×）。</td></tr><tr><td><strong>4. 推理 / 隐藏 <em>Tokens</em>（$N_{\text{out, reason}}$）</strong></td><td>推理模型（DeepSeek-R1、QwQ）在输出用户可见答案之前于 <code>&lt;think&gt;...&lt;/think&gt;</code> 块内生成的 <em>tokens</em>。</td><td><strong>必须按 1.0× 全额输出费率计量</strong>，即使客户端 UI 将其剥离或折叠！它们消耗完全相同的 <em>HBM</em> 带宽与 <em>KV VRAM</em>。</td></tr><tr><td><strong>5. 工具调用与结构化语法 <em>Tokens</em></strong></td><td>注入 <em>prompt</em> 的 JSON schema（$N_{\text{in}}$）+ 生成的工具参数/JSON（$N_{\text{out}}$）。语法 <em>FSM</em> 掩码增加极少 CPU 开销。</td><td>Schema <em>tokens</em> 按 <em>prompt</em> 计费（多轮间常命中前缀缓存！）；输出的 JSON 按输出计费。</td></tr><tr><td><strong>6. 投机采样被拒草稿 <em>Tokens</em></strong></td><td>由草稿模型/<em>EAGLE</em> 头提出但在目标验证时被拒绝的候选 <em>tokens</em>。</td><td><strong>绝不直接向租户计费</strong>（因计费会随 <em>prompt</em> 熵值不可预测地波动）；在内部摊入有效每输出 <em>token</em> 费率中。</td></tr></tbody></table>
+<h3>1.1 精确 <em>Tokenization</em> 与流中途断连计量</h3>
+<ul><li><strong><em>Gateway</em> vs. 引擎 <em>Tokenizer</em> 偏差：</strong> 切勿使用 HTTP 字符启发式估算或不同的 <em>tokenizer</em>（例如对 Llama-3 使用 <code>cl100k_base</code>）来计算最终账单。<strong>权威的 <em>token</em> 计数</strong>必须直接来自推理引擎响应中的 <code>usage</code> 字段（通过在 <em>SSE</em> 流上设置 <code>stream_options: {&quot;include_usage&quot;: true}</code> 捕获）：</li></ul>
+<pre><code class="language-json">  {
+    "usage": {
+      "prompt_tokens": 8192,
+      "completion_tokens": 1420,
+      "prompt_tokens_details": { "cached_tokens": 6144 },
+      "completion_tokens_details": { "reasoning_tokens": 980 }
+    }
+  }</code></pre>
+<ul><li><strong>客户端中止 / 超时边界情况：</strong> 如果客户端在收到 2,000-<em>token</em> 流中的前 400 个 <em>tokens</em> 后关闭了 <em>TCP socket</em>，引擎会在大约第 405 个 <em>token</em> 处中止生成。<em>AI Gateway</em> <strong>必须持续追踪已发送的 <em>SSE</em> <em>token</em> 分块</strong>（或消费引擎的中止收尾钩子），从而精确向租户收取 GPU 实际已生成的这 405 个 <em>tokens</em> 的费用，而不是在客户端断连时丢失计费遥测。</li></ul>
+<hr />
+<h2>2. 动态 <em>TPM</em>、<em>RPM</em> 与并发配额（准入控制）</h2>
+<p><em>Rate limiting</em> 从三个正交维度同时保护集群稳定性与财务预算：</p>
+<ol><li><strong><em>RPM</em>（每分钟请求数）：</strong> 限制 HTTP 解析、路由分发、<em>tokenizer</em> CPU 以及调度器入队开销。</li><li><strong><em>TPM</em>（每分钟 <em>Tokens</em> 数）：</strong> 限制 GPU 计算与 <em>HBM</em> 带宽消耗。由于输出 <em>tokens</em> 消耗的 GPU 时间是输入 <em>tokens</em> 的 3×–10×，平台通常采用以下两者之一：<ul><li>分离的 <em><strong>ITPM</strong></em>（输入 <em>TPM</em>）与 <em><strong>OTPM</strong></em>（输出 <em>TPM</em>）令牌桶，<strong>或者</strong></li><li><strong>加权等效 <em>TPM</em></strong> 预算：</li></ul></li></ol>
+<div class="math-block">$$\text{TPM}_{\text{weighted}} = N_{\text{in, miss}} + (0.25 \cdot N_{\text{in, hit}}) + (\alpha \cdot N_{\text{out}}) \quad \text{其中 } \alpha \in [3, 5]$$</div>
+<ol><li><strong>最大并发度与活跃 <em>KV Token</em> 上限：</strong> 至关重要，因为仅靠 <em>TPM</em> 无法防御瞬时突发攻击！一个拥有 <code>1,000,000 TPM</code> 配额的租户完全可以在 50 ms 内同时并发发出 <strong>10 个 100K-<em>token</em> 的请求</strong>，在没有超出每分钟 <em>token</em> 配额的情况下瞬间钉死集群 100% 的 <em>KV Cache</em> 块并饿死所有其他租户长达 30 秒。</li></ol>
+<h3>2.1 两阶段配额预留与对账（原子 <em>Redis Lua</em>）</h3>
+<p>单阶段请求后更新计数器存在竞态条件：500 个并发请求在 <code>t=0</code> 尚未完成前同时通过检查，瞬间透支配额达 50×。生产级 <em>gateways</em> 均实现<strong>两阶段配额记账</strong>：</p>
+<ol><li><strong>第一阶段 —— 预检原子预留（转发给 GPU 之前）：</strong><ul><li>快速估算输入 <em>tokens</em>（<code>ceil(utf8_bytes / 3.5)</code> 或基于高速 Rust <code>tokenizers</code> 绑定）并计算最坏情况输出预留 $R_{\text{out}} = \min(\text{max\_tokens}, \text{default\_reserve})$（例如未指定 <code>max_tokens</code> 时设为 <code>2048</code>）。</li><li>执行原子 **<em>Redis Lua</em>（<code>EVALSHA</code>）**脚本，跨 <em>RPM</em>、<em>Weighted TPM</em> 与 <code>active_concurrency</code> 执行滑动窗口或令牌桶检查：<ul><li>若预算充足：原子扣减 <code>reserved_cost = est_in + alpha * R_out</code>，并将 <code>active_concurrency[tenant] += 1</code>（附带安全 <em>TTL</em>，如 <code>180s</code>，确保 <em>gateway</em> 崩溃绝不会永久泄漏并发槽位！）。</li><li>若额度耗尽：立即返回 HTTP <strong><code>429 Too Many Requests</code></strong> 拒绝，并携带标准的 <code>Retry-After</code>、<code>x-ratelimit-remaining-tokens</code> 与 <code>x-ratelimit-reset-tokens</code> 响应头。</li></ul></li></ul></li><li><strong>第二阶段 —— 后检对账（流结束或中止时）：</strong><ul><li>根据权威引擎 <code>usage</code> 计算 <code>actual_cost</code>（计入前缀缓存折扣与真实输出/推理 <em>tokens</em>）。</li><li>原子地将差值 <code>delta = actual_cost - reserved_cost</code> 结算回租户的 <em>Redis</em> 桶中（通常退还多余预留的 <code>max_tokens</code> 余量）并将 <code>active_concurrency[tenant] -= 1</code>。</li></ul></li></ol>
+<h3>2.2 动态 / 弹性突发配额</h3>
+<p>静态硬上限会在非高峰时段浪费已付费的 GPU 容量（损害 $U_{\text{avg}}$）。<strong>双层动态配额</strong>可最大化利用率：</p>
+<ul><li><strong>保障级（<em>Guaranteed Tier</em>，<em>SLA</em> 背书）：</strong> 租户 A 付费购买 200K <em>TPM</em> 的保障容量。</li><li><strong>机会性突发级（<em>Opportunistic Burst Tier</em>）：</strong> 若集群 <code>gpu_cache_usage_perc &lt; 0.50</code> 且 <code>num_requests_waiting == 0</code>，<em>gateway</em> 临时提高租户 A 的有效倍率（例如提升至 3× <em>TPM</em>），并标记为 <code>priority: &quot;burst&quot;</code>。一旦保障级需求回升，突发限流会在数秒内收紧回 1.0×。</li></ul>
+<hr />
+<h2>3. 引擎与集群内部的 <em>Noisy-Neighbor</em> 隔离</h2>
+<p><em>Gateway</em> 的 <em>rate limits</em> 能阻止总量超标，但<strong>无法防止 GPU <em>continuous batching</em> 调度器内部的微观干扰</strong>。即便两个租户都守在各自每分钟 <em>token</em> 预算内，如果调度器不按租户隔离队列、显存块与 <em>LoRA</em> 权重，单个租户同时提交 200 个长上下文请求依然能垄断 FIFO 队列并占满共享的 <em>VRAM KV</em> 池。</p>
+<h3>3.1 基于 <em>Deficit Round Robin</em>（<em>DRR</em>）的公平排队</h3>
+<p>标准 <em>serving engines</em> 默认采用 <strong><em>FCFS</em>（先来先服务）<strong>调度。如果租户 A 在 <code>t=0</code> 向等待队列倾倒 200 个长 <em>prompt</em> 请求，租户 B 在 <code>t=10ms</code> 到达的交互式 100-<em>token</em> 请求就会遭遇</strong>队头阻塞（<em>HoL blocking</em>）</strong>，排在租户 A 全部积压之后，导致 <em>TTFT</em> 从 150 ms 飙升至 15 秒。</p>
+<p><strong><em>Deficit Round Robin</em>（<em>DRR</em>） / 虚拟时间公平排队（如 <em>VTC</em> —— 虚拟 <em>Token</em> 计数器）：</strong></p>
+<ul><li>为每个租户 $i$ 维护一条独立的等待子队列 $Q_i$，各自配置优先级权重 $w_i$（默认 $w_i = 1$）。</li><li>追踪每租户的累计服务计数器 <code>virtual_work[i]</code>（按已服务的加权 <em>tokens</em> 递增：$\Delta = N_{\text{in}} + \alpha N_{\text{out}}$，并按指数衰减或相对最低活跃租户的计数器归一化，避免空闲租户积攒无限突发信用！）。</li><li>在每一个调度步中，引擎从 <strong><code>virtual_work[i] / w_i</code> 最低</strong>的活跃租户队列中准入下一个请求（或在 <em>DRR</em> 中向 <code>deficit[i]</code> 增加 <code>quantum * w_i</code> 并在 <code>deficit[i] &gt;= req_cost</code> 时不断弹出请求）。</li><li><strong>效果：</strong> 租户 A 的 200 请求洪峰仅能消耗其公平份额的调度槽位；租户 B 新到达的请求直接跃居准入队首并获得亚 200 ms 的 <em>TTFT</em>！</li><li><strong>配合 <em>Chunked Prefill</em>（<code>max_num_batched_tokens=512..2048</code>）：</strong> 即使租户 A 的一个 64K-<em>token prompt</em> 已获准入，将其 <em>prefill</em> 切分为 512-<em>token</em> 切片并与租户 B 的 <em>decode</em> 步交错执行，也可防止租户 A 拖慢租户 B 的 <em>ITL</em>。</li></ul>
+<h3>3.2 每租户 <em>VRAM KV Cache</em> 配额上限与前缀缓存安全性</h3>
+<ul><li><strong><em>KV</em> 块上限（<code>max_kv_blocks[tenant]</code>）：</strong> 在调度器或 <em>gateway</em> 并发/上下文 <em>token</em> 闸门内部强制设置上限（例如共享池中每个租户最多占用 <em>PagedAttention</em> 总块数的 30%）。如果租户 A 打开五十个 64K 上下文会话，只有租户 A 自身超额的请求会排队或被抢占——从而避免全局 <em>KV</em> 耗尽并连带驱逐租户 B 的活跃 <em>decode</em> 会话。</li><li><strong>前缀缓存计时侧信道隔离：</strong> <em>Automatic Prefix Caching</em>（<em>APC</em> / <em>RadixAttention</em>）对 <em>token</em> 分块计算哈希（<code>hash(block_tokens)</code>）以在请求间共享 <em>KV</em> 块。<strong>安全隐患：</strong> 若 <em>KV</em> 哈希在租户间全局共享，租户 A 可以通过测量 <em>TTFT</em> 延迟（50 ms 缓存命中 vs. 500 ms 缓存未命中！）来探测租户 B 最近是否查询过某份机密文档或 <em>PII</em> 字符串。<ul><li><strong>修复方案：</strong> 用 <code>(tenant_id, prefix_block_hash)</code> 为每一个 <em>KV</em> 块哈希加盐（<code>namespace_isolation</code>），仅对显式公开且不可变的系统 <em>prompts</em> 开放跨租户共享。</li></ul></li></ul>
+<h3>3.3 多租户 <em>LoRA Adapter</em> 隔离（<em>S-LoRA</em> / <em>Punica</em>）</h3>
+<p>企业级平台经常在单个共享冻结基座模型（$W_{\text{base}}$）之上为各租户托管 <strong>50–500 个微调 <em>LoRA adapters</em></strong>（$W = W_{\text{base}} + B_i A_i$，秩 $r \in [8, 64]$）。从概念上讲，每个请求计算 <code>y = W_base @ x + B_i @ (A_i @ x)</code>：</p>
+<ul><li><strong>批处理异构执行（<em>Punica</em> / <em>SGMV Kernels</em>）：</strong> 与其为每个租户 <em>adapter</em> 分配专用 GPU（这会摧毁 $U_{\text{avg}}$），不如利用 <em>Segmented Gather Matrix-Vector/Matrix-Multiply</em>（<code>SGMV</code>）<em>kernels</em> 将指向<em>不同</em> <em>LoRA adapters</em> 的请求打包进同一轮基座 <em>GEMM</em>（<code>W_base @ X</code>），随后并行应用每个请求各自的低秩 $(A_i, B_i)$ 切片。</li><li><strong>有界 <em>Adapter</em> 缓存与淘汰：</strong> 将最热门的 top-$K$ <em>LoRA</em> 权重钉在预留的 GPU <em>VRAM</em> 池中（<code>--max-loras 16</code>），将温热 <em>adapters</em> 溢写至锁页 CPU RAM <em>LRU</em> 缓存（<code>--max-cpu-loras 128</code>），并按需从 <em>NVMe</em>/<em>S3</em> 流式加载冷 <em>adapters</em>——从而将最坏情况下的 <em>LoRA VRAM</em> 开销限制在 &lt; 2–4 GB。</li><li><strong>严格加密 <em>ACLs</em>：</strong> <em>Gateway</em> 在向引擎传递 <code>model=&quot;lora-tenant-A&quot;</code> 之前强制校验 <code>tenant_id</code> 归属权，确保任何租户都无法调用其他租户的专有权重。</li></ul>
+<hr />
+<h2>4. <em>Chargeback</em> 与 <em>Showback</em> 遥测流水线</h2>
+<p><em>FinOps</em> 治理需要将原始推理用量转化为可审计的财务归属：</p>
+<ul><li><strong><em>Showback</em>：</strong> 展示按团队/产品维度的 <em>token</em> 与 GPU 美元消耗看板，驱动工程侧的成本意识，但不触发自动预算锁死。</li><li><strong><em>Chargeback</em>：</strong> 直接从租户预算、成本中心 <em>GL</em> 科目或客户预付额度/发票中扣减真实云/API 开支。</li></ul>
+<h3>4.1 异步、幂等计量流水线</h3>
+<p><strong>核心铁律：</strong> <em>绝不在推理热路径上写入同步计费账本事务。</em> 数据库锁或 <em>ClickHouse</em> 抖动绝不能给 <em>TTFT</em> 增加哪怕 1 ms 延迟。</p>
+<ol><li><strong>发射不可变 <code>UsageEvent</code>：</strong> 请求完成（或中止）后，<em>AI Gateway</em> 向持久化消息总线（<strong><em>Kafka</em> / <em>Redpanda</em> / <em>NATS JetStream</em></strong>）发布一条紧凑的 JSON/<em>Protobuf</em> 事件：<ul><li><code>event_id</code>（<em>UUIDv7</em> —— 保证下游重试时的<strong>精确一次去重</strong>）。</li><li><code>timestamp_utc</code>、<code>tenant_id</code>、<code>cost_center</code>、<code>api_key_id</code>、<code>model_id</code>、<code>sku_tier</code>（<code>h200-spot</code>、<code>h100-od</code>）。</li><li><code>prompt_tokens_uncached</code>、<code>prompt_tokens_cached</code>、<code>completion_tokens_visible</code>、<code>completion_tokens_reasoning</code>。</li><li><code>ttft_ms</code>、<code>e2e_latency_ms</code>、<code>cache_hit_ratio</code>、<code>status</code>（<code>ok</code>、<code>client_abort</code>、<code>preempted</code>）。</li></ul></li><li><strong>流式丰富与聚合（<em>Flink</em> / <em>ClickHouse</em> 物化视图）：</strong><ul><li>按 <code>event_id</code> 去重（<em>ClickHouse</em> 中的 <code>ReplacingMergeTree</code> 或 <em>Flink</em> 有状态去重）。</li><li>与版本化的 <strong>Rate Card / <em>Unit Economics</em> 表</strong>关联（将 <code>(model_id, sku_tier, effective_date)</code> 映射为每百万未缓存输入、缓存输入与输出成本）。</li><li>按 <code>(tenant_id, model_id, cost_center)</code> 物化 1 分钟与 1 小时汇总视图，支持亚秒级看板查询与 <em>Stripe</em>/<em>ERP</em> 账单导出。</li></ul></li><li><strong>集群成本对账（闲置 / 未分摊成本）：</strong><ul><li>将向租户计费的总美元金额与真实云端 GPU 账单（<em>AWS CUR</em> / <em>GCP BigQuery</em> / <em>Kubecost</em>）进行核对。</li><li>计算 <strong>集群回收率（<em>Fleet Recovery Ratio</em>）</strong> $= \frac{\sum \text{已归属租户成本}}{\text{实际云端 GPU 账单}}$；任何缺口都会直接暴露出闲置容量（$1 - U_{\text{avg}}$）、<em>cold-start</em> 浪费或定价校准偏差。</li></ul></li></ol>
+<hr />
+<h2>5. 多租户治理架构图</h2>
+<h3>5.1 多租户准入、公平排队与 <em>Chargeback</em> 架构</h3>
+<div class="mermaid">
+flowchart TD
+    REQ["租户请求 (API Key + Prompt + LoRA ID)"] --&gt; AUTH["AI Gateway: AuthN + LoRA ACL 检查"]
+    AUTH --&gt; EST["快速 Token 估算 + 预算预留"]
+    EST --&gt; REDIS["Redis Lua 原子检查 (RPM, Weighted TPM, 最大并发)"]
+
+    REDIS --&gt;|"配额超限"| R429["HTTP 429 Too Many Requests + Retry-After"]
+    REDIS --&gt;|"预留成功"| DRR["调度器: Deficit Round Robin / 虚拟 Token 公平队列"]
+
+    DRR --&gt; KVCAP{"每租户 KV 块上限与前缀加盐检查"}
+    KVCAP --&gt;|"达到上限"| WAIT["保留在租户虚拟队列 (无全局 HoL 阻塞)"]
+    KVCAP --&gt;|"准入执行"| EXEC["Continuous Batch 引擎 + Chunked Prefill + S-LoRA"]
+
+    EXEC --&gt;|"SSE 分块 + 最终 Usage"| RECON["Gateway: 后检 Redis 配额对账"]
+    RECON --&gt;|"异步 Fire-and-Forget"| KAFKA["Kafka / Redpanda (不可变 UsageEvent UUIDv7)"]
+    KAFKA --&gt; CH["ClickHouse / Flink 去重 + 成本汇总"]
+    CH --&gt; BILL["FinOps Chargeback / Showback 与云账单对账"]
+</div>
+<h3>5.2 端到端多租户请求生命周期</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as "租户 A 客户端"
+    participant GW as "AI Gateway"
+    participant Redis as "Redis 配额引擎"
+    participant Eng as "vLLM / SGLang 引擎"
+    participant Kafka as "Kafka + ClickHouse 账本"
+
+    Client-&gt;&gt;GW: "POST /v1/chat/completions (max_tokens=2000, lora=A)"
+    GW-&gt;&gt;GW: "验证 JWT/API Key + 授权 lora=A 属于租户 A"
+    GW-&gt;&gt;Redis: "EVALSHA Reserve(est_in=4000, reserve_out=2000, alpha=4)"
+    Redis--&gt;&gt;GW: "OK (预留 12,000 加权 tokens，并发 5/20)"
+
+    GW-&gt;&gt;Eng: "携带元数据分发 (tenant=A, prefix_salt=A)"
+    Note over Eng: "DRR 调度器将租户 A 交错排在租户 B 交互轮次之后"
+    Eng-&gt;&gt;Eng: "前缀缓存命中: 3,000 tokens (按租户 A 加盐隔离)"
+    Eng-&gt;&gt;Eng: "Prefill 1,000 未命中 tokens + Decode 600 推理 + 250 可见 tokens"
+    Eng--&gt;&gt;GW: "SSE 流 + 最终 Usage (in=4000, cached=3000, out=850, reason=600)"
+    GW--&gt;&gt;Client: "转发 SSE 流并干净关闭"
+
+    par 异步对账与计费
+        GW-&gt;&gt;Redis: "EVALSHA Reconcile(actual = 1000 + 0.25*3000 + 4*850 = 5150, 退还 6850)"
+        GW-&gt;&gt;Kafka: "发布 UsageEvent(uuidv7, tenant=A, cached=3000, reason=600, vis=250)"
+        Kafka-&gt;&gt;Kafka: "去重 + 乘以 Rate Card -&gt; 借记/贷记租户账本"
+    end
+</div>
+<hr />
+<h2>6. 治理反模式与加固总结</h2>
+<table><thead><tr><th>反模式</th><th>失效模式</th><th>必备工程控制措施</th></tr></thead><tbody><tr><td><strong>未加权 <em>TPM</em>（将 <code>in + out</code> 按 1:1 对待）</strong></td><td>租户运行 0 输入 / 4,000 输出循环，在未超出 <em>TPM</em> 预算的情况下打满 <em>HBM</em> 带宽。</td><td>强制执行分离的 <em><strong>OTPM</strong></em> 或加权 <em>TPM</em>（$\alpha \cdot N_{\text{out}}$）。</td></tr><tr><td><strong>将 <code>&lt;think&gt;</code> 推理 <em>tokens</em> 排除在用量之外</strong></td><td>推理模型上产生 10× 未计费的 GPU <em>decode</em> 消耗；瞬间陷入负毛利。</td><td>从引擎 <code>usage</code> 中按包含 <code>reasoning_tokens</code> 的完整 <code>completion_tokens</code> 计量。</td></tr><tr><td><strong>无 <em>KV</em> 上限的全局 <em>FCFS</em> 队列</strong></td><td>单个租户的 100K-<em>token batch</em> 阻塞所有交互式租户的 <em>TTFT</em> 并触发 <em>KV</em> 抢占。</td><td><strong><em>DRR</em> / 虚拟 <em>Token</em> 公平排队</strong> + <em><strong>Chunked Prefill</strong></em> + <strong>每租户 <em>KV</em> 块上限</strong>。</td></tr><tr><td><strong>未加盐的全局前缀缓存</strong></td><td>跨租户计时侧信道泄露 <em>prompt</em> 存在性；引发安全合规事故。</td><td>使用 <code>(tenant_id, prefix_hash)</code> 为 <em>APC</em> / <em>Radix</em> 树键加盐隔离。</td></tr><tr><td><strong>每次请求同步写入 Postgres 计费库</strong></td><td>计费数据库锁争用推高 <em>P99 TTFT</em> 并引发级联超时。</td><td>通过 <strong><em>UUIDv7</em> 幂等事件日志</strong>异步写入 <em>Kafka</em>/<em>ClickHouse</em>。</td></tr></tbody></table>
+<hr />
+<p><strong>导航：</strong> <a href="README.html">← 关卡 10 概览</a> | <a href="04-inference-unit-economics.html">← 上一篇：推理 <em>Unit Economics</em></a> | <strong>主题 05 / 05</strong></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

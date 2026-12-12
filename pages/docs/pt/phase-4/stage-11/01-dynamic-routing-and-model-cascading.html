@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — Roteamento Dinâmico e Model Cascading — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-4/stage-11/01-dynamic-routing-and-model-cascading.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-11/01-dynamic-routing-and-model-cascading.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-11/01-dynamic-routing-and-model-cascading.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-11/01-dynamic-routing-and-model-cascading.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>01 — Roteamento Dinâmico e <em>Model Cascading</em></h1>
+<p><a href="README.html">← Visão Geral do Estágio 11</a> | <a href="02-semantic-caching.html">Próximo: 02 — <em>Semantic Caching</em> →</a></p>
+<hr />
+<p>Frotas de inferência multi-camada roteiam requisições simples para modelos pequenos e baratos enquanto reservam modelos grandes de fronteira para raciocínio complexo. Este documento explica a economia de hardware, os classificadores de roteamento antecipado, as cascatas de verificação pós-geração e as métricas de avaliação usadas para construir <em>AI gateways</em> em produção.</p>
+<h2>Conceitos e Terminologia Fundamentais</h2>
+<ul><li><strong><em>LLM</em> (<em>Large Language Model</em>) e <em>Token</em>:</strong> Uma rede neural treinada para entender e gerar texto ou código. O texto é quebrado em <em><strong>tokens</strong></em> — unidades de subpalavras com cerca de 3–4 caracteres (~0,75 palavras) que servem como unidade atômica de entrada e saída do modelo.</li><li><strong><em>Prefill</em> e <em>Autoregressive Decode</em>:</strong> A inferência de <em>LLMs</em> ocorre em duas fases. O <em><strong>Prefill</strong></em> processa todos os <em>tokens</em> do <em>prompt</em> de entrada em paralelo para construir representações internas iniciais. O <em><strong>Autoregressive Decode</strong></em> gera então <em>tokens</em> de saída um por vez em um <em>loop</em> sequencial, realimentando cada <em>token</em> recém-produzido como entrada para o próximo passo.</li><li><strong><em>HBM</em> (<em>High-Bandwidth Memory</em>) e <em>SRAM</em> (<em>Static Random-Access Memory</em>):</strong> <em><strong>HBM</strong></em> é a memória empilhada de alta capacidade no pacote da GPU que armazena pesos do modelo e estado da conversa. <em><strong>SRAM</strong></em> é a memória minúscula e ultrarrápida no <em>chip</em> dentro dos núcleos computacionais da GPU onde a aritmética ativa executa.</li><li><strong><em>FLOP</em>, <em>GEMV</em> e Intensidade Aritmética:</strong> Um <em><strong>FLOP</strong></em> é uma operação aritmética de ponto flutuante. <strong><em>GEMV</em> (<em>General Matrix-Vector Multiplication</em>)</strong> multiplica uma grande matriz de pesos por um único vetor de <em>token</em> durante o <em>decode</em>. <strong>Intensidade aritmética</strong> é a razão de operações matemáticas realizadas por byte lido da memória ($\text{FLOP/byte}$); baixa intensidade aritmética torna o <em>decode</em> de requisição única <em><strong>memory-bandwidth-bound</strong></em> (limitado pela velocidade de transferência da <em>HBM</em> e não pela velocidade de computação).</li><li><strong><em>KV Cache</em> (<em>Key-Value Cache</em>):</strong> Vetores intermediários de atenção armazenados (<em>Keys</em> e <em>Values</em>) de <em>tokens</em> processados anteriormente para que a <em>engine</em> não os recompute a cada passo de <em>decode</em>.</li><li><strong>Precisão e Quantização (<em>FP8</em>, <em>INT4</em>):</strong> <strong>Precisão</strong> é a largura em bits usada para armazenar números. <strong>Quantização</strong> comprime pesos de formatos de 16/32 bits para <em><strong>FP8</strong></em> (ponto flutuante de 8 bits) ou <em><strong>INT4</strong></em> (inteiro de 4 bits) para reduzir o uso de <em>HBM</em> e o tráfego de memória.</li><li><strong><em>Tensor Parallelism</em> (<em>TP</em>) e <em>NVLink</em>:</strong> <em>Tensor Parallelism</em> divide camadas individuais do modelo entre múltiplas GPUs (ex.: <code>TP=8</code>) conectadas via <em><strong>NVLink</strong></em>, uma interconexão direta GPU-para-GPU de alta velocidade, para que computem cada <em>token</em> em conjunto.</li><li><strong><em>TTFT</em> e Latência <em>E2E</em>:</strong> <strong><em>TTFT</em> (<em>Time to First Token</em>)</strong> é o tempo de espera desde a chegada da requisição até o primeiro <em>token</em> de saída ser emitido. <strong>Latência <em>E2E</em> (<em>End-to-End</em>)</strong> é o tempo total até a conclusão do <em>token</em> final de saída.</li><li><strong><em>AI Gateway</em>:</strong> Um <em>proxy</em> centralizado posicionado entre aplicações clientes e <em>backends</em> de <em>LLM</em> que gerencia roteamento, <em>caching</em>, <em>rate limiting</em>, <em>failover</em> e telemetria.</li><li><strong>Roteamento Dinâmico vs. <em>Model Cascading</em>:</strong> <strong>Roteamento Dinâmico</strong> inspeciona um <em>prompt</em> <em>antes</em> de chamar qualquer <em>LLM</em> e o despacha uma única vez para a menor camada de modelo esperada para ter sucesso. <em><strong>Model Cascading</strong></em> executa otimisticamente um modelo pequeno e rápido primeiro, verifica sua saída com um verificador e <strong>escalona</strong> (<em>escalates</em>) para um modelo de fronteira apenas se a verificação falhar.</li><li><strong><em>AST</em> (<em>Abstract Syntax Tree</em>) e Complexidade Ciclomática:</strong> Uma <em><strong>AST</strong></em> é uma representação em árvore da estrutura sintática do código-fonte produzida por um <em>parser</em> (como <code>tree-sitter</code>). <strong>Complexidade ciclomática</strong> conta caminhos independentes de ramificação (<code>if</code>, <code>match</code>, <code>try</code>) no código.</li><li><strong><em>RoPE</em> e Diluição de Atenção (<em>Attention Dilution</em>):</strong> <strong><em>RoPE</em> (<em>Rotary Position Embedding</em>)</strong> codifica posições de <em>tokens</em> rotacionando vetores de atenção e pode degradar se extrapolado além dos comprimentos de contexto de treinamento. <strong>Diluição de atenção</strong> ocorre quando restrições relevantes ficam afogadas dentro de <em>prompts</em> muito longos.</li><li><strong><em>Logits</em>, <em>Softmax</em> e <em>Log-Probabilities</em> (<code>logprobs</code>):</strong> <em><strong>Logits</strong></em> são pontuações brutas e não normalizadas de saída da camada final de um modelo. <em><strong>Softmax</strong></em> converte <em>logits</em> em probabilidades que somam $1$. Uma <em><strong>log-probability</strong></em> ($\log P$) expressa a confiança do <em>token</em> em escala logarítmica.</li><li><strong>Perplexidade (<em>PPL</em>) e Entropia de Shannon ($H$):</strong> <strong>Perplexidade</strong> mede quão surpreso um modelo de linguagem de referência fica com um <em>prompt</em> (<em>PPL</em> alto significa jargão raro ou sintaxe incomum). <strong>Entropia de Shannon</strong> mede a incerteza (em bits) entre os possíveis próximos <em>tokens</em>; alta entropia sinaliza <strong>incerteza epistêmica</strong> sobre como começar a responder.</li><li><strong>Classificadores <em>Encoder</em> Bidirecionais (<em>DeBERTa</em>, <em>ModernBERT</em>):</strong> Diferentemente de <em>LLMs</em> autoregressivos, <em>encoders</em> bidirecionais leem o <em>prompt</em> inteiro de uma vez para classificá-lo. <em><strong>DeBERTa</strong></em> usa atenção desacoplada conteúdo-para-posição, enquanto <em><strong>ModernBERT</strong></em> combina <em>RoPE</em>, <em><strong>FlashAttention</strong></em> (atenção exata eficiente em memória) e <em><strong>sequence unpadding</strong></em> (empacotar <em>prompts</em> de comprimento variável sem desperdício de computação em <code>[PAD]</code>) para suportar contextos de 8.192 <em>tokens</em> em milissegundos.</li><li><strong><em>ONNX Runtime</em>, <em>AVX-512 VNNI</em> e <em>TensorRT</em>:</strong> <em><strong>ONNX Runtime</strong></em> é uma <em>engine</em> de inferência multiplataforma para modelos exportados no formato <em>ONNX</em>, acelerada em CPUs via instruções vetoriais <em><strong>AVX-512 VNNI</strong></em> para matemática <em>INT8</em>. <em><strong>TensorRT</strong></em> é o compilador e <em>runtime</em> de inferência em GPU de alto <em>throughput</em> da NVIDIA.</li><li><strong><em>Temperature Scaling</em>:</strong> Uma etapa de calibração que divide <em>logits</em> brutos do classificador por um escalar ajustado $T$ antes do <em>softmax</em>/<em>sigmoid</em> para que probabilidades preditas correspondam às taxas empíricas reais de acerto.</li><li><strong><em>RouteLLM</em>, Fatoração de Matrizes (<em>MF</em>), <em>Bradley-Terry</em>, <em>SW Ranking</em> e <em>LoRA</em>:</strong> <em><strong>RouteLLM</strong></em> treina roteadores sobre dados pareados de preferência humana (ex.: <em>Chatbot Arena</em> / <em>LMSYS-1M</em>). <strong>Fatoração de Matrizes (<em>MF</em>)</strong> representa cada modelo como um vetor latente e projeta <em>embeddings</em> do <em>prompt</em> no mesmo espaço para computar uma probabilidade de vitória frente a frente de <em><strong>Bradley-Terry</strong></em>. <strong><em>Similarity-Weighted</em> (<em>SW</em>) <em>Ranking</em></strong> usa similaridade de cosseno <em>k-nearest-neighbor</em> sobre <em>prompts</em> históricos, enquanto <strong><em>LoRA</em> (<em>Low-Rank Adaptation</em>)</strong> faz <em>fine-tuning</em> eficiente em um pequeno roteador <em>LLM</em> causal.</li><li><strong>Sinais de Verificação (<em>Symbolic</em>, <em>Self-Consistency</em>, <em>PRM</em>):</strong> <strong>Verificadores simbólicos</strong> rodam checagens determinísticas (<em>JSON Schema</em>, <em>Pydantic</em>, <code>EXPLAIN</code> de SQL, <em>AST</em>/testes em Python). <em><strong>Self-consistency</strong></em> amostra $K$ respostas e verifica concordância por maioria. Um <strong><em>Reward Model</em> / <em>Process Reward Model</em> (<em>PRM</em>)</strong> é um pontuador neural treinado que avalia a qualidade de <code>(prompt, draft_response)</code>.</li><li><strong><em>SSE</em> (<em>Server-Sent Events</em>) e <code>RST_STREAM</code>:</strong> <em><strong>SSE</strong></em> é um formato de <em>streaming</em> HTTP que empurra <em>tokens</em> gerados incrementalmente como eventos <code>data:</code>. <strong><code>RST_STREAM</code></strong> é um quadro HTTP/2 que cancela imediatamente um <em>stream</em> de <em>backend</em> em voo.</li><li><strong>Fronteira de <em>Pareto</em> Qualidade–Custo, <em>CPT</em>, <em>PGR</em> e <em>APGR</em>:</strong> A <strong>fronteira de <em>Pareto</em></strong> traça <em>trade-offs</em> ótimos onde a qualidade não pode subir sem aumentar o custo. <strong><em>CPT</em> (<em>Cost-Performance Threshold</em>)</strong> é o custo mínimo/fração de fronteira necessária para atingir uma qualidade-alvo (ex.: 90% da fronteira). <strong><em>PGR</em> (<em>Performance Gap Recovered</em>)</strong> mede quanto da lacuna de qualidade entre modelos fracos e fortes um roteador recupera, e <strong><em>APGR</em> (<em>Average Performance Gain Ratio</em>)</strong> resume a área normalizada sob a curva <em>PGR</em> sobre o roteamento aleatório.</li><li><strong><em>Distribution Shift</em> e <em>Shadow Traffic</em>:</strong> <em><strong>Distribution shift</strong></em> ocorre quando o tráfego ao vivo diverge dos dados de treinamento do classificador. <em><strong>Shadow traffic</strong></em> espelha assincronamente uma pequena amostra das requisições ao vivo para um modelo de fronteira (ou juiz <em>offline</em>) para monitorar deriva de qualidade sem adicionar latência ao usuário.</li></ul>
+<hr />
+<h2>1. Economia e Física de Primeiros Princípios do Roteamento Multi-Modelo</h2>
+<p>Em frotas de <em>LLMs</em> em produção, a dificuldade dos <em>prompts</em> segue uma distribuição de cauda pesada: <strong>60%–80%</strong> das requisições recebidas (classificação, extração, sumarização, completação de código <em>boilerplate</em>, recuperação simples de <em>FAQ</em>) não exigem a capacidade de raciocínio de um modelo de fronteira, mas rotear todo o tráfego para um <em>endpoint</em> de fronteira desperdiça tanto dinheiro quanto largura de banda de silício.</p>
+<p>Do Estágio 3, o <strong><em>decode</em> autoregressivo</strong> é <em><strong>memory-bandwidth-bound</strong></em> (<code>GEMV</code>, intensidade aritmética $\approx 1\text{–}2\text{ FLOP/byte}$ por item do <em>batch</em>). Cada <em>token</em> gerado exige transmitir quase todos os pesos ativos do modelo da <em>HBM</em> para a <em>SRAM</em>:</p>
+<div class="math-block">$$t_{\text{decode\_step}} \approx \frac{\text{Bytes}_{\text{active\_weights}} + \text{Bytes}_{\text{KV\_cache}}}{\text{BW}_{\text{HBM\_effective}}}$$</div>
+<p>Considere a lacuna física concreta entre duas camadas servindo em <em>batch size</em> $B=1$:</p>
+<table><thead><tr><th>Camada</th><th>Exemplo de Modelo</th><th>Precisão</th><th>Pesos Ativos Lidos / <em>Token</em></th><th>Computação / <em>Token</em> (<em>Decode</em>)</th><th>Pegada de Hardware</th><th>Custo Relativo / 1M <em>Tokens</em></th></tr></thead><tbody><tr><td><strong>Camada Local Pequena</strong></td><td>Llama-3.1-8B</td><td><em>INT4</em> / <em>FP8</em></td><td>$\sim 4,5\text{ GB}$ (<em>INT4</em>) / $8,5\text{ GB}$ (<em>FP8</em>)</td><td>$1,6 \times 10^{10}$ <em>FLOPs</em></td><td>$1\times$ L4 / L40S / GPU de consumo</td><td><strong>$\$0,03\text{–}\$0,08$</strong> ($1\times$)</td></tr><tr><td><strong>Camada Densa de Fronteira</strong></td><td>Llama-3.1-405B</td><td><em>FP8</em></td><td>$\sim 405\text{ GB}$</td><td>$8,1 \times 10^{11}$ <em>FLOPs</em></td><td>$8\times$ H100 (<em>TP=8</em>, <em>NVLink</em>)</td><td><strong>$\$1,50\text{–}\$5,00$</strong> ($50\times\text{–}100\times$)</td></tr></tbody></table>
+<p>Mesmo com <em>Tensor Parallelism</em> ($TP=8$) e <em>HBM3e</em> de alta largura de banda ($4,8\text{ TB/s}$ por H200), servir a camada 405B consome <strong>$50\times\text{–}90\times$ mais bytes de <em>HBM</em> movidos e GPU-segundos por <em>token</em></strong> do que um modelo 8B quantizado. Consequentemente, o objetivo central do <strong>Roteamento Dinâmico</strong> e do <em><strong>Model Cascading</strong></em> é maximizar o <em>throughput</em> ajustado pela qualidade por dólar, casando a dificuldade intrínseca de cada consulta ao menor modelo capaz de satisfazer o limiar de acurácia.</p>
+<hr />
+<h2>2. Roteamento Dinâmico Antecipado vs. <em>Model Cascading</em> Especulativo</h2>
+<p>Existem dois paradigmas arquiteturais fundamentalmente distintos para despacho multi-camada. Em termos de PyTorch, um roteador antecipado age como um portão rápido <code>if/else</code> executando um minúsculo classificador de CPU de 20M parâmetros antes de decidir qual <em>checkpoint</em> de modelo chamar, enquanto uma cascata especulativa executa o modelo pequeno 8B primeiro e inspeciona suas <code>logprobs</code> de saída ou um verificador de recompensa antes de decidir se descarta o rascunho e invoca o modelo 405B:</p>
+<ol><li><strong>Roteamento Dinâmico Antecipado (Classificação Pré-Inferência):</strong> Inspeciona o <em>prompt</em> <em>antes</em> de chamar qualquer <em>LLM</em> usando uma heurística barata, estimador de entropia ou classificador treinado ($&lt;5\text{ ms}$), e despacha uma vez para o modelo pequeno $M_s$ ou para o modelo de fronteira $M_f$.</li><li><strong><em>Model Cascading</em> Especulativo (Verificação Pós-Inferência):</strong> Envia otimisticamente o <em>prompt</em> primeiro ao modelo barato/rápido $M_s$, avalia um sinal de confiança ou verificador na saída de $M_s$ e <strong>escalona</strong> para $M_f$ apenas se $M_s$ exibir baixa confiança ou falhar na verificação.</li></ol>
+<div class="mermaid">
+flowchart TD
+    Req["Prompt Recebido P"] --&gt; Mode{"Estratégia do Gateway"}
+
+    Mode --&gt;|"Roteador Antecipado"| Cls["Classificador Leve / Entropia / AST (&lt;5 ms)"]
+    Cls --&gt;|"Pontuação de Dificuldade &lt; Tau"| SmallR["Modelo Pequeno 8B (Rápido / Barato)"]
+    Cls --&gt;|"Pontuação de Dificuldade &gt;= Tau"| FrontierR["Modelo de Fronteira (405B / Reasoning)"]
+    SmallR --&gt; OutR["Retornar Resposta em Stream"]
+    FrontierR --&gt; OutR
+
+    Mode --&gt;|"Cascata Especulativa"| SmallC["1. Executar Modelo Pequeno 8B Primeiro"]
+    SmallC --&gt; Ver{"2. Verificador de Saída (Logprobs / Reward / Schema)"}
+    Ver --&gt;|"Alta Confiança / Válido"| OutC["Retornar Resposta do Modelo Pequeno"]
+    Ver --&gt;|"Baixa Confiança / Falha na Checagem"| Esc["3. Descartar Rascunho e Escalonar para Fronteira"]
+    Esc --&gt; OutC
+</div>
+<h3>Comparação Analítica de Custo e Latência</h3>
+<p>Sejam $c_s, c_f$ os custos por requisição dos modelos pequeno e de fronteira ($c_f \gg c_s$), $T_s, T_f$ suas latências ponta a ponta, e $c_{\text{cls}}, T_{\text{cls}}$ o custo e a latência do classificador antecipado ($c_{\text{cls}} \approx 0$, $T_{\text{cls}} \approx 2\text{–}8\text{ ms}$).</p>
+<ul><li><strong>Roteador Antecipado:</strong> Seja $r_f$ a fração de requisições roteadas para $M_f$:</li></ul>
+<div class="math-block">$$E[C]_{\text{router}} = c_{\text{cls}} + (1 - r_f)\,c_s + r_f\,c_f$$</div>
+<div class="math-block">$$E[T]_{\text{router}} = T_{\text{cls}} + (1 - r_f)\,T_s + r_f\,T_f$$</div>
+<p>Zero chamadas desperdiçadas de <em>LLM</em>: uma requisição nunca paga por ambos $M_s$ e $M_f$. O <em>streaming</em> para o cliente pode começar imediatamente após $T_{\text{cls}} + \text{TTFT}_s$ ou $T_{\text{cls}} + \text{TTFT}_f$.</p>
+<ul><li><strong>Cascata Especulativa:</strong> Seja $r_{\text{esc}}$ a taxa de escalonamento (fração de requisições rejeitadas pelo verificador) e $c_{\text{ver}}, T_{\text{ver}}$ o <em>overhead</em> do verificador:</li></ul>
+<div class="math-block">$$E[C]_{\text{cascade}} = c_s + c_{\text{ver}} + r_{\text{esc}}\,c_f$$</div>
+<div class="math-block">$$E[T]_{\text{cascade}} = T_s + T_{\text{ver}} + r_{\text{esc}}\,T_f$$</div>
+<p>Observe a <strong>penalidade de dupla execução</strong> em consultas escalonadas: uma consulta escalonada paga <strong>$c_s + c_f$</strong> em custo e <strong>$T_s + T_f$</strong> em latência. Além disso, <strong>o <em>cascading</em> quebra o <em>streaming</em> imediato de <em>tokens</em></strong> a menos que o verificador rode sobre um prefixo curto ou armazene em <em>buffer</em> a resposta completa do modelo pequeno antes de liberar <em>tokens</em> ao usuário.</p>
+<hr />
+<h2>3. Técnicas de Classificação de Complexidade de <em>Prompt</em></h2>
+<p>Um roteador antecipado precisa predizer se $M_s$ igualará a qualidade de $M_f$ usando <em>apenas o prompt</em> $p$ dentro de um orçamento estrito de latência ($&lt;5\text{–}10\text{ ms}$). <em>Gateways</em> de produção empilham quatro mecanismos complementares do mais rápido ao de maior fidelidade semântica.</p>
+<h3>3.1 Heurísticas Estruturais e de <em>AST</em> (Pré-Filtros Sub-Milissegundo)</h3>
+<p><em>Parsers</em> determinísticos rodam em $50\text{–}500\text{ }\mu\text{s}$ em Rust ou C++ e isolam complexidade estrutural óbvia antes de tocar em <em>encoders</em> neurais:</p>
+<ul><li><strong>Densidade de Contexto e Restrições:</strong> <em>Prompts</em> que excedem um limiar de comprimento (ex.: $L_{\text{in}} &gt; 16\text{k}$ <em>tokens</em> para síntese multi-documento <em>needle-in-a-haystack</em>) ou contêm $&gt;3$ esquemas JSON aninhados de ferramentas/funções frequentemente degradam em modelos 8B fortemente quantizados devido à diluição de atenção e sensibilidade de extrapolação de <em>RoPE</em>.</li><li><strong><em>AST</em> de Código e Complexidade Ciclomática:</strong> Analisar blocos cercados de código com <code>tree-sitter</code> para contar profundidade de nós da <em>AST</em>, ramificações (<code>if</code>/<code>match</code>/<code>try</code>), primitivas de concorrência ou <em>diffs</em> multi-arquivo. Um pedido de <em>docstring</em> de 5 linhas vai para 8B; um erro de <em>lifetime</em> de 300 linhas em Rust ou uma consulta SQL com 4 <em>CTEs</em> e funções de janela escalona para a fronteira.</li><li><strong>Gatilhos de Domínio e Segurança:</strong> Correspondências <em>regex</em>/por palavra-chave para provas matemáticas formais, instruções de conformidade médica/jurídica ou palavras-chave explícitas de restrições em múltiplos passos (<code>&quot;prove&quot;</code>, <code>&quot;step-by-step&quot;</code>, <code>&quot;strictly conform to&quot;</code>).</li></ul>
+<h3>3.2 Pontuação por Entropia no Nível de <em>Token</em> e Perplexidade</h3>
+<p>A pontuação teórico-informacional mede quão <strong>previsível</strong> ou <strong>dentro da distribuição</strong> (<em>in-distribution</em>) um <em>prompt</em> é sob um minúsculo modelo de linguagem de referência (ex.: um <em>LM</em> causal de 125M–1B ou até a própria passagem de <em>prefill</em> do modelo pequeno):</p>
+<ol><li><strong>Perplexidade do <em>Prompt</em> ($\text{PPL}$):</strong> Dado um minúsculo <em>LM</em> pontuador $\theta$ (ex.: Qwen2.5-0.5B ou GPT-2 <em>small</em> executando em $&lt;3\text{ ms}$ de <em>prefill</em>), calcule a verossimilhança logarítmica negativa ao longo dos $N$ <em>tokens</em> do <em>prompt</em>:</li></ol>
+<div class="math-block">$$\text{PPL}(p) = \exp\left( -\frac{1}{N} \sum_{t=1}^{N} \log P_\theta(x_t \mid x_{&lt;t}) \right)$$</div>
+<p>Perplexidade alta indica jargão de domínio raro, sintaxe ofuscada, fraseado adversarial ou lógica fora do padrão onde modelos pequenos carecem de conhecimento paramétrico.</p>
+<ol><li><strong>Entropia de Shannon do Próximo <em>Token</em> ($H$):</strong> Na posição final do <em>prompt</em> (ou em média sobre os primeiros $k$ <em>tokens</em> sonda), calcule a entropia de Shannon da distribuição <em>softmax</em> do vocabulário $\mathcal{V}$:</li></ol>
+<div class="math-block">$$H(x_{N+1} \mid p) = -\sum_{v \in \mathcal{V}} P_\theta(v \mid p)\,\log_2 P_\theta(v \mid p)$$</div>
+<p>Quando $P_\theta$ é achatada entre muitas continuações candidatas (alta entropia, ex.: $H &gt; 4,5\text{ bits}$), o modelo exibe alta <strong>incerteza epistêmica</strong> sobre como começar a responder.</p>
+<blockquote><p><strong>Modo de Falha — Entropia Bruta de Caracteres/Bytes vs. Dificuldade Semântica:</strong> Nunca confunda entropia de Shannon bruta de <em>strings</em> com complexidade de raciocínio. Uma <em>string</em> codificada em base64 ou um <em>UUID</em> (<code>&quot;9f8a1c4e-...&quot;</code>) tem entropia de caracteres quase máxima ($\sim 5,8\text{ bits/char}$) enquanto exige zero raciocínio; inversamente, um enigma lógico enganoso (<code>&quot;Um taco e uma bola custam $1,10...&quot;</code>) usa vocabulário trivial com baixa perplexidade de <em>tokens</em> mas derrota modelos pequenos. Assim, perplexidade/entropia de <em>LM</em> precisa ser pareada com <em>encoders</em> semânticos.</p></blockquote>
+<h3>3.3 Classificadores <em>Encoder</em> Leves Treinados (<em>BERT</em> / <em>ModernBERT</em> / <em>DeBERTa</em>)</h3>
+<p>O cavalo de batalha dos <em>AI gateways</em> em produção é um <em>encoder</em> bidirecional ajustado por <em>fine-tuning</em> para predizer $P(M_{\text{small}} \text{ tem sucesso} \mid p)$ ou um rótulo multi-classe de camada (<code>tier_0_8b</code>, <code>tier_1_70b</code>, <code>tier_2_frontier</code>).</p>
+<ul><li><strong>Escolhas de Modelo e Mecânica Arquitetural:</strong><ul><li><strong><em>DeBERTa-v3-small</em> / <em>base</em> (44M–86M parâmetros):</strong> Usa atenção desacoplada conteúdo-para-posição, entregando forte acurácia em pistas sutis de raciocínio até 512 <em>tokens</em>.</li><li><strong><em>ModernBERT-base</em> / <em>large</em> (149M–395M parâmetros):</strong> Substitui <em>embeddings</em> posicionais absolutos por <em><strong>RoPE</strong></em>, usa atenção local/global alternada, <em><strong>FlashAttention</strong></em> e <em><strong>unpadding</strong></em> de sequência (concatenando <em>prompts</em> de comprimento variável em um único <em>batch</em> 1D sem desperdício de computação em <em>tokens</em> <code>[PAD]</code>, análogo a <em>ragged tensors</em>), suportando <strong>contextos de 8.192 <em>tokens</em></strong> nativamente em milissegundos de dígito único.</li></ul></li><li><strong>Otimização de Latência de Implantação:</strong> Exportar para <em><strong>INT8 ONNX Runtime</strong></em> (CPU com <em>AVX-512 VNNI</em>) ou <em><strong>FP16 TensorRT</strong></em> (co-alocado em uma T4/L4 leve ou GPU <em>sidecar</em>) executa uma passagem <em>forward</em> de 512 <em>tokens</em> em <strong>$2\text{–}6\text{ ms}$</strong>.</li><li><strong>Calibração de Probabilidade:</strong> <em>Logits</em> brutos do classificador são descalibrados. <em>Gateways</em> aplicam <em><strong>Temperature Scaling</strong></em> ($p = \sigma(z / T)$) ajustado em um conjunto de validação retido para que definir um limiar de roteamento $\tau = 0,85$ garanta com confiabilidade $\ge 85\%$ de taxa esperada de acerto no modelo pequeno.</li></ul>
+<pre><code class="language-python"># Classificador Conceitual de Roteador INT8 ONNX com Calibração por Temperatura
+import numpy as np
+import onnxruntime as ort
+
+class ComplexityRouter:
+    def __init__(self, onnx_path: str, tokenizer, temperature: float = 1.35, threshold: float = 0.62):
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 4
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        self.session = ort.InferenceSession(onnx_path, opts, providers=["CPUExecutionProvider"])
+        self.tokenizer = tokenizer
+        self.temperature = temperature
+        self.threshold = threshold  # Ajustado na curva de Pareto Custo-Qualidade
+
+    def route(self, prompt: str) -&gt; tuple[str, float]:
+        enc = self.tokenizer(prompt, truncation=True, max_length=2048, return_tensors="np")
+        # Shape de logits: [1, 2] -&gt; [logit_small_ok, logit_needs_frontier]
+        logits = self.session.run(None, {
+            "input_ids": enc["input_ids"].astype(np.int64),
+            "attention_mask": enc["attention_mask"].astype(np.int64),
+        })[0][0]
+        scaled = logits / self.temperature
+        exp_s = np.exp(scaled - np.max(scaled))
+        prob_frontier = float(exp_s[1] / np.sum(exp_s))
+        tier = "frontier-405b" if prob_frontier &gt;= self.threshold else "local-8b-fp8"
+        return tier, prob_frontier</code></pre>
+<h3>3.4 <em>RouteLLM</em>: Fatoração de Matrizes e Roteamento Baseado em Preferência</h3>
+<p>Classificadores binários tradicionais assumem pares fixos de <code>(small_model, large_model)</code> e exigem re-rotulagem sempre que um novo modelo é lançado. O <em><strong>RouteLLM</strong></em> (Ong et al., 2024) formula o roteamento como <strong>predição de preferência latente</strong> treinada diretamente em conjuntos de dados de avaliação humana pareada (ex.: <em>Chatbot Arena</em> / <em>LMSYS-1M</em>).</p>
+<p>Dado um <em>prompt</em> $p$, um modelo forte $M_s$ (ex.: GPT-4 / 405B) e um modelo fraco $M_w$ (ex.: Llama-3-8B), o roteador modela a <strong>probabilidade de vitória de <em>Bradley-Terry</em></strong> $P(\text{win}_{M_s \succ M_w} \mid p)$:</p>
+<ol><li><strong>Roteador de Fatoração de Matrizes (<em>MF</em>):</strong> Cada modelo $m$ é representado por um vetor latente de capacidade de posto baixo $v_m \in \mathbb{R}^{d_m}$, e o <em>embedding</em> do <em>prompt</em> $e_p = \text{Embed}(p) \in \mathbb{R}^{d_p}$ é projetado via um mapa linear aprendido $W_p e_p + b_p$ no mesmo espaço latente:</li></ol>
+<div class="math-block">$$\delta(m, p) = v_m^\top \tanh(W_p e_p + b_p)$$</div>
+<p>A probabilidade de preferência pareada entre os modelos forte e fraco é:</p>
+<div class="math-block">$$P(\text{win}_{M_s \succ M_w} \mid p) = \sigma\big(\delta(M_s, p) - \delta(M_w, p)\big) = \frac{1}{1 + \exp\big(-(\delta(M_s, p) - \delta(M_w, p))\big)}$$</div>
+<p><strong>Vantagem-Chave de Sistemas:</strong> Como todo modelo é parametrizado por um único vetor $v_m$, adicionar um modelo recém-lançado ao <em>pool</em> exige apenas aprender seu vetor $d_m$-dimensional (algumas centenas de pares de preferência) em vez de retreinar um classificador profundo. Além disso, um único limiar escalar $\alpha \in [0, 1]$ sobre $P(\text{win}_{M_s \succ M_w} \mid p) &gt; \alpha$ ajusta dinamicamente a porcentagem exata de tráfego de fronteira ($0\% \to 100\%$) sem retreino.</p>
+<ol><li><strong><em>Similarity-Weighted</em> (<em>SW</em>) <em>Ranking</em>:</strong> Uma alternativa não paramétrica <em>k-NN</em> que calcula a similaridade de cosseno entre $e_p$ e <em>prompts</em> históricos da Arena $e_i$, ponderando resultados históricos de vitória/derrota pareada por $\exp(-\beta (1 - \cos(e_p, e_i)))$ para ajustar uma pontuação local de <em>Bradley-Terry</em> em tempo real.</li><li><strong>Roteador <em>LLM</em> Causal:</strong> Fazer <em>fine-tuning</em> em um modelo de instrução pequeno (ex.: Llama-3-8B <em>LoRA</em>) para emitir um <em>token</em> de dificuldade (<code>1</code>–<code>5</code>) antes de rotear; maior acurácia em armadilhas sutis de seguimento de instruções, a um custo maior de latência de roteamento ($\sim 15\text{–}30\text{ ms}$) comparado ao <em>MF</em> ($\sim 3\text{–}5\text{ ms}$).</li></ol>
+<hr />
+<h2>4. Mecânica de <em>Model Cascading</em> e Sinais de Verificação</h2>
+<p>Quando erros são caros ou <em>prompts</em> são difíceis de classificar <em>a priori</em> (ex.: <em>QA</em> multi-salto, geração de código, uso de ferramentas), o <em><strong>Model Cascading</strong></em> desloca a decisão de <em>predição pré-prompt</em> para <em>verificação pós-geração</em>.</p>
+<h3>4.1 Taxonomia de Sinais de Verificação</h3>
+<table><thead><tr><th>Tipo de Verificador</th><th>Mecanismo</th><th><em>Overhead</em> de Latência</th><th>Carga Mais Adequada</th><th>Modo de Falha</th></tr></thead><tbody><tr><td><strong>Probabilidade / Entropia de <em>Token</em></strong></td><td>Rejeita se <em>log-prob</em> médio $&lt; \tau_1$, <em>log-prob</em> dos min-$k\%$ <em>tokens</em> $&lt; \tau_2$, ou entropia normalizada de sequência $&gt; \tau_3$.</td><td>$\sim 0\text{ ms}$ (emitido <em>inline</em> pela <em>serving engine</em>)</td><td><em>QA</em> geral, recordação factual, tradução</td><td><strong>Alucinações superconfiantes:</strong> modelos 8B quantizados frequentemente emitem fatos errados com $p &gt; 0,95$.</td></tr><tr><td><strong>Verificador Determinístico / Simbólico</strong></td><td><em>Parser</em> <em>JSON Schema</em> / <em>Pydantic</em>, checagem de sintaxe SQL <code>EXPLAIN</code>, executor de <em>AST</em>/testes unitários Python ou invariantes <em>regex</em>.</td><td>$0,5\text{–}20\text{ ms}$</td><td>Extração estruturada, geração SQL/código, chamadas de ferramentas de agentes</td><td>Não consegue capturar lógica semanticamente errada que por acaso é sintaticamente válida.</td></tr><tr><td><strong><em>Self-Consistency</em> (Concordância)</strong></td><td>Amostra $K$ saídas de $M_s$ a $T=0,7$; escalona se a concordância majoritária $&lt; K/2 + 1$.</td><td>$0\text{ ms}$ extra de relógio se em <em>batch</em> ($K=3\text{–}5$), $K\times$ <em>tokens</em></td><td>Matemática, raciocínio, classificação</td><td>Custo computacional $K\times$ do modelo pequeno; respostas erradas unânimes ainda passam.</td></tr><tr><td><strong>Verificador Escalar Treinado / <em>PRM</em></strong></td><td><em>Reward Model</em> leve ou <em>Process Reward Model</em> pontuando <code>(prompt, draft_response)</code> conjuntamente.</td><td>$8\text{–}25\text{ ms}$</td><td>Seguimento aberto de instruções, fidelidade de <em>RAG</em></td><td>Adiciona latência de cauda a <em>toda</em> requisição não escalonada.</td></tr></tbody></table>
+<h3>4.2 Tensão de <em>Streaming</em> em Cascatas</h3>
+<p>Em aplicações interativas de <em>chat</em>, usuários esperam <strong><em>TTFT</em> $&lt; 500\text{ ms}$</strong>. Uma cascata ingênua que espera $M_s$ terminar de gerar 400 <em>tokens</em> antes de rodar um verificador destrói o <em>TTFT</em> ($T_s \approx 2\text{–}4\text{ s}$ mesmo em caminhos em <em>cache</em>/não escalonados!). <em>Gateways</em> de produção resolvem isso com três padrões:</p>
+<ol><li><strong><em>Pipelines</em> em Segundo Plano Não-<em>Streaming</em> / <em>Batch</em>:</strong> Agentes assíncronos, extração <em>ETL</em>, avaliação e <em>jobs</em> de classificação não têm restrição de <em>TTFT</em> — a verificação de resposta completa é ideal.</li><li><strong>Verificação por Janela de Prefixo (Cascata de Saída Antecipada):</strong> Armazene em <em>buffer</em> apenas os primeiros $W$ <em>tokens</em> (ex.: $W=16\text{–}32$ <em>tokens</em>, $\sim 150\text{ ms}$ em 8B), inspecione a entropia/<em>logprobs</em> média do passo inicial de raciocínio e libere o <em>buffer</em> para transmitir o restante de $M_s$ ou aborte imediatamente $M_s$ (<code>RST_STREAM</code> / cancelamento de requisição) e escalone para $M_f$.</li><li><strong>Híbrido Roteador + Cascata:</strong> Use um classificador antecipado para blocos óbvios <code>easy</code> (pular verificador, transmitir imediatamente) e óbvios <code>hard</code> (direto para fronteira), e aplique <em>cascading</em> de resposta completa <em>apenas</em> à faixa incerta do meio (ex.: probabilidade do classificador $0,40 \le p \le 0,65$).</li></ol>
+<h3>4.3 Linha do Tempo de Execução Ponta a Ponta (Classificação Antecipada + Escalonamento por Confiança)</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as "Aplicação Cliente"
+    participant GW as "AI Gateway"
+    participant Cls as "Classificador ModernBERT"
+    participant Small as "Réplica Quantizada 8B"
+    participant Big as "Réplica de Fronteira 405B"
+
+    Client-&gt;&gt;GW: "POST /v1/chat/completions (stream=true)"
+    GW-&gt;&gt;Cls: "Classificar prompt (timeout 10ms)"
+    Cls--&gt;&gt;GW: "p_frontier=0.48 (faixa limítrofe, 4.2 ms)"
+
+    GW-&gt;&gt;Small: "Despachar prompt (logprobs=true)"
+    Note over GW,Small: "Bufferizar janela inicial ou rascunho completo para verificação"
+    Small--&gt;&gt;GW: "Tokens rascunho + token logprobs (320 ms)"
+
+    alt "Alta confiança (min_k_logprob &gt;= -1.2 e schema válido)"
+        GW--&gt;&gt;Client: "Transmitir resposta SSE do Modelo Pequeno"
+        Note over Client,GW: "Custo = 1x pequeno, Latência = 325 ms"
+    else "Baixa confiança (pico de entropia ou falha no verificador)"
+        GW-&gt;&gt;Small: "Cancelar geração restante se no meio do stream"
+        GW-&gt;&gt;Big: "Escalonar prompt original para Fronteira 405B"
+        Big--&gt;&gt;GW: "Transmitir chunks SSE da Fronteira"
+        GW--&gt;&gt;Client: "Encaminhar resposta SSE da Fronteira"
+        Note over Client,GW: "Custo = pequeno + fronteira, Escalonamento preserva acurácia"
+    end
+</div>
+<hr />
+<h2>5. Análise de <em>Trade-Off</em> Latência vs. Custo vs. Qualidade</h2>
+<p>Avaliar um roteador estritamente por acurácia ou custo isoladamente é enganoso. Engenheiros de sistemas avaliam políticas de roteamento ao longo da <strong>Fronteira de <em>Pareto</em> Qualidade–Custo</strong> usando métricas padronizadas:</p>
+<ol><li><strong><em>Cost-Performance Threshold</em> (<em>CPT</em> / <em>CPT-90</em>):</strong> O custo médio mínimo de inferência (ou fração de chamadas de fronteira $r_f$) exigido para alcançar <strong>90%</strong> (ou 95%/99%) da pontuação de <em>benchmark</em> do modelo de fronteira (ex.: <em>MT-Bench</em>, <em>MMLU-Pro</em>, <em>HumanEval</em> ou taxa de vitória de juiz em produção).</li><li><strong><em>Performance Gap Recovered</em> (<em>PGR</em>):</strong> Normaliza a qualidade em relação às linhas de base fraca e forte:</li></ol>
+<div class="math-block">$$\text{PGR}(r_f) = \frac{Q_{\text{router}}(r_f) - Q_{\text{weak}}}{Q_{\text{strong}} - Q_{\text{weak}}} \in [0, 1]$$</div>
+<p>Um roteador aleatório atinge $\text{PGR}(r_f) = r_f$ (linha diagonal). Um roteador <em>ModernBERT</em> ou <em>RouteLLM MF</em> bem calibrado alcança rotineiramente <strong>$\text{PGR} \ge 0,85\text{–}0,92$ com $r_f = 0,25\text{–}0,35$</strong>, recuperando ~90% da qualidade de fronteira enquanto corta o consumo de GPUs de fronteira em <strong>65%–75%</strong>.</p>
+<ol><li><strong><em>Average Performance Gain Ratio</em> (<em>APGR</em>):</strong> Área entre a curva <em>PGR</em> do roteador e a linha de base de roteamento aleatório normalizada pelo teto oráculo.</li></ol>
+<h3>Curva Ilustrativa de <em>Trade-Off</em> de <em>Pareto</em> (Custo vs. Recuperação de Qualidade)</h3>
+<div class="mermaid">
+xychart-beta
+    title "Qualidade Recuperada (PGR %) vs. Parcela de Tráfego na Fronteira (%)"
+    x-axis "Tráfego Roteado para Fronteira (%)" [0, 10, 20, 30, 50, 70, 100]
+    y-axis "Qualidade de Fronteira Recuperada (%)" 0 --&gt; 100
+    line "Roteador Aleatório" [0, 10, 20, 30, 50, 70, 100]
+    line "Heurística de Entropia" [0, 28, 48, 63, 81, 91, 100]
+    line "Roteador Treinado ModernBERT / MF" [0, 46, 74, 88, 95, 98, 100]
+</div>
+<h3>Modos Operacionais de Falha no Roteamento em Produção</h3>
+<ul><li><strong><em>Distribution Shift</em> e Decaimento Silencioso:</strong> Se o classificador foi treinado em consultas limpas estilo ChatGPT e o tráfego de produção muda para transcrições ruidosas de <em>OCR</em> ou saídas de ferramentas de agentes <em>multi-turn</em>, a calibração do classificador quebra — roteando estados difíceis de agente para 8B. <strong>Mitigação:</strong> Amostre continuamente 1%–2% do tráfego roteado para <code>small</code> como <em><strong>shadow traffic</strong></em> para o modelo de fronteira (ou <em>LLM-as-a-judge offline</em>) para rastrear deriva de <em>PGR</em> ao vivo.</li><li><strong>Diluição pelo <em>System-Prompt</em>:</strong> Muitas aplicações prefixam um <em>system prompt</em> de 4.000 <em>tokens</em> contendo regras e exemplos <em>few-shot</em>. Se o roteador gerar <em>embedding</em> da <em>string</em> inteira, todas as consultas parecerão 98% idênticas no espaço de <em>embeddings</em>! <strong>Mitigação:</strong> Remova ou faça <em>hash</em> do <code>system</code> <em>prompt</em> estático separadamente e alimente apenas a consulta <code>user</code> dinâmica (mais um vetor de características comprimido de contagem de ferramentas/comprimento de contexto) no classificador do roteador semântico.</li><li><strong>Amplificação de Latência de Cauda em Cascatas:</strong> Sob alta carga, se a camada 8B enfileirar, o <em>cascading</em> soma <code>queue_8B + decode_8B</code> diretamente sobre o <em>TTFT</em> da camada de fronteira, empurrando a latência <em>P99 E2E</em> acima dos <em>timeouts</em> dos clientes. <strong>Mitigação:</strong> Contorne dinamicamente a cascata e roteie direto para a camada-alvo (ou faça <em>load shedding</em>) sempre que a profundidade de fila da camada pequena exceder um limiar de <em>SLA</em>.</li></ul>
+<hr />
+<p><a href="README.html">← Visão Geral do Estágio 11</a> | <a href="02-semantic-caching.html">Próximo: 02 — <em>Semantic Caching</em> →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

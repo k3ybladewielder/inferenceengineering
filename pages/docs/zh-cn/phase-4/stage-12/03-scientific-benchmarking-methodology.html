@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — 科学 Benchmarking 方法论 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-4/stage-12/03-scientific-benchmarking-methodology.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-12/03-scientific-benchmarking-methodology.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-12/03-scientific-benchmarking-methodology.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-12/03-scientific-benchmarking-methodology.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03 — 科学 <em>Benchmarking</em> 方法论</h1>
+<p><a href="02-hybrid-cloud-edge-architectures.html">← 云边协同架构</a> · <a href="README.html">关卡 12 概览</a> · <a href="../../README.html">主文档</a> · <a href="../../syllabus.html">教学大纲</a> · <a href="04-pareto-frontier-analysis.html">下一篇：<em>Pareto</em> 前沿分析 →</a></p>
+<hr />
+<p>在真实生产流量下准确测量一台推理服务器跑得有多快，比想象中容易出错得多：简单的测试脚本往往会掩盖排队延迟、遗漏突发到达，或不小心把一次性的启动开销算进稳态成绩。本指南建立产出可信、可复现 LLM <em>benchmarks</em> 所需的统计学、硬件与工作负载隔离实践。</p>
+<h2>核心概念与基础术语</h2>
+<p>下文按依赖顺序定义了本文中使用的每一个技术术语、GPU 机制与统计学概念：</p>
+<ul><li><strong><em>Batch Size</em>（$B$）、并发度（$C$）与 <em>Continuous Batching</em>：</strong> **<em>Batch size</em>（$B$）**是单次 GPU 前向传播中一起处理的请求数；**并发度（$C$）**是同时处于在途状态的活跃请求数。<em><strong>Continuous batching</strong></em>（用于 <code>vLLM</code>、<code>SGLang</code> 与 <code>TensorRT-LLM</code> 等 <em>serving engines</em>）在每一个 <em>decode</em> 步动态加入新请求并移除已完成请求，而无需等待整批全部完成。</li><li><strong><em>KV Cache</em>、<em>PagedAttention</em> 与 <em>Chunked Prefill</em>：</strong> <em><strong>KV Cache</strong></em> 在 GPU 高带宽显存（<em><strong>HBM</strong></em>）中存储活跃 <em>tokens</em> 的注意力 Key/Value 张量。<em><strong>PagedAttention</strong></em> 以固定大小的非连续内存块（“页”）管理 <em>KV Cache</em>，防止显存碎片并在显存占满时支持<strong>淘汰/重计算</strong>。<em><strong>Chunked Prefill</strong></em> 将长 <em>prompt prefills</em> 切分为更小的 <em>token</em> 分块并与活跃 <em>decode</em> 步交错执行，使长 <em>prompts</em> 不会阻塞正在进行中的流。</li><li><strong><em>MFU</em> 与 <em>NCCL AllReduce</em>：</strong> **<em>Model FLOPs Utilization</em>（<em>MFU</em>）**是 GPU 理论峰值浮点数学算力实际被利用的比例。<em><strong>NCCL AllReduce</strong></em> 是 NVIDIA 跨多颗 GPU 同步部分张量结果的集合通信原语。</li><li><strong><em>JIT</em> 编译、<em>Triton</em> <code>@triton.autotune</code>、<em>PTX</em>/<em>SASS</em>、<code>torch.compile</code> 与 <em>FlashInfer</em>：</strong> <strong><em>JIT</em>（即时）编译</strong>在首次遇到新张量形状时将 GPU <em>kernels</em>（从 Python/<em>Triton</em> 编译为虚拟 <em><strong>PTX</strong></em> 与原生 <em><strong>SASS</strong></em> 机器码）。<strong><code>@triton.autotune</code></strong> 会在首次运行时基准测试几十种分块配置（<code>BLOCK_M/N/K</code>、<code>num_warps</code>、<code>num_stages</code>），导致长达数秒的停顿，除非在预热期间提前覆盖。</li><li><strong><code>CUDACachingAllocator</code> 与 <code>cudaMalloc</code>：</strong> <strong><code>cudaMalloc</code></strong> 是向 NVIDIA 驱动申请物理 GPU 显存的慢速调用；PyTorch 的 <strong><code>CUDACachingAllocator</code></strong> 将已释放的显存块保留在内部池中，使稳态迭代无需操作系统/驱动锁即可复用指针。</li><li><strong><em>CUDA Graphs</em>（<code>cudaGraphCreate</code> / <code>cudaStreamBeginCapture</code>）：</strong> 一项 <em>CUDA</em> 特性，将一段 GPU <em>kernel</em> 启动序列记录一次并作为单一单元重放，从而消除每个 <em>kernel</em> $5\text{–}15\ \mu\text{s}$ 的 CPU 启动开销。</li><li><strong><em>DVFS</em>、<em>P-States</em> 与持久化模式（<em>Persistence Mode</em>）：</strong> **<em>DVFS</em>（动态电压与频率调节）**根据负载与温度自动升降 GPU 时钟频率（在 <em><strong>P-states</strong></em> 即功耗/性能状态间切换）。**持久化模式（<code>nvidia-smi -pm 1</code>）**与锁频（<code>-lgc</code>、<code>-lmc</code>）可冻结 GPU 核心与 <em>HBM</em> 频率以消除热漂移/加速漂移，而 <strong><code>nvidia-smi dmon</code></strong> 则监控降频标志位。</li><li><strong><em>Prefix Caching</em>（<em>APC</em> / <em>RadixAttention</em>）与 <em>Nonce</em>：</strong> <strong><em>Automatic Prefix Caching</em>（<em>APC</em>）</strong>（或 SGLang 中的 <em><strong>RadixAttention</strong></em>）在共享相同 <em>prompt</em> 前缀（如系统 <em>prompts</em>）的请求间复用已缓存的 <em>KV</em> 块。<em><strong>Nonce</strong></em>（例如唯一随机 <em><strong>UUID</strong></em>）是测试冷 <em>prefill</em> 时前置拼接在 <em>prompt</em> 开头以刻意打断前缀缓存命中的一次性字符串。</li><li><strong>闭环（<em>Closed-Loop</em>）vs. 开环（<em>Open-Loop</em>）<em>Benchmarking</em> 与协同遗漏（<em>Coordinated Omission</em>）：</strong> 在<strong>闭环</strong>测试中，固定数量的 $N$ 个 <em>workers</em> 会等待上一个响应完成后才发送下一个请求。在<strong>开环</strong>测试中，无论先前请求是否仍在运行，新请求都会严格按照预定的挂钟时间表发出。<strong>协同遗漏</strong>（由 Gil Tene 提出）是指闭环 <em>workers</em> 在服务器卡顿时随之暂停发送请求，从而掩盖真实世界队列积压与尾部延迟的统计学偏差。</li><li><strong><code>t_scheduled</code>、<code>t_actual_send</code> 与 <code>client_dispatch_skew</code>：</strong> <strong><code>t_scheduled</code></strong> 是在开环测试中请求<em>理应</em>发出的预计算挂钟时间；<strong><code>t_actual_send</code></strong> 是客户端实际发出的时间。两者之差 <strong><code>client_dispatch_skew</code></strong> 必须保持极小（$&lt;5\text{ ms}$），以免客户端事件循环滞后伪装成服务器延迟。</li><li><strong><em>Poisson</em> 过程（$\lambda$）、指数分布与变异系数（$CV$）：</strong> <strong>齐次 <em>Poisson</em> 过程</strong>对平均速率为 $\lambda$ req/s 的独立随机到达建模，其到达间隔 $\Delta t_k$ 服从<strong>指数分布</strong>（$\text{Exponential}(\lambda)$）。**变异系数（$CV = \sigma / \mu$）**衡量突发性：$CV = 0$ 为刚性恒定间隔，$CV = 1.0$ 为纯 <em>Poisson</em> 随机性，而 $CV &gt; 1$ 则表示突发流量。</li><li><strong><em>M/M/1</em> vs. <em>M/D/1</em> 队列、<em>Pollaczek–Khinchine</em>、<em>Gamma</em>/<em>Weibull</em> 与 <em>MMPP</em>：</strong> 在排队论中，<em><strong>M/D/1</strong></em> 建模恒定速率到达（$CV = 0$），而 <em><strong>M/M/1</strong></em> 建模随机 <em>Poisson</em> 到达（$CV = 1$）；<strong>Pollaczek–Khinchine</strong> 公式表明后者的排队方差大约高出 $2\times$。形状参数 $k &lt; 1$ 的 <strong><em>Gamma</em> / <em>Weibull</em></strong> 分布以及在平静速率（$\lambda_{\text{low}}$）与突发速率（$\lambda_{\text{high}}$）间切换的 **<em>MMPP</em>（马尔可夫调制泊松过程）**可用于建模重尾生产突发（$CV &gt; 1$）。</li><li><strong><em>NUMA</em>、<code>taskset</code> 与 Swap（<code>swapoff -a</code>）：</strong> <strong><em>NUMA</em>（非统一内存访问）<strong>是多插槽 CPU 内存布局；</strong><code>taskset</code></strong> 将压测客户端绑定至独立的 CPU 核心/<em>NUMA</em> 节点，避免客户端 JSON/<em>SSE</em> 解析抢占推理服务器的 CPU 周期。<strong><code>swapoff -a</code></strong> 禁用基于磁盘的虚拟内存（<strong>swap</strong>），使操作系统换页绝不会阻塞测量。</li><li><strong><em>EOS</em> 与 <code>ignore_eos</code>：</strong> **<em>EOS</em>（序列结束符）**是模型生成完毕时输出的特殊停止 <em>token</em>。设置 <strong><code>ignore_eos=True</code></strong> 可强制引擎生成精确的目标 <em>token</em> 数，防止细微量化差异扭曲总吞吐量。</li><li><strong>经验工作负载数据集（<code>ShareGPT</code>、<code>LMSYS-Chat-1M</code>、<code>LongBench</code>、<code>RULER</code>、<code>Needle-in-a-Haystack</code>、<code>SWE-bench</code>、<code>BurstGPT</code>）：</strong> 覆盖通用对话（<code>ShareGPT</code>/<code>LMSYS-Chat-1M</code>）、长上下文检索（<code>LongBench</code>/<code>RULER</code>/<code>Needle-in-a-Haystack</code>）与突发编程/智能体轨迹（<code>SWE-bench</code>/<code>BurstGPT</code>）的标准真实世界 <em>prompt</em>/输出长度分布。</li><li><strong>百分位数（<code>P50</code>、<code>P95</code>、<code>P99</code>、<code>P99.9</code>）、<em>eCDF</em> 与 <em>Bootstrap CI</em>：</strong> <em><strong>P99</strong></em> 是 99% 的请求低于该阈值完成的延迟值（暴露被平均值掩盖的尾部尖峰）。**<em>eCDF</em>（经验累积分布函数）**绘制完整延迟分布，而 **<em>Bootstrap CI</em>（置信区间）**通过重采样估计每个百分位数的统计不确定度。</li><li><strong><em>TTFT</em>、<em>ITL</em>、<em>TPOT</em> 与 <em>E2E</em> 延迟：</strong> **<em>TTFT</em>（首 <em>Token</em> 时间）**是直到第 1 个 <em>token</em> 到达的总耗时；**<em>ITL</em>（<em>Token</em> 间延迟）**是每对相邻 <em>tokens</em> 之间的间隔（暴露单步停顿）；**<em>TPOT</em>（每输出 <em>Token</em> 时间）**是单请求平均每 <em>token decode</em> 时间；<strong><em>E2E</em>（端到端）延迟</strong>是从预定发送时间到最后一个 <em>token</em> 的总耗时。</li></ul>
+<hr />
+<h2>1. 为何朴素同步顺序循环产出毫无价值的 <em>Benchmarks</em></h2>
+<p>LLM 评估中最常见的错误是编写阻塞的顺序压测脚本：</p>
+<pre><code class="language-python"># 反模式：顺序闭环基准测试 (并发度 = 1)
+for prompt in prompts:
+    t0 = time.perf_counter()
+    resp = client.chat.completions.create(model="llama-3-70b", messages=prompt)
+    latencies.append(time.perf_counter() - t0)</code></pre>
+<p>这种朴素循环几乎会让所有系统级结论失效：</p>
+<ol><li><strong>将 <em>Batch Size</em> 锁死在 $B = 1$：</strong> 现代 <em>serving engines</em>（<code>vLLM</code>、<code>SGLang</code>、<code>TensorRT-LLM</code>）依赖 <em>continuous batching</em> 与 <em>Chunked Prefill</em> 在数十个并发请求间摊销 <em>HBM</em> 权重读取。在 $B = 1$ 时，$70\text{B}$ 模型仅运行在 $\sim 1\text{–}3\%$ <em>Model FLOPs Utilization</em>（<em>MFU</em>），彻底掩盖了调度器开销、<em>KV</em> 块分配压力以及 <em>prefill-decode</em> 干扰。</li><li><strong>掩盖排队与抢占：</strong> 当并发度 $C = 1$ 时，等待队列永远为空（$Q = 0$）。你永远观察不到多请求负载下的 <em>PagedAttention</em> 块耗尽、<em>KV Cache</em> 淘汰/重计算，或 <em>NCCL AllReduce</em> 争用。</li><li><strong>混入未预热的冷态伪影：</strong> 将前 1–5 个请求计入统计会把一次性的 <em>Triton JIT</em> 编译、<em>CUDA</em> 上下文创建与分配器预热混入稳态百分位数。</li></ol>
+<hr />
+<h2>2. 规范的 GPU 预热与状态稳定</h2>
+<p>在记录任何一个计时请求之前，<em>serving engine</em> 必须先达到<strong>热力学、显存与编译稳态</strong>：</p>
+<ol><li><strong><em>JIT</em> 与 <em>Triton Kernel</em> 自动调优：</strong> 使用 <code>torch.compile</code>、<em>Triton</em> 或 <em>FlashInfer</em> 的框架在遇到未见过的序列长度分桶或注意力头维度时会惰性编译 <em>PTX</em>/<em>SASS</em>。<em>Triton</em> 自动调优（<code>@triton.autotune</code>）会在<strong>首次调用</strong>时测试几十组 <code>(BLOCK_M, BLOCK_N, BLOCK_K, num_warps, num_stages)</code> 配置，单次前向传播可卡顿 $500\text{ ms–}15\text{ s}$。预热必须覆盖目标工作负载分布中的代表性 <em>prompt</em> 长度与 <em>batch sizes</em>。</li><li><strong><em>CUDA</em> 缓存分配器稳定：</strong> PyTorch 的 <code>CUDACachingAllocator</code> 仅按需通过 <code>cudaMalloc</code> 向 NVIDIA 驱动申请物理显存块，并在内部池中缓存释放的块。最初几轮迭代需支付 OS/驱动页表映射锁开销；预热会提前填满内存池，使稳态迭代执行无锁指针复用。</li><li><strong><em>CUDA Graph</em> 捕获：</strong> vLLM 与 SGLang 等引擎会跨离散 <em>batch-size</em> 分桶（例如 $B \in \{1, 2, 4, 8, 16, 32, 64, 128, 256, 512\}$）捕获静态 <em>decode</em> 图（<code>cudaGraphCreate</code> / <code>cudaStreamBeginCapture</code>），以消除 CPU <em>kernel</em> 启动开销（每次启动约 $\sim 5\text{–}15\ \mu\text{s} \times$ 每步数百个 <em>kernels</em>）。若预热未触及压测期间的峰值 <em>batch size</em>，图捕获（或未入图的即时执行回退）就会在测量中途发生并污染尾部延迟。</li><li><strong><em>DVFS</em> 时钟与热爬坡：</strong> 冷态 GPU 停留在空闲 <em>P-states</em>（$210\text{ MHz}$），随后激进升频直至达到热平衡（$65\text{–}83^\circ\text{C}$）。持续运行 $30\text{–}60\text{ s}$ 的预热可稳定 GPU 核心/显存时钟与风扇曲线。</li><li><strong>预热后的前缀缓存卫生：</strong> 预热请求往往会填充 <em>Automatic Prefix Caching</em>（<em>APC</em>）或 <em>RadixAttention</em> 树！如果基准测试旨在评估<strong>冷 <em>prefill</em></strong>，必须在预热后清空前缀缓存（或禁用 <em>APC</em>），或者确保计时请求在起始处携带预热期间从未出现过的唯一加密前缀。</li></ol>
+<hr />
+<h2>3. 开环 vs. 闭环流量与 <em>Coordinated Omission</em></h2>
+<p>即便是经验丰富的工程师也常掉入一个更隐蔽的陷阱：<strong>多 <em>worker</em> 闭环 <em>benchmarking</em></strong>。在 Python <code>asyncio</code> 中，朴素的 <code>for _ in range(N): await send_request()</code> 循环会等待服务器完成后再发下一个请求，每当服务器变慢时就会人为隐藏排队延迟：</p>
+<h3>3.1 闭环 <em>Benchmarking</em> 与 <em>Coordinated Omission</em></h3>
+<p>在<strong>闭环</strong>负载生成器中，$N$ 个固定 <em>worker</em> 线程/协程各自循环执行： <code>发送请求 -&gt; 等待完整响应 -&gt; (可选思考时间) -&gt; 发送下一个请求</code>。</p>
+<p>这会遭遇 <strong><em>Coordinated Omission</em>（协同遗漏）</strong>（由 Gil Tene 命名的统计学失真）：</p>
+<ul><li>假设一个开放的生产系统接收 $\lambda = 20\text{ req/s}$（每 $50\text{ ms}$ 到来 $1$ 个请求）。</li><li>在 $t = 10.00\text{ s}$ 时，推理服务器经历了一次 $2{,}000\text{ ms}$ 的停顿（例如 $64\text{K}$-<em>token prefill</em> 独占算力、Python GC 暂停或 <em>KV</em> 抢占风暴）。</li><li><strong>在真实生产环境（开放世界）中：</strong> 外部用户并<em>不会</em>因为服务器卡顿而暂停发请求。在这 $2.0\text{ s}$ 内，$20 \times 2.0 = \mathbf{40}$ 个新请求照常到达并堆进队列！请求 #1 等待 $2000\text{ ms}$；请求 #2（在 $10.05\text{ s}$ 到达）等待 $1950\text{ ms}$；请求 #3 等待 $1900\text{ ms}$；这 40 个请求全部承受了严重的排队延迟，并且波及到卡顿结束<em>之后</em>的请求。</li><li><strong>在闭环基准测试（$N = 8$ 个 <em>workers</em>）中：</strong> 全部 8 个 <em>workers</em> 在 $t = 10.00\text{ s}$ 都被卡在 <code>await response</code> 里，并在这 $2\text{ s}$ 停顿期间<strong>停止发送任何新请求</strong>！最终只有 8 个请求记录到了停顿，而不是 40+ 个，且排队积压为零。基准测试**遗漏（<em>omits</em>）**了那些恰恰定义了生产环境 <em>P95</em>/<em>P99</em> 延迟的排队请求！</li></ul>
+<h3>3.2 开环 <em>Poisson</em> 与突发到达过程</h3>
+<p><strong>开环</strong>负载生成器将<strong>请求到达时间</strong>与<strong>服务器完成时间</strong>彻底解耦。独立调度器预先算出精确的目标发送时间戳 $\{t_0, t_1, t_2, \dots\}$，无论此前有多少请求仍在途，都在那些精确的挂钟时刻生成异步任务发出请求。</p>
+<h4>齐次 <em>Poisson</em> 过程（$\lambda$ req/s）</h4>
+<p>对于以平均速率 $\lambda$ req/s 到达的无记忆独立随机到达，到达间隔 $\Delta t_k = t_k - t_{k-1}$ 服从<strong>指数分布</strong>：</p>
+<div class="math-block">$$\Delta t_k \sim \text{Exponential}(\lambda) \implies \Delta t_k = -\frac{\ln(1 - U_k)}{\lambda}, \quad U_k \sim \text{Uniform}(0, 1)$$</div>
+<ul><li>平均到达间隔：$\mathbb{E}[\Delta t] = 1/\lambda$，标准差 $\sigma = 1/\lambda$，<strong>变异系数</strong> $CV = \sigma / \mu = 1.0$。</li><li>固定恒定间隔发送（<code>sleep(1 / lambda)</code>）的 $CV = 0$，会人为抹平微突发，使排队方差被低估约 $2\times$（符合 <em>Pollaczek–Khinchine</em> 关于 <em>M/D/1</em> vs. <em>M/M/1</em> 队列的理论！）。</li></ul>
+<h4>建模生产突发性（$CV &gt; 1$）</h4>
+<p>真实 LLM API 流量比纯 <em>Poisson</em> 更加重尾和突发（由于智能体扇出与批处理任务，$CV \approx 1.5\text{–}4.0$）：</p>
+<ul><li><strong><em>Gamma</em> / <em>Weibull</em> 到达间隔：</strong> 参数化形状 $k &lt; 1$，可在保持完全相同平均速率 $\lambda$ 的同时获得受控的 $CV = 1/\sqrt{k} &gt; 1$。</li><li><strong>马尔可夫调制泊松过程（<em>MMPP</em>）：</strong> 在基线速率 $\lambda_{\text{low}}$ 与突发区间 $\lambda_{\text{high}}$（例如在 $10\text{ s}$ 窗口内达到 $3\times$ 平均速率）之间交替切换，用于测试 <em>autoscaling</em> 触发器与 <em>KV Cache</em> 水位滞后控制。</li><li><strong>带时间戳轨迹重放：</strong> 直接重放来自真实生产轨迹（如 Azure LLM Inference Trace、BurstGPT）的归一化到达时间差。</li></ul>
+<pre><code class="language-python"># 开环 Poisson 到达调度器 (确定性随机种子)
+rng = np.random.default_rng(seed=42)
+inter_arrivals = rng.exponential(scale=1.0 / rate_rps, size=num_requests)
+scheduled_offsets = np.cumsum(inter_arrivals)
+t_start = time.perf_counter()
+
+async def dispatch_at(offset: float, req_payload: dict):
+    delay = (t_start + offset) - time.perf_counter()
+    if delay &gt; 0:
+        await asyncio.sleep(delay)
+    t_scheduled = t_start + offset  # 将延迟锚定到预定时间 t_scheduled！
+    await send_streaming_request(req_payload, t_scheduled)</code></pre>
+<blockquote class="alert alert-important"><p><strong>IMPORTANT</strong> — <strong>将延迟锚定到 <code>t_scheduled</code>，而非 <code>t_actual_send</code>：</strong> 如果 Python/Go 客户端事件循环在极高并发下轻微滞后，按 <code>TTFT = t_first_token - t_actual_send</code> 计算会重新引入客户端侧的 <em>coordinated omission</em>。务必依据 <code>t_scheduled = t_start + offset</code> 记录延迟（同时记录 <code>client_dispatch_skew = t_actual_send - t_scheduled</code> 并断言 $\text{P99 skew} &lt; 5\text{ ms}$，确保客户端饱和绝不会伪装成服务器延迟）。</p></blockquote>
+<hr />
+<h2>4. 真实数据集分布 vs. 合成固定张量</h2>
+<p>仅使用固定的 <code>(input_len=512, output_len=128)</code> 参数对进行测试会严重扭曲真实引擎行为：</p>
+<ul><li><strong>同步 <em>Batch</em> 退出：</strong> 均匀的输出长度会导致整个 <em>batch</em> 同时完成，人为地在纯 <em>prefill</em> 尖峰与空 <em>decode</em> 队列之间交替。</li><li><strong>隐藏 <em>PagedAttention</em> 碎片与抢占：</strong> 变长长输出（$2\text{K–}8\text{K}$）与短输出（$20\text{–}100$）混杂，才能真正考验动态 <em>KV</em> 块回收与 <em>chunked prefill token</em> 预算切片。</li><li><strong>控制 <code>ignore_eos</code>：</strong> 若在自然 <em>EOS</em> 停止条件下对比 <em>FP16</em> 与 <em>INT4</em>/<em>FP8</em> 量化模型，微小的 <em>logit</em> 偏移就可能使平均输出长度改变 $\pm 15\%$（一个模型写 180 个 <em>tokens</em> 而另一个写 210 个），从而歪曲 <em>E2E</em> 延迟与总吞吐量。在孤立评估<strong>纯系统吞吐量</strong>时，应设置 <code>ignore_eos=True</code> 并从经验分布抽取目标输出长度；而在测量<strong>任务级 <em>token</em> 效率</strong>时再单独测试自然 <em>EOS</em>。</li></ul>
+<p><strong>标准经验工作负载画像：</strong></p>
+<ol><li><strong>ShareGPT / LMSYS-Chat-1M：</strong> 通用对话分布；高度右偏的 <em>prompts</em>（中位数 $\sim 150\text{–}300$ <em>tokens</em>，长尾 $&gt;4\text{K}$）与变长输出（中位数 $\sim 200$，长尾 $&gt;1.5\text{K}$）。</li><li><strong>LongBench / RULER / Needle-in-a-Haystack：</strong> 长上下文 <em>RAG</em> 与摘要（$8\text{K–}128\text{K}$ 输入 <em>tokens</em>，短 $64\text{–}512$ 输出），重压 $O(N^2)$ 注意力 <em>prefill FLOPs</em>、<em>chunked prefill ITL</em> 干扰与 <em>KV</em> 显存容量。</li><li><strong>智能体 / 编程轨迹（SWE-bench / BurstGPT）：</strong> 极高的前缀缓存重叠率（$80\%+$ 共享系统指令 + 仓库上下文）搭配突发性的短工具调用输出（$30\text{–}150$ <em>tokens</em>）。</li></ol>
+<hr />
+<h2>5. 噪声隔离检查清单</h2>
+<p>在将 $5\%$ 的加速归功于某个 <em>kernel</em> 或启动参数之前，必须先消除软硬件混杂变量：</p>
+<ul><li><strong>前缀缓存隔离：</strong> 测试<strong>冷 <em>prefill TTFT</em></strong> 时，必须显式禁用前缀缓存（vLLM 中使用 <code>--no-enable-prefix-caching</code>，SGLang 中使用 <code>--disable-radix-cache</code>）<strong>或者</strong>在每个 <em>prompt</em> 的索引 0 处前置拼接一个唯一的随机 16-<em>token nonce</em>（<code>req_id</code> UUID），从第 0 块起打断链式块哈希。反之，测试<strong>温热缓存</strong>工作负载时，必须在 <em>TTFT</em> 旁同时报告精确的 <code>prefix_cache_hit_rate</code>。</li><li><strong>锁定 GPU 时钟与持久化模式：</strong> 消除不同运行间的动态电压与频率调节（<em>DVFS</em>）漂移：</li></ul>
+<pre><code class="language-bash">  sudo nvidia-smi -pm 1                 # 启用持久化模式
+  sudo nvidia-smi -lgc 1980,1980        # 将 SM 时钟锁定至稳定的可持续频率
+  sudo nvidia-smi -lmc 2619,2619        # 锁定 HBM 显存时钟 (依具体 SKU 而定)</code></pre>
+<ul><li><strong>热降频与功耗限制审计：</strong> 持续轮询 <code>nvidia-smi dmon -s pct -d 1</code>（功耗、时钟、温度、降频原因位）。任何采样出现 <code>HW Thermal Slowdown</code> 或 <code>SW Power Cap</code> 都会使横向吞吐对比失效。</li><li><strong>CPU / <em>NUMA</em> 与客户端隔离：</strong> 将压测负载生成器运行在与 GPU 推理服务器 Python 调度器及 <em>NCCL worker</em> 线程相互隔离的 CPU 核心（<code>taskset</code>）与独立 <em>NUMA</em> 节点上（或跨 25/100GbE 的独立宿主机），确保客户端 JSON/<em>SSE</em> 解析绝不窃取调度器 CPU 周期。</li><li><strong>操作系统后台噪声：</strong> 在测量窗口期间禁用定时任务（cron jobs）、日志轮转、容器自动更新以及操作系统 swap（<code>swapoff -a</code>）。</li></ul>
+<hr />
+<h2>6. 严谨的延迟与百分位数定义</h2>
+<p>平均值（$\mu$）会掩盖尾部延迟灾难。生产级基准测试必须在充分大样本（预热后 $N \ge 1{,}000$ 个请求）上报告 <strong><em>P50</em>（中位数）、<em>P95</em>、<em>P99</em>（以及当 $N \ge 5{,}000$ 时的 <em>P99.9</em>）</strong>，并附带<strong>经验累积分布函数（<em>eCDFs</em>）</strong>。</p>
+<p>设某个请求在预定时间 $t_{\text{sched}}$ 到达，在 $t_1$ 收到第一个非空 <em>token</em> 分块，在 $t_2, \dots, t_{M}$ 收到后续 <em>tokens</em>（$M = N_{\text{out}}$），并在 $t_M$ 完成：</p>
+<ol><li><strong><em>TTFT</em>（首 <em>Token</em> 时间）：</strong></li></ol>
+<div class="math-block">$$\text{TTFT} = t_1 - t_{\text{sched}}$$</div>
+<p>涵盖客户端序列化 + 网络入口 + <strong>调度器队列等待</strong> + <em>prompt prefill</em> + 首 <em>token</em> 采样 + <em>SSE</em> 返回。务必区分<em>端到端客户端 TTFT</em> 与<em>引擎内部 TTFT</em>（后者不含网络与 <em>API gateway</em> 开销）。</p>
+<ol><li><strong><em>ITL</em>（<em>Token</em> 间延迟）：</strong></li></ol>
+<div class="math-block">$$\text{ITL}_i = t_i - t_{i-1}, \quad \forall i \in \{2, \dots, M\}$$</div>
+<p>捕获<strong>每一次单步抖动</strong>。如果一次长 <em>chunked prefill</em> 每隔 $100$ 个 <em>tokens</em> 阻塞活跃 <em>decode</em> 请求 $180\text{ ms}$，<strong><em>TPOT</em> 会把这个停顿平均抹平</strong>，而 <em><strong>P99 ITL</strong></em> 则会精准暴露用户眼中的 $180\text{ ms}$ 文本卡顿！</p>
+<ol><li><strong><em>TPOT</em>（每输出 <em>Token</em> 时间）：</strong></li></ol>
+<div class="math-block">$$\text{TPOT} = \frac{t_M - t_1}{M - 1} = \frac{1}{M-1}\sum_{i=2}^{M} \text{ITL}_i$$</div>
+<p>衡量单个请求的平均 <em>decode</em> 节奏。适用于 <em>SLA</em> 吞吐容量规划（$\text{用户 Token 速率} = 1/\text{TPOT}$），但对请求内部的微停顿完全盲视。<em>（边界情况：输出 $M \le 1$ 个 token 的请求没有定义的 TPOT/ITL，必须显式过滤并记录其计数，绝不能静默强转为零。）</em></p>
+<ol><li><strong><em>E2E</em> 请求延迟：</strong></li></ol>
+<div class="math-block">$$L_{\text{E2E}} = t_M - t_{\text{sched}} = \text{TTFT} + \sum_{i=2}^{M} \text{ITL}_i$$</div>
+<hr />
+<h2>7. 科学有效的开环 <em>Benchmark</em> 框架流程图</h2>
+<div class="mermaid">
+flowchart TD
+    Config["固定配置 (Seed, 到达率 Lambda, 数据集, SLA)"] --&gt; Isolate["噪声隔离 (锁定 GPU 时钟, 禁用 Swap, Taskset 绑核客户端)"]
+    Isolate --&gt; Warmup["预热阶段 (JIT/Triton + CUDA 分配器 + CUDA Graphs + 热平衡)"]
+    Warmup --&gt; CacheReset{"是否冷 Prefill 测试?"}
+    CacheReset --&gt;|"是"| Flush["禁用前缀缓存或前置唯一 Nonce"]
+    CacheReset --&gt;|"否"| KeepCache["保留温热前缀状态 + 记录命中率"]
+    Flush --&gt; Poisson["开环调度器 (t_k = cumsum(Exp(1/Lambda)))"]
+    KeepCache --&gt; Poisson
+    Poisson --&gt; AsyncPool["异步 HTTP/gRPC 客户端池 (追踪 client_dispatch_skew)"]
+    AsyncPool --&gt; Telemetry["逐请求与逐 Token 时间戳 -&gt; 不可变 JSONL"]
+    Telemetry --&gt; Agg["统计聚合器 (P50 / P95 / P99 TTFT, ITL, TPOT, E2E + Bootstrap CI)"]
+</div>
+<hr />
+<h2>8. 闭环 <em>Coordinated Omission</em> vs. 开环 <em>Poisson</em> 时序对比</h2>
+<div class="mermaid">
+sequenceDiagram
+    participant Gen as "负载生成器"
+    participant Queue as "服务器请求队列"
+    participant GPU as "推理引擎 (GPU)"
+
+    Note over Gen,GPU: 有缺陷的闭环测试 (N=2 workers) 遭遇 1000ms GPU 停顿
+    Gen-&gt;&gt;Queue: "在 t=0ms 发送 Req 1 与 Req 2"
+    Queue-&gt;&gt;GPU: "执行 Req 1 与 Req 2"
+    Note over GPU: "服务器停顿 1000ms (JIT / 长 Prefill / GC)"
+    Note over Gen: "Workers 阻塞等待 - 生成零个新请求!"
+    GPU--&gt;&gt;Gen: "Req 1 与 Req 2 在 t=1050ms 完成"
+    Gen-&gt;&gt;Queue: "在 t=1050ms 发送 Req 3 与 Req 4 (队列空，虚假的低 P99)"
+
+    Note over Gen,GPU: 科学有效的开环 Poisson (Lambda = 20 req/s)
+    Gen-&gt;&gt;Queue: "t=0ms: Req 1 | t=42ms: Req 2"
+    Note over GPU: "服务器停顿 1000ms"
+    Gen-&gt;&gt;Queue: "t=95ms..t=980ms: Req 3..Req 21 按计划持续到达!"
+    Note over Queue: "队列深度增长至 20+ 个待处理请求"
+    GPU--&gt;&gt;Gen: "停顿在 t=1000ms 解除 -&gt; 排空积压队列"
+    Note over Gen: "Req 3..Req 21 记录到真实排队延迟 (捕获到 P99 TTFT &gt; 900ms)"
+</div>
+<hr />
+<h2>导航</h2>
+<ul><li><strong>上一篇：</strong> <a href="02-hybrid-cloud-edge-architectures.html">← 02 — 云边协同架构</a></li><li><strong>上级：</strong> <a href="README.html">关卡 12 概览</a> · <a href="../../README.html">主文档</a> · <a href="../../syllabus.html">教学大纲</a></li><li><strong>下一篇：</strong> <a href="04-pareto-frontier-analysis.html">04 — <em>Pareto</em> 前沿分析 →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

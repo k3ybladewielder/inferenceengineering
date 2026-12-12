@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — Outliers 与校准 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-2/stage-06/02-outliers-and-calibration.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-06/02-outliers-and-calibration.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-06/02-outliers-and-calibration.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-06/02-outliers-and-calibration.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02 — <em>Outliers</em> 与校准</h1>
+<p><a href="01-numerical-representation.html">← 01 — 数值表示</a> · <a href="README.html">关卡 6 索引</a> · <strong>下一篇：</strong> <a href="03-hardware-execution-w4a16-vs-w8a8.html">03 — 硬件执行（<em>W4A16</em> vs. <em>W8A8</em>）→</a></p>
+<hr />
+<p>仅仅把大语言模型的数值四舍五入到 8 比特或 4 比特往往会毁掉其准确率，因为极少数内部信号会远远飙升到其余信号之上。校准算法在部署前利用一小份文本样本离线重缩放或调整权重，在不拖慢 GPU 执行的前提下保全精度。</p>
+<h2>核心概念与基础术语</h2>
+<p>本文中使用的所有技术术语、数值格式、硬件概念与校准算法均按依赖顺序定义如下：</p>
+<ol><li><strong>Transformer 与线性层基础：</strong><ul><li><strong>权重（$W$）、激活值（$X$）与隐藏状态：</strong> 权重是线性层 $Y = XW$（$W \in \mathbb{R}^{K \times N}$）中的已学习参数；激活值（或隐藏状态）是针对 $M$ 个 <em>token</em>、跨越 $K$ 个输入通道与 $N$ 个输出神经元在各层间流动的中间张量（$X \in \mathbb{R}^{M \times K}$）。</li><li><strong>残差流（Residual Stream）、<code>LayerNorm</code> 与 <code>RMSNorm</code>：</strong> 残差流是在 <em>Transformer</em> 模块间传递的累加向量和；<code>LayerNorm</code> 与 <code>RMSNorm</code> 是重缩放激活值以稳定幅值的归一化层。</li><li><strong><code>QKV</code>、<code>Out_proj</code>（<code>O_proj</code>）、<code>V_proj</code>、<code>Gate/Up</code>、<code>Down_proj</code>、<code>SwiGLU</code> 与 <code>SiLU</code>：</strong> 每个 <em>Transformer</em> 模块内部的标准投影。<code>QKV</code> 生成 Query、Key 与 Value 向量；<code>V_proj</code> 与 <code>O_proj</code> 投影 Value 与注意力输出；<code>Gate/Up</code> 与 <code>Down_proj</code> 借助 <code>SwiGLU</code> 门控激活（<code>SiLU</code> 非线性）构成前馈 MLP。</li><li><strong>Perplexity（PPL）与分布外（OOD）领域：</strong> <em>Perplexity</em> 衡量语言模型预测的不确定性（越低越好）。OOD 领域指校准样本中未充分覆盖的文本类型（如代码、数学或非英语文本）。</li></ul></li><li><strong>量化与 <em>Outlier</em> 概念：</strong><ul><li><strong><code>RTN</code>（Round-to-Nearest，最近邻舍入）：</strong> 不做任何校准调整、直接将每个数舍入到最近网格值的朴素量化。</li><li><strong><code>FP16</code>、<code>BF16</code>、<code>INT8</code>、<code>INT4</code>、<code>UINT4</code>、<code>FP8</code> 与 <code>MXFP8</code>：</strong> 16 位（<code>FP16</code>、<code>BF16</code>）、8 位（<code>INT8</code>、<code>FP8</code>、带 32 元素块缩放的 <code>MXFP8</code>）与 4 位（有符号 <code>INT4</code>、无符号 <code>UINT4</code>）格式。</li><li><strong><code>W8A8</code>、<code>W4A16</code>、<code>W3A16</code> 与 <code>W2A16</code>：</strong> 位宽简写，其中 <code>W</code> 为权重位数、<code>A</code> 为激活位数（例如 <em>W4A16</em> = 4 比特权重、16 比特激活）。</li><li><strong>缩放因子（$s$，$\Delta$）、<em>Per-Token</em>、<em>Per-Channel</em> 与 <em>Group-Wise</em>（$g=128$）缩放：</strong> 按每个 <em>token</em> 行、每个输出列或沿 $K$ 维每 $g$ 个连续元素切片共享的步长。</li><li><strong>Activation Outliers 与 <code>LLM.int8()</code>：</strong> <em><strong>Activation outliers</strong></em> 是幅值在每个 <em>token</em> 上都达到正常值 $20\times$–$100\times$ 的固定特征通道（$\le K$ 的 $0.1\%$）。<code>LLM.int8()</code> 将这些 <em>outlier</em> 列隔离保存在 <code>FP16</code> 中，同时将其余正常列保持在 <code>INT8</code>。</li><li><strong>Attention Sink：</strong> 累积了不成比例的巨大注意力或激活幅值的早期/锚点 <em>token</em>。</li><li><strong>校准数据集（Pile、C4、WikiText-2）：</strong> 通过模型 <em>forward pass</em> 运行的一小批 128–512 条代表性文本序列，用于在不进行反向传播的情况下收集激活统计量。</li></ul></li><li><strong>GPU 硬件与 <em>Kernel</em> 执行：</strong><ul><li><strong>GEMM、归约维度（$K$）与 BLAS <code>GEMM</code>：</strong> 沿共享内维 $K$ 求和的通用矩阵乘法（$Y = XW$）；BLAS <code>GEMM</code> 是标准的高性能稠密矩阵乘法例程。</li><li><strong>Tensor Core（<code>IMMA</code>）、GPU Warps 与 FLOPs：</strong> <code>IMMA</code> 是整数 <em>Tensor Core</em> 矩阵乘法单元；一个 <em>warp</em> 是 32 个锁步执行的 GPU 线程；FLOPs 统计浮点算术运算次数。</li><li><strong>HBM 带宽、合并读取（Coalesced Reads）与 <em>Kernel</em> 融合 / Epilogue：</strong> HBM 是片外 GPU 显存。当相邻线程读取连续内存地址时发生合并读取（分散聚集会阻塞 HBM）。<em>Kernel</em> 融合将逐元素数学合并到前一个 GPU <em>kernel</em> 的末尾（<em>epilogue</em>），避免额外的显存读写遍数。</li><li><strong>Marlin <em>Kernel</em> 与 <code>g_idx</code>：</strong> 一种高速融合 <em>W4A16</em> GPU <em>kernel</em>；<code>g_idx</code> 是在权重列重排时使用的分组索引查找表。</li></ul></li><li><strong>校准算法与数学工具：</strong><ul><li><strong><code>SmoothQuant</code>（$\alpha$、$\text{diag}(s)$）：</strong> 一种 <em>W8A8</em> 算法，通过 $Y = (X\text{diag}(s)^{-1})(\text{diag}(s)W)$ 将量化难度从激活值迁移到权重上，并将 $s^{-1}$ 折叠进前驱归一化层。</li><li><strong><code>AWQ</code>（Activation-Aware Weight Quantization）与 Frobenius 范数（$\|\cdot\|_F$）：</strong> 一种 <em>W4A16</em> 算法，在量化前将前 0.1%–1% 的显著权重通道（按平均激活幅值 $\mathbf{s}_X$ 挑选）放大以加以保护，并使用 $\alpha$ 上的 20 点网格搜索最小化 Frobenius 范数（矩阵 $\ell_2$ 重建误差）。</li><li><strong><code>GPTQ</code> 与 <code>OBQ</code>（Optimal Brain Quantization）：</strong> 二阶量化方法，通过主动调整剩余未量化权重来补偿已量化权重产生的舍入误差。</li><li><strong>Hessian（$H = 2XX^\top$）、逆 Hessian（$H^{-1}$）与拉格朗日乘子：</strong> $H$ 是逐层输出平方误差的二阶曲率矩阵；$H^{-1}$ 编码跨通道相关性，用于（借助拉格朗日乘子）求解带约束二次误差最小化问题以获得最优权重更新。</li><li><strong>Cholesky 分解与阻尼（Dampening，$\lambda I$，$\text{Tr}(H)$）：</strong> Cholesky 分解将正定矩阵分解为三角因子（$L L^\top$）以保证数值稳定性；阻尼项加上 $\lambda I$（与矩阵迹 $\text{Tr}(H)$ 即对角元素之和成正比），确保特征值保持严格为正。</li><li><strong><code>actorder</code>（<code>desc_act</code>）：</strong> 一项 GPTQ 选项，按 $\text{diag}(H)$ 降序量化各列（激活能量最高者优先），使剩余列能够对其进行误差补偿。</li></ul></li></ol>
+<hr />
+<h2>1. 大型 <em>Transformer</em> 中的 <em>Activation Outliers</em> 现象</h2>
+<p>如果 <em>Transformer</em> 的权重与激活值都是干净、各向同性的高斯张量，朴素的最近邻舍入（<code>RTN</code>）量化到 <code>INT8</code> 或 <code>FP8</code> 将毫不费力地保持精度。然而在现实中，一旦自回归 <em>Transformer</em> 规模突破 <strong>~67 亿（6.7B）参数</strong>，其内部隐藏状态就会发生一次剧烈的相变——这一现象最早由 Dettmers 等人（<code>LLM.int8()</code>，2022）系统刻画。</p>
+<h3>1.1 突现特征 <em>Outliers</em> 解剖</h3>
+<ol><li><strong>极端的幅值悬殊（$20\times\text{--}100\times$）：</strong> 当 $X \in \mathbb{R}^{M \times K}$ 中绝大多数（&gt;99.9%）的激活值落在 $[-3.0, +3.0]$ 内时，极少数<strong>固定的隐藏维通道</strong>（通常 $\le K$ 的 $0.1\%$，例如 $K = 4096$ 或 $8192$ 中的 4 到 20 个特定索引）却稳定呈现 <strong>$20$ 到 $100+$</strong> 的幅值。</li><li><strong>通道系统性，而非 <em>Token</em> 随机性：</strong> 这些 <em>outliers</em> <strong>并非</strong>孤立出现在单个 <em>token</em> 上的随机尖峰。一旦模型跨越 ~6.7B 突现阈值，<strong>完全相同的通道索引 $j \in \mathcal{O}$</strong> 会在<strong>序列中的每一个 <em>token</em></strong> 以及<strong>绝大多数 <em>Transformer</em> 层</strong>中持续爆发出高幅值（由残差流穿过 <code>LayerNorm</code>/<code>RMSNorm</code> 的累积效应以及 <em>attention sink</em> / 方差编码机制所驱动）。</li><li><strong>权重与激活值之间的非对称性：</strong><ul><li><strong>权重 $W$</strong> 跨通道分布规律、平滑且行为良好（极少超过 $\pm 0.5$ 至 $\pm 2.0$），使得 <code>INT8</code> 或 <code>FP8</code> 权重量化相对直接。</li><li><strong>激活值 $X$</strong> 表现出剧烈的<strong>通道间方差</strong>（跨列 $k$ 相差高达 $100\times$），而在任意给定通道 $k$ 内部跨 <em>token</em> $m$ 却相对均匀。</li></ul></li></ol>
+<h3>1.2 为何 <em>Outliers</em> 会击穿标准激活量化</h3>
+<p>考虑对单行 <em>token</em> $x_m \in \mathbb{R}^{K}$ 执行<strong><em>per-token</em> 动态 <code>INT8</code> 量化</strong>，其中通道 $j^* = 1024$ 的值为 $x_{m, 1024} = 64.0$，而其余 4095 个通道均位于 $[-1.0, +1.0]$：</p>
+<div class="math-block">$$s_x[m] = \frac{\max_k |x_{m, k}|}{127} = \frac{64.0}{127} \approx 0.504$$</div>
+<p>每一个 $|x_{m, k}| &lt; 0.252$ 的正常通道都会一模一样地舍入为 <strong><code>0</code></strong>，而 $[-1.0, +1.0]$ 内其余正常值则被压缩进区区 <strong>5 个整数层级</strong>（<code>{-2, -1, 0, +1, +2}</code>）——有效精度仅剩 <strong>~2.3 比特</strong>！</p>
+<pre><code class="language-text">Channel Index k:      0       1       2   ...   1024 (Outlier)  ...  4095
+True Activation x: [ 0.21,  -0.48,   0.11, ... ,   64.00,       ..., -0.35 ]
+Per-Token Scale s:  64.0 / 127 = 0.5039
+Quantized INT8 q:  [   0,     -1,      0,  ... ,    127,        ...,   -1  ]
+Dequantized x_hat: [ 0.00,  -0.50,   0.00, ... ,   64.00,       ..., -0.50 ] -&gt; 正常特征被彻底抹除！</code></pre>
+<ul><li><strong>为何 <em>per-channel</em> 激活缩放（$s_x[k]$）无法直接用于 GEMM：</strong> 在 PyTorch 记法中，<em>per-token</em> 缩放计算 <code>X.abs().max(dim=-1, keepdim=True)</code>（形状 <code>[M, 1]</code>），它可以干净地提到 <code>X @ W</code> 外部。相比之下，沿特征维度 $k$ 缩放（<code>X.abs().max(dim=0)</code>，形状 <code>[1, K]</code>）恰好落在 $Y_{mn} = \sum_{k=1}^K X_{mk} W_{kn}$ 的<strong>归约维度</strong>上。依赖于 $k$ 的缩放因子 $s_x[k]$ 无法被提到 <em>Tensor Core</em> <code>IMMA</code>/<code>FP8</code> 点积之外，除非在内层循环中反量化（或采用类似 <code>MXFP8</code> 在 $k=32$ 处的细粒度硬件块缩放）。</li><li><strong>为何 <code>LLM.int8()</code> 混合精度分解过慢：</strong> 将 $X$ 与 $W$ 拆分成 <code>FP16</code> <em>outlier</em> 列（$\mathcal{O}$）与 <code>INT8</code> 正常列（$[K] \setminus \mathcal{O}$），需要从显存中分散聚集非连续列、运行两次独立的 GEMM 并相加结果——这些额外开销使 <code>LLM.int8()</code> 在现代 GPU 上甚至<strong>比纯 <code>FP16</code> 更慢</strong>。</li></ul>
+<p>为了保留<strong>纯粹、稠密、高速的整数/FP8/INT4 GEMM</strong>，校准算法利用小型校准数据集（通常为来自 Pile/C4/WikiText-2 的 128–512 条序列）离线变换权重与缩放因子，从而使标准的连续矩阵乘法得以保全精度。</p>
+<hr />
+<h2>2. <em>SmoothQuant</em>：将量化难度从激活值迁移到权重</h2>
+<p>由 Xiao 等人（2023）提出的 <em><strong>SmoothQuant</strong></em> 以<strong>零运行时混合精度开销</strong>解决了 <em>W8A8</em> 的激活 <em>outlier</em> 瓶颈——其洞见在于激活值难以跨通道量化，而权重在相同的通道维度上却极易量化。</p>
+<h3>2.1 通过对角尺度迁移实现数学等价</h3>
+<p>对于任意线性投影 $Y = X W$（$X \in \mathbb{R}^{M \times K}, W \in \mathbb{R}^{K \times N}$），对于任意正的逐通道平滑向量 $s \in \mathbb{R}_{&gt;0}^{K}$，我们都可以插入单位矩阵 $I = \text{diag}(s)^{-1} \text{diag}(s)$ 而不改变精确的数学输出：</p>
+<div class="math-block">$$Y = X W = \left( X \, \text{diag}(s)^{-1} \right) \cdot \left( \text{diag}(s) \, W \right) = \widehat{X} \, \widehat{W}$$</div>
+<p>用 PyTorch 的话说，这相当于把 <code>X</code> 的第 <code>j</code> 列除以 <code>s[j]</code>（<code>X / s[None, :]</code>），同时把 <code>W</code> 的第 <code>j</code> 行乘以 <code>s[j]</code>（<code>W * s[:, None]</code>）。将 $X$ 的第 $j$ 列除以 $s_j$ 会把 <em>outlier</em> 激活通道 $j$ 压回正常区间，而将 $W$ 的第 $j$ 行乘以 $s_j$ 则放大了对应输入通道权重行的幅值——在两个张量被舍入之前<strong>把量化难度从 $X$ 迁移到了 $W$</strong>。</p>
+<h3>2.2 平衡因子 $\alpha$</h3>
+<p>$s_j$ 应该取多大？</p>
+<ul><li>若 $s_j$ 过小，$\widehat{X}_{:, j}$ 中依然残留 <em>outliers</em>。</li><li>若 $s_j$ 过大，$\widehat{W}_{j, :}$ 会产生权重 <em>outliers</em>，损害 <em>per-tensor</em>/<em>per-channel</em> 权重量化。</li></ul>
+<p><em>SmoothQuant</em> 通过基于校准集逐通道激活最大值校准的超参数 $\alpha \in [0, 1]$ 来定义最优迁移强度：</p>
+<div class="math-block">$$s_j = \frac{\left( \max(|X_{:, j}|) \right)^{\alpha}}{\left( \max(|W_{j, :}|) \right)^{1 - \alpha}}$$</div>
+<ul><li><strong>$\alpha = 0.5$</strong>（OPT、BLOOM、LLaMA-1/2 的默认值）：均分动态范围难度，使 $\max(|\widehat{X}_{:, j}|)$ 与 $\max(|\widehat{W}_{j, :}|)$ 拥有平衡的尺度。</li><li><strong>$\alpha \in [0.75, 0.85]$</strong>（例如 GLM-130B 或具有极端激活尖峰的模型）：将更多动态范围转移给权重，因为权重在 <em>per-channel</em> 量化下能更好地承受较高方差。</li></ul>
+<h3>2.3 离线权重折叠与运行时融合</h3>
+<p>推理时 $\text{diag}(s)^{-1}$ 在何处执行？</p>
+<ol><li><strong>注意力 <code>QKV</code> 与 MLP <code>Gate/Up</code> 投影：</strong> 这些层紧接在 <code>LayerNorm</code> 或 <code>RMSNorm</code> 之后：</li></ol>
+<div class="math-block">$$\text{Norm}(x) = \frac{x - \mu}{\sigma} \odot \gamma + \beta$$</div>
+<p>我们离线将 $\text{diag}(s)^{-1}$ 直接折叠进归一化层的仿射参数中：</p>
+<div class="math-block">$$\gamma' = \gamma \oslash s, \qquad \beta' = \beta \oslash s$$</div>
+<p>结果：<strong>运行时真正零额外 FLOPs、零额外显存读取！</strong></p>
+<ol><li><strong>注意力 <code>Out_proj</code> 与 MLP <code>Down_proj</code>：</strong> 在 <code>V</code> $\to$ <code>O_proj</code> 或 <code>SwiGLU</code> $\to$ <code>Down_proj</code> 之间不存在归一化层。此时要么：<ul><li>将 $s^{-1}$ 折叠进前驱 <code>V_proj</code> / <code>Up_proj</code> 的输出权重中（针对跨头的 <code>V</code> $\to$ <code>O_proj</code> 等线性路径），要么</li><li>对于非线性激活（<code>SwiGLU</code>），将与 $s^{-1}$ 的轻量逐元素乘法融合进 <code>Down_proj</code> 之前的 SiLU/量化 <em>epilogue kernel</em> 中。</li></ul></li></ol>
+<h3>2.4 <em>SmoothQuant</em> 的失效模式</h3>
+<ul><li><strong>亚 4 比特坍塌：</strong> 将 $80\times$ 的激活 <em>outlier</em> 迁移进权重，会迫使某些权重行被放大 $\sim 9\times\text{--}30\times$。在 <code>INT8</code>（255 个层级）下权重能轻松消化这一放大；但在 <code>INT4</code>（15 个层级）下，放大某一行会毁掉张量其余部分的精度，除非配合 <em>group-wise</em> 缩放使用。</li><li><strong>校准集峰值敏感性：</strong> 由于 $s_j$ 依赖 $\max(|X_{:, j}|)$，若校准集不具代表性（例如缺少代码或多语言 <em>token</em> 的短示例提示词），就会低估某些通道的 $s_j$，导致运行时截断。</li></ul>
+<hr />
+<h2>3. <em>AWQ</em>：激活感知权重量化（Activation-Aware Weight Quantization）</h2>
+<p>不同于 <em>SmoothQuant</em> 面向 <em>W8A8</em>（同时量化权重与激活），<em><strong>AWQ</strong></em>（Lin 等人，2023）面向 <em><strong>W4A16</strong></em>（4 比特权重、16 比特激活）。</p>
+<h3>3.1 核心洞察：权重的显著性寄居在激活值中</h3>
+<p>在 <em>W4A16</em> 中，激活值保持在 <code>FP16</code>/<code>BF16</code>，因此激活 <em>outliers</em> <strong>不会</strong>遭遇量化截断。然而，对权重做均匀的 <code>RTN</code> <code>INT4</code> 量化依然会导致 <em>perplexity</em> 严重恶化。为什么？</p>
+<p>考察点积 $y = \sum_{j=1}^K x_j w_j$ 中的某一项。权重舍入误差 $\Delta w_j = \hat{w}_j - w_j$ 会被<strong>输入激活幅值</strong> $|x_j|$ 线性放大：</p>
+<div class="math-block">$$|\hat{y} - y| = \left| \sum_{j=1}^K x_j (\hat{w}_j - w_j) \right|$$</div>
+<p>如果通道 $j^*$ 的 $|x_{j^*}| = 40.0$ 而正常通道 $|x_j| = 0.4$，那么 $w_{j^*}$ 上一个微小的舍入误差引发的输出扰动，将是 $w_j$ 上相同误差的 <strong>$100\times$</strong>！实证表明，只要保护好<strong>前 0.1%–1% 的显著权重通道</strong>（依据平均激活幅值 $\frac{1}{M}\sum_m |X_{m, j}|$ 挑选，而<em>非</em>依据权重幅值 $|W_{j,:}|$），即可恢复几乎全部的 <code>FP16</code> 精度。</p>
+<h3>3.2 无需混合精度的显著权重保护</h3>
+<p>把 1% 的权重列保留为 <code>FP16</code> 而把 99% 设为 <code>INT4</code>，会造出不规则的稀疏-稠密硬件布局并阻塞 GPU <em>warp</em>。<em>AWQ</em> 通过在权重上施加<strong>等价逐通道缩放</strong> $s_j \ge 1$ 彻底消除了混合精度，其误差分析推导如下：</p>
+<p>设某个权重组 $w$ 的组缩放因子为 $\Delta = \frac{\max(|w|)}{2^{b-1}-1}$（对称）或区间/15（非对称），量化误差为 $\text{Err}(Q(w)) = \Delta \cdot \text{RoundErr}(w/\Delta)$，其中 $|\text{RoundErr}(\cdot)| \le 0.5$。现在在量化前将显著通道 $j$ 放大 $s_j &gt; 1$ 倍，同时将激活 $x_j$ 除以 $s_j$：</p>
+<div class="math-block">$$Q(w_j \cdot s_j) \cdot \frac{x_j}{s_j} = \Delta' \cdot \left( \frac{w_j s_j}{\Delta'} + \text{RoundErr}\!\left(\frac{w_j s_j}{\Delta'}\right) \right) \cdot \frac{x_j}{s_j}$$</div>
+<p>假设 $w_j s_j$ 没有成为整个组里的主导最大值（或者仅温和推高 $\Delta' \approx \Delta$，同时降低了通道 $j$ 上的相对步长）：</p>
+<div class="math-block">$$\text{通道 } j \text{ 上的输出误差} = \left( \frac{\Delta'}{\Delta} \cdot \frac{1}{s_j} \right) \cdot \Delta \cdot \text{RoundErr}(\cdot) \cdot x_j$$</div>
+<p>只要 $\Delta' / \Delta &lt; s_j$，放大显著通道 $j$ 就能将其输出重建误差最多缩小 <strong>$1/s_j$</strong>！然而，把 $s_j$ 设得任意大又会撑大组缩放因子 $\Delta'$，伤害同一组内所有<em>非显著</em>通道的精度。</p>
+<h3>3.3 网格搜索校准目标</h3>
+<p><em>AWQ</em> 无需反向传播或 Hessian 求逆即可干净地求解这一权衡。对于每一层/模块：</p>
+<ol><li>计算逐通道平均激活幅值向量 $\mathbf{s}_X \in \mathbb{R}^K$，其中 $s_{X, j} = \frac{1}{M}\sum_{m=1}^{M} |X_{m, j}|$。</li><li>将候选缩放向量参数化为 $\mathbf{s} = \mathbf{s}_X^{\alpha}$，并在一个快速的 20 点网格上搜索 $\alpha \in [0, 1]$（$\alpha \in \{0.00, 0.05, \dots, 1.00\}$）：</li></ol>
+<div class="math-block">$$\alpha^* = \arg\min_{\alpha \in [0, 1]} \left\| Q\!\left(W \cdot \text{diag}(\mathbf{s}_X^\alpha)\right) \left(\text{diag}(\mathbf{s}_X^\alpha)^{-1} X\right) - W X \right\|_F$$</div>
+<ol><li>将 $\text{diag}(\mathbf{s}^*)^{-1}$ 折叠进前驱 <code>LayerNorm</code>/<code>RMSNorm</code> 或前驱线性层（若相邻层是非线性激活，则存为 <code>FP16</code> 预缩放向量）。</li></ol>
+<p><strong>为何 <em>AWQ</em> 具备极佳的泛化能力：</strong> 由于 <em>AWQ</em> 仅依赖<strong>一阶平均幅值</strong> $\mathbf{s}_X$ 并在每层只搜索单个标量 $\alpha$，它无法对校准文本过拟合——这使得 <em>AWQ</em> 即使仅用 128 条校准序列，在分布外领域（代码、多语言、推理）上依然表现出非凡的鲁棒性。</p>
+<hr />
+<h2>4. <em>GPTQ</em>：二阶最优脑量化（Optimal Brain Quantization）</h2>
+<p>不同于 <em>AWQ</em> 在舍入前优化对角通道缩放，<em><strong>GPTQ</strong></em>（Frantar 等人，2023）直接修改<strong>量化后的整数值本身</strong>，利用二阶曲率通过调整同一行中<em>尚未量化的后续权重</em>来补偿已量化权重的误差。</p>
+<h3>4.1 逐层重建与 Hessian 推导</h3>
+<p>考虑单个线性层 $W \in \mathbb{R}^{K \times N}$（按每个输出神经元一行 $w \in \mathbb{R}^K$ 的行主序记法，我们独立量化每个输出行；此处 $X \in \mathbb{R}^{K \times M}$ 表示堆叠的校准输入）。<em>GPTQ</em> 不孤立地最小化权重误差 $\|W - \widehat{W}\|_F^2$，而是最小化校准输入上的<strong>实际层输出误差</strong>：</p>
+<div class="math-block">$$\min_{\widehat{W}} \| W X - \widehat{W} X \|_2^2 = \sum_{n=1}^{N} \| w_n^\top X - \hat{w}_n^\top X \|_2^2$$</div>
+<p>将损失函数 $L(w) = \| w^\top X - \hat{w}^\top X \|_2^2$ 在未量化最优点 $w$ 处做二阶泰勒展开（由于 $\delta w = 0$ 已是极小值点，梯度 $\nabla L(w) = 0$）：</p>
+<div class="math-block">$$\delta L \approx \frac{1}{2} \delta w^\top H \, \delta w, \qquad \text{其中 } H = 2 X X^\top \in \mathbb{R}^{K \times K}$$</div>
+<p>这里 $H$ 是平方重建损失的 Hessian（曲率）矩阵——本质上是未归一化的输入特征协方差矩阵。尤为关键的是，<strong>$H = 2 X X^\top$ 仅取决于层输入 $X$，并在该线性层的所有 $N$ 个输出通道间完全共享</strong>，因此每层只需对其求逆一次，而非 $N$ 次！</p>
+<h3>4.2 最优脑量化（OBQ）更新公式</h3>
+<p>假设我们将权重索引 $q$ 从 $w_q$ 量化为 $\text{quant}(w_q)$，引入约束 $\delta w_q = \text{quant}(w_q) - w_q$。通过拉格朗日乘子求解带约束二次最小化问题 $\min_{\delta w} \frac{1}{2}\delta w^\top H \delta w \text{ s.t. } e_q^\top \delta w = \text{quant}(w_q) - w_q$，即可得到最小损失增量以及所有剩余未量化权重的最优补偿更新 $\delta_F$：</p>
+<div class="math-block">$$\Delta L_q = \frac{\left(\text{quant}(w_q) - w_q\right)^2}{2 [H^{-1}]_{qq}}, \qquad \delta_F = - \frac{w_q - \text{quant}(w_q)}{[H^{-1}]_{qq}} \cdot H^{-1}_{:, q}$$</div>
+<p>通俗地说：如果量化 $w_q$ 将其向上舍入了 $+0.02$，<em>GPTQ</em> 就会沿着 $H^{-1}$ 的第 $q$ 列调整其余未量化权重 $w_{j &gt; q}$，使相关的输入特征在最终输出 $Y$ 中恰好抵消掉这 $+0.02 \cdot x_q$ 的扰动！</p>
+<h3>4.3 将 OBQ 扩展至 175B 模型的三大突破</h3>
+<p>经典 OBQ 跑一个小 ResNet 就要数小时，因为它贪心地为每一行 $n$ 挑选<em>不同</em>的最优权重顺序 $q$，迫使系统执行 $O(N \cdot K^3)$ 次独立的 Hessian 求逆（$O(d_{\text{row}} \cdot d_{\text{col}}^3)$）。<em>GPTQ</em> 凭借三项洞察将复杂度降至 $O(K^3 + N K^2)$（70B–175B 模型仅需数分钟至数小时）：</p>
+<ol><li><strong>任意固定列顺序：</strong> 对于大维度 $K$（4096+），按<strong>单一共享顺序</strong>同时跨全部 $N$ 行量化各列，与逐行贪心排序相比精度差距微乎其微。由于所有行共享完全相同的 $H^{-1}$ 序列，更新可以一次性跨全部 $N$ 行向量化！</li><li><strong>惰性批更新（$B = 128$）：</strong> 每量化一列 $q$ 就更新整个剩余矩阵 $W_{:, q+1:}$ 会严重受限于 HBM 带宽。<em>GPTQ</em> 将列划分为大小为 $B = 128$ 的块：<ul><li>在块 $[i, i+B)$ 内部，利用 $H^{-1}$ 的 Cholesky 因子对块内各列立即应用误差补偿。</li><li>累积归一化误差 $E = (W_{\text{block}} - Q_{\text{block}}) / \text{diag}(H^{-1}_{\text{block}})$，并在 128 列块结束时通过<strong>单次稠密矩阵乘法（BLAS <code>GEMM</code>）<strong>一并更新</strong>所有剩余列</strong> $W_{:, i+B:}$：</li></ul></li></ol>
+<div class="math-block">$$W_{:, i+B:} \leftarrow W_{:, i+B:} - E \cdot H^{-1}_{i:i+B, \, i+B:}$$</div>
+<ol><li><strong>带阻尼的 Cholesky 分解：</strong> 对 $H^{-1}$ 反复执行秩-1 高斯消元会累积浮点舍入漂移，甚至可能让特征值翻负并引发权重更新爆炸。<em>GPTQ</em> 通过添加与平均对角能量成比例的<strong>阻尼（<em>dampening</em>）</strong>（通常 $p = 0.01$）来稳定 $H$：</li></ol>
+<div class="math-block">$$H_{\text{damp}} = H + \lambda I, \qquad \lambda = p \cdot \frac{\text{Tr}(H)}{K}$$</div>
+<p>并一次性预计算上三角 Cholesky 因子 $L = \text{cholesky}(H_{\text{damp}}^{-1})^\top$，彻底免除迭代式矩阵求逆。</p>
+<h3>4.4 <code>actorder</code>（<code>desc_act</code>）权衡</h3>
+<p>开启 <code>desc_act=True</code> 会按 <strong>$\text{diag}(H)$ 降序</strong>排列各列（先量化输入激活能量最大的列，此时所有剩余列都还可用于补偿！）。这会稳定改善 <code>INT4</code> 的 <em>perplexity</em>，尤其在 <code>g=128</code> 或 <em>per-channel</em> 模型上，<strong>但会带来显著的运行时惩罚</strong>：由于分组缩放索引现在遵循置换后的列序而非连续的 $K$ 序，朴素的 <em>W4A16</em> <em>kernel</em> 必须执行非合并的激活聚集读取（<code>X[:, perm]</code>），使 <em>decode</em> 变慢 15%–40%，除非经过精心重排打包（如 <code>Marlin</code> 对 <code>g_idx</code> 洗牌的支持）。</p>
+<hr />
+<h2>5. 正面交锋对比：<em>SmoothQuant</em> vs. <em>AWQ</em> vs. <em>GPTQ</em></h2>
+<table><thead><tr><th>维度</th><th><strong>SmoothQuant</strong></th><th><strong>AWQ</strong></th><th><strong>GPTQ</strong></th></tr></thead><tbody><tr><td><strong>目标区间</strong></td><td><em><strong>W8A8</strong></em>（<code>INT8</code>/<code>FP8</code> <em>prefill</em> 与大 <em>batch</em>）</td><td><em><strong>W4A16</strong></em>（<code>INT4</code>/<code>UINT4</code> 显存受限 <em>decode</em>）</td><td><em><strong>W4A16</strong></em> / <code>W3A16</code> / <code>W2A16</code></td></tr><tr><td><strong>核心机制</strong></td><td>对角尺度迁移 $s = \frac{\max(|X|)^\alpha}{\max(|W|)^{1-\alpha}}$</td><td>激活显著性保护 $\mathbf{s} = \mathbf{s}_X^\alpha$ + 网格搜索</td><td>二阶 Hessian 误差补偿 $\delta_F \propto H^{-1}_{:,q}$</td></tr><tr><td><strong>是否修改量化网格值？</strong></td><td>否（等价缩放 $X$ 与 $W$ 后执行 RTN）</td><td>否（等价缩放 $X$ 与 $W$ 后执行 RTN）</td><td><strong>是</strong>（主动偏移未量化权重）</td></tr><tr><td><strong>校准统计量</strong></td><td>通道最大值 $\max(|X_j|)$</td><td>通道平均绝对值 $\text{mean}(|X_j|)$</td><td>二阶输入协方差 $H = 2XX^\top$</td></tr><tr><td><strong>校准计算成本</strong></td><td>数秒—数分钟（仅前向传播）</td><td>数分钟（前向传播 + 20 点 $\alpha$ 网格）</td><td>数十分钟—数小时（Cholesky + 块更新）</td></tr><tr><td><strong>对校准集的过拟合风险</strong></td><td>低（主要对峰值 <em>outliers</em> 敏感）</td><td><strong>极低</strong>（每层仅 1 个标量 $\alpha$）</td><td><strong>中等</strong>（在较小/有偏校准集上可能对 $H$ 过拟合）</td></tr><tr><td><strong>运行时 <em>Kernel</em> 影响</strong></td><td>折叠进 Norm 后零开销；需要 <em>W8A8</em> GEMM</td><td>折叠后零开销；使用标准 Marlin/AWQ <em>W4A16</em></td><td>标准 Marlin <em>W4A16</em>（<code>desc_act=False</code>）；开启 <code>desc_act=True</code> 有聚集惩罚</td></tr></tbody></table>
+<hr />
+<h2>6. 校准流水线与执行轨迹</h2>
+<h3>6.1 校准流水线对比</h3>
+<div class="mermaid">
+flowchart TD
+    CAL["校准数据集 (128-512 条序列, 如 Pile / WikiText-2 / Code)"] --&gt; FWD["逐层前向传播"]
+
+    FWD --&gt; SQ["SmoothQuant 路径 (目标: W8A8)"]
+    FWD --&gt; AWQ["AWQ 路径 (目标: W4A16)"]
+    FWD --&gt; GPTQ["GPTQ 路径 (目标: W4A16 / W3A16)"]
+
+    SQ --&gt; SQ1["记录通道峰值 max(|X_j|)"]
+    SQ1 --&gt; SQ2["计算 s_j = max(|X_j|)^alpha / max(|W_j|)^(1-alpha)"]
+    SQ2 --&gt; SQ3["将 diag(s)^-1 折入前驱 Norm 并将 diag(s) 乘入 W"]
+    SQ3 --&gt; SQ4["RTN 量化 W 并校准 X 缩放因子 (INT8 / FP8)"]
+
+    AWQ --&gt; AWQ1["记录通道平均显著性 s_X = mean(|X_j|)"]
+    AWQ1 --&gt; AWQ2["网格搜索 [0,1] 内的 alpha 最小化 ||Q(W*s)*X/s - WX||"]
+    AWQ2 --&gt; AWQ3["将 diag(s)^-1 折入前驱层并放大 W_salient"]
+    AWQ3 --&gt; AWQ4["Group-Wise RTN 量化为 UINT4 (g=128)"]
+
+    GPTQ --&gt; GPTQ1["累积 Hessian H = 2 * X * X^T"]
+    GPTQ1 --&gt; GPTQ2["阻尼 H + lambda*I 并计算 H^-1 的 Cholesky 分解"]
+    GPTQ2 --&gt; GPTQ3["块循环 (B=128): 量化列 q 并通过 H^-1 补偿"]
+    GPTQ3 --&gt; GPTQ4["惰性 GEMM 更新剩余未量化列"]
+</div>
+<h3>6.2 校准数据集遍历：Hessian / 激活统计量与权重更新</h3>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant DS as "校准数据集"
+    participant Mod as "Transformer 模块 (第 L 层)"
+    participant Stat as "校准统计收集器"
+    participant Solver as "AWQ / GPTQ 求解器"
+    participant Quant as "量化 Checkpoint"
+
+    loop 遍历 N 个校准 batch (例如 128 x 2048 tokens)
+        DS-&gt;&gt;Mod: 送入 token batch X_in
+        Mod-&gt;&gt;Stat: 钩取进入 Linear(W) 的输入 X
+        Stat-&gt;&gt;Stat: 累加 s_X += sum(|X|) 与 H += 2 * X * X^T
+        Mod-&gt;&gt;Mod: 执行原始 FP16 前向传播生成下一层 X_out
+    end
+
+    Stat-&gt;&gt;Solver: 传入累积的 s_X、H 与 FP16 权重 W
+
+    alt AWQ 校准
+        Solver-&gt;&gt;Solver: 扫描 [0.0..1.0] 内的 alpha，评估 ||Q(W*s)*X/s - WX||_F
+        Solver-&gt;&gt;Mod: 将最优 diag(s^*)^-1 折入前驱 RMSNorm gamma
+        Solver-&gt;&gt;Quant: 打包 UINT4 权重 + FP16 分组缩放因子 (g=128)
+    else GPTQ 校准
+        Solver-&gt;&gt;Solver: 向 H 添加阻尼 lambda*I 并计算 Cholesky(H^-1)
+        loop 遍历大小为 B=128 的列块
+            Solver-&gt;&gt;Solver: 量化列 q 并在块内施加误差 delta_F
+            Solver-&gt;&gt;Solver: 对剩余列 W[:, i+B:] 执行惰性 BLAS GEMM 更新
+        end
+        Solver-&gt;&gt;Quant: 打包 INT4 权重 + FP16 分组缩放因子 (g=128)
+    end
+
+    Quant-&gt;&gt;Mod: 将量化后的层输出前向传播为第 L+1 层的输入
+</div>
+<p><em>（注意至关重要的最后一步：顺序逐层校准会将第 $L$ 层的</em><em>量化后</em><em>输出作为第 $L+1$ 层的输入 $X$，使第 $L+1$ 层得以自适应上游的量化噪声！）</em></p>
+<hr />
+<p><a href="01-numerical-representation.html">← 01 — 数值表示</a> · <a href="README.html">关卡 6 索引</a> · <strong>下一篇：</strong> <a href="03-hardware-execution-w4a16-vs-w8a8.html">03 — 硬件执行（<em>W4A16</em> vs. <em>W8A8</em>）→</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

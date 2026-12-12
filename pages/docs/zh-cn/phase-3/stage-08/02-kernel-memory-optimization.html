@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — Kernel 内存优化 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-3/stage-08/02-kernel-memory-optimization.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-3/stage-08/02-kernel-memory-optimization.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-3/stage-08/02-kernel-memory-optimization.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-3/stage-08/02-kernel-memory-optimization.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02 — <em>Kernel</em> 内存优化</h1>
+<p><a href="01-triton-programming-model.html">上一篇：Triton 编程模型</a> | <a href="README.html">关卡 8 目录</a> | <a href="03-operator-fusion-and-cuda-graphs.html">下一篇：Operator Fusion 与 CUDA Graphs</a></p>
+<hr />
+<p>本指南解释数据如何在 GPU 的片外显存与计算单元之间移动，以及内存布局的选择如何决定大语言模型（<em>LLM</em>）推理的速度。下文使用的每一个硬件单元、内存层级、指令与优化术语都在首次使用前按依赖顺序加以定义。</p>
+<h2>核心概念与术语</h2>
+<h3>1. GPU 计算与执行基础</h3>
+<ul><li><strong>GPU 与 <em>SM</em>（流式多处理器）：</strong> GPU 包含许多独立的计算引擎，称为<strong>流式多处理器（<em>Streaming Multiprocessors</em>, <em>SMs</em>）</strong>（例如 NVIDIA H100 上有 132 个 <em>SM</em>）。每个 <em>SM</em> 拥有算术单元、<em>warp</em> 调度器、寄存器与片上内存。</li><li><strong>线程（<em>Thread</em>）、<em>Warp</em>、<em>SIMT</em> 与 <em>CTA</em>（线程块）：</strong> <strong>线程</strong>是单条顺序指令流。<em><strong>warp</strong></em> 是 32 个以锁步方式执行相同指令的线程（<strong><em>SIMT</em> — 单指令多线程</strong>）。多个 <em>warps</em> 组成一个调度到单个 <em>SM</em> 上的<strong>线程块 / <em>CTA</em>（协同线程阵列）</strong>。</li><li><strong><em>Tensor Cores</em> 与 <em>MMA</em>（<code>mma.sync</code>、<code>FMA</code>、<code>ldmatrix</code>）：</strong> <em><strong>Tensor Cores</strong></em> 是专用的 <em>SM</em> 硬件单元，用于执行高速矩阵乘累加（<em><strong>MMA</strong></em>）操作（<code>mma.sync</code>），而标准 <em>CUDA cores</em> 执行标量融合乘加（<em><strong>FMA</strong></em>）。<code>ldmatrix</code> 是一条 <em>warp</em> 级指令，将矩阵 <em>tiles</em> 从片上内存加载进 <em>Tensor Core</em> 寄存器。</li><li><strong>精度格式（<code>FP32</code>、<code>FP16</code>、<code>BF16</code>、<code>FP8</code>、<code>INT8</code>、<code>uint4</code>）：</strong> <code>FP32</code>（4 字节）是标准单精度浮点；<code>FP16</code> 与 <code>BF16</code>（2 字节）是半精度浮点（<code>BF16</code> 保留了 <code>FP32</code> 的宽动态范围）；<code>FP8</code> 与 <code>INT8</code>（1 字节）是紧凑的 8 位格式。在 <em>CUDA C++</em> 中，<code>uint4</code> 是 16 字节（128 位）的向量类型，而 <code>__nv_bfloat162</code> / <code>float2</code> 则将两个数值打包在一起。</li></ul>
+<h3>2. GPU 内存层级与带宽物理特性</h3>
+<ul><li><strong><em>HBM</em>（高带宽内存，如 <em>HBM3</em>）：</strong> GPU 大容量的片外主显存（例如 H100 上为 80 GB、带宽约 3.35 TB/s），其往返延迟高达约 400–800 个时钟周期。</li><li><strong><em>L2 Cache</em> 与 <em>L1 Cache</em>：</strong> 硬件管理的缓存，用于保存最近访问的 <em>HBM</em> 数据。<em><strong>L2</strong></em> 由全部 <em>SM</em> 共享；<em><strong>L1</strong></em> 容量较小，为每个 <em>SM</em> 私有。</li><li><strong><em>SRAM</em>（静态随机存取存储器）/ 共享内存（<code>smem</code>）：</strong> 快速的、由程序员管理的片上内存（延迟约 20–30 个周期，H100 上每 <em>SM</em> 最高可达 228 KB），物理上与 <em>L1 cache</em> 统一，通过 <code>LDS</code>（<em>Load Shared</em>）与 <code>STS</code>（<em>Store Shared</em>）指令访问。</li><li><strong>寄存器堆（<em>Register File</em>）、占用率（<em>Occupancy</em>）与寄存器溢出（<code>Local Memory</code>、<code>LDL</code>、<code>STL</code>、<code>lmem</code>）：</strong> <strong>寄存器</strong>是每个线程私有的 0 周期片上存储（每 <em>SM</em> 有 65,536 个 32 位寄存器，每线程上限 255 个）。<em><strong>Occupancy</strong></em> 是 <em>SM</em> 上活跃 <em>warp</em> 数占其硬件上限的比例。若 <em>kernel</em> 超出每线程寄存器上限（或超出 <code>__launch_bounds__</code> / <code>-maxrregcount</code> 设置的上限），<code>ptxas</code> 编译器会将变量**溢出（<em>spill</em>）**到 <strong>本地内存（<code>lmem</code>）</strong>，通过 <code>LDL</code>/<code>STL</code> 指令访问——而它物理上位于慢速片外 <em>HBM</em> 中。</li><li><strong><em>GEMM</em>、<em>Arithmetic Intensity</em> 与 <em>Ridge Point</em>：</strong> <em><strong>GEMM</strong></em> 是通用矩阵乘法（$C = A \times B$）。<em><strong>Arithmetic Intensity</strong></em> 是从内存每传输 1 字节所执行的 <em>FLOPs</em>（浮点运算次数）。<em><strong>Ridge Point</strong></em>（$\text{Peak Compute} / \text{Peak Bandwidth}$，H100 <em>BF16</em> 约为 295 FLOPs/Byte）是区分 <em>memory-bandwidth-bound</em> <em>kernels</em> 与 <em>compute-bound</em> <em>kernels</em> 的阈值。</li><li><strong>自回归 <em>Decode</em>、<em>KV Cache</em>、<em>PagedAttention</em>、<em>FlashDecoding</em> 与 <em>ITL</em> / <em>TPOT</em>：</strong> 在 LLM 文本生成（<em><strong>decode</strong></em>）期间，模型每次生成一个 <em>token</em>，读取模型权重以及过去 <em>token</em> 缓存的 <em>Key</em>/<em>Value</em> 向量（<em><strong>KV Cache</strong></em>）。**<em>ITL</em>（<em>Inter-Token Latency</em>）/ <em>TPOT</em>（<em>Time Per Output Token</em>）衡量每个生成 <em>token</em> 的耗时。<em><strong>PagedAttention</strong></em> 将 <em>KV cache</em> 存放在固定大小的块中；<em><strong>FlashDecoding</strong></em> 将注意力跨这些块切分到多个 <em>SM</em> 上并行。</li></ul>
+<h3>3. 内存事务、<em>Coalescing</em> 与 <em>Bank Conflicts</em></h3>
+<ul><li><strong>128B 缓存行（<em>Cache Line</em>）、32B 内存扇区（<em>Memory Sector</em>）、步长（<em>Stride</em>）与 <em>Coalescing</em>：</strong> 内存控制器以 **32 字节扇区（<em>sectors</em>）**与 **128 字节缓存行（<em>cache lines</em>）**为单位提取 <em>HBM</em> 数据。<em><strong>Stride</strong></em> 是连续访问之间的元素步距。当 <em>warp</em> 的 **加载/存储单元（<em>LSU</em>）**执行全局加载（<code>LDG</code>）或存储（<code>STG</code>）时，<em><strong>coalescing</strong></em> 将相邻线程的地址合并为最少数量的 32B 扇区 / 128B 缓存行事务。</li><li><strong>向量化加载（<code>ld.global.v4.b32</code> / <code>LDG.E.128</code>）、<em>MLP</em> 与 <em>MIO</em> 队列：</strong> <strong>128 位向量化加载</strong>用单条指令为每个线程提取 16 字节，在提高 <strong>内存级并行（<em>Memory-Level Parallelism</em>, <em>MLP</em>）</strong>（在途字节数）的同时减少 <em>LSU</em> 的 **内存输入/输出（<em>MIO</em>）**队列槽位占用。它要求 16 字节地址对齐（<code>addr % 16 == 0</code>），否则硬件会抛出 <code>CUDA_ERROR_MISALIGNED_ADDRESS</code>。</li><li><strong>二维 <em>SRAM Tiling</em>：</strong> 将小型矩形子矩阵（$B_M \times B_K$、$B_K \times B_N$）从 <em>HBM</em> 一次性加载到 <em>SRAM</em> 中，并在多次 <em>MMA</em> 运算中复用它们，以放大算术强度。</li><li><strong>共享内存 <em>Bank Conflicts</em>（32 <em>Banks</em>）与 <em>XOR Swizzling</em>：</strong> <em>SRAM</em> 被划分为 <strong>32 个独立的 4 字节 <em>banks</em></strong>。读取完全相同的字会干净地广播（<em><strong>multicast</strong></em>），而读取 32 个不同的 <em>banks</em> 只需 1 个周期。如果 $k$ 个线程读取落在<em>同一个</em> <em>bank</em> 中的<em>不同</em>字，硬件会将其串行化为 $k$ 遍（<strong>$k$ 路 <em>bank conflict</em></strong>）。<em><strong>XOR swizzling</strong></em> 将列坐标与行索引做按位异或置换，在保持 16 字节对齐的同时彻底消除冲突。</li></ul>
+<h3>4. 异步数据搬运与流水线化</h3>
+<ul><li><strong><em>DMA</em>（直接内存访问）、<code>cp.async</code>、<code>commit_group</code> 与 <code>wait_group</code>：</strong> <code>cp.async</code> 是 Ampere 及更新架构的硬件拷贝指令，可直接将数据从 <em>HBM</em>/L2 传输到 <em>SRAM</em>（就像 <em><strong>DMA</strong></em> 引擎），完全绕过寄存器。批次由 <code>cp.async.commit_group</code> 追踪，并由 <code>cp.async.wait_group N</code> 同步。</li><li><strong><em>TMA</em>（<em>Tensor Memory Accelerator</em>）与 <code>mbarrier</code>：</strong> Hopper 的专用硬件单元（<code>cp.async.bulk.tensor</code>），单个线程即可触发整个多维 <em>tile</em> 在 <em>HBM</em> 与 <em>SRAM</em> 之间的传输，并由硬件自动完成边界检查与 <em>swizzling</em>，通过硬件 <strong><code>mbarrier</code></strong> 对象发出完成信号。</li><li><strong>软件流水线（<code>num_stages = S</code>）：</strong> 在 <em>SRAM</em> 中分配包含 $S$ 个 <em>tile</em> 槽位的环形缓冲区，使 <code>cp.async</code>/<em>TMA</em> 能够在 <em>Tensor Cores</em> 计算当前 <em>tile</em> 的同时从 <em>HBM</em> 异步预取未来的 <em>tiles</em>。</li></ul>
+<hr />
+<h2>1. LLM 推理中的 GPU 内存物理瓶颈</h2>
+<p>在 NVIDIA H100 SXM5 上，<em>Tensor Cores</em> 在 <em>BF16</em>/<em>FP16</em> 下提供 <strong>989 TFLOP/s</strong> 的算力，而 <em>HBM3</em> 提供 <strong>3.35 TB/s</strong>（约 $3.35 \times 10^{12}$ bytes/s）的带宽。将两者相除得出 <em><strong>ridge point</strong></em> 约为 $\sim 295\text{ FLOPs/Byte}$。然而在自回归 LLM <em>decode</em>（<code>batch_size=1..16</code>）期间，加载权重与 <em>KV-cache</em> 张量平均每搬运 1 字节大约只执行 <strong>1 到 16 次 <em>FLOPs</em></strong>——比算力屋顶低了两个数量级。</p>
+<p>由于 <em>decode</em> 根本上受制于跨越 <em>HBM</em>–L2–<em>SM</em> 接口搬运的字节数，哪怕 <em>kernel</em> 内部出现一个微小的内存布局缺陷——一次未合并的跨步访问、16 路共享内存 <em>bank conflict</em>、标量 16 位加载，或静默的寄存器溢出——都会立即转化为线性的延迟膨胀（更高的 <em>ITL</em> / <em>TPOT</em>）以及 GPU 集群预算的浪费。</p>
+<hr />
+<h2>2. 合并 <em>HBM</em> 读写（128B 缓存行与 32B 扇区）</h2>
+<p>GPU 内存控制器并不会从 <em>HBM</em> 单独抓取单个 2 字节（<code>bf16</code>）或 4 字节（<code>fp32</code>）的字。硬件以固定的空间单元执行内存事务：</p>
+<ul><li><strong>L1 缓存行（<em>L1 Cache Line</em>）：</strong> <strong>128 字节</strong>，对齐到 128 字节虚拟地址边界（<code>addr &amp; ~127</code>）。</li><li><strong>L2 / <em>HBM</em> 内存扇区（<em>Memory Sector</em>）：</strong> <strong>32 字节</strong>（每条 128B 缓存行包含 4 个扇区）。在现代 NVIDIA 架构（Volta 至 Blackwell）上，L1 未命中时仅向 L2/<em>HBM</em> 转发实际触及的 <strong>32 字节扇区</strong>，而 L1 命中则会直接服务整条 128 字节缓存行。</li></ul>
+<p>当一个 <em><strong>Warp</strong></em>（32 个以 <em>SIMT</em> 锁步执行的线程）执行全局加载（<code>LDG</code>）或存储（<code>STG</code>）时，加载/存储单元（<em>LSU</em>）会检查跨 <code>lane_id = 0..31</code> 生成的 32 个虚拟地址，并将落入同一 32B 扇区 / 128B 缓存行的地址**合并（<em>coalesces</em>）**为最少次数的内存事务。用 PyTorch 的术语来说，沿着最内层连续维度迭代（<code>x[i, :]</code>，步长 <code>1</code>）允许 <em>warp</em> 将 32 个相邻元素打包进单次缓存行请求；而索引跨步的列切片（<code>x[:, j]</code>，步长 <code>4096</code>）则会迫使内存控制器提取 32 条独立的缓存行，并丢弃超过 90% 的已传输字节。</p>
+<h3>定量对比：<em>Coalesced</em> 访问 vs. 跨步（<em>Strided</em>）访问</h3>
+<p>假设一个 <em>warp</em> 每个线程加载一个 **<em>FP32</em>（4 字节）**数值（总计 128 字节有效数据）：</p>
+<ol><li><strong>最优 <em>Coalesced</em> 访问（<code>stride = 1</code>）：</strong><ul><li>线程 $t \in [0, 31]$ 读取 <code>base + t * 4</code>（按 128B 对齐）。</li><li>全部 32 个地址都落在<strong>单条 128 字节缓存行内</strong>（4 个连续的 32B 扇区）。</li><li>总传输量 = $128\text{ B}$。<strong>总线利用率 = $128 / 128 = 100\%$</strong>。</li></ul></li><li><strong>未对齐的 <em>Coalesced</em> 访问（偏移 +4 字节）：</strong><ul><li>线程 0 读取 <code>base + 4</code>，线程 31 读取 <code>base + 128</code>。</li><li>跨越 2 条缓存行（5 个 32B 扇区 = $160\text{ B}$）。</li><li><strong>总线利用率 = $128 / 160 = 80\%$</strong>。</li></ul></li><li><strong>跨步访问（按列主序读取行主序矩阵，<code>stride = 4096</code>）：</strong><ul><li>线程 $t$ 读取 <code>base + t * 4096 * 4</code>。</li><li>每一个线程都命中<strong>一条不同的 128B 缓存行</strong>和<strong>一个不同的 32B 扇区</strong>。</li><li>硬件发出 <strong>32 次独立的 32B 扇区事务</strong> = 从 <em>HBM</em> 传输 $32 \times 32\text{ B} = 1,024\text{ B}$（如果 L1 分配整行，则高达 $32 \times 128\text{ B} = 4,096\text{ B}$！）。</li><li>有效数据 = $128\text{ B}$。<strong>有效 <em>HBM</em> 带宽暴跌至 $128 / 1,024 = 12.5\%$</strong>（对于 <em>BF16</em> 2 字节读取更是低至 $64 / 1,024 = \mathbf{6.25\%}$——<strong>足足慢了 16 倍</strong>！）。</li></ul></li></ol>
+<h3>LLM 推理失效模式：转置的 <em>KV Cache</em> 布局</h3>
+<p>在 <em>PagedAttention</em> 或定制 <em>FlashDecoding</em> <em>kernels</em> 中，选择将 <em>KV cache</em> 存为 <code>[num_blocks, block_size, num_kv_heads, head_dim]</code> 还是 <code>[num_blocks, num_kv_heads, head_dim, block_size]</code>，即决定哪个轴的 <code>stride == 1</code>，直接支配 <em>coalescing</em>。在注意力 $Q K^T$ 运算中，<em>warps</em> 将查询向量与多个 <em>token</em> 的键向量沿 <code>head_dim</code> 做点积。如果 <code>head_dim</code> 在最内层（<code>stride = 1</code>），32 条通道正好读取单个 <em>token</em> 的 $K$ 向量中的连续元素 -&gt; 100% <em>coalesced</em>。反之，如果 <code>block_size</code> 在最内层且 <em>warp</em> 在未经 <em>SRAM</em> 中转的情况下直接跨 <code>head_dim</code> 读取，访问就会变成跨步访问，带宽骤降 8x–16x。</p>
+<hr />
+<h2>3. 显式 <em>SRAM</em>（共享内存）<em>Tiling</em></h2>
+<p>每个 GPU 流式多处理器（<em>SM</em>）都包含一块高速的、由程序员显式管理的<strong>片上 <em>SRAM</em></strong>（共享内存，物理上与 <em>L1</em> 数据缓存统一）：</p>
+<ul><li><strong>NVIDIA A100：</strong> 每 <em>SM</em> 192 KB 统一 L1/<em>SMEM</em>（最高可配置 164 KB 作为 <em>SMEM</em>）。</li><li><strong>NVIDIA H100：</strong> 每 <em>SM</em> 256 KB 统一 L1/<em>SMEM</em>（最高可配置 <strong>228 KB</strong> 作为 <em>SMEM</em>）。</li><li><strong>延迟与带宽：</strong> <em>SRAM</em> 提供约 20–30 个周期的延迟，以及全 GPU 超过 <strong>19–33 TB/s</strong> 的聚合片上带宽——比 <em>HBM3</em>（3.35 TB/s，约 400–800 周期延迟）快大约 <strong>6x–10x</strong>。</li></ul>
+<h3><em>Tiling</em> 物理原理：放大算术强度</h3>
+<p>假设我们要计算 <em>BF16</em>（每元素 2 字节）下的 <em>GEMM</em> $C = A \times B$，其中 $A \in \mathbb{R}^{M \times K}$，$B \in \mathbb{R}^{K \times N}$。如果不使用 <em>SRAM tiling</em>，计算每个元素 $C_{i,j}$ 都要直接从 <em>HBM</em> 读取 $A$ 的 $K$ 个元素和 $B$ 的 $K$ 个元素：</p>
+<div class="math-block">$$\text{Total HBM reads} \approx M N (2K) \cdot 2\text{ B} \implies I_{\text{naive}} = \frac{2MNK}{4MNK} = 0.5\text{ FLOPs/Byte}$$</div>
+<p>借助 <strong>二维 <em>SRAM Tiling</em></strong>，线程块（<em>CTA</em>）利用了 <code>A[i, k]</code> 的每个元素会被 <code>B</code> 的 <code>N</code> 列复用、而 <code>B[k, j]</code> 的每个元素会被 <code>A</code> 的 <code>M</code> 行复用的特性。<em>CTA</em> 不再从慢速 <em>HBM</em> 反复流式读取 <code>A</code> 和 <code>B</code>，而是将小分块 $A_{\text{tile}} \in \mathbb{R}^{B_M \times B_K}$ 与 $B_{\text{tile}} \in \mathbb{R}^{B_K \times B_N}$ 一次性加载进高速片上共享内存，在寄存器/<em>Tensor Cores</em> 中完成所有外积 <em>MMA</em> 运算，并累加进常驻寄存器的 $C_{\text{tile}} \in \mathbb{R}^{B_M \times B_N}$：</p>
+<ul><li><strong>每 <em>K</em>-步的 <em>FLOPs</em>：</strong> $2 \cdot B_M \cdot B_N \cdot B_K$</li><li><strong>每 <em>K</em>-步加载的 <em>HBM</em> 字节数：</strong> $(B_M B_K + B_K B_N) \cdot 2\text{ B}$</li><li><strong><em>Tile</em> 算术强度：</strong></li></ul>
+<div class="math-block">$$I_{\text{tiled}} = \frac{2 B_M B_N B_K}{2 B_K (B_M + B_N)} = \frac{B_M B_N}{B_M + B_N}\text{ FLOPs/Byte}$$</div>
+<p>当 $B_M = 128, B_N = 128$ 时，$I_{\text{tiled}} = \frac{16384}{256} = 64\text{ FLOPs/Byte}$（相比朴素执行放大了 128 倍）；而当 $B_M = 256, B_N = 256$（或使用 <em>FP8</em> 1 字节操作数）时，$I_{\text{tiled}}$ 突破 <strong>256–512 FLOPs/Byte</strong>，成功越过 H100 <em>Tensor Core</em> 的 <em>ridge point</em>！</p>
+<hr />
+<h2>4. 共享内存 <em>Bank Conflicts</em> 与 <em>XOR Swizzling</em> 布局</h2>
+<p>尽管 <em>SRAM</em> 比 <em>HBM</em> 快几个数量级，但 <em>warp</em> 内结构不良的访问模式会触发<strong>共享内存 <em>Bank Conflicts</em></strong>，悄无声息地将吞吐量拉低高达 32 倍。</p>
+<h3>硬件 <em>Bank</em> 架构</h3>
+<p>NVIDIA 共享内存在物理上被组织为 <strong>32 个独立的内存 <em>banks</em></strong>，每个 <em>bank</em> 宽 <strong>4 字节（32 位）</strong>——恰好匹配一个 <em>warp</em> 的 32 个线程，就像一个 32 通道的高速公路收费站，让全部 32 个线程能在单个时钟周期内同时读取 32 个独立的 4 字节数值。连续的 4 字节字以轮询（<em>round-robin</em>）方式映射到各个 <em>banks</em>：</p>
+<div class="math-block">$$\text{bank\_id} = \left\lfloor \frac{\text{byte\_offset}}{4} \right\rfloor \bmod 32$$</div>
+<p>在单个周期内，32 个 <em>banks</em> 中的每一个可以服务<strong>一次 32 位读或写</strong>：</p>
+<ul><li><strong>0 路冲突（1 周期）：</strong> 一个 <em>warp</em> 中的所有 32 个线程访问 32 个<em>互不相同</em>的 <em>banks</em>，<strong>或者</strong>多个线程读取<strong>完全相同的 32 位字</strong>（硬件<strong><em>multicast</em>/<em>broadcast</em></strong>）。</li><li><strong>$k$ 路 <em>bank conflict</em>（$k$ 个周期）：</strong> 同一个 <em>warp</em> 中的 $k$ 个线程访问恰好落在<em>同一个</em> <em>bank</em> 中的<em>不同</em> 32 位字。硬件必须将该 <em>warp</em> 的 <code>LDS</code> / <code>STS</code> 指令串行拆分为 $k$ 遍重放！</li></ul>
+<p><em>（注：对于 64 位 <code>LDS.64</code> 或 128 位 <code>LDS.128</code> / <code>ldmatrix</code>，<em>warp</em> 分 2 个或 4 个阶段执行，每阶段包含 16 或 8 个线程；冲突在每个硬件事务阶段内部独立评估。）</em></p>
+<h3>经典失效模式：32 步长转置冲突</h3>
+<p>假设一个 <em>CTA</em> 在 <em>SRAM</em> 中存储了一个 $32 \times 32$ 的 <code>float32</code> <em>tile</em> <code>smem[32][32]</code>（概念上就是高速片上内存中的二维 NumPy/PyTorch 数组）：</p>
+<ul><li>按行访问 <code>smem[row][lane_id]</code>：线程 <code>lane_id</code> 访问 <em>bank</em> <code>(row * 32 + lane_id) % 32 = lane_id</code> -&gt; <strong>32 个互异 <em>banks</em> -&gt; 0 冲突</strong>，全部 32 个线程在 1 个时钟周期内完成。</li><li>按列访问 <code>smem[lane_id][col]</code>：线程 <code>lane_id</code> 访问 <em>bank</em> <code>(lane_id * 32 + col) % 32 = col</code> -&gt; <strong>全部 32 个线程撞在同一个 <em>bank</em> <code>col</code> 上 -&gt; 32 路 <em>bank conflict</em>（慢 32 倍！）</strong>，因为硬件不得不把这 32 个请求排成一队逐个处理。</li></ul>
+<h3>修复方案 1（朴素）：行填充（<code>smem[32][33]</code>）</h3>
+<p>每行增加 1 个填充浮点元素会使每行的 <code>col</code> 所属 <em>bank</em> 错开 <code>+1</code>，从而让按列访问无冲突。<strong>为何生产级 LLM <em>kernels</em>（CUTLASS、FlashAttention、Triton）避免使用填充：</strong></p>
+<ol><li>浪费 <em>SRAM</em> 容量（降低了 <code>num_stages</code> 或 <em>occupancy</em>）。</li><li><strong>破坏奇数行上的 16 字节（128 位）对齐</strong>（<code>33 * 4 = 132</code> 字节不能被 16 整除！），导致无法使用向量化 <code>cp.async.cg.shared.global.L2::128B</code>（要求 16 字节对齐）以及 <em>Tensor Core</em> <code>ldmatrix</code> 指令！</li></ol>
+<h3>修复方案 2（生产级）：<em>XOR Swizzling</em> 布局</h3>
+<p><em><strong>XOR Swizzling</strong></em> 将每行内部的列坐标与行索引做按位异或置换，既保持了 <strong>100% 的 16 字节向量对齐</strong>和 <strong>零 <em>SRAM</em> 字节浪费</strong>，又同时为行向读取/写入（<code>cp.async</code> / <code>STS.128</code>）和列向/矩阵片段读取（<code>ldmatrix</code>）保证了 <strong>0 路 <em>bank conflict</em></strong>。</p>
+<p>考虑一个由 **16 字节（128 位）块（<em>chunks</em>）**组成的 $8 \times 8$ <em>tile</em>（每个块跨越 4 个连续的 4 字节 <em>banks</em>，例如 $8\text{ 个 BF16 元素} = 16\text{ B} = 4\text{ banks}$，因此一行 8 个块 = $64\text{ 个 BF16 元素} = 128\text{ B} = 32\text{ banks}$）：</p>
+<div class="math-block">$$\text{phys\_chunk\_col} = \text{logical\_chunk\_col} \oplus (\text{row} \bmod 8)$$</div>
+<p>观察对于固定的 <code>logical_chunk_col = 0</code>，跨行 <code>0..7</code> 会发生什么：</p>
+<ul><li>第 0 行：物理块 <code>0 ^ 0 = 0</code> -&gt; <em>Banks</em> <code>0..3</code></li><li>第 1 行：物理块 <code>0 ^ 1 = 1</code> -&gt; <em>Banks</em> <code>4..7</code></li><li>第 2 行：物理块 <code>0 ^ 2 = 2</code> -&gt; <em>Banks</em> <code>8..11</code></li><li>...</li><li>第 7 行：物理块 <code>0 ^ 7 = 7</code> -&gt; <em>Banks</em> <code>28..31</code></li></ul>
+<p>由于 $\oplus$ 是 $\{0..7\}$ 上的一个<strong>双射</strong>（一对一的可逆置换，零额外内存且无需除法）：</p>
+<ol><li><strong>行向 <code>cp.async</code>（固定 <code>row</code> 沿 <code>logical_chunk_col = 0..7</code> 执行 16 字节写入）：</strong> 每个 <code>logical_chunk_col</code> 映射到不同的 <code>phys_chunk_col</code>，干净地铺满全部 32 个 <em>banks</em> -&gt; <strong>0 <em>bank conflicts</em></strong>，且 16 字节对齐！</li><li><strong>列向 / <code>ldmatrix</code> 读取（8 个线程在固定 <code>logical_chunk_col</code> 处读取 <code>row = 0..7</code>）：</strong> 每一行映射到不同的物理块（每块占 4 个 <em>banks</em>）-&gt; <strong>0 <em>bank conflicts</em></strong>！</li></ol>
+<div class="mermaid">
+flowchart TD
+    subgraph HBM_Access["HBM 全局内存访问 (1 Warp = 32 Threads)"]
+        C1["Coalesced: 线程 i 读取 base + i*4B"] --&gt; C2["1x 128B Cache Line (4x 32B Sectors)"]
+        C2 --&gt; C3["100% HBM 总线效率"]
+        S1["Strided: 线程 i 读取 base + i*4096*4B"] --&gt; S2["32x 不同 32B Sectors (搬运 1,024B)"]
+        S2 --&gt; S3["12.5% 效率 (8x 带宽坍塌)"]
+    end
+
+    subgraph SRAM_Swizzle["SRAM 32-Bank XOR Swizzling (跨 8 行的 16B 块)"]
+        U1["未 Swizzle 的列读取 (row=0..7, chunk=0)"] --&gt; U2["所有行均映射到 Chunk 0 (Banks 0..3)"]
+        U2 --&gt; U3["8 路 Bank Conflict (8x 串行化)"]
+        X1["XOR Swizzled: phys_chunk = chunk XOR row"] --&gt; X2["第 0..7 行分别映射到 Chunks 0..7 (Banks 0..31)"]
+        X2 --&gt; X3["0 路冲突 + 16B 对齐以支持 ldmatrix / cp.async"]
+    end
+</div>
+<hr />
+<h2>5. 向量化加载（<code>ld.global.v4.b32</code> / 128 位加载）</h2>
+<p>即使 32 个线程读取连续内存，发射窄位宽的标量加载指令（如 <em>BF16</em> 的 <code>LDG.E.U16</code> 或 <em>FP32</em> 的 <code>LDG.E.32</code>）也会出于两个硬件原因而限制吞吐量：</p>
+<ol><li><strong>指令发射与 <em>LSU</em> 队列饱和：</strong> 一个 <em>SM warp</em> 调度器每周期只能发射 1–2 条指令，且加载/存储单元的 <em>MIO</em>（内存输入/输出）队列深度有限。通过 16 位标量加载为一个 <em>CTA</em> 读取 4096 个 <em>BF16</em> 元素，需要的指令数和记分牌追踪槽位比 128 位加载多出 8 倍！</li><li><strong>内存级并行（<em>MLP</em>）：</strong> 单条 <strong>128 位向量化加载</strong>（<code>ld.global.v4.b32</code>，在 <em>SASS</em> 中为 <code>LDG.E.128</code>）在一条指令内为每个线程加载 <strong>16 字节</strong>——即 <strong>4 个 <em>FP32</em> 元素</strong>、<strong>8 个 <em>BF16</em>/<em>FP16</em> 元素</strong>或 <strong>16 个 <em>FP8</em>/<em>INT8</em> 元素</strong>。横跨 32 线程的 <em>warp</em>，一条 <code>LDG.E.128</code> 就能让 $32 \times 16 = 512\text{ bytes}$（4 条完整的 128B 缓存行）同时处于在途请求状态。</li></ol>
+<h3><em>CUDA C++</em> 向量化加载模式与对齐规则</h3>
+<pre><code class="language-cpp">// 要求: reinterpret_cast&lt;uintptr_t&gt;(x) % 16 == 0 且 N % 8 == 0
+__global__ void scale_bf16_vec128(const __nv_bfloat16* __restrict__ x,
+                                  __nv_bfloat16* __restrict__ y,
+                                  float scale, int N) {
+    int idx = (blockIdx.x * blockDim.x + threadIdx.x) * 8;
+    if (idx + 7 &lt; N) {
+        // 直接编译为 LDG.E.128 (PTX: ld.global.v4.b32)
+        uint4 vec = *reinterpret_cast&lt;const uint4*&gt;(x + idx);
+        __nv_bfloat162* bf2 = reinterpret_cast&lt;__nv_bfloat162*&gt;(&amp;vec);
+        #pragma unroll
+        for (int i = 0; i &lt; 4; ++i) {
+            float2 f = __bfloat1622float2(bf2[i]);
+            f.x *= scale;
+            f.y *= scale;
+            bf2[i] = __float22bfloat162_rn(f);
+        }
+        // 直接编译为 STG.E.128 (PTX: st.global.v4.b32)
+        *reinterpret_cast&lt;uint4*&gt;(y + idx) = vec;
+    }
+}</code></pre>
+<p><strong>严格对齐约束：</strong> 如果指针未按 16 字节对齐（<code>addr % 16 != 0</code>），<code>ld.global.v4.b32</code> 会触发硬件陷阱 <code>CUDA_ERROR_MISALIGNED_ADDRESS</code>。在处理任意张量偏移（例如 <code>N</code> 为奇数的切片 <em>batch</em> 行）时，生产级 <em>kernels</em> 会使用一段标量序言（<em>prologue</em>）推进到第一个 16 字节边界，接着跑 <code>uint4</code> 主循环，最后用标量/谓词尾声（<em>epilogue</em>）收尾——或者交由 <em>Triton</em> 编译器处理，它会在 <code>BLOCK_N</code> 与基址指针满足对齐时自动发射 <code>LDG.E.128</code>，并在必要时安全退回到 <code>LDG.E.64</code> / <code>LDG.E.32</code>。</p>
+<hr />
+<h2>6. 寄存器压力与溢出到本地内存（<em>Local Memory</em>）</h2>
+<p>寄存器是 GPU 上最快的存储层级（通过指令操作数直接编码实现 <strong>0 周期访问延迟</strong>，全卡聚合带宽高达 ~80+ TB/s）。在 Ampere（A100）和 Hopper（H100）上，每个 <em>SM</em> 拥有一块 <strong>256 KB 寄存器堆</strong>，由 <strong>65,536 个 32 位寄存器</strong>组成，在驻留于该 <em>SM</em> 上的所有活跃 <em>warps</em> 之间动态共享，且硬件硬性规定<strong>每线程至多使用 255 个寄存器</strong>。</p>
+<h3>基于寄存器压力的 <em>Occupancy</em> 数学</h3>
+<p>假设一个 <em>kernel</em> 编译后每线程占用 $R_{\text{thread}}$ 个 32 位寄存器，且每个 <em>CTA</em> 启动 $W_{\text{CTA}}$ 个 <em>warps</em>（$32 \cdot W_{\text{CTA}}$ 个线程）。硬件按 <em>warp</em> 粒度分配寄存器（向上取整到分配粒度，例如 Hopper 上为每 <em>warp</em> 256 个寄存器）：</p>
+<div class="math-block">$$\text{Max Active Warps per SM} = \left\lfloor \frac{65,536}{R_{\text{thread}} \times 32} \right\rfloor$$</div>
+<ul><li>$R_{\text{thread}} = 32 \implies 65536 / 1024 = 64$ <em>warps</em>/<em>SM</em>（H100 上 <strong>100% 理论 <em>occupancy</em></strong>）。</li><li>$R_{\text{thread}} = 64 \implies 65536 / 2048 = 32$ <em>warps</em>/<em>SM</em>（<strong>50% <em>occupancy</em></strong>）。</li><li>$R_{\text{thread}} = 128 \implies 65536 / 4096 = 16$ <em>warps</em>/<em>SM</em>（<strong>25% <em>occupancy</em></strong>）。</li><li>$R_{\text{thread}} = 255 \implies 65536 / 8192 = 8$ <em>warps</em>/<em>SM</em>（<strong>12.5% <em>occupancy</em></strong>，每 <em>SM</em> 最多 1 个 8-<em>warp</em> 的 <em>CTA</em>）。</li></ul>
+<h3>静默性能杀手：寄存器溢出到本地内存</h3>
+<p>当一个激进展开的 <em>kernel</em>（例如 <em>FP32</em> 下一个过大的 <em>FlashAttention</em> 累加器 <em>tile</em> <code>BLOCK_M=128, BLOCK_N=128</code>，将 16,384 个浮点数分布到 <em>CTA</em> 各个线程上）需要<strong>超过每线程 255 个寄存器</strong>（或超出了 <code>__launch_bounds__</code> / <code>-maxrregcount</code> 强制施加的上限）时会发生什么？每个线程私有的寄存器堆在物理上被封顶在 255 个 32 位槽位，因此任何装不下的活跃中间变量都必须被驱逐。</p>
+<p><code>ptxas</code> 编译器会将多余的活跃变量**溢出（<em>spills</em>）**到 **CUDA 本地内存（<code>LDL</code> / <code>STL</code> 指令）**中。尽管名字叫“本地（<em>Local</em>）”听起来很亲切，<strong>本地内存在物理上驻留于片外 <em>HBM</em></strong>（经 L1/L2 缓存，采用逐线程交错寻址）！</p>
+<p><strong>为何溢出（<em>spilling</em>）会摧毁推理延迟：</strong></p>
+<ol><li>每次被溢出寄存器的读写都将一个 0 周期操作数变成了 <code>LDL</code>/<code>STL</code> 访存指令。</li><li>若工作集超出狭小的 L1/L2 缓存或引发逐出，溢出就会产生<strong>额外的 <em>HBM</em> 读写流量</strong>，直接从模型权重与 <em>KV cache</em> 口中抢夺带宽！</li><li>你可以在编译期通过 <code>nvcc --ptxas-options=-v</code>（观察 <code>spill stores</code>、<code>spill loads</code> &gt; 0 bytes）或在 <em>Triton</em> 中通过 <code>kernel.asm[&quot;ptx&quot;]</code> / <em>Nsight Compute</em>（<code>lmem</code> 流量）立即发现溢出。</li></ol>
+<hr />
+<h2>7. 异步 <em>Global-to-Shared</em> 预取（<code>cp.async</code> 与多级流水线）</h2>
+<p>在 Ampere（SM80）之前，将一个 <em>tile</em> 从 <em>HBM</em> 搬运到共享内存必须经过<strong>寄存器堆</strong>走两步：</p>
+<ol><li><code>LDG</code>（<code>HBM -&gt; Registers</code>）——占用寄存器并使 <em>warp</em> 停滞等待 <em>HBM</em> 返回。</li><li><code>STS</code>（<code>Registers -&gt; SRAM</code>）——额外消耗指令发射周期。</li></ol>
+<h3>Ampere <code>cp.async</code> 与 Hopper <em>TMA</em> 硬件旁路</h3>
+<p>Ampere 引入了 <code>cp.async</code>（<code>cp.async.ca.shared.global</code> / <code>cp.async.cg.shared.global</code>），允许 <em>warp</em> 触发一次<strong>异步的直接类 <em>DMA</em> 拷贝 <code>HBM -&gt; L2 -&gt; SRAM</code></strong>，彻底绕过 <em>SM</em> 寄存器堆！</p>
+<ul><li><strong>零寄存器占用：</strong> 在途 <em>tile</em> 传输不消耗寄存器。</li><li><strong>非阻塞执行：</strong> <em>warp</em> 为 <em>tile</em> $k+1$ 发射 <code>cp.async</code>，用 <code>cp.async.commit_group</code> 标记该批次，然后立即继续对已经停在 <em>SRAM</em> 中的 <em>tile</em> $k$ 执行数学计算（<code>mma.sync</code> / <code>FMA</code>）。</li><li><strong>选择性等待：</strong> <code>cp.async.wait_group N</code> 仅在仍有超过 $N$ 个已提交异步组未完成时才暂停 <em>warp</em>（<code>wait_group 0</code> 等待全部；<code>wait_group 1</code> 等到除最新 1 组外全部完成）。</li></ul>
+<p>在 <strong>Hopper（SM90）<strong>上，<strong><em>Tensor Memory Accelerator</em>（<em>TMA</em>）</strong>（<code>cp.async.bulk.tensor</code>）更进一步：一个 <em>warpgroup</em> 中的</strong>单个线程</strong>只需发射一条 <em>TMA</em> 描述符指令，即可搬运整个多维 <em>tile</em>（高达数十 KB），并由硬件自动完成边界钳位、<em>XOR swizzling</em> 以及 <code>mbarrier</code> 完成信号通知——将所有其他线程彻底解放出来专心计算。</p>
+<h3>多级软件流水线数学（<code>num_stages = S</code>）</h3>
+<p>为了将 <em>HBM</em> 往返延迟 $L_{\text{HBM}}$（单位：周期）完全隐藏在 <em>tile</em> 计算耗时 $T_{\text{compute}}$（每 <em>K</em>-<em>tile</em> 的周期数）背后，我们在共享内存中分配一个包含 $S$ 级的环形缓冲区：</p>
+<div class="math-block">$$S \ge 1 + \left\lceil \frac{L_{\text{HBM}}}{T_{\text{compute}}} \right\rceil$$</div>
+<ul><li><strong>序言（<em>Prologue</em>）：</strong> 在主循环之前预先为第 $0, 1, \dots, S-2$ 级发射 <code>cp.async</code>。</li><li><strong>稳态迭代 $k$：</strong><ol><li><code>cp.async.wait_group (S - 2)</code> -&gt; 保证 <em>tile</em> $k$ 已抵达 <em>SRAM</em> 缓冲区 <code>k % S</code>。</li><li><code>__syncthreads()</code> -&gt; 确保所有 <em>warps</em> 在读取前均能看到 <em>tile</em> $k$。</li><li>在 <em>SRAM</em> 槽位 <code>k % S</code> 上执行 <em>Tensor Core MMA</em> 计算的<strong>同时</strong>，硬件 <em>DMA</em> 正在把 <em>tile</em> $k + S - 1$ 流式拉入 <em>SRAM</em> 槽位 <code>(k + S - 1) % S</code>！</li></ol></li></ul>
+<h3>双缓冲（$S = 2$）与多级软件流水线时序图</h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Warp as "Warp / Tensor Cores"
+    participant SRAM as "SRAM Ring Buffer (Stage 0, Stage 1)"
+    participant DMA as "cp.async / TMA Engine"
+    participant HBM as "HBM3 Global Memory"
+
+    Note over Warp,HBM: "Prologue: 将 Tile 0 预取到 Stage 0"
+    Warp-&gt;&gt;DMA: "cp.async(Tile 0 -&gt; Stage 0) + commit_group"
+    DMA-&gt;&gt;HBM: "读取 Tile 0 (异步 DMA, 绕过寄存器)"
+    Warp-&gt;&gt;DMA: "cp.async.wait_group 0 + bar.sync"
+    HBM--&gt;&gt;SRAM: "Tile 0 抵达 Stage 0"
+
+    Note over Warp,HBM: "稳态: 将 Load(k+1) 与 Compute(k) 重叠"
+    Warp-&gt;&gt;DMA: "cp.async(Tile 1 -&gt; Stage 1) + commit_group"
+    par "并发硬件执行"
+        DMA-&gt;&gt;HBM: "从 HBM 读取 Tile 1 到 SRAM Stage 1"
+    and
+        Warp-&gt;&gt;SRAM: "加载 Tile 0 片段 (ldmatrix) -&gt; 执行 MMA(Tile 0)"
+    end
+    Warp-&gt;&gt;DMA: "cp.async.wait_group 0 + bar.sync"
+    HBM--&gt;&gt;SRAM: "Tile 1 在 Stage 1 就绪"
+
+    Warp-&gt;&gt;DMA: "cp.async(Tile 2 -&gt; Stage 0) + commit_group"
+    par "并发硬件执行"
+        DMA-&gt;&gt;HBM: "从 HBM 读取 Tile 2 到 SRAM Stage 0"
+    and
+        Warp-&gt;&gt;SRAM: "加载 Tile 1 片段 -&gt; 执行 MMA(Tile 1)"
+    end
+</div>
+<hr />
+<h2>页面导航</h2>
+<ul><li><strong>上一篇：</strong> <a href="01-triton-programming-model.html">01 — Triton 编程模型</a></li><li><strong>目录：</strong> <a href="README.html">关卡 8 概览</a></li><li><strong>下一篇：</strong> <a href="03-operator-fusion-and-cuda-graphs.html">03 — Operator Fusion 与 CUDA Graphs</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

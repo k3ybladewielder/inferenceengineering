@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05. Governança Multi-Tenant — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-4/stage-10/05-multi-tenant-governance.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-10/05-multi-tenant-governance.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-10/05-multi-tenant-governance.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-10/05-multi-tenant-governance.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05. Governança <em>Multi-Tenant</em></h1>
+<p><strong>Navegação:</strong> <a href="README.html">← Visão Geral do Estágio 10</a> | <a href="04-inference-unit-economics.html">← Anterior: <em>Unit Economics</em> de Inferência</a> | <strong>Tópico 05 de 05</strong></p>
+<hr />
+<p>Quando múltiplas equipes ou clientes pagantes compartilham um único <em>cluster</em> de IA, a plataforma precisa impedir que qualquer usuário monopolize a memória da GPU, deixe outros lentos, veja dados em <em>cache</em> de outro usuário ou acumule custos computacionais não faturados. Este capítulo cobre como contabilizar cada tipo de <em>token</em> com precisão, impor <em>rate limits</em> justos e isolamento no escalonamento da GPU, e construir um <em>pipeline</em> de faturamento confiável que nunca atrase a inferência ao vivo.</p>
+<h2>Conceitos e Terminologia Fundamentais</h2>
+<p>Cada termo de governança, escalonamento, segurança e faturamento usado neste documento é definido abaixo em ordem de dependência:</p>
+<h3>A. <em>Multi-Tenancy</em>, Autenticação e Taxonomia de Contabilização de <em>Tokens</em></h3>
+<ul><li><strong>Plataforma <em>Multi-Tenant</em> e <em>Tenant</em>:</strong> Um <em>cluster</em> de inferência compartilhado que atende múltiplas equipes independentes, produtos ou clientes externos (<em><strong>tenants</strong></em>).</li><li><strong><em>AuthN</em> (<em>Authentication</em>), <em>API Key</em>, <em>JWT</em> e <em>ACL</em>:</strong> <em><strong>AuthN</strong></em> verifica quem é um chamador usando uma <em><strong>API Key</strong></em> ou <strong><em>JWT</em> (<em>JSON Web Token</em>)</strong>; uma <strong><em>ACL</em> (<em>Access Control List</em>)</strong> impõe quais modelos ou adaptadores aquele <em>tenant</em> tem permissão para invocar.</li><li><strong>Classes de Custo de <em>Tokens</em>:</strong> Como <em>tokens</em> diferentes consomem recursos de GPU amplamente distintos, a governança os classifica separadamente:<ul><li><strong><em>Uncached Prompt Tokens</em> ($N_{\text{in, miss}}$):</strong> Novos <em>tokens</em> de entrada que exigem matemática completa de <em>prefill</em> paralelo (<em>GEMMs</em>) e escritas de <em>KV Cache</em> na <em>HBM</em>.</li><li><strong><em>Cached Prefix Tokens</em> ($N_{\text{in, hit}}$):</strong> Prefixos de <em>prompt</em> repetidos encontrados no <strong><em>Automatic Prefix Caching</em> (<em>APC</em>)</strong> ou <em><strong>RadixAttention</strong></em>, pulando a matemática de <em>prefill</em> e custando apenas leituras de <em>KV</em>.</li><li><strong><em>Visible Completion Tokens</em> ($N_{\text{out, vis}}$):</strong> <em>Tokens</em> de saída gerados transmitidos em <em>streaming</em> ao usuário.</li><li><strong><em>Reasoning</em> / <em>Hidden Tokens</em> ($N_{\text{out, reason}}$):</strong> <em>Tokens</em> internos de cadeia de pensamento (<em>chain-of-thought</em>) gerados dentro de blocos <code>&lt;think&gt;...&lt;/think&gt;</code> por modelos de raciocínio (ex.: DeepSeek-R1, QwQ) antes da resposta final; eles consomem largura de banda de <em>decode</em> e <em>VRAM</em> completas.</li><li><strong><em>Tool-Call</em> e Mascaramento por Gramática <em>FSM</em>:</strong> Saídas JSON estruturadas impostas por uma <strong>Máquina de Estados Finitos (<em>FSM</em>)</strong> de gramática que restringe os próximos <em>tokens</em> permitidos a cada passo.</li><li><strong><em>Speculative Rejected Draft Tokens</em> (cabeça <em>EAGLE</em>):</strong> <em>Tokens</em> candidatos chutados por um modelo/cabeça <em>draft</em> rápida que falham na verificação e são descartados.</li></ul></li><li><strong>Divergência de <em>Tokenizer</em> e <code>stream_options: {&quot;include_usage&quot;: true}</code>:</strong> Modelos diferentes dividem o texto em contagens diferentes de <em>tokens</em> (ex.: <code>cl100k_base</code> da OpenAI vs. <em>tokenizer</em> do Llama-3). Passar <code>include_usage: true</code> em <em>streams SSE</em> (<em>Server-Sent Events</em>) instrui a <em>serving engine</em> a reportar contagens autoritativas de <em>tokens</em> ao final do <em>stream</em>.</li></ul>
+<h3>B. <em>Rate Limiting</em> e Controle de Cotas em Duas Fases</h3>
+<ul><li><strong><em>RPM</em>, <em>TPM</em> (<em>ITPM</em> / <em>OTPM</em> / <em>Weighted TPM</em>) e <em>Max Concurrency</em>:</strong> <em><strong>RPM</strong></em> limita Requisições Por Minuto; <em><strong>TPM</strong></em> limita <em>Tokens</em> Por Minuto (dividido em Entrada <em><strong>ITPM</strong></em> e Saída <em><strong>OTPM</strong></em>, ou combinado como <em><strong>Weighted TPM</strong></em> onde <em>tokens</em> de saída carregam um multiplicador $\alpha \in [3, 5]$); <em><strong>Max Concurrency</strong></em> limita requisições ativas simultâneas/<em>tokens</em> de <em>KV</em>.</li><li><strong><em>Redis</em>, <em>Lua</em> (<code>EVALSHA</code>), <em>Token-Bucket</em> / <em>Sliding-Window</em> e <em>TTL</em>:</strong> <em><strong>Redis</strong></em> é um banco chave-valor em memória. Executar um <strong><em>script Lua</em> (<code>EVALSHA</code>)</strong> roda checagens e atualizações de cota como uma operação <strong>atômica</strong> (indivisível), prevenindo condições de corrida. Um <strong><em>TTL</em> (<em>Time-To-Live</em>)</strong> expira automaticamente travas de concorrência vazadas caso um <em>gateway</em> caia.</li><li><strong>Contabilização de Cotas em Duas Fases e HTTP <code>429</code>:</strong> A <strong>Fase 1 (<em>Pre-Flight</em>)</strong> reserva o pior caso de <em>tokens</em> antes de encaminhar para a GPU (rejeitando chamadores acima do limite com <strong><code>429 Too Many Requests</code></strong> e cabeçalhos <code>Retry-After</code>); a <strong>Fase 2 (<em>Post-Flight</em>)</strong> reconcilia o <code>usage</code> real da <em>engine</em> e reembolsa a folga não utilizada.</li><li><strong>Camada <em>Guaranteed</em> vs. Camada <em>Opportunistic Burst</em>:</strong> Capacidade de base paga (<em><strong>Guaranteed</strong></em>) versus <em>throughput</em> extra temporário (<em><strong>Burst</strong></em>) concedido apenas quando a pressão de <em>KV</em> e de fila do <em>cluster</em> está baixa.</li></ul>
+<h3>C. Escalonamento Justo, Isolamento de <em>VRAM</em> e <em>Multi-LoRA</em></h3>
+<ul><li><strong><em>FCFS</em> e <em>Head-of-Line</em> (<em>HoL</em>) <em>Blocking</em>:</strong> Enfileiramento <em><strong>First-Come, First-Served</strong></em> permite que um <em>batch</em> enorme de um <em>tenant</em> trave todos os usuários interativos posteriores atrás dele (<em><strong>HoL blocking</strong></em>).</li><li><strong><em>Deficit Round Robin</em> (<em>DRR</em>) e <em>Virtual Token Counter</em> (<em>VTC</em>):</strong> Escalonadores de enfileiramento justo (<em>fair-queuing</em>) que mantêm sub-filas virtuais separadas por <em>tenant</em> e intercalam admissões com base no trabalho ponderado de <em>tokens</em> consumido (<code>virtual_work[i] / w_i</code>) para que <em>tenants</em> com rajadas não deixem os interativos famintos.</li><li><strong><em>Chunked Prefill</em> (<code>max_num_batched_tokens</code>):</strong> Divisão de <em>prefills</em> de <em>prompts</em> longos em fatias limitadas intercaladas com passos de <em>decode</em> para proteger a <em>Inter-Token Latency</em> (<em>ITL</em>) de outros <em>tenants</em>.</li><li><strong>Limites de Blocos <em>KV</em> por <em>Tenant</em> e Canal Lateral de <em>Prefix-Cache</em> (<code>namespace_isolation</code>):</strong> Limitação de quantos blocos <em>KV</em> do <em>PagedAttention</em> um <em>tenant</em> pode ocupar, e aplicação de <em>salt</em> nos <em>hashes</em> de prefixo <em>KV</em> com <code>(tenant_id, prefix_hash)</code> para que um <em>tenant</em> não possa sondar se outro <em>tenant</em> consultou texto secreto ou <strong><em>PII</em> (<em>Personally Identifiable Information</em>)</strong> medindo acelerações de <em>cache hit</em> no <em>TTFT</em>.</li><li><strong><em>S-LoRA</em> / <em>Punica</em> e <em>Kernels SGMV</em>:</strong> Técnicas para hospedar 50–500 adaptadores <em><strong>LoRA</strong></em> ajustados por <em>fine-tuning</em> ($W = W_{\text{base}} + B_i A_i$) sobre um único modelo base compartilhado. <em>Kernels</em> <strong><em>SGMV</em> (<em>Segmented Gather Matrix-Vector/Matrix-Multiply</em>)</strong> executam adaptadores heterogêneos de <em>tenants</em> em uma única passagem em <em>batch</em>, apoiados por um <em>cache</em> <strong><em>LRU</em> (<em>Least Recently Used</em>)</strong> em camadas (<code>--max-loras</code> na <em>VRAM</em>, <code>--max-cpu-loras</code> na RAM do <em>host</em>).</li></ul>
+<h3>D. <em>Chargeback</em>, <em>Showback</em> e Medição Assíncrona</h3>
+<ul><li><strong><em>Showback</em> vs. <em>Chargeback</em>, Códigos <em>GL</em> e <em>ERP</em>:</strong> <em><strong>Showback</strong></em> reporta o uso de <em>tokens</em>/dólares por equipe para visibilidade; <em><strong>chargeback</strong></em> deduz gastos reais contra orçamentos de equipe, códigos contábeis de <em>General Ledger</em> (<em><strong>GL</strong></em>) ou faturas de <em><strong>ERP</strong></em>/Stripe.</li><li><strong><em>Hot Path</em> e Medição Assíncrona Idempotente:</strong> O <em><strong>hot path</strong></em> é o <em>loop</em> de requisição sensível à latência; gravações de faturamento devem acontecer <strong>assincronamente</strong> fora do <em>hot path</em> e ser <strong>idempotentes</strong> (seguras para retentar sem cobrar em duplicidade).</li><li><strong><em>Kafka</em> / <em>Redpanda</em> / <em>NATS JetStream</em>, <em>Protobuf</em> e <code>UUIDv7</code>:</strong> Filas duráveis de mensagens que armazenam registros imutáveis <code>UsageEvent</code> (serializados em JSON ou <em><strong>Protobuf</strong></em> binário) marcados com um ID único ordenado no tempo <strong><code>UUIDv7</code></strong> para <strong>deduplicação <em>exactly-once</em></strong>.</li><li><strong><em>ClickHouse</em> (<code>ReplacingMergeTree</code>), <em>Apache Flink</em>, <em>Materialized Views</em> e <em>Rate Card</em>:</strong> Processadores de <em>stream</em> de alta velocidade (<em><strong>Flink</strong></em>) e bancos analíticos (<em><strong>ClickHouse</strong></em>) que deduplicam eventos, multiplicam contagens de <em>tokens</em> por um <em><strong>Rate Card</strong></em> versionado (<code>$/1M tokens</code>) e mantêm agregações pré-computadas.</li><li><strong>Reconciliação de Custos de Nuvem (<em>AWS CUR</em>, <em>GCP BigQuery</em>, <em>Kubecost</em>) e <em>Fleet Recovery Ratio</em>:</strong> Comparação das faturas atribuídas aos <em>tenants</em> contra as faturas reais da nuvem (<em><strong>AWS Cost &amp; Usage Report</strong></em>, <em><strong>GCP BigQuery</strong></em>, <em><strong>Kubecost</strong></em>) para medir quanta capacidade paga de GPU foi recuperada versus perdida para tempo ocioso ($1 - U_{\text{avg}}$).</li></ul>
+<hr />
+<h2>1. Taxonomia Granular de Contabilização de <em>Tokens</em></h2>
+<p>Em uma plataforma de inferência <em>multi-tenant</em> (<em>AI gateway</em> corporativo interno ou API comercial), a contagem ingênua de <em>tokens</em> (<code>len(prompt) + len(completion)</code>) cria graves imprecisões de faturamento, brechas de arbitragem e vazamentos de margem. <em>Pipelines</em> modernos de governança classificam cada <em>token</em> em classes de custo distintas que correspondem à sua verdadeira pegada no silício:</p>
+<table><thead><tr><th>Categoria de <em>Token</em></th><th>Carga Física Executada</th><th>Regra de Faturamento / Medição</th></tr></thead><tbody><tr><td><strong>1. <em>Uncached Prompt Tokens</em> ($N_{\text{in, miss}}$)</strong></td><td><em>GEMMs</em> completos de <em>prefill</em> + atenção + escrita de <em>KV</em> na <em>HBM</em>.</td><td>Tarifa padrão de entrada (<strong>1,0× entrada</strong>).</td></tr><tr><td><strong>2. <em>Cached Prefix Tokens</em> ($N_{\text{in, hit}}$)</strong></td><td>Encontrados no <em>Automatic Prefix Cache</em> (<em>APC</em>) do <em>vLLM</em> ou <em>RadixAttention</em> do <em>SGLang</em>; <strong>pula <em>GEMMs</em> de <em>prefill</em></strong> e escrita de <em>KV</em>, incorrendo apenas em leitura de <em>KV</em> durante a atenção do sufixo.</td><td>Tarifa de entrada com desconto (<strong>0,1× – 0,5× entrada</strong>, ex.: 50%–90% de desconto). Deve rastrear blocos atingidos com exatidão até a granularidade de bloco (ex.: blocos de 16 <em>tokens</em>).</td></tr><tr><td><strong>3. <em>Visible Completion Tokens</em> ($N_{\text{out, vis}}$)</strong></td><td>Passo de <em>decode</em> autoregressivo + residência de <em>KV Cache</em> ao longo de $N_{\text{out}}$ passos.</td><td>Tarifa cheia de saída (<strong>1,0× saída</strong>, 3×–10× tarifa de entrada).</td></tr><tr><td><strong>4. <em>Reasoning</em> / <em>Hidden Tokens</em> ($N_{\text{out, reason}}$)</strong></td><td><em>Tokens</em> gerados dentro de blocos <code>&lt;think&gt;...&lt;/think&gt;</code> por modelos de raciocínio (DeepSeek-R1, QwQ) antes de emitir a resposta visível ao usuário.</td><td><strong>Deve ser medido a 1,0× tarifa cheia de saída</strong>, mesmo se removido ou resumido pela UI do cliente! Eles consomem largura de banda <em>HBM</em> e <em>VRAM</em> de <em>KV</em> idênticas.</td></tr><tr><td><strong>5. <em>Tokens</em> de <em>Tool-Call</em> e Gramática Estruturada</strong></td><td>Esquema JSON injetado no <em>prompt</em> ($N_{\text{in}}$) + argumentos de ferramenta/JSON gerados ($N_{\text{out}}$). Mascaramento por gramática <em>FSM</em> adiciona minúsculo <em>overhead</em> de CPU.</td><td><em>Tokens</em> de esquema faturados como <em>prompt</em> (frequentemente em <em>prefix-cache</em> entre turnos!); JSON emitido faturado como saída.</td></tr><tr><td><strong>6. <em>Speculative Rejected Draft Tokens</em></strong></td><td><em>Tokens</em> candidatos propostos por modelo <em>draft</em>/cabeça <em>EAGLE</em> e rejeitados durante verificação pelo modelo alvo.</td><td><strong>Nunca faturados diretamente aos <em>tenants</em></strong> (o faturamento variaria imprevisivelmente com a entropia do <em>prompt</em>); amortizados internamente na tarifa efetiva por <em>token</em> de saída.</td></tr></tbody></table>
+<h3>1.1 Tokenização Exata e Contabilização em Desconexão no Meio do <em>Stream</em></h3>
+<ul><li><strong>Divergência entre <em>Tokenizer</em> do <em>Gateway</em> vs. <em>Engine</em>:</strong> Nunca calcule contagens finais de faturamento usando heurísticas de caracteres HTTP ou um <em>tokenizer</em> diferente (ex.: <code>cl100k_base</code> para Llama-3). As <strong>contagens autoritativas de <em>tokens</em></strong> devem vir diretamente do bloco <code>usage</code> da resposta da <em>engine</em> de inferência (capturado via <code>stream_options: {&quot;include_usage&quot;: true}</code> em <em>streams SSE</em>):</li></ul>
+<pre><code class="language-json">  {
+    "usage": {
+      "prompt_tokens": 8192,
+      "completion_tokens": 1420,
+      "prompt_tokens_details": { "cached_tokens": 6144 },
+      "completion_tokens_details": { "reasoning_tokens": 980 }
+    }
+  }</code></pre>
+<ul><li><strong>Caso de Borda de Aborto / <em>Timeout</em> do Cliente:</strong> Se um cliente fecha o <em>socket TCP</em> após receber 400 <em>tokens</em> de um <em>stream</em> de 2.000 <em>tokens</em>, a <em>engine</em> aborta a geração por volta do <em>token</em> ~405. O <em>AI Gateway</em> <strong>deve rastrear os <em>chunks</em> de <em>tokens SSE</em> emitidos</strong> (ou consumir o <em>hook</em> de finalização de aborto da <em>engine</em>) para que o <em>tenant</em> seja cobrado com precisão pelos 405 <em>tokens</em> efetivamente gerados na GPU, em vez de perder telemetria de faturamento na desconexão do cliente.</li></ul>
+<hr />
+<h2>2. Cotas Dinâmicas de <em>TPM</em>, <em>RPM</em> e Concorrência (Controle de Admissão)</h2>
+<p>O <em>rate limiting</em> protege tanto a estabilidade do <em>cluster</em> quanto os orçamentos financeiros em três dimensões ortogonais:</p>
+<ol><li><strong><em>RPM</em> (<em>Requests Per Minute</em>):</strong> Limita o <em>overhead</em> de <em>parsing</em> HTTP, despacho do roteador, CPU do <em>tokenizer</em> e entrada na fila do escalonador.</li><li><strong><em>TPM</em> (<em>Tokens Per Minute</em>):</strong> Limita a computação da GPU e o consumo de largura de banda <em>HBM</em>. Como <em>tokens</em> de saída custam 3×–10× mais tempo de GPU do que <em>tokens</em> de entrada, plataformas impõem ou:<ul><li>Baldes separados de <em><strong>ITPM</strong></em> (<em>Input TPM</em>) e <em><strong>OTPM</strong></em> (<em>Output TPM</em>), <strong>ou</strong></li><li>Um orçamento de <em><strong>Weighted Equivalent TPM</strong></em>:</li></ul></li></ol>
+<div class="math-block">$$\text{TPM}_{\text{weighted}} = N_{\text{in, miss}} + (0.25 \cdot N_{\text{in, hit}}) + (\alpha \cdot N_{\text{out}}) \quad \text{onde } \alpha \in [3, 5]$$</div>
+<ol><li><strong><em>Max Concurrency</em> e Teto de <em>Tokens</em> Ativos de <em>KV</em>:</strong> Essencial porque <em>TPM</em> sozinho falha contra ataques de rajada! Um <em>tenant</em> com cota de <code>1,000,000 TPM</code> poderia disparar <strong>10 requisições concorrentes de 100K <em>tokens</em> em 50 ms</strong>, travando instantaneamente 100% dos blocos do <em>KV Cache</em> do <em>cluster</em> e deixando todos os outros <em>tenants</em> famintos por 30 segundos enquanto permanece dentro de sua cota por minuto de <em>tokens</em>.</li></ol>
+<h3>2.1 Reserva e Reconciliação de Cota em Duas Fases (Redis Lua Atômico)</h3>
+<p>Uma atualização de contador pós-requisição em fase única sofre de condição de corrida: 500 requisições concorrentes passam pela checagem em <code>t=0</code> antes de qualquer uma completar, estourando a cota em 50×. <em>Gateways</em> de produção implementam <strong>Contabilização de Cotas em Duas Fases</strong>:</p>
+<ol><li><strong>Fase 1 — Reserva Atômica <em>Pre-Flight</em> (Antes de Encaminhar à GPU):</strong><ul><li>Estime rapidamente os <em>tokens</em> de entrada (<code>ceil(utf8_bytes / 3.5)</code> ou <em>binding</em> rápido em Rust de <code>tokenizers</code>) e calcule a reserva de saída de pior caso $R_{\text{out}} = \min(\text{max\_tokens}, \text{default\_reserve})$ (ex.: <code>2048</code> se <code>max_tokens</code> for omitido).</li><li>Execute um <em>script</em> atômico <strong>Redis Lua (<code>EVALSHA</code>)</strong> implementando uma checagem em <em>sliding-window</em> ou <em>token-bucket</em> sobre <em>RPM</em>, <em>Weighted TPM</em> e <code>active_concurrency</code>:<ul><li>Se houver orçamento suficiente: deduza atomicamente <code>reserved_cost = est_in + alpha * R_out</code> e incremente <code>active_concurrency[tenant] += 1</code> (com um <em>TTL</em> de segurança, ex.: <code>180s</code>, para que quedas do <em>gateway</em> nunca vazem <em>slots</em> de concorrência!).</li><li>Se esgotado: rejeite imediatamente com HTTP <strong><code>429 Too Many Requests</code></strong>, retornando os cabeçalhos padrão <code>Retry-After</code>, <code>x-ratelimit-remaining-tokens</code> e <code>x-ratelimit-reset-tokens</code>.</li></ul></li></ul></li><li><strong>Fase 2 — Reconciliação <em>Post-Flight</em> (No Fim do <em>Stream</em> ou Aborto):</strong><ul><li>Calcule <code>actual_cost</code> a partir do <code>usage</code> autoritativo da <em>engine</em> (creditando descontos de <em>prefix-cache</em> e <em>tokens</em> reais de saída/<em>reasoning</em>).</li><li>Aplique atomicamente <code>delta = actual_cost - reserved_cost</code> de volta no balde do <em>tenant</em> no Redis (tipicamente reembolsando a folga não utilizada de <code>max_tokens</code>) e decremente <code>active_concurrency[tenant] -= 1</code>.</li></ul></li></ol>
+<h3>2.2 Cotas Dinâmicas / Elásticas de Rajada (<em>Burst</em>)</h3>
+<p>Limites rígidos estáticos desperdiçam capacidade paga de GPU durante horários fora de pico (prejudicando $U_{\text{avg}}$). <strong>Cotas dinâmicas de duas camadas</strong> maximizam a utilização:</p>
+<ul><li><strong>Camada <em>Guaranteed</em> (respaldada por <em>SLA</em>):</strong> <em>Tenant</em> A paga por 200K <em>TPM</em> de capacidade garantida.</li><li><strong>Camada <em>Opportunistic Burst</em>:</strong> Se <code>gpu_cache_usage_perc &lt; 0.50</code> no <em>cluster</em> e <code>num_requests_waiting == 0</code>, o <em>gateway</em> eleva temporariamente o multiplicador efetivo do <em>Tenant</em> A (ex.: até 3× <em>TPM</em>) marcado com <code>priority: &quot;burst&quot;</code>. Assim que a demanda da camada garantida sobe, o <em>throttling</em> de <em>burst</em> restringe de volta para 1,0× em segundos.</li></ul>
+<hr />
+<h2>3. Isolamento de <em>Noisy-Neighbor</em> Dentro da <em>Engine</em> e do <em>Cluster</em></h2>
+<p><em>Rate limits</em> no <em>gateway</em> impedem o consumo excessivo agregado, mas <strong>não conseguem impedir interferência em microescala dentro do escalonador de <em>continuous batching</em> da GPU</strong>. Mesmo que dois <em>tenants</em> fiquem dentro de seus orçamentos de <em>tokens</em> por minuto, um único <em>tenant</em> submetendo 200 requisições de contexto longo simultaneamente pode monopolizar a fila <em>FIFO</em> e o <em>pool KV</em> compartilhado da <em>VRAM</em> a menos que o escalonador isole filas, blocos de memória e pesos <em>LoRA</em> por <em>tenant</em>.</p>
+<h3>3.1 Enfileiramento Justo via <em>Deficit Round Robin</em> (<em>DRR</em>)</h3>
+<p><em>Serving engines</em> padrão usam por omissão escalonamento <strong><em>FCFS</em> (<em>First-Come, First-Served</em>)</strong>. Se o <em>Tenant</em> A despejar 200 requisições de <em>prompt</em> longo na fila de espera em <code>t=0</code>, a requisição interativa de 100 <em>tokens</em> do <em>Tenant</em> B chegando em <code>t=10ms</code> sofre <strong><em>Head-of-Line</em> (<em>HoL</em>) <em>blocking</em></strong>, ficando atrás de todo o <em>backlog</em> do <em>Tenant</em> A enquanto o <em>TTFT</em> dispara de 150 ms para 15 segundos.</p>
+<p><strong><em>Deficit Round Robin</em> (<em>DRR</em>) / Enfileiramento Justo por Tempo Virtual (ex.: <em>VTC</em> — <em>Virtual Token Counter</em>):</strong></p>
+<ul><li>Mantenha uma sub-fila de espera isolada $Q_i$ por <em>tenant</em> $i$, cada uma configurada com peso de prioridade $w_i$ (padrão $w_i = 1$).</li><li>Rastreie um contador cumulativo de serviço por <em>tenant</em> <code>virtual_work[i]</code> (incrementado pelos <em>tokens</em> ponderados servidos: $\Delta = N_{\text{in}} + \alpha N_{\text{out}}$, decaindo exponencialmente ou normalizado contra o contador do menor <em>tenant</em> ativo para que <em>tenants</em> ociosos não acumulem crédito infinito de rajada!).</li><li>Em cada passo de escalonamento, a <em>engine</em> admite a próxima requisição do <em>tenant</em> ativo com o <strong>menor <code>virtual_work[i] / w_i</code></strong> (ou no <em>DRR</em>, adiciona <code>quantum * w_i</code> a <code>deficit[i]</code> e retira requisições enquanto <code>deficit[i] &gt;= req_cost</code>).</li><li><strong>Resultado:</strong> A inundação de 200 requisições do <em>Tenant</em> A consome apenas sua fatia justa de <em>slots</em> de escalonamento; a requisição recém-chegada do <em>Tenant</em> B salta direto para a frente da admissão e alcança <em>TTFT</em> abaixo de 200 ms!</li><li><strong>Pareado com <em>Chunked Prefill</em> (<code>max_num_batched_tokens=512..2048</code>):</strong> Mesmo se o <em>Tenant</em> A tiver um <em>prompt</em> de 64K <em>tokens</em> admitido, fatiar seu <em>prefill</em> em fatias de 512 <em>tokens</em> intercaladas com os passos de <em>decode</em> do <em>Tenant</em> B impede que o <em>Tenant</em> A trave o <em>ITL</em> do <em>Tenant</em> B.</li></ul>
+<h3>3.2 Limites de Cota de <em>KV Cache</em> na <em>VRAM</em> por <em>Tenant</em> e Segurança de <em>Prefix-Cache</em></h3>
+<ul><li><strong>Limites de Blocos <em>KV</em> (<code>max_kv_blocks[tenant]</code>):</strong> Imponha um teto (ex.: máx. 30% do total de blocos do <em>PagedAttention</em> por <em>tenant</em> em <em>pools</em> compartilhados) dentro do escalonador ou no portão de concorrência/<em>tokens</em> de contexto do <em>gateway</em>. Se o <em>Tenant</em> A abrir cinquenta sessões de contexto de 64K, apenas as requisições excedentes do <em>Tenant</em> A entram em fila ou sofrem preempção — prevenindo esgotamento global de <em>KV</em> que despejaria as sessões ativas de <em>decode</em> do <em>Tenant</em> B.</li><li><strong>Isolamento contra Canal Lateral de Temporização no <em>Prefix-Cache</em>:</strong> O <em>Automatic Prefix Caching</em> (<em>APC</em> / <em>RadixAttention</em>) calcula o <em>hash</em> de blocos de <em>tokens</em> (<code>hash(block_tokens)</code>) para compartilhar blocos <em>KV</em> entre requisições. <strong>Risco de Segurança:</strong> Se <em>hashes</em> de <em>KV</em> forem globais entre <em>tenants</em>, o <em>Tenant</em> A pode sondar se o <em>Tenant</em> B consultou recentemente um documento secreto ou uma <em>string</em> de <em>PII</em> medindo a latência de <em>TTFT</em> (50 ms <em>cache hit</em> vs. 500 ms <em>cache miss</em>!).<ul><li><strong>Correção:</strong> Aplique <em>salt</em> em todo <em>hash</em> de bloco <em>KV</em> com <code>(tenant_id, prefix_block_hash)</code> (<code>namespace_isolation</code>), restringindo o compartilhamento entre <em>tenants</em> exclusivamente a <em>prompts</em> de sistema imutáveis explicitamente publicados.</li></ul></li></ul>
+<h3>3.3 Isolamento de Adaptadores <em>LoRA Multi-Tenant</em> (<em>S-LoRA</em> / <em>Punica</em>)</h3>
+<p>Plataformas corporativas frequentemente hospedam <strong>50–500 adaptadores <em>LoRA</em> ajustados por <em>fine-tuning</em></strong> ($W = W_{\text{base}} + B_i A_i$, posto $r \in [8, 64]$) por <em>tenant</em> sobre um único modelo base congelado compartilhado ($W_{\text{base}}$). Conceitualmente, cada requisição computa <code>y = W_base @ x + B_i @ (A_i @ x)</code>:</p>
+<ul><li><strong>Execução Heterogênea em <em>Batch</em> (<em>Kernels Punica</em> / <em>SGMV</em>):</strong> Em vez de dedicar GPUs separadas por adaptador de <em>tenant</em> (o que destrói $U_{\text{avg}}$), <em>kernels</em> <em>Segmented Gather Matrix-Vector/Matrix-Multiply</em> (<code>SGMV</code>) agrupam requisições visando adaptadores <em>LoRA</em> <em>diferentes</em> na mesma passagem <em>GEMM</em> base (<code>W_base @ X</code>), aplicando então a fatia de posto baixo $(A_i, B_i)$ respectiva de cada requisição em paralelo.</li><li><strong><em>Cache</em> Limitado de Adaptadores e Despejo:</strong> Mantenha os <em>top-$K$</em> adaptadores <em>LoRA</em> quentes travados em um <em>pool</em> reservado na <em>VRAM</em> da GPU (<code>--max-loras 16</code>), transborde adaptadores mornos para um <em>cache LRU</em> em RAM <em>pinned</em> da CPU (<code>--max-cpu-loras 128</code>) e transmita adaptadores frios sob demanda do <em>NVMe</em>/<em>S3</em> — limitando o <em>overhead</em> de pior caso de <em>VRAM</em> dos <em>LoRAs</em> a &lt; 2–4 GB.</li><li><strong><em>ACLs</em> Criptográficas Estritas:</strong> O <em>Gateway</em> impõe a titularidade de <code>tenant_id</code> antes de passar <code>model=&quot;lora-tenant-A&quot;</code> para a <em>engine</em> para que nenhum <em>tenant</em> possa invocar pesos proprietários de outro <em>tenant</em>.</li></ul>
+<hr />
+<h2>4. <em>Pipelines</em> de Telemetria de <em>Chargeback</em> e <em>Showback</em></h2>
+<p>A governança <em>FinOps</em> exige converter o uso bruto de inferência em atribuição financeira auditável:</p>
+<ul><li><strong><em>Showback</em>:</strong> Expõe painéis de consumo de <em>tokens</em> e dólares de GPU por equipe/por produto para impulsionar consciência de custos de engenharia sem bloqueios automatizados de orçamento.</li><li><strong><em>Chargeback</em>:</strong> Deduz gastos reais de nuvem/API contra orçamentos de <em>tenants</em>, códigos <em>GL</em> de centros de custo ou créditos pré-pagos/faturas de clientes.</li></ul>
+<h3>4.1 <em>Pipeline</em> de Medição Assíncrono e Idempotente</h3>
+<p><strong>Regra Cardeal:</strong> <em>Nunca grave transações síncronas de livro-razão de faturamento no hot path da inferência.</em> Travas de banco de dados ou soluços no ClickHouse nunca devem adicionar 1 ms ao <em>TTFT</em>.</p>
+<ol><li><strong>Emissão Imutável de <code>UsageEvent</code>:</strong> Após a conclusão (ou aborto) da requisição, o <em>AI Gateway</em> publica um evento compacto JSON/<em>Protobuf</em> em um barramento durável de mensagens (<strong>Kafka / Redpanda / NATS JetStream</strong>):<ul><li><code>event_id</code> (<em>UUIDv7</em> — garante <strong>deduplicação <em>exactly-once</em></strong> a jusante em retentativas).</li><li><code>timestamp_utc</code>, <code>tenant_id</code>, <code>cost_center</code>, <code>api_key_id</code>, <code>model_id</code>, <code>sku_tier</code> (<code>h200-spot</code>, <code>h100-od</code>).</li><li><code>prompt_tokens_uncached</code>, <code>prompt_tokens_cached</code>, <code>completion_tokens_visible</code>, <code>completion_tokens_reasoning</code>.</li><li><code>ttft_ms</code>, <code>e2e_latency_ms</code>, <code>cache_hit_ratio</code>, <code>status</code> (<code>ok</code>, <code>client_abort</code>, <code>preempted</code>).</li></ul></li><li><strong>Enriquecimento e Agregação de <em>Stream</em> (<em>Flink</em> / <em>ClickHouse Materialized Views</em>):</strong><ul><li>Deduplique por <code>event_id</code> (<code>ReplacingMergeTree</code> no ClickHouse ou deduplicação com estado no Flink).</li><li>Faça <em>join</em> com a <strong>Tabela Versionada de <em>Rate Card</em> / <em>Unit Economics</em></strong> (mapeando <code>(model_id, sku_tier, effective_date)</code> para \$/1M de entrada sem <em>cache</em>, \$/1M de entrada com <em>cache</em>, \$/1M de saída).</li><li>Materialize agregações de 1 minuto e 1 hora por <code>(tenant_id, model_id, cost_center)</code> para consultas em painel abaixo de um segundo e exportação de faturas Stripe/<em>ERP</em>.</li></ul></li><li><strong>Reconciliação de Custos do <em>Cluster</em> (<code>Idle / Unallocated Cost</code>):</strong><ul><li>Reconcilie o total de dólares faturados aos <em>tenants</em> contra o faturamento real de GPU da nuvem (<em>AWS CUR</em> / <em>GCP BigQuery</em> / <em>Kubecost</em>).</li><li>Calcule a <em><strong>Fleet Recovery Ratio</strong></em> $= \frac{\sum \text{Custo Atribuído aos Tenants}}{\text{Fatura Real de GPU na Nuvem}}$; qualquer lacuna expõe capacidade ociosa ($1 - U_{\text{avg}}$), desperdício de <em>cold start</em> ou precificação unitária descalibrada.</li></ul></li></ol>
+<hr />
+<h2>5. Diagramas de Governança <em>Multi-Tenant</em></h2>
+<h3>5.1 Arquitetura de Admissão <em>Multi-Tenant</em>, Enfileiramento Justo e <em>Chargeback</em></h3>
+<div class="mermaid">
+flowchart TD
+    REQ["Requisição de Tenant (API Key + Prompt + LoRA ID)"] --&gt; AUTH["AI Gateway: AuthN + Checagem ACL de LoRA"]
+    AUTH --&gt; EST["Estimativa Rápida de Tokens + Reservar Orçamento"]
+    EST --&gt; REDIS["Checagem Atômica Redis Lua (RPM, Weighted TPM, Max Concurrency)"]
+
+    REDIS --&gt;|"Cota Excedida"| R429["HTTP 429 Too Many Requests + Retry-After"]
+    REDIS --&gt;|"Reservado OK"| DRR["Escalonador: Deficit Round Robin / Fila Justa Virtual Token"]
+
+    DRR --&gt; KVCAP{"Teto de Blocos KV por Tenant e Checagem de Salt de Prefixo"}
+    KVCAP --&gt;|"Teto Atingido"| WAIT["Reter na Fila Virtual do Tenant (Sem HoL Blocking Global)"]
+    KVCAP --&gt;|"Admitido"| EXEC["Engine Continuous Batch + Chunked Prefill + S-LoRA"]
+
+    EXEC --&gt;|"Chunks SSE + Usage Final"| RECON["Gateway: Reconciliação Post-Flight de Cota no Redis"]
+    RECON --&gt;|"Fire-and-Forget Assíncrono"| KAFKA["Kafka / Redpanda (UsageEvent Imutável UUIDv7)"]
+    KAFKA --&gt; CH["ClickHouse / Flink Deduplicação + Agregações de Custo"]
+    CH --&gt; BILL["FinOps Chargeback / Showback e Reconciliação de Fatura Cloud"]
+</div>
+<h3>5.2 Ciclo de Vida Ponta a Ponta da Requisição <em>Multi-Tenant</em></h3>
+<div class="mermaid">
+sequenceDiagram
+    participant Client as "Cliente Tenant A"
+    participant GW as "AI Gateway"
+    participant Redis as "Motor de Cotas Redis"
+    participant Eng as "Engine vLLM / SGLang"
+    participant Kafka as "Kafka + Livro-Razão ClickHouse"
+
+    Client-&gt;&gt;GW: "POST /v1/chat/completions (max_tokens=2000, lora=A)"
+    GW-&gt;&gt;GW: "Verificar JWT/API Key + Autorizar lora=A pertence ao Tenant A"
+    GW-&gt;&gt;Redis: "EVALSHA Reserve(est_in=4000, reserve_out=2000, alpha=4)"
+    Redis--&gt;&gt;GW: "OK (Reservados 12,000 tokens ponderados, Concorrência 5/20)"
+
+    GW-&gt;&gt;Eng: "Despachar com metadados (tenant=A, prefix_salt=A)"
+    Note over Eng: "Escalonador DRR intercala Tenant A atrás de turno interativo do Tenant B"
+    Eng-&gt;&gt;Eng: "Prefix Cache Hit: 3,000 tokens (com salt para Tenant A)"
+    Eng-&gt;&gt;Eng: "Prefill 1,000 tokens miss + Decode 600 reasoning + 250 tokens visíveis"
+    Eng--&gt;&gt;GW: "Stream SSE + Usage Final (in=4000, cached=3000, out=850, reason=600)"
+    GW--&gt;&gt;Client: "Encaminhar Stream SSE + Fechar de forma limpa"
+
+    par Reconciliação e Faturamento Assíncronos
+        GW-&gt;&gt;Redis: "EVALSHA Reconcile(actual = 1000 + 0.25*3000 + 4*850 = 5150, reembolsar 6850)"
+        GW-&gt;&gt;Kafka: "Publicar UsageEvent(uuidv7, tenant=A, cached=3000, reason=600, vis=250)"
+        Kafka-&gt;&gt;Kafka: "Dedup + Multiplicar pelo Rate Card -&gt; Creditar/Debitar Livro-Razão do Tenant"
+    end
+</div>
+<hr />
+<h2>6. Antipadrões de Governança e Resumo de Endurecimento</h2>
+<table><thead><tr><th>Antipadrão</th><th>Modo de Falha</th><th>Controle de Engenharia Exigido</th></tr></thead><tbody><tr><td><strong><em>TPM</em> não ponderado (<code>in + out</code> tratados 1:1)</strong></td><td><em>Tenants</em> rodam <em>loops</em> de 0 entrada / 4.000 saída, saturando a largura de banda <em>HBM</em> enquanto ficam dentro do orçamento de <em>TPM</em>.</td><td>Impor <em><strong>OTPM</strong></em> separado ou <em>TPM</em> ponderado ($\alpha \cdot N_{\text{out}}$).</td></tr><tr><td><strong>Excluir <em>tokens</em> de <em>reasoning</em> <code>&lt;think&gt;</code> do <code>usage</code></strong></td><td>Queima de <em>decode</em> na GPU 10× não faturada em modelos de raciocínio; margem negativa instantânea.</td><td>Medir <code>completion_tokens</code> incluindo <code>reasoning_tokens</code> a partir do <code>usage</code> da <em>engine</em>.</td></tr><tr><td><strong>Fila <em>FCFS</em> global sem tetos de <em>KV</em></strong></td><td><em>Batch</em> de 100K <em>tokens</em> de um único <em>tenant</em> bloqueia o <em>TTFT</em> de <em>tenants</em> interativos e aciona preempções de <em>KV</em>.</td><td><strong>Enfileiramento Justo <em>DRR</em> / <em>Virtual Token</em></strong> + <em><strong>Chunked Prefill</strong></em> + <strong>Tetos de Blocos <em>KV</em> por <em>Tenant</em></strong>.</td></tr><tr><td><strong><em>Prefix Cache</em> global sem <em>salt</em></strong></td><td>Canal lateral de temporização entre <em>tenants</em> vaza existência de <em>prompts</em>; falha de conformidade de segurança.</td><td>Indexar árvores <em>APC</em> / <em>Radix</em> com <code>(tenant_id, prefix_hash)</code>.</td></tr><tr><td><strong>Escrita síncrona de faturamento em Postgres por requisição</strong></td><td>Contenção de travas no BD de faturamento dispara o <em>P99 TTFT</em> e causa <em>timeouts</em> em cascata.</td><td><em>Log</em> de eventos <strong>assíncrono idempotente com <em>UUIDv7</em></strong> para Kafka/ClickHouse.</td></tr></tbody></table>
+<hr />
+<p><strong>Navegação:</strong> <a href="README.html">← Visão Geral do Estágio 10</a> | <a href="04-inference-unit-economics.html">← Anterior: <em>Unit Economics</em> de Inferência</a> | <strong>Tópico 05 de 05</strong></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

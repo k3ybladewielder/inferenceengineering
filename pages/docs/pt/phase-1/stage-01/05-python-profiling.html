@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — Profiling em Python — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-1/stage-01/05-python-profiling.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-01/05-python-profiling.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-01/05-python-profiling.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-01/05-python-profiling.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05 — <em>Profiling</em> em Python</h1>
+<p><a href="04-c-cpp-and-rust-on-the-hot-path.html">Anterior: 04 — C/C++ e Rust no Hot Path</a> | <a href="README.html">Índice do Estágio 1</a></p>
+<hr />
+<p>Este documento ensina como medir e diagnosticar se um servidor de inferência de IA está lento por causa do <em>overhead</em> de CPU em Python, vazamentos de memória ou da própria GPU. Cada termo de <em>runtime</em> Python, <em>profiling</em>, execução em GPU e inferência de IA usado abaixo é definido primeiro em linguagem clara.</p>
+<h2>Conceitos e Terminologia Central</h2>
+<h3>1. <em>Runtime</em> Python, Concorrência e Processos do SO</h3>
+<ul><li><strong>CPython, <em>Bytecode</em> e Contagem de Referências (<em>Reference Counting</em>):</strong> O Python padrão (<strong>CPython</strong>) compila o código em instruções de <em>bytecode</em> e rastreia o tempo de vida dos objetos com um contador de referências (<code>PyObject-&gt;ob_refcnt</code>) em cada objeto.</li><li><strong>Processo do SO, PID, <em>Thread</em>, RSS e <em>OOM-Killer</em>:</strong> Um <strong>Processo do SO</strong> (identificado por um <strong>PID</strong>, <em>Process ID</em>) é um programa isolado em execução com sua própria memória privada. Uma <em>Thread</em> é um fluxo de execução dentro de um processo compartilhando a mesma memória. <strong>RSS (<em>Resident Set Size</em>)</strong> é quanta RAM física um processo ocupa atualmente; se o RSS cresce sem controle (vazamento de memória / <em>memory leak</em>), o <strong><em>OOM-killer</em> do Linux</strong> encerra o processo.</li><li><strong><em>Mutex</em>, Variável de Condição e o GIL (<em>Global Interpreter Lock</em>):</strong> Um <em>mutex</em> (trava de exclusão mútua) e uma variável de condição coordenam <em>threads</em> para que duas <em>threads</em> não corrompam dados compartilhados simultaneamente. O CPython protege suas contagens de referências não atômicas com uma única trava global — o <strong>GIL</strong> — permitindo que <strong>apenas uma <em>thread</em> execute <em>bytecode</em> Python em qualquer instante</strong> (alternando aproximadamente a cada <code>sys.getswitchinterval()</code> = 5 ms, a menos que uma extensão C libere explicitamente a trava via <code>Py_BEGIN_ALLOW_THREADS</code>). <em><strong>GIL Convoying</strong></em> acontece quando uma <em>thread</em> segura o GIL para trabalho pesado de CPU (como <em>parsing</em> JSON HTTP em <strong><code>asyncio</code>/FastAPI</strong> ou validação <strong>Pydantic</strong>), deixando faminta outra <em>thread</em> que precisa do GIL apenas para lançar o próximo passo da GPU.</li><li><strong>Isolamento de Processos e FFI (<code>multiprocessing</code>, ZeroMQ IPC, <code>PyO3</code>/<code>nanobind</code>):</strong> Para contornar o GIL, servidores rodam processos separados (<code>multiprocessing</code>) comunicando-se via <strong>ZeroMQ IPC (<em>Inter-Process Communication</em>)</strong>, ou movem o trabalho de CPU para extensões C++/Rust via <strong>FFI</strong> (<code>PyO3</code>/<code>nanobind</code>) que liberam o GIL.</li></ul>
+<h3>2. Conceitos de <em>Profiling</em> de CPU e Memória</h3>
+<ul><li><strong><em>Profiling</em> Determinístico vs. por Amostragem (<em>Sampling</em>) e Distorção de Heisenberg:</strong> <em>Profiling</em> determinístico intercepta cada única chamada e retorno de função, dando contagens exatas ao custo de desacelerar o programa (<strong>distorção de Heisenberg</strong>: o <em>profiler</em> altera o tempo que você está tentando medir). <em>Profiling</em> por amostragem pausa ou inspeciona o programa periodicamente (ex.: 250 vezes por segundo = 250 Hz) com &lt;1–2% de <em>overhead</em>.</li><li><strong><code>cProfile</code> (<code>sys.setprofile</code>, <code>ncalls</code>, <code>tottime</code>, <code>cumtime</code>):</strong> O <em>profiler</em> determinístico embutido do Python (<code>sys.setprofile</code>). Ele relata <strong><code>ncalls</code></strong> (contagem de chamadas), <strong><code>tottime</code></strong> (tempo gasto estritamente dentro daquela função) e <strong><code>cumtime</code></strong> (tempo dentro daquela função mais tudo o que ela chamou).</li><li><strong><code>tracemalloc</code> (<code>PyMem_*</code> / <code>PyObject_*</code>, <code>nframe</code>):</strong> O rastreador embutido do alocador de <em>heap</em> na CPU do Python. Ele registra a linha-fonte exata e a profundidade de pilha (<strong><code>nframe</code></strong>) das alocações no <em>heap</em> Python (não VRAM da GPU ou <code>malloc</code> bruto em C).</li><li><strong><code>py-spy</code> e <em>Flamegraphs</em>:</strong> <strong><code>py-spy</code></strong> é um <em>profiler</em> externo por amostragem que lê a memória de um processo em execução (<code>process_vm_readv</code>, exigindo <code>CAP_SYS_PTRACE</code> ou permissões de mesmo usuário) sem tocar o GIL, capturando pilhas Python + C/C++/Rust (<code>--native</code>), <em>threads</em> segurando o GIL (<code>--gil</code>) ou <em>threads</em> adormecidas (<code>--idle</code>). Sua saída é um <em>Flamegraph</em>: o <strong>eixo Y</strong> mostra a profundidade da pilha de chamadas (chamador na base, função folha ativa no topo), enquanto o <strong>eixo X</strong> mostra a <strong>proporção de amostras</strong> ordenada alfabeticamente (NÃO tempo cronológico!).</li></ul>
+<h3>3. CUDA, Execução em GPU e <code>torch.profiler</code></h3>
+<ul><li><strong>SMs da GPU, <em>Tensor Cores</em> e HBM:</strong> Uma GPU contém dezenas de <em>Streaming Multiprocessors</em> (<em>SMs</em>) recheados de <em>Tensor Cores</em> (unidades rápidas de matemática matricial) alimentados por <strong>HBM (<em>High Bandwidth Memory</em>)</strong> de alta velocidade. <code>nvidia-smi dmon</code> monitora a utilização ao vivo de SMs e memória.</li><li><strong><em>CUDA Runtime</em>, <em>CUDA Driver</em>, <em>CUDA Stream</em> e Lançamentos Assíncronos:</strong> Programas falam com GPUs NVIDIA através do <em>CUDA Runtime / Driver</em>. Uma <em>CUDA Stream</em> é uma fila em ordem de comandos da GPU. Normalmente, chamadas da CPU como <strong><code>cudaLaunchKernel</code></strong> ou <strong><code>cudaMemcpyAsync</code></strong> são <strong>assíncronas</strong>: a CPU deposita um comando na fila da <em>stream</em> em microssegundos e segue imediatamente em frente enquanto a GPU executa depois.</li><li><strong>Sincronização Implícita CUDA e <em>GPU Bubbles</em>:</strong> Se o Python pede por um valor armazenado na GPU (via <code>tensor.item()</code>, <code>tensor.cpu()</code>, <code>tensor.numpy()</code>, <code>print(tensor)</code> ou operações de forma dinâmica como <code>torch.nonzero()</code> / <code>torch.unique()</code>), o CUDA injeta silenciosamente <strong><code>cudaMemcpyDtoH</code></strong> (cópia <em>Device-to-Host</em>) + <strong><code>cudaStreamSynchronize</code></strong> (ou <code>cudaDeviceSynchronize</code>), congelando a CPU até que toda a fila da GPU esvazie. Isso deixa lacunas vazias ociosas — chamadas de <em><strong>GPU Bubbles</strong></em> — na linha do tempo da GPU.</li><li><strong><em>CPU-Launch-Bound</em> vs. <em>GPU-Bound</em>, <em>Operator Fusion</em> e <em>CUDA Graphs</em>:</strong> Se a GPU termina <em>kernels</em> minúsculos mais rápido do que a CPU consegue chamar <code>cudaLaunchKernel</code>, a carga de trabalho é <em>CPU-launch-bound</em> (corrigida por <em>Operator Fusion</em> via <strong><code>torch.compile</code> JIT</strong> ou <strong>Triton</strong>, ou <em>CUDA Graphs</em> que reproduzem uma sequência inteira de <em>kernels</em> em um único lançamento). Se os SMs ou a HBM da GPU estão &gt;85% ocupados sem lacunas, é <em>GPU-bound</em>. (<code>cudaMalloc</code> aloca VRAM da GPU; <em><strong>cuBLAS heuristic tuning</strong></em> escolhe <em>kernels</em> matriciais rápidos no passo 0.)</li><li><strong><code>torch.profiler</code>, CUPTI, ATen/Autograd e Perfetto:</strong> <strong><code>torch.profiler</code></strong> combina o traço de CPU <strong>ATen/Autograd</strong> em C++ do PyTorch com carimbos de tempo de hardware da GPU <strong>NVIDIA CUPTI (<em>CUDA Profiling Tools Interface</em>)</strong> (pareados por <strong><code>correlation_id</code></strong>) em uma linha do tempo unificada visualizada no <strong>Perfetto (<code>ui.perfetto.dev</code>)</strong> ou Chrome Tracing. Usar <code>schedule(wait, warmup, active, repeat)</code> pula o ruído de <em>cold-start</em>, e <code>record_function</code> adiciona rótulos customizados.</li><li><strong><em>Pinned Memory</em>, SIMD, SoA e <em>False Sharing</em>:</strong> Memória H2D/D2H <em>pinned</em> habilita transferências DMA em velocidade total entre RAM do <em>host</em> e GPU. <strong>SIMD</strong> (instruções vetoriais de CPU), <strong>SoA</strong> (<em>Structure of Arrays</em>) e <em>False Sharing</em> (contenção de <em>cache line</em> entre <em>threads</em>) são conceitos de otimização do <em>hot path</em> de CPU cobertos em <a href="04-c-cpp-and-rust-on-the-hot-path.html">04 — C/C++ e Rust no Hot Path</a>.</li></ul>
+<h3>4. Métricas e Operações de Inferência de LLMs</h3>
+<ul><li><strong><em>Tokens/s</em>, TTFT, ITL e <em>Roofline Model</em>:</strong> A velocidade de inferência é medida em <em>tokens</em> de saída por segundo, <strong>TTFT (<em>Time To First Token</em>)</strong> e <strong>ITL (<em>Inter-Token Latency</em>)</strong>. O <em>Roofline model</em> compara a velocidade atingida contra os tetos teóricos de computação e largura de banda de memória do hardware.</li><li><strong><em>Decode Loop</em>, <code>EOS_ID</code> e Metadados KV:</strong> O <em>decode loop</em> gera um <em>token</em> por passo até o <strong><code>EOS_ID</code></strong> (<em>token</em> de <em>End-Of-Sequence</em>). Metadados KV rastreiam blocos de cache de atenção <em>Key-Value</em>.</li><li><strong>Pré-Tokenizer BPE, <em>Streaming</em> SSE e Operações de Transformer:</strong> Pré-tokenizadores BPE dividem texto com regex antes da codificação; <strong>SSE (<em>Server-Sent Events</em>)</strong> transmite <em>tokens</em> em <em>stream</em> como JSON sobre HTTP. <strong>RMSNorm</strong>, <strong>RoPE</strong> (<em>Rotary Position Embedding</em>), <strong>QKV bias</strong> e <strong>SiLU</strong> são pequenas operações de rede neural por camada; <strong>Quantização</strong>, <strong>FlashAttention</strong> e <em><strong>Batching</strong></em> são otimizações no nível da GPU.</li></ul>
+<hr />
+<h2>1. O Gargalo do GIL do Python em <em>Pipelines</em> de Inferência</h2>
+<p>No CPython padrão (3.8–3.12 e <em>builds</em> padrão do 3.13+), todo objeto Python rastreia quantas variáveis apontam para ele usando um contador de referências não atômico (<code>PyObject-&gt;ob_refcnt</code>). Toda vez que o Python executa <code>x = y</code>, ele incrementa esse contador; quando <code>x</code> sai de escopo, ele o decrementa. Se duas <em>threads</em> de SO atualizassem esses contadores simultaneamente sem uma trava, a contagem se corromperia e causaria vazamentos de memória ou falhas (<em>crashes</em>). Para evitar isso, o CPython impõe o <strong>GIL (<em>Global Interpreter Lock</em>)</strong>: um único <em>mutex</em> + variável de condição permitindo que <strong>apenas uma <em>thread</em> execute <em>bytecode</em> Python em qualquer instante</strong>.</p>
+<p><em>(Nota: O Python 3.13 introduziu builds experimentais free-threaded via PEP 703 <code>python3.13t</code>, embora os ecossistemas de inferência CUDA/PyTorch em produção permaneçam predominantemente limitados pelo GIL hoje.)</em></p>
+<h3>1.1 Como o GIL Deixa GPUs Famintas</h3>
+<ol><li><strong>Intervalo de Troca (<code>sys.getswitchinterval()</code> = 5 ms):</strong> Uma <em>thread</em> Python segura o GIL até terminar 5 ms de <em>bytecode</em>, atingir E/S ou entrar em uma extensão C que chame explicitamente <code>Py_BEGIN_ALLOW_THREADS</code> (liberando o GIL).</li><li><strong><em>GIL Convoying</em>:</strong> Suponha que a <em>Thread</em> A rode um servidor HTTP <code>asyncio</code>/FastAPI analisando <em>prompts</em> JSON recebidos enquanto a <em>Thread</em> B roda o <em>loop</em> do escalonador de <em>decode</em> em PyTorch despachando <em>kernels</em> CUDA. Mesmo que o <strong>PyTorch libere o GIL dentro de seus <em>kernels</em> C++/CUDA</strong>, cada linha Python <em>entre</em> os <em>kernels</em> (iterar sobre itens do <em>batch</em>, verificar <code>if request.finished:</code>, fatiar listas, validação Pydantic) exige readquirir o GIL. Se a <em>Thread</em> A segura o GIL por 4 ms analisando JSON, a <em>Thread</em> B trava — e a <strong>GPU termina seu passo atual e fica 100% ociosa</strong> esperando o próximo lançamento de <em>kernel</em>!</li><li><strong>Mitigação de Arquitetura:</strong> Motores de serviço em produção isolam o escalonador da GPU em um processo de SO dedicado (<code>multiprocessing</code> / ZeroMQ IPC), rodam HTTP/<em>tokenization</em> em processos trabalhadores separados ou <em>threads</em> assíncronas em Rust/C++ que liberam o GIL, e fazem <em>profiling</em> continuamente para detectar serialização oculta pelo GIL.</li></ol>
+<hr />
+<h2>2. <em>Profiling</em> por Amostragem vs. Determinístico</h2>
+<p>Quando um servidor de <em>LLM</em> está mais lento do que o esperado, <code>nvidia-smi</code> mostrando 30% de utilização da GPU <strong>não</strong> significa que a GPU é rápida — significa que a GPU está ociosa 70% do tempo esperando pela CPU, pelo GIL do Python ou por <em>stalls</em> de sincronização. Escolher o <em>profiler</em> certo depende de você precisar inspecionar o <em>overhead</em> de <em>bytecode</em> Python, extensões nativas C++/Rust, vazamentos de memória do <em>host</em> ou a passagem de bastão CPU-para-GPU:</p>
+<table><thead><tr><th><em>Profiler</em></th><th>Mecanismo</th><th><em>Overhead</em></th><th>Visibilidade</th><th>Melhor Caso de Uso</th></tr></thead><tbody><tr><td><strong><code>cProfile</code></strong></td><td>Determinístico (<em>hook</em> <code>sys.setprofile</code> em cada <code>call</code>/<code>return</code>/<code>c_call</code> Python)</td><td><strong>Alto (desaceleração de 2x–10x)</strong> em <em>loops</em> Python apertados</td><td>Contagens exatas de chamadas, <code>tottime</code>, <code>cumtime</code> para fronteiras Python e chamadas C</td><td>Micro-<em>benchmarking</em> de lógica Python pura; <strong>inseguro em produção</strong> e distorce temporização assíncrona da GPU</td></tr><tr><td><strong><code>py-spy</code></strong></td><td>Amostragem fora do processo via <code>process_vm_readv</code> do Linux (lê pilha alvo a 100–1000 Hz)</td><td><strong>Desprezível (&lt;1–2%)</strong>; zero mudanças no código-alvo</td><td>Pilhas Python + <em>frames</em> nativos C/C++/Rust (<code>--native</code>) + status do GIL (<code>--gil</code>)</td><td><em>Flamegraphs</em> em produção, encontrando gargalos de GIL e <em>hotspots</em> nativos ocultos na CPU</td></tr><tr><td><strong><code>tracemalloc</code></strong></td><td>Intercepta alocadores <code>PyMem_*</code> / <code>PyObject_*</code> do CPython</td><td><strong>Moderado–Alto</strong> (escala com profundidade de <em>traceback</em> <code>nframe</code>)</td><td>Linha-fonte exata + tamanho de alocações no <strong><em>heap</em> Python da CPU</strong> (NÃO VRAM da GPU!)</td><td>Capturar vazamentos de RAM do <em>host</em> em filas de requisições, metadados KV ou caches de <em>tokenizer</em></td></tr><tr><td><strong><code>torch.profiler</code></strong></td><td>CUPTI (<em>CUDA Profiling Tools Interface</em>) + <em>hooks</em> de traço ATen/Autograd de CPU do PyTorch</td><td><strong>Moderado</strong> durante janela ativa de traço (use <code>schedule=</code>)</td><td>Linha do tempo unificada CPU + CUDA Runtime + <em>Kernels</em> GPU (JSON Chrome/Perfetto)</td><td>Encontrar lacunas entre <em>kernels</em> GPU, <em>overhead</em> de lançamento na CPU e <em>stalls</em> implícitos de sincronização <code>.item()</code> / <code>.cpu()</code></td></tr></tbody></table>
+<hr />
+<h2>3. <em>Profiling</em> Determinístico (<code>cProfile</code>) e Rastreamento de Alocação (<code>tracemalloc</code>)</h2>
+<h3>3.1 <code>cProfile</code>: Interpretando <code>tottime</code> vs. <code>cumtime</code></h3>
+<pre><code class="language-python">import cProfile
+import pstats
+
+with cProfile.Profile() as pr:
+    run_inference_batch(requests)
+
+stats = pstats.Stats(pr).sort_stats("cumtime")
+stats.print_stats(20)</code></pre>
+<ul><li><strong><code>ncalls</code>:</strong> Contagem exata de invocações (ex.: <code>500000</code> chamadas a um auxiliar minúsculo indica <em>overhead</em> de <em>loop</em> dominando o trabalho).</li><li><strong><code>tottime</code> (<em>Self Time</em>):</strong> Tempo gasto <em>estritamente dentro</em> daquela função, excluindo subchamadas. Um <code>tottime</code> alto em uma função Python pura sinaliza trabalho de <em>bytecode</em> limitado por CPU para mover para NumPy/Rust/C++ vetorizado.</li><li><strong><code>cumtime</code> (<em>Cumulative Time</em>):</strong> Tempo gasto naquela função <em>mais</em> todos os chamados. Nota: funções C que chamam <code>cudaStreamSynchronize</code> aparecem como um único <code>tottime</code> alto dentro de <code>built-in method item</code> ou <code>method &#x27;cpu&#x27; of &#x27;torch._C.TensorBase&#x27;</code> — mascarando se o tempo foi computação na CPU ou espera pela GPU!</li><li><strong>Distorção de Heisenberg:</strong> Como <code>cProfile</code> adiciona ~500 ns–2 $\mu$s por chamada de função Python, um <em>loop</em> apertado chamando um minúsculo <em>wrapper</em> Python 100.000 vezes desacelera artificialmente em 5x–10x, mascarando completamente as proporções reais de execução da GPU.</li></ul>
+<h3>3.2 <code>tracemalloc</code>: Encontrando Vazamentos de Memória no <em>Host</em></h3>
+<p>Servidores de inferência de longa duração frequentemente sofrem crescimento gradual de RSS no <em>host</em> até o Linux aplicar OOM-kill no trabalhador. <code>tracemalloc</code> isola qual linha de Python alocou objetos de CPU não liberados:</p>
+<pre><code class="language-python">import tracemalloc
+
+tracemalloc.start(10)  # Captura até 10 frames de pilha por alocação
+snap1 = tracemalloc.take_snapshot()
+
+for _ in range(1000):
+    serve_one_request()
+
+snap2 = tracemalloc.take_snapshot()
+for stat in snap2.compare_to(snap1, "lineno")[:10]:
+    print(f"{stat.traceback.format()[0]} | +{stat.size_diff / 1024:.1f} KiB ({stat.count_diff} blocks)")</code></pre>
+<blockquote><p><strong>Fronteira Crítica de Escopo:</strong> <code>tracemalloc</code> rastreia alocações roteadas através da API <code>PyMem</code> do CPython (dicionários, <em>strings</em>, listas Python e <em>arrays</em> NumPy se os <em>hooks</em> <code>PyDataMem</code> do NumPy estiverem ativos). Ele <strong>não rastreia</strong> VRAM da GPU via <code>cudaMalloc</code> (use <code>torch.cuda.memory_snapshot()</code> / <code>torch.cuda.max_memory_allocated()</code> para VRAM) nem alocações brutas <code>malloc</code> em C++/Rust dentro de extensões que contornam <code>PyMem</code>.</p></blockquote>
+<hr />
+<h2>4. <em>Flamegraphs</em> por Amostragem com <code>py-spy</code></h2>
+<p><code>py-spy</code> acopla-se externamente a um PID em execução (exigindo <code>CAP_SYS_PTRACE</code> ou permissões de mesmo usuário) e amostra pilhas de chamadas assincronamente sem pausar o GIL:</p>
+<pre><code class="language-bash"># 1. Capturar frames nativos C/C++/Rust + Python a 250 Hz por 30 segundos em um flamegraph SVG interativo
+py-spy record -p $(pgrep -f serve.py) --native --rate 250 --duration 30 -o flamegraph.svg
+
+# 2. Isolar APENAS threads segurando ativamente o GIL (expõe contenção de GIL!)
+py-spy top -p $(pgrep -f serve.py) --gil
+
+# 3. Incluir threads ociosas/dormentes (mostra threads bloqueadas esperando travas, E/S ou cudaStreamSynchronize)
+py-spy record -p $(pgrep -f serve.py) --native --idle -o flamegraph_with_idle.svg</code></pre>
+<h3>4.1 Como Ler um <em>Flamegraph</em> Corretamente</h3>
+<ol><li><strong>Eixo Y = Profundidade da Pilha de Chamadas:</strong> A barra inferior é o ponto de entrada do processo/<em>thread</em> (<code>_start</code> / <code>run_loop</code>); subir traça chamador $\rightarrow$ chamado; a <strong>borda mais ao topo</strong> é a função folha executando na CPU no instante da amostragem.</li><li><strong>Eixo X = Proporção de Amostras (NÃO Tempo!):</strong> <em>Frames</em> na mesma profundidade são ordenados <strong>alfabeticamente</strong>, <em>não cronologicamente</em>. Uma barra larga <strong>não</strong> significa "uma chamada lenta de 10 segundos"; significa que <strong>aquela função estava na pilha de chamadas em X% de todas as amostras capturadas</strong> (seja chamada uma vez lentamente ou chamada 1.000.000 de vezes!).</li><li><strong>Formas Diagnósticas:</strong><ul><li><strong>Platôs Largos e Planos no Topo:</strong> Verdadeiros gargalos de CPU! Exemplo: <code>re.findall</code> em um pré-tokenizador BPE, <code>json.dumps</code> durante formatação SSE em <em>streaming</em> ou <code>memcpy</code> da <code>libc.so</code> vindo de <em>staging</em> H2D não <em>pinned</em>.</li><li><strong>Torres Largas de <code>libpthread</code> / <code>take_gil</code> / <code>cudaStreamSynchronize</code>:</strong> Gargalos de espera/sincronização (inspecione com <code>--idle</code> e <code>--native</code>).</li><li><strong>Agulhas Profundas e Estreitas:</strong> <em>Overhead</em> de despachante do <em>framework</em>/Pydantic/PyTorch; otimize agrupando chamadas em <em>batch</em> ou fusionando operações.</li></ul></li></ol>
+<hr />
+<h2>5. <code>torch.profiler</code> e Interpretação de Traços Chrome / Perfetto</h2>
+<p>Enquanto <code>py-spy</code> enxerga apenas a CPU, <strong><code>torch.profiler</code></strong> funde a execução da CPU com carimbos de tempo de hardware <strong>NVIDIA CUPTI</strong> em uma única linha do tempo sincronizada visualizada em <strong><code>ui.perfetto.dev</code></strong> (ou <code>chrome://tracing</code>).</p>
+<h3>5.1 Padrão Correto de Instrumentação</h3>
+<p>Nunca faça <em>profile</em> do passo 0 (inicialização do contexto CUDA + <em>cuBLAS heuristic tuning</em> + JIT do <code>torch.compile</code> distorcem os traços). Sempre use <code>schedule(wait, warmup, active, repeat)</code>:</p>
+<pre><code class="language-python">import torch
+from torch.profiler import profile, ProfilerActivity, schedule
+
+prof_sched = schedule(wait=5, warmup=2, active=3, repeat=1)
+
+with profile(
+    activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
+    schedule=prof_sched,
+    record_shapes=True,
+    with_stack=True,
+    profile_memory=False,
+    on_trace_ready=torch.profiler.tensorboard_trace_handler("./traces"),
+) as prof:
+    for step in range(10):
+        with torch.profiler.record_function("scheduler_and_prep"):
+            batch = prepare_batch()
+        with torch.profiler.record_function("model_forward"):
+            logits = model(batch)
+        with torch.profiler.record_function("sample"):
+            next_tok = torch.argmax(logits[:, -1, :], dim=-1)
+        prof.step()  # Marca fronteira de iteração para o schedule</code></pre>
+<h3>5.2 Lendo a Linha do Tempo do Traço Perfetto / Chrome</h3>
+<p>Pense na relação CPU-para-GPU como um balcão de pedidos de restaurante: a CPU deposita tíquetes de <em>kernel</em> (<code>cudaLaunchKernel</code>) na fila da <em>CUDA Stream</em> em microssegundos e imediatamente segue para preparar o próximo passo, enquanto a GPU trabalha pelos tíquetes enfileirados assincronamente. Um traço saudável limitado por GPU parece uma <strong>parede sólida de <em>kernels</em> GPU empacotados</strong> na trilha da <em>CUDA Stream</em>, com fatias <code>cudaLaunchKernel</code> na CPU rodando <strong>à frente</strong> da GPU (enfileiramento assíncrono):</p>
+<ol><li><strong>Trilha da <em>Thread</em> de CPU (<code>python</code> / <code>pt_autograd_0</code>):</strong><ul><li>Mostra rótulos <code>record_function</code>, despachantes C++ ATen (<code>aten::mm</code>, <code>aten::scaled_dot_product_attention</code>) e <strong>chamadas do CUDA Runtime</strong> (<code>cudaLaunchKernel</code>, <code>cudaMemcpyAsync</code>, <code>cudaStreamSynchronize</code>, <code>cudaDeviceSynchronize</code>).</li><li><strong><em>Kernel Launch Overhead</em>:</strong> Todo <code>cudaLaunchKernel</code> leva <strong>~3–15 $\mu$s</strong> na CPU. Se um <em>batch</em> de <em>decode</em> lança 300 <em>kernels</em> minúsculos (RMSNorm, RoPE, <em>QKV bias</em>, soma residual, SiLU) que cada um leva apenas <strong>4 $\mu$s</strong> em uma H100, o despacho na CPU leva $300 \times 8\text{ }\mu\text{s} = 2{,}4\text{ ms}$ enquanto a computação total na GPU é apenas $1{,}2\text{ ms}$! A <em>stream</em> da GPU mostra <strong>50% de lacunas ociosas ("bolhas")</strong> entre <em>kernels</em> — execução clássica <em><strong>CPU-launch-bound</strong></em> (corrigida por fusão de operadores e <em>CUDA Graphs</em> no Estágio 8).</li></ul></li><li><strong>Setas de Fluxo de Correlação:</strong> Clicar em uma fatia <code>cudaLaunchKernel</code> na trilha da CPU desenha uma <strong>seta de fluxo</strong> descendo até a fatia exata do <em>kernel</em> GPU na <code>stream 7</code> (pareada pelo <code>correlation_id</code> do CUPTI). Grande distância horizontal entre lançamento e execução significa que a CPU está conseguindo ficar à frente (boa profundidade de fila); distância zero significa que a CPU ficou para trás e a GPU está faminta!</li><li><strong>Trilha da <em>Stream</em> da GPU (<code>stream 7</code> / Computação e <code>stream 14</code> / Memcpy):</strong><ul><li>Inspecione <strong>lacunas (espaço em branco / bolhas)</strong> entre retângulos consecutivos de <em>kernels</em> GPU. Cada microssegundo de lacuna significa <em>Tensor Cores</em> e largura de banda HBM sentados a <strong>0% de utilização</strong>.</li></ul></li><li><strong>Pontos Implícitos de Sincronização CUDA (O Assassino Silencioso de Desempenho Nº 1):</strong> Operações PyTorch são normalmente <strong>assíncronas</strong> — a CPU enfileira um <em>kernel</em> na <em>CUDA stream</em> e segue imediatamente. Contudo, qualquer operação que exija um valor da GPU na CPU do <em>host</em> injeta silenciosamente um <strong><code>cudaMemcpyDtoH</code> + <code>cudaStreamSynchronize</code></strong>, bloqueando a CPU até que <em>todo o pipeline GPU enfileirado drene</em>:<ul><li><strong><code>tensor.item()</code></strong> / <code>int(tensor)</code> / <code>float(tensor)</code> (ex.: checar <code>if next_token.item() == EOS_ID:</code> dentro do <em>decode loop</em> antes de lançar o próximo passo!)</li><li><strong><code>tensor.cpu()</code></strong> / <strong><code>tensor.numpy()</code></strong> (cópia D2H síncrona na <em>stream</em> padrão)</li><li><strong><code>print(tensor)</code></strong> ou Python <code>bool(tensor &gt; 0)</code> / <code>if tensor:</code></li><li><strong>Operações de forma dinâmica como <code>torch.nonzero(mask)</code> ou <code>torch.unique()</code></strong> (a CPU não consegue alocar o tensor de saída sem saber quantos elementos casaram na GPU $\implies$ sincronização forçada!).</li></ul></li></ol>
+<hr />
+<h2>6. Linha do Tempo de <em>Starvation</em> da GPU: Contenção de GIL + Sincronização Implícita</h2>
+<p>O diagrama de sequência abaixo ilustra como um <em>decode loop</em> aparentemente inocente sofre <em>starvation</em> massiva da GPU por dois problemas combinados do Estágio 1: outra <em>thread</em> segurando o GIL do Python durante <em>tokenization</em>/parsing JSON, seguida por um <em>stall</em> implícito de sincronização <code>.item()</code>.</p>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant HTTP as "Thread A - FastAPI / JSON (Segura GIL)"
+    participant Sched as "Thread B - PyTorch Decode Loop"
+    participant CUDA as "Driver CUDA / Fila de Stream"
+    participant GPU as "GPU SMs e Tensor Cores"
+
+    Sched-&gt;&gt;CUDA: Enfileirar kernels Layer 0..32 (async, ~300 us CPU)
+    CUDA-&gt;&gt;GPU: Executar Layer 0..32 (~1,5 ms trabalho GPU)
+    Note over Sched,GPU: GPU está ocupada enquanto CPU deveria preparar Passo t+1 imediatamente
+    Sched-&gt;&gt;Sched: Chamar next_tok.item() (SYNC IMPLÍCITA!)
+    Sched-&gt;&gt;CUDA: Emite silenciosamente cudaMemcpyDtoH + cudaStreamSynchronize
+    Note over Sched: Thread B bloqueia 1,5 ms esperando a GPU drenar!
+    GPU--&gt;&gt;CUDA: Passo t termina e GPU fica 100% OCIOSA (Bolha!)
+    CUDA--&gt;&gt;Sched: Retorna ID escalar do token, Thread B acorda
+    HTTP-&gt;&gt;HTTP: Adquire GIL para fazer parse de JSON 50 KB + tokenize regex (4 ms)
+    Sched-&gt;&gt;Sched: Bloqueada esperando GIL! Não consegue lançar Passo t+1
+    Note over GPU: GPU permanece completamente ociosa por 4,0 ms!
+    HTTP--&gt;&gt;Sched: Libera GIL após switch interval / chamada C
+    Sched-&gt;&gt;CUDA: Finalmente lança kernels do Passo t+1
+</div>
+<hr />
+<h2>7. Fluxograma de Decisão Diagnóstica: <em>Pipelines</em> <em>CPU-Bound</em> vs. <em>GPU-Bound</em></h2>
+<p>Use o fluxo de triagem sistemática abaixo sempre que o <em>throughput</em> de inferência (<em>tokens</em>/s) ou a latência (TTFT / ITL) ficar abaixo das expectativas do modelo <em>Roofline</em> do hardware:</p>
+<div class="mermaid">
+flowchart TD
+    Start["Inferência Lenta Observada (Baixo Tokens/s ou Alto ITL)"] --&gt; CheckGPU["Verificar Utilização SM / HBM da GPU (nvidia-smi dmon / Perfetto)"]
+    CheckGPU --&gt;|"GPU &gt; 85% Ocupada, Sem Lacunas na Stream"| GPUBound["GPU-Bound (Computação ou Largura de Banda HBM)"]
+    GPUBound --&gt; Stage23["Prosseguir para Estágio 2/3/6/8 (Quantização, FlashAttention, Batching)"]
+
+    CheckGPU --&gt;|"GPU &lt; 75% Ocupada, Lacunas Entre Kernels"| Capture["Capturar Traço Chrome do torch.profiler (wait=5, active=3)"]
+    Capture --&gt; SyncCheck{"Vê Longo cudaStreamSynchronize ou cudaMemcpyDtoH?"}
+
+    SyncCheck --&gt;|"Sim"| SyncFix["Encontrar Pilha Python Chamadora no Perfetto: Remover .item() / .cpu() / nonzero() ou Usar Eventos Async + D2H Pinned"]
+    SyncCheck --&gt;|"Não"| LaunchCheck{"Trilha da CPU Lotada de Chamadas Minúsculas cudaLaunchKernel?"}
+
+    LaunchCheck --&gt;|"Sim (Overhead Lançamento CPU &gt; Tempo Kernel GPU)"| LaunchFix["CPU Launch-Bound: Fusionar Ops (torch.compile / Triton) ou Habilitar CUDA Graphs"]
+    LaunchCheck --&gt;|"Não (Grandes Lacunas Vazias/Python na Trilha CPU)"| PySpy["Rodar py-spy record --native --gil -p PID"]
+
+    PySpy --&gt; GILCheck{"Alto Tempo em take_gil ou Contenção de Thread?"}
+    GILCheck --&gt;|"Sim"| GILFix["GIL-Bound: Isolar Loop GPU em Processo Dedicado, Liberar GIL em FFI C++/Rust"]
+    GILCheck --&gt;|"Não (Platô Largo de CPU em Python / Nativo)"| CPUHot["Gargalo no Hot-Path da CPU: Vetorizar SIMD, Corrigir SoA/False Sharing, Mover para PyO3/nanobind"]
+    PySpy --&gt; LeakCheck["RAM do Host Crescendo ao Longo do Tempo? Rodar Diff de Snapshot tracemalloc"]
+</div>
+<hr />
+<h2>Navegação</h2>
+<ul><li><strong>Anterior:</strong> <a href="04-c-cpp-and-rust-on-the-hot-path.html">04 — C/C++ e Rust no Hot Path</a></li><li><strong>Subir:</strong> <a href="README.html">Índice do Estágio 1</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

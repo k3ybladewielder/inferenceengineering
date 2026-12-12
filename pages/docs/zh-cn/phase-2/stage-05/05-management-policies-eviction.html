@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — 管理策略：Pinning、准入、Eviction 与防抖动 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-2/stage-05/05-management-policies-eviction.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-2/stage-05/05-management-policies-eviction.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-2/stage-05/05-management-policies-eviction.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-2/stage-05/05-management-policies-eviction.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05 — 管理策略：<em>Pinning</em>、准入、<em>Eviction</em> 与防抖动</h1>
+<p><a href="04-offloading-hierarchy.html">← 上一篇：<em>Offloading</em> 层级</a> · <a href="README.html">关卡 5 概览</a> · <a href="../../README.html">主文档</a> · <a href="../../syllabus.html">教学大纲</a></p>
+<hr />
+<p>当 GPU 显存、系统 RAM 与固态硬盘都塞满缓存的对话历史时，服务器必须决定保留哪些块、降级哪些块以及丢弃哪些块。本节将阐明保护活跃请求免遭数据损坏、防止一次性批任务冲刷共享提示词，以及阻止内存层级陷入 <em>thrashing</em> 的核心规则。</p>
+<h2>核心概念与基础术语</h2>
+<ul><li><strong>KV Cache 与内存层级（Tier 1 VRAM、Tier 2 Pinned RAM、Tier 3 NVMe）：</strong> 跨三个层级保存的 Key-Value 注意力块：<strong>Tier 1</strong>（高速 GPU <strong>VRAM / HBM</strong>）、<strong>Tier 2</strong>（经 <strong>PCIe</strong> 连接的锁页 <strong>Pinned Host RAM</strong>）以及 <strong>Tier 3</strong>（<strong>NVMe SSD</strong> 闪存）。</li><li><strong>Prefill、Decode、TTFT、ITL、QPS 与 SLA：</strong> <em><strong>Prefill</strong></em> 处理输入提示词；<em><strong>Decode</strong></em> 逐个生成输出 <em>token</em>。<strong>TTFT</strong> 是首字延迟；<strong>ITL</strong> 是 <em>token</em> 间延迟；<strong>QPS</strong> 是每秒查询数；**SLA（Service Level Agreement）**是向用户承诺的延迟目标。</li><li><strong>异步 DMA（<code>d2h_stream</code>、<code>h2d_stream</code>）、<code>cudaEvent_t</code>、<code>io_uring</code> 与 <code>cuFile</code>：</strong> 在后台于 VRAM 与 RAM 之间（<strong>D2H</strong> = Device-to-Host 溢出；<strong>H2D</strong> = Host-to-Device 预取）或在 RAM/GPU 与 NVMe 之间（<strong><code>io_uring</code></strong>、<strong><code>cuFile</code></strong>）搬运块的硬件传输。**<code>cudaEvent_t</code>（<code>dma_fence</code>）**是一个 GPU 完成标记，通过 <code>cudaEventQuery(...) == cudaSuccess</code> 检查传输是否已完成。</li><li><strong>链式哈希 APC、RadixTree 与叶节点优先不变量（Leaf-First Invariant）：</strong> 后续块依赖于先前块的前缀缓存索引。在<strong>叶节点优先不变量</strong>下，更深的（序列末尾）块必须先于更早的（共享根）块被淘汰，从而使父前缀永不变成孤儿。</li><li><strong>引用计数固定（<code>ref_count</code>、<code>dma_pin</code>）与序列抢占（Sequence Preemption）：</strong> 每个物理块都追踪一个 <strong><code>ref_count</code></strong>（正在使用它的活跃请求数加上活跃 DMA 传输数）。任何 <code>ref_count &gt; 0</code> 的块都处于 <strong>pinned（固定）<strong>状态，绝不能被淘汰。如果 100% 的 VRAM 都被运行中的请求固定（<code>free_blocks == 0</code>），调度器必须执行</strong>序列抢占</strong>——暂停并换出或重计算一个较低优先级的运行中请求以释放其块。</li><li><strong><code>dirty_in_vram</code> 与 Clean-First Eviction：</strong> <code>dirty_in_vram</code> 是一个布尔标志，指示某个 VRAM 块尚未备份到 Tier 2 RAM 或 Tier 3 NVMe。<strong>Clean-first 淘汰</strong>优先丢弃 <code>dirty_in_vram == false</code> 的块，因为它们可以零 PCIe 写入流量地立即释放。</li><li><strong>LRU、LFU、W-TinyLFU 与抗扫描性（Scan Resistance）：</strong> <strong>LRU（Least Recently Used）<strong>淘汰最久未被访问的块（借助双向链表 + 哈希表可实现 $O(1)$，但当大型一次性提示词冲走热共享提示词时会出现</strong>抗扫描失效</strong>）。**LFU（Least Frequently Used）**淘汰访问频率最低的块；**W-TinyLFU（Windowed TinyLFU）**使用衰减的频率计数，使陈旧的热度尖峰随时间消退。</li><li><strong>GDSF、HiCache、LMCache、MoE 与会话 TTL 租约：</strong> <strong>GDSF（Greedy-Dual-Size-Frequency）</strong>、<strong>SGLang HiCache</strong> 与 <strong>LMCache</strong> 是成本感知策略，综合权衡命中频率、字节大小与重计算代价（对于大型稠密模型或 <strong>MoE，Mixture-of-Experts</strong> 混合专家模型尤为高昂）。<strong>会话 TTL（Time-To-Live）租约</strong>在<strong>双峰轮间间隔</strong>（短暂的工具调用暂停 vs. 较长的人类阅读停顿）期间保护活跃用户的块。</li><li><strong>准入控制（Admission Control）、幽灵缓存（Ghost Cache）、写放大（Write Amplification）、DWPD 与 IOPS：</strong> <strong>准入控制</strong>决定新生成的块是否根本值得进入更低层级，防止 <strong>NVMe 写放大</strong>（磨损 SSD 寿命的过度闪存写入，寿命以 <strong>DWPD，Drive Writes Per Day</strong> 衡量）以及 <strong>IOPS</strong>（每秒输入/输出操作数）浪费。<strong>幽灵缓存（<em>Ghost Cache</em>）</strong>（或紧凑型<strong>布隆过滤器 / <em>Bloom filter</em></strong>）仅保存最近见过块的极小 64 位哈希，使得前缀仅在第二次出现时才写入 NVMe（<strong>第二次命中写入 / <em>Write-on-Second-Hit</em></strong>）。</li><li><strong>缓存抖动（Cache Thrashing）、工作集（$W_{\text{active}}$）与水位线滞回（Watermark Hysteresis）：</strong> 当活跃数据（<strong>工作集 $W_{\text{active}}$</strong>）超出某层容量时就会发生<strong>缓存抖动</strong>，导致块在各层间无休止地乒乓搬运。<strong>高/低水位线滞回</strong>在达到高阈值（如 90% 满）时启动后台溢出，并在降至低阈值（如 80% 满）时停止，以批量化传输并预留突发余量。</li><li><strong>防震荡（<code>pin_boost</code>）、背压（$B_{\max}$）与一致性哈希：</strong> <strong>防震荡</strong>检测在冷却窗口 $\Delta t_{\text{osc}}$ 内被重新加载的块并提升其优先级（<code>pin_boost</code>），或施加<strong>调度器背压</strong>（降低最大并发批大小 $B_{\max}$）。<strong>一致性哈希</strong>将同一会话的后续轮次路由到同一 GPU 副本（<strong>粘性会话 / <em>sticky sessions</em></strong>），使已缓存的前缀保持热状态。</li></ul>
+<hr />
+<h2>1. 为何朴素缓存替换会在分层 LLM <em>Serving</em> 中失效</h2>
+<p>在传统 CPU/Web 缓存（如 Redis、Linux Page Cache）中，每次缓存未命中的惩罚相对均匀，对象彼此独立，且一旦插入即不可变。<strong><em>KV Cache</em> 管理违背了全部三条假设</strong>：</p>
+<ol><li><strong>运行期可变性与固定（<em>Pinning</em>）：</strong> 属于当前运行中请求或正在进行的异步 DMA 传输（<code>d2h_stream</code> / <code>h2d_stream</code>）的块无论存在多久都<strong>绝不能</strong>被淘汰。</li><li><strong>结构化前缀依赖：</strong> 在链式哈希 APC 或 <em>RadixTree</em> 中，淘汰较早的块（<code>[0..15]</code>）会导致所有后代块（<code>[16..16000]</code>）在数学上不可达或沦为孤儿，除非严格遵守叶节点优先不变量。</li><li><strong>高度异构的未命中代价：</strong> 重算一段深达 $32\text{K}$ <em>token</em> 的前缀消耗约 $\sim 3\text{–}6\text{ s}$ 的 <em>Tensor Core</em> 算力，而重算一段 $64$ <em>token</em> 的后缀仅需 $&lt;2\text{ ms}$。同样地，从 <em>Pinned RAM</em> 重载一个块只需 $\sim 3\ \mu\text{s/token}$，而重算则需 $\sim 120\ \mu\text{s/token}$。</li><li><strong>剧烈 <em>Thrashing</em> 与 SSD 磨损：</strong> 在超售的多租户负载下，朴素 LRU 会把每一个一次性提示词晋升到所有层级中，将热共享系统提示词逐出，并白白消耗 NVMe 写入寿命。</li></ol>
+<hr />
+<h2>2. 运行中块的引用计数固定（<em>Pinning</em>）</h2>
+<p>每一个物理 <em>KV</em> 块描述符（<code>BlockMeta</code>）在有资格被淘汰或跨层迁移之前，都必须维护显式的引用计数器（<code>ref_count</code>）与状态标志：</p>
+<pre><code class="language-text">struct BlockMeta {
+    uint32_t phys_id;
+    uint64_t prefix_hash;
+    uint32_t ref_count;       // 正在固定该块的活跃序列数 + 活跃 DMA 操作数
+    uint32_t prefix_depth;    // 序列中的 token 偏移 / 块索引 (代价代理指标)
+    uint64_t last_access_ns;  // 上次命中或创建的单调时间戳
+    uint32_t hit_frequency;   // 衰减访问计数 (用于 LFU / TinyLFU)
+    Tier     tier;            // VRAM | PINNED_RAM | NVME | FREED
+    bool     dirty_in_vram;   // 若尚未备份至 RAM/NVMe 则为 true
+    cudaEvent_t dma_fence;    // 异步 H2D/D2H 拷贝进行期间非空
+};</code></pre>
+<h3><em>Pinning</em> 不变量</h3>
+<p>可以把 <code>ref_count</code> 想象成 Python 内部的对象引用计数：只要至少还有一个活跃请求或后台 DMA 拷贝持有某个物理 <em>KV</em> 块的引用，内存管理器就被禁止回收或覆写那片 GPU 显存。</p>
+<ul><li><strong>序列执行固定（<code>ref_count &gt;= 1</code>）：</strong> 当一条请求命中了 500 个已缓存前缀块并新分配了 10 个块时，这 510 个块的 <code>ref_count += 1</code>。即便该序列需要花 15 秒流式输出 500 个 <em>token</em>，它的块也会被<strong>严格固定</strong>（<code>ref_count &gt; 0</code>），被排除在淘汰队列之外。</li><li><strong>异步 DMA 固定（<code>dma_fence</code> / <code>dma_pin</code>）：</strong> 当 <code>d2h_stream</code> 正在将块从 VRAM 拷贝至 <em>Pinned RAM</em>——或者 <code>h2d_stream</code> 正在将其预取进某个 VRAM 槽位时——该块的 <code>ref_count</code> 保持 $\ge 1$（或 <code>dma_in_flight = true</code>）。只有当 <code>cudaEventQuery(dma_fence) == cudaSuccess</code> 确认硬件拷贝已完成后，后台管理器才递减固定计数并将块转换至 <code>Evictable</code>（或 <code>Offloaded</code>）状态。</li><li><strong>抢占例外：</strong> 如果 VRAM 100% 被活跃运行序列固定（例如所有活跃请求都在 <em>decode</em> 中变长并触及 <code>free_blocks == 0</code>），<strong><em>eviction</em> 无法释放任何 <code>ref_count == 0</code> 的块</strong>。此时调度器必须触发<strong>序列抢占</strong>（暂停并换出或丢弃重算最低优先级的<em>运行中</em>请求，释放其 <code>ref_count</code>，并将其块归还空闲池）。</li></ul>
+<hr />
+<h2>3. 块生命周期状态机</h2>
+<p>物理 <em>KV</em> 块在 <code>ref_count</code>、缓存驻留状态与 DMA 完成栅栏的共同控制下，沿清晰定义的状态机流转：</p>
+<div class="mermaid">
+stateDiagram-v2
+    [*] --&gt; Freed: 池初始化
+
+    Freed --&gt; Active: 为 Prefill / Decode 分配 (ref_count = 1)
+    Active --&gt; Active: 并发请求共享命中 (ref_count += 1)
+    Active --&gt; Cached: 最后一个活跃请求完成或释放 (ref_count == 0)
+
+    Cached --&gt; Active: 新请求缓存命中 (ref_count += 1)
+    Cached --&gt; Evictable: 触发降级 (超出 VRAM 水位线)
+
+    Evictable --&gt; Active: 回收前夕晚期命中 (抢救成功, ref_count = 1)
+    Evictable --&gt; Offloading: 选中溢出 (固定 DMA Fence, 启动 D2H / io_uring)
+    Evictable --&gt; Freed: 直接丢弃不溢出 (低价值 / Tier 2 或 3 已有备份)
+
+    Offloading --&gt; Offloaded: cudaEvent / io_uring 完成 (驻留于 RAM 或 NVMe)
+    Offloaded --&gt; Prefetching: 在 Tier 2 或 Tier 3 命中 (分配 VRAM, 启动 H2D / cuFile)
+    Prefetching --&gt; Active: 预取 Fence 完成 (驻留于 VRAM, ref_count = 1)
+    Offloaded --&gt; Freed: 从最低层级淘汰 (TTL 过期或该层已满)
+</div>
+<hr />
+<h2>4. <em>Eviction</em> 策略：从经典 LRU/LFU 到成本感知策略</h2>
+<p>当某一层的空闲块数量跌破其低水位线阈值时，淘汰引擎从 <code>ref_count == 0</code> 的池中挑选牺牲块（在前缀树/链中强制执行<strong>叶节点优先顺序</strong>，确保父块比子块存活更久）。</p>
+<h3>4.1 最近最少使用（LRU）</h3>
+<ul><li><strong>规则：</strong> 淘汰 <code>last_access_ns</code> 最小的未固定叶节点块。</li><li><strong>优势：</strong> 借助双向链表 + 哈希表达到 $O(1)$ 复杂度；能自然适应多轮对话中的局部近期热度迁移。</li><li><strong>缺陷：</strong> 对访问频次与重计算代价完全盲目。一个一次性的 $64\text{K}$-<em>token</em> 批量摘要任务会向 VRAM 冲刷 $4{,}000$ 个块，直接<strong>淘汰掉被 500 QPS 交互式流量共用的 $4\text{K}$ 系统提示词</strong>（“抗扫描性失效”）。</li></ul>
+<h3>4.2 最不经常使用（LFU）与窗口化 TinyLFU（W-TinyLFU）</h3>
+<ul><li><strong>规则：</strong> 淘汰访问频率 <code>hit_frequency</code> 最低的块（配合指数衰减或周期性减半，避免陈旧的历史热度尖峰永久霸占缓存）。</li><li><strong>优势：</strong> 对一次性长提示词扫描免疫；将共享系统提示词与热门 RAG 文档牢牢钉在 Tier 1 VRAM 中。</li><li><strong>缺陷：</strong> 当热点负载迁移时反应较慢，且纯 LFU 忽略了重新生成某个块的<em>昂贵程度</em>。</li></ul>
+<h3>4.3 优先级感知 / 成本感知淘汰（GDSF / 深度与层级感知评分）</h3>
+<p>现代 LLM <em>serving</em> 缓存（受 <strong>Greedy-Dual-Size-Frequency</strong>、<strong>SGLang HiCache</strong> 与 <strong>LMCache</strong> 启发）按<strong>每字节期望净效用</strong>为每个候选牺牲块 $b$ 打分——综合平衡命中概率、重计算/重载节省的成本以及会话存活度：</p>
+<div class="math-block">$$\text{Score}(b) = \text{TierPriority}(b) \times \frac{f_{\text{decay}}(b) \cdot \big(C_{\text{recompute}}(b) - C_{\text{reload}}(b)\big)}{\text{Size}(b)} + \alpha \cdot \text{SessionTTL}(b)$$</div>
+<p>$\text{Score}(b)$ 中的关键领域特定因子：</p>
+<ol><li><strong>前缀深度与叶节点优先惩罚：</strong> 在因果 <em>Transformer</em> 中，前缀块 $0$ 拥有比块 $500$ <strong>高得多的扇出价值</strong>（成千上万分支共享 <code>[0..15]</code>，而 <code>[8000..8015]</code> 可能只属于单条分支）。更实际地说，一旦块 $i$ 缺失，所有 $&gt; i$ 的块都无法作为前缀被复用！因此，淘汰<strong>严格优先移除更深的叶节点块</strong>，天然让浅层的共享根节点保持热驻留。</li><li><strong>重计算代价 vs. 重载延迟：</strong><ul><li>属于算力密集型 MoE/超大稠密模型（$C_{\text{recompute}}$ 极高）或已在 <em>Pinned RAM</em> 中存有备份（$C_{\text{reload}}$ 极小，即 <code>dirty_in_vram == false</code>）的块，从 VRAM 降级到 RAM 的边际损失远低于没有任何 RAM/NVMe 备份的直接丢弃。</li><li><strong><em>Clean-First Eviction</em>：</strong> 优先淘汰<strong>在 Tier 2 RAM 中已有完全相同副本</strong>的 VRAM 块（<code>dirty_in_vram == false</code>），因为释放它们需要 <strong>0 PCIe 写入带宽</strong>！</li></ul></li><li><strong>活跃会话 TTL / 多轮租约：</strong> 交互式聊天/智能体用户呈现出<strong>双峰轮间间隔</strong>（人类阅读耗时 $5\text{–}60\text{ s}$，或工具执行耗时 $0.5\text{–}10\text{ s}$）。赋予显式的<strong>会话 TTL 租约</strong>（或租户 SLA 等级：如 <code>realtime-agent</code> vs. <code>batch-eval</code>）可在 Tier 2 RAM 中保护活跃用户的近期对话状态，同时激进降级过期或纯批处理会话至 Tier 3 / Freed。</li></ol>
+<hr />
+<h2>5. 准入策略：将缓存污染拦截在门外</h2>
+<p><em>Eviction</em> 决定<em>什么离开</em>；**准入控制（<em>admission control</em>）<em><em>决定</em>新计算的块是否配进入某一级缓存</em>。无条件的“全写入全层级”会导致 <strong>PCIe 饱和与 NVMe 写放大</strong>。</p>
+<ol><li><strong>二次命中 / 试用期准入（布隆过滤器 / 幽灵缓存 <em>Ghost Cache</em>）：</strong><ul><li><strong>不要</strong>在首次见到新计算的单轮块时就立即将其溢出写入 NVMe（甚至 Tier 2 RAM）。</li><li>维护一个极小的内存<strong>幽灵缓存（<em>Ghost Cache</em>）</strong>（本质上是一个轻量级 Python <code>dict</code> 或环形缓冲区，仅存储 64 位 <code>prefix_hash</code> + 时间戳——每块仅占 $\sim 8\text{ B}$ 而非 $32\text{ KiB}$–$2.5\text{ MiB}$ 的实际 <em>KV</em> 张量，元数据足迹缩小 $4{,}000\times$–$300{,}000\times$！）。</li><li>只有当某个前缀哈希<strong>第二次</strong>出现时（即一次“幽灵命中”，证明存在真实复用价值！），才将其准入持久化 NVMe SSD 层（<strong>二次命中写入 / <em>Write-on-Second-Hit</em></strong>）。这能将 NVMe 写入流量削减 <strong>$50\%\text{–}80\%$</strong>，保护 SSD 寿命（DWPD）并将 PCIe 带宽留给热点预取。</li></ul></li><li><strong><em>Decode</em> 尾部过滤：</strong><ul><li>在 <em>decode</em> 阶段生成的输出 <em>token</em> 极少跨不同用户共享，除非它是延续同一对话记录的多轮会话。批处理/无状态补全（<code>n_turns == 1</code>、<code>stream_complete</code>）可将生成的输出块标记为<strong>不可缓存（<code>no_admit</code>）</strong>，或除非声明了多轮 <code>session_id</code>，否则跳过 Tier 3 持久化。</li></ul></li><li><strong>最小前缀长度 / 计算比闸门：</strong><ul><li>避免将区区 $16$-<em>token</em> 的零碎尾部卸载到 NVMe，因为 SSD 随机 IOPS 与元数据开销已超过重算 $16$ 个 <em>token</em> 的 $&lt;1\text{ ms}$ 成本。仅对长度 $\ge N_{\min}$（例如 $\ge 256$ <em>tokens</em> / $\ge 4\text{ MB}$）的连续大块执行卸载。</li></ul></li></ol>
+<hr />
+<h2>6. 跨内存层级防止缓存 <em>Thrashing</em></h2>
+<p>当活跃工作集 $W_{\text{active}}$ 超出某一层的容量 $C_{\text{tier}}$ 时，就会发生<strong>缓存 <em>thrashing</em></strong>，导致块不停地在层级间乒乓来回（<code>VRAM → RAM → VRAM</code> 或 <code>RAM → NVMe → RAM</code>），使系统耗费在搬运块上的 PCIe/I/O 带宽超过了用于有效推理的计算工作。</p>
+<h3>抵御多层 <em>Thrashing</em> 的四道工程防线</h3>
+<ol><li><strong>高/低水位线滞回（High/Low Watermark Hysteresis）：</strong> 绝不在 100% 利用率时同步逐块淘汰。为每层配置两个阈值——例如：<ul><li><code>VRAM_HIGH_WATERMARK = 90%</code>（后台异步溢出开始降级最冷的未固定块）</li><li><code>VRAM_LOW_WATERMARK = 80%</code>（后台溢出停止，为突发的入站 <em>prefill</em> 保留 $10\%$ 的余量缓冲）。 滞回机制将 DMA 溢出批量合并为大块连续清扫，并在不阻塞调度器的情况下吸收突发分配尖峰。</li></ul></li><li><strong>带宽预算限流的 <em>Offloading</em>（PCIe 准入节流）：</strong> 限制后台 D2H 溢出吞吐量上限（例如 $\le 30\%$ 可用 PCIe 带宽），并赋予 <strong>H2D 预取绝对高于 D2H 溢出的优先级</strong>。如果 PCIe 已被预取流量跑满，直接干净地丢弃最低价值的未固定 VRAM 块（<code>Evictable -&gt; Freed</code>），而非堆积无界的 D2H 溢出队列去抢占活跃请求的 PCIe 带宽！</li><li><strong>基于冷却期内重载检测的防抖动（防震荡 / Anti-Oscillation）：</strong> 如果一个块刚从 VRAM 降级到 RAM，又在极短的冷却窗口 $\Delta t_{\text{osc}}$（如 $&lt; 500\text{ ms}$）内立即被预取回 VRAM，就将其标记为 **抖动热点（<em>thrashing-hot</em>，<code>pin_boost</code>）**并暂停该批块的 <em>offloading</em>，或者通过调度器背压收缩允许并发的批大小（$B_{\max}$），使活跃工作集得以装入 Tier 1 VRAM。</li><li><strong>缓存感知请求路由 / 粘性会话：</strong> 在多 GPU 副本集群中，基于 <code>(prefix_hash[:k], session_id)</code> 的一致性哈希将第 $t+1$ 轮请求路由回<strong>其 Tier 1/Tier 2 已持有该前缀的同一 GPU 节点</strong>——防止 $N$ 个副本各自独立地重复缓存并抖动同一份 $W_{\text{active}}$。</li></ol>
+<hr />
+<h2>7. 超售多租户负载：<em>Thrashing</em> vs. 优先级感知管理</h2>
+<p>考虑一张超售的 GPU（$30\text{ GB}$ <em>KV</em> VRAM）同时服务两类并发负载：</p>
+<ul><li><strong>租户 A（交互式智能体群组）：</strong> $10\text{ GB}$ 共享系统/工具前缀 + 活跃多轮会话（<code>高频率</code>、<code>严格 ITL/TTFT SLA</code>）。</li><li><strong>租户 B（一次性批量摘要任务）：</strong> 流式读取各自独立的 $25\text{ GB}$ 文档一次（<code>零复用</code>、<code>低优先级</code>）。</li></ul>
+<div class="mermaid">
+sequenceDiagram
+    participant TenantA as "租户 A (热门智能体前缀, 10 GB)"
+    participant TenantB as "租户 B (一次性 25 GB 批任务)"
+    participant Naive as "朴素 LRU + 无条件溢出"
+    participant Smart as "优先级准入 + 幽灵缓存 + 水位滞回"
+
+    Note over TenantA,Naive: 场景 1: 缓存 Thrashing (朴素 LRU)
+    TenantA-&gt;&gt;Naive: 请求 A1 (命中 VRAM 中 10 GB 热门前缀)
+    TenantB-&gt;&gt;Naive: 流式处理唯一 25 GB 文档 (超出 30 GB VRAM)
+    Naive-&gt;&gt;Naive: 淘汰租户 A 的 10 GB 热门前缀 -&gt; 溢出到 RAM/NVMe!
+    TenantA-&gt;&gt;Naive: 请求 A2 到达 -&gt; VRAM 未命中!
+    Naive-&gt;&gt;Naive: 通过 PCIe 重载 10 GB (中途反过来淘汰租户 B!)
+    Note over Naive: 乒乓效应打满 PCIe 并让所有人的 TTFT/ITL 飙升!
+
+    Note over TenantA,Smart: 场景 2: 优先级感知准入与防抖动
+    TenantA-&gt;&gt;Smart: 请求 A1 (10 GB 前缀: 高频 -&gt; 在 VRAM 中固定/高分保留)
+    TenantB-&gt;&gt;Smart: 流式处理唯一 25 GB 文档
+    Smart-&gt;&gt;Smart: 幽灵缓存检查: 租户 B 前缀首次出现 -&gt; 绕过 Tier 3 NVMe!
+    Smart-&gt;&gt;Smart: 水位淘汰将租户 A 的高分块保留在 VRAM 中
+    Smart-&gt;&gt;Smart: 随着滑动窗口推进，淘汰租户 B 较早的未固定分块
+    TenantA-&gt;&gt;Smart: 请求 A2 到达 -&gt; 100% VRAM 命中 (零 PCIe 流量, TTFT ~40ms)
+</div>
+<hr />
+<h2>导航</h2>
+<ul><li><a href="04-offloading-hierarchy.html">← 上一篇：<em>Offloading</em> 层级</a></li><li><a href="README.html">关卡 5 概览</a></li><li><a href="../../README.html">主文档索引</a> · <a href="../../syllabus.html">完整教学大纲</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

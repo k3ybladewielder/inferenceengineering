@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02. KV Cache 数学计算 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-1/stage-03/02-kv-cache-mathematics.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-03/02-kv-cache-mathematics.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-03/02-kv-cache-mathematics.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-03/02-kv-cache-mathematics.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02. <em>KV Cache</em> 数学计算</h1>
+<p><a href="01-inference-phase-anatomy-prefill-vs-decode.html">← 01. 推理阶段解剖</a> | <a href="README.html">关卡 3 概览</a> | <a href="03-attention-memory-and-long-contexts.html">下一篇：03. 注意力显存与长上下文 →</a></p>
+<p>随着语言模型生成长篇回复，它必须在每一步都记住先前的每一个词，而又不能每步都从头重读整段对话。本文档推导出该显存缓冲区背后的精确内存公式，并对比现代模型用来防止其耗尽 GPU 显存的各种注意力设计。</p>
+<hr />
+<h2>核心概念与术语</h2>
+<p>以下概念按依赖顺序排列，确保后面的定义仅建立在前面的基础之上：</p>
+<ul><li><strong><em>Token</em> 与上下文长度（$S$）：</strong> <em><strong>token</strong></em> 是模型处理的文本基本单位（词或子词）；**上下文长度（$S$）**是序列中的总 <em>token</em> 数（$S_{\text{prompt}} + S_{\text{generated}}$）。</li><li><strong><em>Transformer</em> 与层数（$n_{\text{layers}}$）：</strong> 由 $n_{\text{layers}}$ 个堆叠模块构成的神经网络，每个模块包含一个**自注意力（<em>Self-Attention</em>）**子层和一个前馈网络。</li><li><strong>隐藏状态（$x_t$）与模型维度（$d_{\text{model}}$）：</strong> 长度为 $d_{\text{model}}$ 的向量，表示 <em>token</em> $t$ 在层与层之间流动的状态。</li><li><strong>查询（<em>Query</em>, $Q$）、键（<em>Key</em>, $K$）、值（<em>Value</em>, $V$）与头维度（$d_{\text{head}}$）：</strong> 在自注意力内部，$x_t$ 与学得的权重矩阵（$W_Q, W_K, W_V$）相乘，生成 <strong>Query</strong>（<em>token</em> $t$ 要寻找什么）、<strong>Key</strong>（每个 <em>token</em> 标榜自己有什么）和 <strong>Value</strong>（每个 <em>token</em> 传递什么内容）向量，并切分到宽度为 $d_{\text{head}}$ 的并行注意力**头（<em>heads</em>）**中。</li><li><strong>因果自注意力（<em>Causal Self-Attention</em>）与 <em>Softmax</em>：</strong> 注意力将查询 $q_t$ 与所有过去及当前键 $K_{1:t}$ 进行比对，除以 $\sqrt{d_{\text{head}}}$，应用 <em><strong>softmax</strong></em>（将原始得分转换为总和为 $1$ 的正权重），然后对值 $V_{1:t}$ 取加权和。<strong>因果掩码</strong>阻止 <em>token</em> $i$ 关注 $&gt; i$ 的未来 <em>tokens</em>。</li><li><strong><em>Prefill</em> vs. <em>Decode</em>：</strong> <em><strong>Prefill</strong></em> 在单趟中并行处理所有 <em>prompt tokens</em>；<em><strong>Decode</strong></em> 每步生成 1 个新 <em>token</em>，并将每个新 <em>token</em> 喂回作为下一步输入。</li><li><strong><em>HBM</em>（高带宽内存，如 <em>HBM3</em>）与 <em>VRAM</em>：</strong> GPU 主片外显存（常称 <em>VRAM</em>；例如 NVIDIA H100 上为 80 GB），存放模型权重、激活值与缓存张量。</li><li><strong><em>KV</em>（<em>Key-Value</em>）<em>Cache</em>：</strong> 保存在 GPU <em>HBM</em> 中的所有先前已处理 <em>tokens</em> 的 Key 与 Value 向量 $(k_i, v_i)$，使 <em>Decode</em> 只需投影最新的单个 <em>token</em>，而不必从头重算 $K_{1:t}, V_{1:t}$（重算会把 $O(S^2)$ 的总工作量变成 $O(S^3)$）。</li><li><strong>数值精度（$b$ bytes/param：<em>FP32</em>、<em>BF16</em>、<em>FP16</em>、<em>FP8</em>、<em>INT8</em>）：</strong> 每个数值的存储大小：<em><strong>FP32</strong></em>（4 字节）、<em><strong>BF16 / FP16</strong></em>（2 字节）、<em><strong>FP8</strong></em>（1 字节；E4M3 与 E5M2 是 8 位浮点比特布局）以及 <em><strong>INT8</strong></em>（1 字节整数）。</li><li><strong>二进制单位 vs. 十进制单位（<em>KiB/MiB/GiB</em> vs. <em>KB/MB/GB</em>）与 <em>ECC</em>：</strong> 二进制单位采用 $2$ 的幂次（$1\text{ KiB} = 1{,}024\text{ B}$，$1\text{ MiB} = 2^{20}\text{ B}$，$1\text{ GiB} = 2^{30}\text{ B}$）；十进制单位采用 $10$ 的幂次（$1\text{ GB} = 10^9\text{ B}$）。**<em>ECC</em>（纠错码）**会预留一小部分 <em>VRAM</em> 用于检测并修复硬件显存比特错误。</li><li><strong><em>MHA</em>、<em>MQA</em> 与 <em>GQA</em>（注意力头共享变体）：</strong><ul><li><strong><em>MHA</em>（多头注意力，<em>Multi-Head Attention</em>）：</strong> 每个 Query 头拥有自己专属的 Key 与 Value 头（$n_{\text{kv\_heads}} = n_{\text{q\_heads}}$）。</li><li><strong><em>MQA</em>（多查询注意力，<em>Multi-Query Attention</em>）：</strong> 所有 Query 头共享单个 Key 头与单个 Value 头（$n_{\text{kv\_heads}} = 1$）。</li><li><strong><em>GQA</em>（分组查询注意力，<em>Grouped-Query Attention</em>）：</strong> Query 头被划分为 $n_{\text{kv\_heads}}$ 组，其中每组 $G = n_{\text{q\_heads}} / n_{\text{kv\_heads}}$ 个 Query 头共享一个 Key 与 Value 头。</li></ul></li><li><strong>张量并行（<em>TP</em>）与 <em>TP Ranks</em>：</strong> 将模型层切分到多张 GPU（称为 <em>ranks</em>）上；若 $\text{TP} &gt; n_{\text{kv\_heads}}$，KV 头就必须在 <em>ranks</em> 间复制而无法干净切分。</li><li><strong>低秩投影（<em>Low-Rank Projection</em>）与潜向量（<em>Latent Vector</em>, $c_t^{KV}$）：</strong> 通过下投影矩阵将高维向量压缩进大小为 $d_c \ll n_h d_h$ 的紧凑中间（“潜”）向量，需要时再向上投影展开。</li><li><strong><em>RoPE</em>（旋转位置编码，<em>Rotary Position Embedding</em>）：</strong> 一种通过将 Query 和 Key 向量乘以与位置相关的二维旋转矩阵 $R_t$ 来注入 <em>token</em> 位置 $t$ 的编码方式。</li><li><strong><em>MLA</em>（多头潜注意力，<em>Multi-Head Latent Attention</em>）与矩阵吸收（<em>Matrix Absorption</em>）：</strong> DeepSeek 的注意力机制，将 $K$ 和 $V$ 联合压缩进单个潜向量 $c_t^{KV}$ 外加一个小型<strong>解耦 <em>RoPE</em> 键（<em>decoupled RoPE key</em>）</strong> $k_t^R$。在 <em>Decode</em> 期间，<strong>矩阵吸收</strong>利用矩阵乘法结合律将上投影矩阵（$W^{UK}, W^{UV}$）折叠进 $W_Q$ 和 $W_O$ 中，从而根本无需在 <em>HBM</em> 中物化完整的 $K^C, V^C$ 张量。</li><li><strong><em>CUDA Context</em> 与激活工作区（<em>Activation Workspace</em>）：</strong> NVIDIA CUDA 驱动/运行时预留的基础 GPU 显存以及层执行期间使用的临时暂存缓冲区。</li></ul>
+<hr />
+<h2>1. <em>KV Cache</em> 为何存在：以显存换取避免二次方级重算</h2>
+<p>在因果自注意力中，长度为 $t$ 的序列要求每个查询向量 $q_t$ 关注所有过去和当前的键 $k_1, \dots, k_t$ 与值 $v_1, \dots, v_t$：</p>
+<div class="math-block">$$\text{Attention}(q_t, K_{1:t}, V_{1:t}) = \text{softmax}\!\left(\frac{q_t K_{1:t}^T}{\sqrt{d_{\text{head}}}}\right) V_{1:t}$$</div>
+<p>设想一个没有缓存的朴素 PyTorch 生成循环：在每一步 $t$，你把新 <em>token</em> 拼接到序列上 <code>tokens = torch.cat([tokens, next_token], dim=1)</code> 并对整个历史 <code>1..t</code> 调用 <code>model(tokens)</code>。这迫使模型在每一步都对所有前序 $t$ 个 <em>tokens</em> 重新运行线性投影 $K_{1:t} = X_{1:t} W_K$ 与 $V_{1:t} = X_{1:t} W_V$——将原本 $O(S^2)$ 的生成过程变成了 $O(S^3)$ 的计算量。</p>
+<p>由于因果掩码保证隐藏状态 $x_i$（$i &lt; t$）绝不依赖于未来的 <em>tokens</em> $x_{i+1}, \dots, x_t$，一旦在 <em>Prefill</em> 或早期的 <em>Decode</em> 步中算出，其投影出的 Key 向量 $k_i$ 与 Value 向量 $v_i$ 在<strong>数学上便是不可变的</strong>。通过将 $(k_i, v_i)$ 保存在一个持久化的 GPU <em>HBM</em> 张量——<em><strong>KV Cache</strong></em>——中，并在每一步仅追加新 <em>token</em> 的切片 <code>(k_t, v_t)</code>，<em>Decode</em> 每步只需投影 1 个 <em>token</em>（<code>[B, 1, d_model] @ [d_model, d_kv]</code>）而非 $t$ 个 <em>tokens</em>。这将每步投影工作量从 $O(t)$ 降至 $O(1)$，以 <strong><em>VRAM</em> 容量和 <em>HBM</em> 读取带宽</strong>换取了巨大的 <em>FLOP</em> 节省。</p>
+<hr />
+<h2>2. 精确 <em>KV Cache</em> 显存方程</h2>
+<p>在 PyTorch 中，单个 <em>Transformer</em> 层的 <em>KV Cache</em> 是一对张量 <code>(K_cache, V_cache)</code>，每个形状为 <code>[B, n_kv_heads, S, d_head]</code>。对于一个拥有 $n_{\text{layers}}$ 个模块、每层 $n_{\text{kv\_heads}}$ 个 Key-Value 注意力头、头维度 $d_{\text{head}}$ 以及每参数 $b$ 字节（$\text{bytes\_per\_param}$）数值精度的标准 decoder-only <em>Transformer</em>，每 <em>token</em> 所需的精确 <em>KV Cache</em> 显存为：</p>
+<div class="math-block">$$\text{Bytes per Token} = 2 \times n_{\text{layers}} \times n_{\text{kv\_heads}} \times d_{\text{head}} \times \text{bytes\_per\_param}$$</div>
+<p>每一个因子都有精确的物理含义：</p>
+<ul><li><strong>$2$</strong>：每层每个 <em>token</em> 存储两个独立张量——一个 **Key（$K$）**张量与一个 **Value（$V$）**张量。</li><li><strong>$n_{\text{layers}}$</strong>：每个 <em>Transformer</em> 层维护自己独立的注意力投影矩阵（$W_K^{(l)}, W_V^{(l)}$），因此拥有各自独立的 KV 状态。</li><li><strong>$n_{\text{kv\_heads}} \times d_{\text{head}}$</strong>：每层每 <em>token</em> 的 $K$（或 $V$）投影总隐藏宽度。关键在于，这取决于 $n_{\text{kv\_heads}}$，<strong>而非</strong> $n_{\text{q\_heads}}$ 或 $d_{\text{model}}$。</li><li><strong>$\text{bytes\_per\_param}$ ($b$)</strong>：BF16/FP16 为 $2$ 字节，FP8（E4M3/E5M2）或 INT8 为 $1$ 字节（忽略微小的 per-head/per-token 缩放因子），FP32 为 $4$ 字节。</li></ul>
+<p>对于一个包含 $B$ 个活跃序列、每个总上下文长度为 $S = S_{\text{prompt}} + S_{\text{generated}}$ 的 <em>batch</em>，总 <em>KV Cache</em> 分配量为：</p>
+<div class="math-block">$$\text{Total KV Cache Bytes} = B \times S \times 2 \times n_{\text{layers}} \times n_{\text{kv\_heads}} \times d_{\text{head}} \times \text{bytes\_per\_param}$$</div>
+<p><em>（关于单位的工程注记：硬件显存容量如“80 GB H100”常以十进制 GB（$10^9$ B）宣传，而在 SXM5 上实际等于 $80\text{ GiB}$（$80 \times 2^{30} \approx 85.9\text{ GB}$，扣除 ECC/驱动预留后可用约 ~79.1–79.6 GiB）。由于 <em>token</em> 长度习惯取 2 的幂次（$8\text{k} = 8{,}192$，$32\text{k} = 32{,}768$，$128\text{k} = 131{,}072$），我们在后文算例中同时给出精确二进制 <strong>GiB</strong>（$2^{30}$ B）和十进制 <strong>GB</strong>（$10^9$ B）。）</em></p>
+<hr />
+<h2>3. 架构演进：<em>MHA</em>、<em>MQA</em>、<em>GQA</em> 与 <em>MLA</em></h2>
+<p>由于 <em>KV Cache</em> 大小随 $n_{\text{kv\_heads}} \times d_{\text{head}}$ 线性缩放，现代 LLM 架构在保持 Query 维度丰富的同时，激进地压缩 KV 维度。</p>
+<h3>3.1 多头注意力（<em>MHA</em>, <em>Multi-Head Attention</em>）</h3>
+<ul><li><strong>设计：</strong> 用于 GPT-3、Llama-1 与 Llama-2 7B/13B。每个 Query 头都拥有自己专属的 Key 头与 Value 头：</li></ul>
+<div class="math-block">$$n_{\text{kv\_heads}} = n_{\text{q\_heads}}, \quad d_{\text{kv}} = n_{\text{q\_heads}} \cdot d_{\text{head}} = d_{\text{model}}$$</div>
+<ul><li><strong>影响：</strong> 表达灵活性最高，但每 <em>token</em> 的 <em>KV Cache</em> 体积灾难性地庞大。对于 70B 级模型（$n_{\text{layers}}=80, n_h=64, d_h=128$），<em>MHA</em> 每 <em>token</em> 消耗 <strong>$2.5\text{ MiB}$</strong>，将单张 GPU 的并发度限制在区区几个请求以内。</li></ul>
+<h3>3.2 多查询注意力（<em>MQA</em>, <em>Multi-Query Attention</em>）</h3>
+<ul><li><strong>设计：</strong> 由 Shazeer（2019）提出，用于 Falcon-40B/180B 与 PaLM。所有 $n_{\text{q\_heads}}$ 个 Query 头共享<strong>单个</strong> Key 头与<strong>单个</strong> Value 头：</li></ul>
+<div class="math-block">$$n_{\text{kv\_heads}} = 1$$</div>
+<ul><li><strong>影响：</strong> 将 <em>KV Cache</em> 体积与 <em>decode</em> 注意力 <em>HBM</em> 带宽缩减 $n_{\text{q\_heads}}$ 倍（例如 <strong>32x 至 64x 缩减</strong>）。</li><li><strong>权衡：</strong> 在前沿模型规模下相比 <em>MHA</em> 可能出现轻微质量退化或训练不稳定，且限制了张量并行（若 $\text{TP} &gt; n_{\text{kv\_heads}}$，那唯一一个 KV 头必须跨 <em>TP ranks</em> 复制而无法切分）。</li></ul>
+<h3>3.3 分组查询注意力（<em>GQA</em>, <em>Grouped-Query Attention</em>）</h3>
+<ul><li><strong>设计：</strong> 由 Ainslie 等人（2023）提出，被 Llama-2 70B、Llama-3（8B/70B/405B）、Mistral 与 Qwen2.5 广泛采用。Query 头被划分为 $n_{\text{kv\_heads}}$ 组，每个 KV 头服务一组 $G = n_{\text{q\_heads}} / n_{\text{kv\_heads}}$ 个 Query 头：</li></ul>
+<div class="math-block">$$1 &lt; n_{\text{kv\_heads}} &lt; n_{\text{q\_heads}}, \quad \text{压缩因子} = G = \frac{n_{\text{q\_heads}}}{n_{\text{kv\_heads}}}$$</div>
+<p>在 PyTorch 语义下，<em>KV Cache</em> 在 <em>HBM</em> 中仅存储 <code>n_kv_heads</code> 个切片，而注意力 <em>kernel</em> 在高速片上 <em>SRAM</em> 中实时将每个 Key/Value 头广播给其配对的 $G$ 个 Query 头——绝不在 <em>HBM</em> 中物化复制的 <code>n_q_heads</code> 张量。</p>
+<ul><li><strong>影响：</strong> 在取得接近 <em>MHA</em> 模型质量的同时，将 <em>KV Cache</em> 缩小 $4\times$ 到 $8\times$（例如 $n_{\text{kv\_heads}} = 8$ 允许在最高 $\text{TP}=8$ 的<strong>张量并行</strong>下干净切分，每张 GPU 拥有 $1$ 个 KV 头与 $n_q/8$ 个 Query 头，无需跨 GPU 复制 <em>KV caches</em>）。</li></ul>
+<h3>3.4 多头潜注意力（<em>MLA</em>, <em>Multi-Head Latent Attention</em> — DeepSeek-V2 / V3 / R1）</h3>
+<ul><li><strong>设计：</strong> 在 DeepSeek-V2 中引入并在 DeepSeek-V3/R1（671B <em>MoE</em>）中大规模应用。<em>MLA</em> 不再为每个头投影独立的 $K$ 和 $V$ 张量并缓存它们，而是执行<strong>联合低秩 KV 压缩</strong>，将其压入单个紧凑的潜向量 $c_t^{KV} \in \mathbb{R}^{d_c}$（其中 $d_c \ll n_h d_h$，例如 $d_c = 512$ vs. $128 \times 128 = 16{,}384$）：</li></ul>
+<div class="math-block">$$c_t^{KV} = x_t W^{DKV}, \quad K_t^C = c_t^{KV} W^{UK}, \quad V_t^C = c_t^{KV} W^{UV}$$</div>
+<p>此处 $W^{DKV}$ 是将 $x_t$ 压缩为 $512$ 维潜向量的下投影矩阵，而 $W^{UK}, W^{UV}$ 是将其重新展开为完整每头 Keys 和 Values 的上投影矩阵。</p>
+<ul><li><strong>解耦 <em>RoPE</em>（<em>Decoupled RoPE</em>）：</strong> 旋转位置编码（<em>RoPE</em>）会在 $q_t$ 和 $k_t$ 之间注入与位置相关的旋转矩阵 $R_t$（$q_t R_t K_j^T$）。如果将 <em>RoPE</em> 直接施加在 $K_t^C = c_t^{KV} W^{UK}$ 上，位置相关的旋转 $R_t$ 就会横亘在 $W^{UK}$ 与 $W_Q$ <em>之间</em>，使我们无法提前把 $W^{UK}$ 合并进 $W_Q$。<em>MLA</em> 的解法是将 Query 与 Key 均拆分为位置无关的<strong>内容部分</strong>（$C$）与一个小型共享的<strong>解耦 <em>RoPE</em> 键</strong> $k_t^R = \text{RoPE}(x_t W^{KR}) \in \mathbb{R}^{d_h^R}$（例如 $d_h^R = 64$，跨所有查询头广播），然后将两者拼接：</li></ul>
+<div class="math-block">$$q_t = [q_t^C;\; q_t^R], \quad k_t = [K_t^C;\; k_t^R]$$</div>
+<ul><li><strong>精确 <em>MLA KV Cache</em> 每 <em>Token</em> 字节数：</strong> 推理期间，我们<strong>仅</strong>缓存压缩后的潜向量 $c_t^{KV}$ 与解耦 <em>RoPE</em> 键 $k_t^R$（绝不缓存解压后的 $K_t^C, V_t^C$！）：</li></ul>
+<div class="math-block">$$\text{Bytes per Token}_{\text{MLA}} = n_{\text{layers}} \times (d_c + d_h^R) \times \text{bytes\_per\_param}$$</div>
+<p><em>（注意这里</em><em>没有因子 2</em>*，因为 $c_t^{KV}$ 联合生成了 $K^C$ 和 $V^C$ 两者！）*</p>
+<ul><li><strong>推理矩阵吸收技巧（<em>Matrix Absorption</em>）：</strong> 在 <em>Decode</em> 期间，<em>MLA</em> 利用矩阵乘法结合律 $(AB)C = A(BC)$，避免在 <em>HBM</em> 中物化 $K^C = c^{KV} W^{UK}$ 与 $V^C = c^{KV} W^{UV}$：</li></ul>
+<div class="math-block">$$(q_t^C) (c_j^{KV} W^{UK})^T = \underbrace{(q_t^C (W^{UK})^T)}_{\text{吸收进 Query}} (c_j^{KV})^T$$</div>
+<p>由于 $q_t^C$ 是单个 <em>decode</em> 向量，在进入注意力循环前将其乘以 $(W^{UK})^T$ 一次，即可让 <em>kernel</em> 直接对 <em>HBM</em> 中压缩的 $c_j^{KV}$ 条目做点积。同理，$W^{UV}$ 被吸收进输出投影 $W^O$。于是，<em>decode</em> 注意力 <em>kernel</em> 每层每 <em>token</em> <strong>仅从 <em>HBM</em> 读取 $d_c + d_h^R = 576$ 个标量</strong>——在实现比 <em>GQA</em> 更小 <em>KV Cache</em> 占用的同时，达到甚至超越完整 128 头 <em>MHA</em> 的质量。</p>
+<div class="mermaid">
+flowchart LR
+    X["输入隐藏状态 x_t (1 x d_model)"] --&gt; MHA["MHA: K, V 各为 (n_q x d_head) -&gt; 缓存 2 * n_q * d_head"]
+    X --&gt; GQA["GQA: K, V 各为 (n_kv x d_head), G = n_q/n_kv -&gt; 缓存 2 * n_kv * d_head"]
+    X --&gt; MQA["MQA: K, V 各为 (1 x d_head) -&gt; 缓存 2 * d_head"]
+    X --&gt; MLA["MLA: 联合潜向量 c_KV (d_c) + RoPE Key k_R (d_h_R) -&gt; 缓存 d_c + d_h_R"]
+</div>
+<hr />
+<h2>4. 自回归 <em>KV Cache</em> 读/追加机制</h2>
+<p>在 <em>Decode</em> 第 $t$ 步（此时序列已经缓存了 $S = S_p + t - 1$ 个 <em>tokens</em>），每个 <em>Transformer</em> 层都在其 <em>KV Cache</em> 缓冲区上执行严格的**先追加、后读取（<em>append-then-read</em>）**生命周期：</p>
+<div class="mermaid">
+sequenceDiagram
+    participant Tok as "Decode Token x_t"
+    participant Proj as "QKV 线性层"
+    participant HBM as "HBM3 中的 KV Cache"
+    participant Attn as "Attention Kernel"
+
+    Tok-&gt;&gt;Proj: 投影单个 token (1 x d_model)
+    Proj--&gt;&gt;Attn: 输出 q_t (n_q x d_head)
+    Proj-&gt;&gt;HBM: 将 k_t, v_t 写入槽位索引 S (追加 1 个 token)
+    HBM-&gt;&gt;Attn: 从 HBM 流式读取所有 K_0..S 与 V_0..S (读取 S + 1 个 tokens)
+    Attn-&gt;&gt;Attn: 计算得分 q_t * K_0..S^T / sqrt(d_h) 与 softmax
+    Attn-&gt;&gt;Attn: 对 V_0..S 累加加权和
+    Attn--&gt;&gt;Tok: 输出上下文向量 (n_q x d_head) -&gt; O_proj
+</div>
+<p>注意其中的不对称性：在第 $t$ 步，仅仅向 <em>KV Cache</em> 写入 <strong>1 个 <em>token</em></strong>，却必须跨越每一层从 <em>HBM</em> 读取 <strong>$S + 1$ 个 <em>tokens</em></strong>。当 $S$ 达到 $32\text{k}\text{--}128\text{k}$ 时，流式读取 <em>KV Cache</em> 便会主导 <em>HBM</em> 带宽。</p>
+<hr />
+<h2>5. 数值算例对比（8k、32k、128k 上下文）</h2>
+<p>让我们计算四种参考配置下精确的 BF16（$b = 2$ 字节）<em>KV Cache</em> 占用：</p>
+<ol><li><strong>Llama-3 8B（<em>GQA</em>）：</strong> $n_{\text{layers}}=32,\; n_{\text{q}}=32,\; n_{\text{kv}}=8,\; d_{\text{head}}=128$，静态 BF16 权重 $\approx 16.06\text{ GB}$（$14.96\text{ GiB}$）。</li><li><strong>Llama-3 8B（假设的 <em>MHA</em>）：</strong> 同架构但 $n_{\text{kv}}=32$（用于对比）。</li><li><strong>Llama-3 70B（<em>GQA</em>）：</strong> $n_{\text{layers}}=80,\; n_{\text{q}}=64,\; n_{\text{kv}}=8,\; d_{\text{head}}=128$，静态 BF16 权重 $\approx 141.1\text{ GB}$（$131.4\text{ GiB}$）。</li><li><strong>Llama-3 70B（假设的 <em>MHA</em>）：</strong> 同架构但 $n_{\text{kv}}=64$（用于对比）。</li><li><strong>DeepSeek-V3 / R1（<em>MLA</em>）：</strong> $n_{\text{layers}}=61,\; n_{\text{q}}=128,\; d_c=512,\; d_h^R=64$，总权重 $671\text{B}$（BF16 约 $\sim 1{,}342\text{ GB}$ / FP8 约 $671\text{ GB}$）。</li></ol>
+<h3>5.1 精确每 <em>Token</em> 字节数（BF16，$b = 2$）</h3>
+<ul><li><strong>Llama-3 8B（假设的 <em>MHA</em>）：</strong></li></ul>
+<div class="math-block">$$2 \times 32 \times 32 \times 128 \times 2 = 524{,}288\text{ B/tok} = 512.0\text{ KiB/tok} = 0.524\text{ MB/tok}$$</div>
+<ul><li><strong>Llama-3 8B（实际 <em>GQA</em>, $G=4$）：</strong></li></ul>
+<div class="math-block">$$2 \times 32 \times 8 \times 128 \times 2 = 131{,}072\text{ B/tok} = 128.0\text{ KiB/tok} = 0.131\text{ MB/tok}$$</div>
+<ul><li><strong>Llama-3 70B（假设的 <em>MHA</em>）：</strong></li></ul>
+<div class="math-block">$$2 \times 80 \times 64 \times 128 \times 2 = 2{,}621{,}440\text{ B/tok} = 2{,}560.0\text{ KiB/tok} = 2.50\text{ MiB/tok}\; (2.621\text{ MB/tok})$$</div>
+<ul><li><strong>Llama-3 70B（实际 <em>GQA</em>, $G=8$）：</strong></li></ul>
+<div class="math-block">$$2 \times 80 \times 8 \times 128 \times 2 = 327{,}680\text{ B/tok} = 320.0\text{ KiB/tok} = 0.328\text{ MB/tok}$$</div>
+<ul><li><strong>DeepSeek-V3（<em>MLA</em>）：</strong></li></ul>
+<div class="math-block">$$61 \times (512 + 64) \times 2 = 70{,}272\text{ B/tok} = 68.625\text{ KiB/tok} = 0.0703\text{ MB/tok}$$</div>
+<p><em>（将 DeepSeek-V3 <em>MLA</em> 与同等 61 层、128 头、$d_h=128$ 的 <em>MHA</em> 模型对比：$2 \times 61 \times 128 \times 128 \times 2 = 3{,}997{,}696\text{ B/tok} \approx 3.81\text{ MiB/tok}$。相比 128 头 <em>MHA</em>，<em>MLA</em> 将 <em>KV Cache</em> 缩减了 <strong>56.9 倍</strong>——即削减了 <strong>98.2%</strong>！）</em></p>
+<h3>5.2 跨上下文长度的占用（$B = 1$）</h3>
+<table><thead><tr><th>模型与注意力类型</th><th>每 <em>Token</em> 字节数（BF16）</th><th>8k（$8{,}192$）</th><th>32k（$32{,}768$）</th><th>128k（$131{,}072$）</th></tr></thead><tbody><tr><td><strong>Llama-3 8B（<em>MHA</em>）</strong></td><td>$512.0\text{ KiB}$</td><td>$4.00\text{ GiB}$（$4.29\text{ GB}$）</td><td>$16.00\text{ GiB}$（$17.18\text{ GB}$）</td><td>$64.00\text{ GiB}$（$68.72\text{ GB}$）</td></tr><tr><td><strong>Llama-3 8B（<em>GQA-8</em>）</strong></td><td>$128.0\text{ KiB}$</td><td>$1.00\text{ GiB}$（$1.07\text{ GB}$）</td><td>$4.00\text{ GiB}$（$4.29\text{ GB}$）</td><td>$16.00\text{ GiB}$（$17.18\text{ GB}$）</td></tr><tr><td><strong>Llama-3 70B（<em>MHA</em>）</strong></td><td>$2{,}560.0\text{ KiB}$</td><td>$20.00\text{ GiB}$（$21.47\text{ GB}$）</td><td>$80.00\text{ GiB}$（$85.90\text{ GB}$）</td><td>$320.00\text{ GiB}$（$343.60\text{ GB}$）</td></tr><tr><td><strong>Llama-3 70B（<em>GQA-8</em>）</strong></td><td>$320.0\text{ KiB}$</td><td>$2.50\text{ GiB}$（$2.68\text{ GB}$）</td><td>$10.00\text{ GiB}$（$10.74\text{ GB}$）</td><td>$40.00\text{ GiB}$（$42.95\text{ GB}$）</td></tr><tr><td><strong>DeepSeek-V3（<em>MLA</em>）</strong></td><td>$68.625\text{ KiB}$</td><td>$0.536\text{ GiB}$（$0.58\text{ GB}$）</td><td>$2.145\text{ GiB}$（$2.30\text{ GB}$）</td><td>$8.578\text{ GiB}$（$9.21\text{ GB}$）</td></tr></tbody></table>
+<h3>5.3 多 <em>Batch</em> 缩放（$B = 1, 8, 32, 64$）</h3>
+<p>乘以 <em>batch size</em> $B$ 后，就能直观看到为什么对于长上下文负载，<strong>是 <em>KV Cache</em> 容量——而非模型权重——决定了集群规模</strong>：</p>
+<table><thead><tr><th>模型（BF16 KV）</th><th>上下文 $S$</th><th>$B = 1$</th><th>$B = 8$</th><th>$B = 32$</th><th>$B = 64$</th></tr></thead><tbody><tr><td><strong>Llama-3 8B（<em>GQA</em>）</strong></td><td><strong>8k</strong></td><td>$1.00\text{ GiB}$（$1.07\text{ GB}$）</td><td>$8.00\text{ GiB}$（$8.59\text{ GB}$）</td><td>$32.00\text{ GiB}$（$34.36\text{ GB}$）</td><td>$64.00\text{ GiB}$（$68.72\text{ GB}$）</td></tr><tr><td><strong>Llama-3 8B（<em>GQA</em>）</strong></td><td><strong>32k</strong></td><td>$4.00\text{ GiB}$（$4.29\text{ GB}$）</td><td>$32.00\text{ GiB}$（$34.36\text{ GB}$）</td><td>$128.00\text{ GiB}$（$137.44\text{ GB}$）</td><td>$256.00\text{ GiB}$（$274.88\text{ GB}$）</td></tr><tr><td><strong>Llama-3 8B（<em>GQA</em>）</strong></td><td><strong>128k</strong></td><td>$16.00\text{ GiB}$（$17.18\text{ GB}$）</td><td>$128.00\text{ GiB}$（$137.44\text{ GB}$）</td><td>$512.00\text{ GiB}$（$549.76\text{ GB}$）</td><td>$1{,}024.0\text{ GiB}$（$1.10\text{ TB}$）</td></tr><tr><td><strong>Llama-3 70B（<em>GQA</em>）</strong></td><td><strong>8k</strong></td><td>$2.50\text{ GiB}$（$2.68\text{ GB}$）</td><td>$20.00\text{ GiB}$（$21.47\text{ GB}$）</td><td>$80.00\text{ GiB}$（$85.90\text{ GB}$）</td><td>$160.00\text{ GiB}$（$171.80\text{ GB}$）</td></tr><tr><td><strong>Llama-3 70B（<em>GQA</em>）</strong></td><td><strong>32k</strong></td><td>$10.00\text{ GiB}$（$10.74\text{ GB}$）</td><td>$80.00\text{ GiB}$（$85.90\text{ GB}$）</td><td>$320.00\text{ GiB}$（$343.60\text{ GB}$）</td><td>$640.00\text{ GiB}$（$687.19\text{ GB}$）</td></tr><tr><td><strong>Llama-3 70B（<em>GQA</em>）</strong></td><td><strong>128k</strong></td><td>$40.00\text{ GiB}$（$42.95\text{ GB}$）</td><td>$320.00\text{ GiB}$（$343.60\text{ GB}$）</td><td>$1{,}280.0\text{ GiB}$（$1.37\text{ TB}$）</td><td>$2{,}560.0\text{ GiB}$（$2.75\text{ TB}$）</td></tr><tr><td><strong>DeepSeek-V3（<em>MLA</em>）</strong></td><td><strong>32k</strong></td><td>$2.15\text{ GiB}$（$2.30\text{ GB}$）</td><td>$17.16\text{ GiB}$（$18.42\text{ GB}$）</td><td>$68.63\text{ GiB}$（$73.69\text{ GB}$）</td><td>$137.25\text{ GiB}$（$147.37\text{ GB}$）</td></tr><tr><td><strong>DeepSeek-V3（<em>MLA</em>）</strong></td><td><strong>128k</strong></td><td>$8.58\text{ GiB}$（$9.21\text{ GB}$）</td><td>$68.63\text{ GiB}$（$73.69\text{ GB}$）</td><td>$274.50\text{ GiB}$（$294.74\text{ GB}$）</td><td>$549.00\text{ GiB}$（$589.48\text{ GB}$）</td></tr></tbody></table>
+<h3>5.4 在单张 80 GB H100 上的实际容量推论</h3>
+<p>假设我们在单张 <strong>H100 80 GB</strong> GPU（约 $\approx 79.2\text{ GiB}$ 可用）上部署 <strong>Llama-3 8B（BF16）</strong>：</p>
+<ul><li>静态模型权重占用 $\approx 14.96\text{ GiB}$，CUDA 上下文 + 激活工作区占用 $\approx 4.24\text{ GiB}$，剩余 <strong>$\mathbf{60.0\text{ GiB}}$</strong> 分配给 <em>KV Cache</em> 池。</li><li><strong>最大并发请求数（$B_{\max}$）：</strong><ul><li>在 $S = 8\text{k}$（$1.0\text{ GiB/req}$）：$B_{\max} = \mathbf{60\text{ 个请求}}$。</li><li>在 $S = 32\text{k}$（$4.0\text{ GiB/req}$）：$B_{\max} = \mathbf{15\text{ 个请求}}$。</li><li>在 $S = 128\text{k}$（$16.0\text{ GiB/req}$）：$B_{\max} = \mathbf{3\text{ 个请求}}$！</li></ul></li><li>如果没有 <em>GQA</em>（假设 Llama-3 8B 使用 <em>MHA</em>，每 $32\text{k}$ 请求占用 $16.0\text{ GiB}$），单张 80 GB H100 在 32k 下只能容纳 <strong>3 个请求</strong>，而在 128k 下更是 <strong>0 个请求</strong>（$64\text{ GiB} &gt; 60\text{ GiB}$）。</li></ul>
+<hr />
+<p><strong>页面导航：</strong> <a href="01-inference-phase-anatomy-prefill-vs-decode.html">← 01. 推理阶段解剖</a> | <a href="README.html">关卡 3 概览</a> | <a href="03-attention-memory-and-long-contexts.html">下一篇：03. 注意力显存与长上下文 →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Session-Aware 与前缀路由 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-4/stage-11/03-session-aware-and-prefix-routing.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-11/03-session-aware-and-prefix-routing.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-11/03-session-aware-and-prefix-routing.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-11/03-session-aware-and-prefix-routing.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>03 — <em>Session-Aware</em> 与前缀路由</h1>
+<p><a href="02-semantic-caching.html">← 上一篇：02 — <em>Semantic Caching</em></a> | <a href="README.html">关卡 11 概览</a> | <a href="04-traffic-control-and-reliability.html">下一篇：04 — 流量控制与可靠性 →</a></p>
+<hr />
+<p>传统 Web 负载均衡器会将请求均匀分散到各台服务器，这会无意中摧毁 GPU 前缀缓存，迫使每个副本重复计算完全相同的 <em>prompt</em> 前缀。本文讲解推理感知路由器如何在跨副本间保留 <em>Key-Value</em> 缓存局部性，同时防止热门前缀过载。</p>
+<h2>核心概念与基础术语</h2>
+<ul><li><strong><em>KV Cache</em>（<em>Key-Value Cache</em>）：</strong> 为 <em>prompt tokens</em> 计算出的中间注意力 Key 与 Value 张量，存储在 GPU <em><strong>HBM</strong></em>（高带宽显存）或 CPU <em><strong>DRAM</strong></em> 中，使后续步或后续轮次无需重新计算。</li><li><strong><em>Prefill</em>、<em>Decode</em> 与 <em>FLOPs</em>：</strong> <em><strong>Prefill</strong></em> 并行处理全部输入 <em>prompt tokens</em>（对于 $P$ 参数模型与 $L$-<em>token prompt</em>，约需 $2 \cdot P \cdot L$ 次浮点运算，即 <em><strong>FLOPs</strong></em>）。<em><strong>Decode</strong></em> 按顺序每次生成一个输出 <em>token</em>。</li><li><strong><em>Tensor Parallelism</em>（<em>TP</em>）、<em>FP8</em> 与 <em>Tensor Cores</em>：</strong> <em><strong>Tensor Parallelism</strong></em> 将模型层切分至多颗 GPU（例如 <code>TP=4</code>）。<em><strong>FP8</strong></em> 是一种在专用 GPU 矩阵单元（<em><strong>Tensor Cores</strong></em>）上执行的 8 位浮点格式，算力以 <em><strong>TFLOP/s</strong></em>（$10^{12}$ FLOP/s）或 <em><strong>PFLOPs</strong></em>（$10^{15}$ FLOPs）衡量。</li><li><strong><em>GQA</em>（<em>Grouped-Query Attention</em>）：</strong> 一种让多个查询头共享更少 Key/Value 头（例如 8 个 <em>KV</em> 头）的注意力设计，可大幅缩减每 <em>token</em> 的 <em>KV Cache</em> 显存。</li><li><strong><em>Prefix Caching</em>（<code>RadixAttention</code> / <code>APC</code> / <code>KV Cache Reuse</code>）：</strong> 引擎级能力，在共享前导 <em>token</em> 前缀的请求间复用已存储的 <em>KV</em> 块。<strong>SGLang <code>RadixAttention</code></strong> 在<strong>基数树（<em>radix tree</em>）</strong>（压缩前缀树）中索引前缀，而 **vLLM <code>APC</code>（<em>Automatic Prefix Caching</em>）**则按哈希索引固定大小的 <em>token</em> 块。</li><li><strong><em>TTFT</em> 与 <em>ITL</em>：</strong> **<em>TTFT</em>（<em>Time to First Token</em>）**是直到输出第 1 个 <em>token</em> 的等待时间；**<em>ITL</em>（<em>Inter-Token Latency</em>）**是相邻输出 <em>tokens</em> 之间的时间间隔。</li><li><strong>轮询（<em>Round-Robin</em>）、最少连接（<em>Least-Connections</em>）与 <em>LRU</em> 淘汰：</strong> 标准代理（<code>kube-proxy</code>、NGINX、Envoy）按顺序轮流分发请求（<em><strong>Round-Robin</strong></em>）或选择打开套接字最少的节点（<em><strong>Least-Connections</strong></em>）。<strong><em>LRU</em>（最近最少使用）淘汰</strong>在 <em>HBM</em> 填满时丢弃最久未用的 <em>KV</em> 块。</li><li><strong>一致性哈希（<code>xxHash64</code>、<code>BLAKE3</code>、<code>Jump</code>、<code>HRW</code>、<code>Maglev</code>）：</strong> 从路由键（<code>session_id</code> 或经 <code>xxHash64</code>/<code>BLAKE3</code> 计算的快速前缀哈希）到副本的确定性映射，使增减 1 个节点仅迁移约 $\sim 1/N$ 的键。<em><strong>Jump Consistent Hash</strong></em> 是一种零内存 $O(\ln N)$ 桶映射器（仅支持尾部扩缩），而 <strong>会合哈希（<em>Rendezvous Hashing / HRW</em>）<strong>与</strong>虚拟节点哈希环 / <em>Maglev</em></strong> 则能干净处理任意宕机节点。</li><li><strong>热门前缀过载（<em>Hot-Prefix Overload</em>）与有界负载一致性哈希（<em>Bounded-Load Consistent Hashing</em>）：</strong> 当某一个热门 <em>prompt</em>（Zipf 偏斜）压垮其唯一指派的 GPU 时，即发生<strong>热门前缀过载</strong>。<strong>有界负载一致性哈希</strong>利用不均衡因子 $\epsilon$ 强制实施每副本负载上限（<code>Cap</code>），沿着确定性探测序列将多余流量溢写至温热的备用副本。</li><li><strong><em>KV</em> 抢占与队头阻塞（<em>Head-of-Line Blocking</em>）：</strong> 当过载 GPU 驱逐或暂停活跃 <em>decode</em> 请求以腾出 <em>HBM</em> 时发生 <em><strong>KV preemption</strong></em>。当请求排队在繁重 <em>prefill</em> 任务之后导致尾部延迟（<strong><em>P95</em>/<em>P99</em></strong>）飙升时，即发生 <strong>队头阻塞</strong>。</li><li><strong>推理原生路由器（<em>SGLang Router</em>、<em>vLLM Production Stack / LMCache</em>、<em>NVIDIA Dynamo</em>）：</strong> 通过 <em><strong>Prometheus</strong></em>、<em><strong>ZMQ</strong></em>（ZeroMQ）或 <em><strong>NATS</strong></em> 消息追踪实时前缀分布与副本队列深度的路由器，在缓存亲和度与队列等待时间之间动态权衡。</li><li><strong>分离式 <em>Serving</em>、<em>RDMA</em>、<em>NIXL</em> 与 <em>NVMe</em>：</strong> 将 <em><strong>Prefill</strong></em> GPU 与 <em><strong>Decode</strong></em> GPU 分离，并通过 <em><strong>RDMA</strong></em>（远程直接内存访问）/ <em><strong>NIXL</strong></em> 零拷贝网络传输计算好的 <em>KV</em> 块，或将冷 <em>KV</em> 块卸载至 CPU <em>DRAM</em> / <em><strong>NVMe</strong></em> SSD。</li></ul>
+<hr />
+<h2>1. 为何朴素负载均衡会摧毁 <em>Prefix Caching</em> 与 <em>RadixAttention</em></h2>
+<p>现代 LLM <em>serving engines</em>——如 <strong>SGLang</strong>（<code>RadixAttention</code>）、<strong>vLLM</strong>（<code>Automatic Prefix Caching / APC</code>）和 <strong>TensorRT-LLM</strong>（<code>KV Cache Reuse</code>）——会在 GPU <em>HBM</em>（及 CPU <em>DRAM</em> 层）中跨请求保留计算好的 <em>Key-Value</em>（<em>KV</em>）张量，并按前缀 <em>token</em> 块或基数树建索引。当入站请求与常驻 <em>KV Cache</em> 条目共享长度为 $L_{\text{hit}}$ <em>tokens</em> 的前缀时，引擎可完全跳过这 $L_{\text{hit}}$ 个 <em>tokens</em> 的 <em>prefill</em> 计算。</p>
+<h3>1.1 前缀复用的物理收益</h3>
+<p>考虑一个多轮编程智能体或企业 <em>RAG</em> 流水线，在 <strong>Llama-3-70B <em>FP8</em></strong> 部署（4× H100 上 $TP=4$）上发送一段 <strong>$16,384$-<em>token</em> 共享前缀</strong>（系统指令 + 工具定义 + 代码库上下文），后接一条 $256$-<em>token</em> 的新用户消息：</p>
+<ul><li><strong><em>Prefill</em> 计算成本：</strong> 稠密 <em>Transformer prefill</em> 需要约 $\approx 2 \cdot P \cdot L$ <em>FLOPs</em>：</li></ul>
+<div class="math-block">$$2 \times 70 \times 10^9 \times 16,384 \approx 2.29 \times 10^{15}\text{ FLOPs (2.29 PFLOPs)}$$</div>
+<p>在 4× H100 上以约 $\sim 1,200\text{ TFLOP/s}$ 的实际聚合 <em>FP8 Tensor Core</em> 吞吐量（计入注意力显存流量与集合同步开销），一次<strong>冷缓存未命中</strong>仅纯 <em>prefill</em> 计算就会产生 <strong>$\approx 1,900\text{ ms}$</strong> 的延迟，之后才能输出第 1 个 <em>token</em>！</p>
+<ul><li><strong>温热前缀缓存命中：</strong> 仅对 $256$ 个新后缀 <em>tokens</em> 执行 <em>prefill</em> 需要 $2 \times 70 \times 10^9 \times 256 \approx 35.8\text{ TFLOPs}$（外加在注意力计算时读取缓存的 <em>KV</em> 块），将 <strong><em>TTFT</em> 从 $\sim 1,900\text{ ms}$ 骤降至 $\sim 35\text{–}60\text{ ms}$</strong> —— 实现 <strong>$30\times\text{–}50\times$ <em>TTFT</em> 缩减</strong>与 <strong>$98.4\%$ 的 <em>prefill</em> GPU <em>FLOPs</em> 节省</strong>！</li></ul>
+<h3>1.2 <em>Round-Robin</em> / <em>Least-Connections</em> 的灾难</h3>
+<p>传统 Kubernetes Services（<code>kube-proxy</code>）、NGINX 与 Envoy 默认在一组 $N$ 个相同 GPU 副本之间采用 <em><strong>Round-Robin</strong></em> 或 <em><strong>Least-Connections</strong></em> 负载均衡。由于每个 GPU 副本各自维护独立的 <em>HBM KV Cache</em>（就像拥有各自独立内存字典的单独 Python 进程），将连续对话轮次随机撒向不同副本会迫使每个副本从零重算共享系统 <em>prompt</em>：</p>
+<ol><li><strong>单会话命中率崩塌：</strong> 如果一个智能体在 $N=16$ 个副本的 <em>Round-Robin</em> 集群上运行 8 轮循环，第 1 轮落到副本 0，第 2 轮落到副本 1，第 3 轮落到副本 2……<strong>每一轮都砸在冷副本上，前缀缓存命中率为 $0\%$！</strong> 哪怕转完 16 轮绕回副本 0，第 1 轮的 <em>KV</em> 块也很可能早已被其他租户流量的 <em>LRU</em> 压力淘汰。</li><li><strong>全集群 <em>KV HBM</em> 冗余复制（$N\times$ 浪费）：</strong> 对于热门共享系统 <em>prompts</em>（例如 500 个并发用户共享同一个 10k-<em>token</em> 编程助手 <em>prompt</em>），<em>Round-Robin</em> 将请求撒遍全部 $N=16$ 个副本。每个副本都必须在 <em>HBM</em> 中实例化并保留一份该 10k-<em>token KV Cache</em> 的冗余副本！<ul><li>对于 Llama-3-70B（<em>GQA</em> 8 个 <em>KV</em> 头，80 层，$d_{\text{head}}=128$，<em>FP8</em> = $1\text{ byte}$）：</li></ul></li></ol>
+<div class="math-block">$$\text{KV/token} = 2 \times 80 \times 8 \times 128 \times 1\text{ B} = 163,840\text{ bytes} \approx 160\text{ KB/token}$$</div>
+<p>一个 16k-<em>token</em> 前缀占用 <strong>$2.56\text{ GB}$ 的 <em>HBM</em></strong>。将其冗余复制到 $16$ 个副本上会白白浪费 <strong>$40.96\text{ GB}$ 宝贵的 <em>HBM</em></strong>，而不是仅将其固定在 $1\text{–}2$ 个副本上，把集群其余 <em>HBM</em> 留给不同的用户上下文！</p>
+<hr />
+<h2>2. 基于前缀哈希与 <em>Session ID</em> 的一致性哈希</h2>
+<p>为了恢复 <em>KV Cache</em> 局部性，<em>gateway</em> 必须将共享前缀或同一对话的请求确定性地路由至<strong>同一个副本</strong>，同时在副本扩缩容或崩溃时将键迁移抖动（<em>key churn</em>）降至最低。</p>
+<h3>2.1 选择路由键：<code>session_id</code> vs. <code>prefix_hash</code></h3>
+<table><thead><tr><th>路由键策略</th><th>构造方式</th><th>优势</th><th>盲区</th></tr></thead><tbody><tr><td><strong><code>session_id</code> / <code>conversation_id</code></strong></td><td>显式 HTTP 请求头（<code>x-session-id</code>）或线程 ID。</td><td>极简 $O(1)$ 字符串哈希；干净隔离多轮用户状态。</td><td>错失<strong>跨用户</strong>前缀复用（1,000 个用户共享同一份 12k-<em>token</em> 系统 <em>prompt</em> + <em>RAG</em> 文档仍会分散到 $N$ 个副本上！）。</td></tr><tr><td><strong>规范化前缀分块哈希</strong></td><td>对前 $K$ 个字符/<em>tokens</em>（如 <code>system</code> <em>prompt</em> + <code>tools</code> + 初始 <code>documents</code>，或按块对齐的 512-<em>token</em> 分块）做分词或字节切片，并通过 <code>xxHash64</code> / <code>BLAKE3</code> 哈希。</td><td>无需任何客户端请求头，即可自动同时捕获<strong>单用户多轮复用</strong><em>与</em><strong>跨用户共享前缀复用</strong>。</td><td>若 <em>prompts</em> 在第 $K$ 个 <em>token</em> 之后分叉（例如第 2 轮在系统 <em>prompt</em> 之后追加了 500 个 <em>tokens</em>），则需要层级最长前缀匹配。</td></tr><tr><td><strong>层级前缀哈希</strong></td><td>在固定 $B$-<em>token</em> 分块（如 $B=64$ <em>tokens</em>）上计算滚动块哈希 <code>[h_0, h_1, ..., h_m]</code>。</td><td>精确镜像 vLLM 的 <em>APC</em> 块哈希表；匹配任意深度前缀（<code>system</code> + <code>doc</code> + <code>turn_1</code> + <code>turn_2</code>）。</td><td>路由器状态/CPU 开销略高于单一 <code>session_id</code> 哈希。</td></tr></tbody></table>
+<h3>2.2 哈希环 vs. <em>Jump Consistent Hash</em> vs. 有界负载哈希</h3>
+<p>标准 <code>hash(key) % N</code> 在自动扩缩容时会失效（从 $N=8 \to 9$ 增加 1 个副本会重映射 $\sim 89\%$ 的键，引发<strong>全集群缓存风暴</strong>）。生产级 <em>gateways</em> 采用专用的一致性哈希算法：</p>
+<ol><li><strong><em>Jump Consistent Hash</em>（Lamping &amp; Veach, 2014）：</strong> 一种无状态、<strong>零内存</strong>算法，在 <strong>$O(\ln N)$ 时间</strong>内将 64 位键映射到 <code>[0, num_buckets - 1]</code> 桶中，具备精确均匀均衡性与最小键迁移（增加一个桶仅移动 $1/N$ 的键）：</li></ol>
+<pre><code class="language-python">   def jump_consistent_hash(key: int, num_buckets: int) -&gt; int:
+       b = -1
+       j = 0
+       while j &lt; num_buckets:
+           b = j
+           key = ((key * 2862933555777941757) + 1) &amp; 0xFFFFFFFFFFFFFFFF
+           j = int((b + 1) * (1 &lt;&lt; 31) / ((key &gt;&gt; 33) + 1))
+       return b</code></pre>
+<p><em>局限性：</em> 仅支持从尾部（<code>bucket N-1</code>）收缩或扩张。若 <code>[0..15]</code> 中的 3 号副本崩溃，则更适合使用 <strong>Rendezvous Hashing (HRW)</strong> 或 <strong>虚拟节点哈希环 / Maglev 表</strong>，以便在不移动其余 ID 的前提下移除任意宕机副本。</p>
+<ol><li><strong>有界负载一致性哈希（Mirrokni et al., Google）：</strong> 纯一致性哈希存在<strong>热门前缀过载问题</strong>：若某一个爆款智能体系统 <em>prompt</em> 产生了集群 $40\%$ 的流量，分配给它的那颗孤立 GPU 会被 200 个排队请求压垮，而其余 $15$ 颗 GPU 利用率却只有 $5\%$！ <strong>有界负载哈希</strong>利用不均衡参数 $\epsilon \in [0.1, 0.5]$（例如 $c = 1 + \epsilon = 1.25$）为每个副本强制设定严格的负载上限：</li></ol>
+<div class="math-block">$$\text{Cap} = \left\lceil (1 + \epsilon) \cdot \frac{\sum_{i=1}^{N} L_i + 1}{N} \right\rceil$$</div>
+<p>其中 $L_i$ 是副本 $i$ 当前的活跃负载（在途请求数或待处理 <em>prefill tokens</em>）。若首选一致性哈希副本 $r_0$ 满足 $L_{r_0} &lt; \text{Cap}$，则路由至 $r_0$（保留温热 <em>KV Cache</em>）。若 $L_{r_0} \ge \text{Cap}$，则确定性地遍历哈希探测序列 $(r_1, r_2, \dots)$ 直至找到第一个低于 $\text{Cap}$ 的副本——从而打造一个<strong>温热的次级副本</strong>，而非随机打散负载！</p>
+<hr />
+<h2>3. 前缀感知 + 负载感知复合路由</h2>
+<p>有界负载一致性哈希使用的是二值容量阈值（<code>&lt; Cap</code>）。现代推理原生路由器——<em><strong>SGLang Router</strong></em>、**<em>vLLM Production Stack</em>（<em>LMCache Router</em>）<em><em>与 <em><strong>NVIDIA Dynamo</strong></em>——用 <strong>KV 感知 + 负载感知复合路由</strong>取代了盲目哈希，实时追踪前缀究竟驻留在</em>哪里</em>。</p>
+<h3>3.1 朴素 <em>Round-Robin</em> vs. 前缀感知有界负载路由对比</h3>
+<div class="mermaid">
+flowchart TD
+    Req["入站请求 (16k 共享前缀 + 256 新 Tokens)"] --&gt; Strat{"路由架构"}
+
+    Strat --&gt;|"朴素 Round-Robin"| RR["轮询: R0 -&gt; R1 -&gt; R2 -&gt; R3"]
+    RR --&gt; RR0["R0: 冷未命中 (16k Prefill)"]
+    RR --&gt; RR1["R1: 冷未命中 (16k Prefill)"]
+    RR --&gt; RR2["R2: 冷未命中 (16k Prefill)"]
+    RR0 --&gt; ResRR["结果: ~0% 命中率, HBM 中 4x 冗余 KV, ~1900 ms TTFT"]
+    RR1 --&gt; ResRR
+    RR2 --&gt; ResRR
+
+    Strat --&gt;|"前缀感知有界负载"| Trie["1. 在路由器 RadixTree / 块映射表中查找前缀"]
+    Trie --&gt; Match["2. 按匹配前缀长度 (L_hit) 排序副本"]
+    Match --&gt; LoadCheck{"3. 主副本负载 &lt; 有界 Cap / 成本阈值?"}
+    LoadCheck --&gt;|"是 (队列健康且 KV 空闲)"| Primary["路由至粘性副本 (温热 KV 命中)"]
+    Primary --&gt; ResWarm["结果: 跳过 98% Prefill, ~45 ms TTFT"]
+    LoadCheck --&gt;|"否 (热门前缀过载)"| Spill["路由至下一个最低成本空闲副本 (重建并追踪)"]
+    Spill --&gt; ResSpill["结果: 防止尾部延迟爆炸, 将热门前缀扩展至 2 个副本"]
+</div>
+<h3>3.2 生产级架构方案</h3>
+<h4>A. <em>SGLang Router</em>（近似 <em>RadixTree</em> + 缓存阈值切换）</h4>
+<p><em>SGLang Cache-Aware Router</em> 在 <em>gateway</em> 内存中维护一棵<strong>轻量级近似 <em>RadixTree</em></strong>（定期执行与 <em>worker HBM</em> 容量相匹配的 <em>LRU</em> 剪枝），而非在每次请求时跨网络轮询完整 <em>KV</em> 表：</p>
+<ol><li>对于 <em>prompt</em> $p$，将 $p$ 的 <em>token</em>/字符前缀与每个 <em>worker</em> 的近似树匹配，得到 <code>matched_len[w]</code>。</li><li>检查集群负载均衡度：计算 $\text{imbalance} = \max_w(\text{queue}_w) - \min_w(\text{queue}_w)$（或比值 $\max/\min$）。</li><li><strong>缓存亲和模式（集群均衡）：</strong> 选择 $w^* = \arg\max_w \text{matched\_len}[w]$ 的 <em>worker</em>，以最大化 <em>RadixAttention</em> 复用。</li><li><strong>负载均衡模式（不均衡 / 热门前缀）：</strong> 当 <code>imbalance &gt; balance_abs_threshold</code> 且 <code>max / min &gt; balance_rel_threshold</code> 时，切换至<strong>最短队列 <em>worker</em></strong> $w_{\min}$ 以保护尾部延迟，并将 $p$ 插入 $w_{\min}$ 的近似树中，使后续突发流量自然地在 $w^*$ 与 $w_{\min}$ 之间均衡分布。</li></ol>
+<h4>B. <em>vLLM Production Stack</em> / <em>LMCache Controller</em></h4>
+<p>副本通过 Prometheus/<em>ZMQ</em> 暴露实时引擎指标（<code>vllm:num_requests_running</code>、<code>vllm:num_requests_waiting</code>、<code>vllm:gpu_cache_usage_perc</code> 以及前缀缓存块事件）。路由器结合：</p>
+<ul><li><strong>前缀哈希亲和度：</strong> 在 <code>block_size=16</code> <em>token</em> 分块上执行最长前缀块匹配。</li><li><strong><em>KV</em> 压力惩罚：</strong> 避免将长 <em>prompt</em> 路由至 <code>gpu_cache_usage_perc &gt; 90%</code> 的副本，因为落到那里会立即触发活跃 <em>decode</em> 请求的 <strong><em>KV</em> 块抢占或淘汰</strong>！</li></ul>
+<h4>C. <em>NVIDIA Dynamo KV-Aware Planner</em>（显式时间-成本模型）</h4>
+<p>Dynamo 不依赖启发式阈值，而是利用 <em>workers</em> 通过 <em>NATS</em>/<em>ZMQ</em> 发布的实时<strong><em>KV</em> 块创建/淘汰事件</strong>，精确建模将 <em>prompt</em> $p$（总长度 $L_{\text{total}}$）路由至副本 $r$ 的<strong>首 <em>token</em> 时间成本</strong>：</p>
+<div class="math-block">$$\text{Score}(r, p) = w_{\text{overlap}} \cdot \underbrace{\big(L_{\text{total}} - L_{\text{matched}}(r, p)\big)}_{\text{需要 Prefill 的 Tokens}} + w_{\text{load}} \cdot \underbrace{\text{PendingPrefillTokens}(r)}_{\text{队列等待工作量}} + w_{\text{decode}} \cdot \underbrace{\text{ActiveDecodeLoad}(r)}_{\text{KV 与带宽压力}}$$</div>
+<p>注意这一公式背后的物理美感：<strong>如果副本 $r_0$ 持有 16,000 个已缓存前缀 <em>tokens</em>（$L_{\text{matched}} = 16,000$），但其前方已排队了 40,000 个 <em>tokens</em></strong>，那么只要满足以下条件，空闲副本 $r_1$（$L_{\text{matched}} = 0$，$\text{PendingPrefillTokens} = 0$）就会胜出：</p>
+<div class="math-block">$$t_{\text{prefill}}(16,000) &lt; t_{\text{queue\_wait}}(40,000)$$</div>
+<p>也就是说，路由器<strong>精确地在物理交叉点处溢出</strong>：当在空闲 GPU 上从头重算 <em>KV Cache</em> 比在温热 GPU 后面排队等待更快时，立即切走！</p>
+<hr />
+<h2>4. 多轮粘性路由与有界负载溢出时序</h2>
+<div class="mermaid">
+sequenceDiagram
+    participant Agent as "编程智能体"
+    participant LB as "前缀感知路由器"
+    participant R0 as "副本 0 (主)"
+    participant R1 as "副本 1 (备)"
+
+    Note over Agent,R1: "第 1 轮: 冷启动 -&gt; 粘性指派"
+    Agent-&gt;&gt;LB: "第 1 轮 (16k 系统 Prompt + 查询 1)"
+    LB-&gt;&gt;LB: "前缀哈希 -&gt; R0 (load=2 &lt; Cap=8)"
+    LB-&gt;&gt;R0: "分发第 1 轮"
+    R0--&gt;&gt;LB: "Prefill 16k + Decode (TTFT 1.9 s) -&gt; KV 缓存在 R0 HBM"
+    LB--&gt;&gt;Agent: "流式返回第 1 轮响应"
+
+    Note over Agent,R1: "第 2 轮: 命中温热 KV Cache"
+    Agent-&gt;&gt;LB: "第 2 轮 (16k + 第 1 轮 + 查询 2)"
+    LB-&gt;&gt;LB: "前缀匹配 -&gt; R0 (L_hit=16.5k, load=3 &lt; Cap=8)"
+    LB-&gt;&gt;R0: "分发第 2 轮"
+    R0--&gt;&gt;LB: "RadixAttention 命中! 仅 Prefill 120 tokens (TTFT 42 ms)"
+    LB--&gt;&gt;Agent: "流式返回第 2 轮响应"
+
+    Note over Agent,R1: "第 3 轮: 热门前缀突发超出 R0 的有界负载"
+    Agent-&gt;&gt;LB: "第 3 轮 (16k + 第 1-2 轮 + 查询 3)"
+    LB-&gt;&gt;LB: "前缀匹配 -&gt; R0, 但 R0 load=12 &gt;= Cap=8 (队列激增!)"
+    LB-&gt;&gt;LB: "遍历探测 / 评分 -&gt; 选择空闲 R1 (load=1 &lt; Cap=8)"
+    LB-&gt;&gt;R1: "将第 3 轮溢出至 R1"
+    R1--&gt;&gt;LB: "在 R1 重建 KV (TTFT 1.95 s vs 在 R0 排队 &gt;5 s)"
+    LB-&gt;&gt;LB: "更新路由器 RadixTree: 前缀现同时在 R0 与 R1 上预热"
+    LB--&gt;&gt;Agent: "流式返回第 3 轮响应 (尾部延迟受保护)"
+</div>
+<hr />
+<h2>5. 缓存命中率 vs. 尾部延迟权衡</h2>
+<p>调节亲和度与负载均衡之间的旋钮（有界负载 $\epsilon$、SGLang 的 <code>balance_rel_threshold</code> 或 Dynamo 的 $w_{\text{overlap}}/w_{\text{load}}$ 比值），决定了一条经典的 U 形尾部延迟曲线：</p>
+<table><thead><tr><th>区间</th><th>策略配置</th><th>前缀命中率</th><th>集群 <em>Prefill</em> 容量</th><th><em>P99 TTFT</em> 与 <em>ITL</em> 表现</th></tr></thead><tbody><tr><td><strong>纯负载均衡</strong> ($\epsilon \to 0$)</td><td>最少队列 / <em>Round-Robin</em></td><td>$\sim \frac{1}{N} \approx 5\text{–}10\%$</td><td><strong>严重退化</strong>（每颗 GPU 都在浪费算力重算相同 <em>tokens</em>）</td><td>极低 <em>RPS</em> 下方差低，但在中等 <em>RPS</em> 下随着 <em>prefill</em> 队列爆炸出现<strong>灾难性饱和悬崖</strong>。</td></tr><tr><td><strong>纯粘性 / 无界</strong> ($\epsilon \to \infty$)</td><td>严格一致性哈希</td><td>$\sim 90\text{–}98\%$</td><td>均匀流量下 <em>FLOP</em> 复用最大化</td><td>Zipf/热门前缀流量下出现<strong>严重队头阻塞与 <em>P99</em> 尖峰</strong>；一颗 GPU 发生 <em>OOM</em>/抢占而同伴却在闲置。</td></tr><tr><td><strong>有界负载 / 成本感知甜蜜点</strong> ($\epsilon \approx 0.2\text{–}0.35$)</td><td>负载上限内走亲和；超限按成本溢出</td><td>$\sim 75\text{–}90\%$</td><td>接近最优（热门前缀按需求比例自然复制到 $2\text{–}k$ 颗 GPU 上！）</td><td>在均匀与偏斜工作负载下均实现<strong>最低 <em>P95</em>/<em>P99 TTFT</em> 与 <em>ITL</em></strong>。</td></tr></tbody></table>
+<h3>关键细节：自扩展的热门前缀</h3>
+<p>在有界负载或成本感知路由中，热门前缀会<strong>按其请求速率成比例地自动复制</strong>，无需人工配置：</p>
+<ul><li>冷门/罕见前缀始终固定在 <strong>1 个副本</strong>上（零 <em>HBM</em> 浪费）。</li><li>超过单 GPU $\text{Cap}$ 的中等热门前缀会确定性地溢出到<strong>探测位 #2</strong>，预热第二个副本使其有效吞吐量翻倍，同时在这 2 个副本间仍维持约 90% 的缓存命中率。</li><li>庞大的全局系统 <em>prompt</em> 会自然地预热<strong>恰好与其 <em>RPS</em> 需求相匹配的副本数</strong>，将集群其余资源留给长尾 <em>prompts</em>。</li></ul>
+<h3>与分离式 <em>Prefill</em>/<em>Decode</em> 的交互（衔接第 9 关）</h3>
+<p>在 <em><strong>Prefill</strong></em> 池与 <em><strong>Decode</strong></em> 池物理分离的集群中：</p>
+<ul><li><strong>前缀感知路由主要作用于 <em>Prefill</em> 池</strong>（通过温热 <em>Radix</em>/<em>APC</em> 块或 CPU/<em>NVMe KV</em> 存储如 <em>Mooncake</em>/<em>LMCache</em> 跳过冗余 <em>prefill FLOPs</em>）。</li><li>一旦 <em>Prefill</em> 节点完成计算，仅新生成的 <em>KV</em> 增量（或完整 <em>KV</em> 块）通过 <strong><em>RDMA</em>/<em>NIXL</em></strong> 传输至一台纯粹根据<strong>空闲 <em>KV HBM</em> 容量与活跃 <em>batch decode</em> 利用率</strong>选出的 <strong><em>Decode</em> 节点</strong>——将前缀亲和度与 <em>decode</em> 显存压力彻底解耦！</li></ul>
+<hr />
+<p><a href="02-semantic-caching.html">← 上一篇：02 — <em>Semantic Caching</em></a> | <a href="README.html">关卡 11 概览</a> | <a href="04-traffic-control-and-reliability.html">下一篇：04 — 流量控制与可靠性 →</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

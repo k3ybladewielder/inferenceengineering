@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — 云边协同架构 — 大语言模型推理工程</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: left; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=zh-cn" class="brand">大语言模型推理工程</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=zh-cn">路线图</a>
+        <a href="../../../../../pages/docs/zh-cn/syllabus.html">教学大纲</a>
+        <a href="../../../../../pages/docs/zh-cn/schedule.html">24 周计划</a>
+        <a href="../../../../../docs/zh-cn/phase-4/stage-12/02-hybrid-cloud-edge-architectures.md">Markdown 源码</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-4/stage-12/02-hybrid-cloud-edge-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-4/stage-12/02-hybrid-cloud-edge-architectures.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-4/stage-12/02-hybrid-cloud-edge-architectures.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>02 — 云边协同架构</h1>
+<p><a href="01-edge-runtimes-and-unified-architecture.html">← <em>Edge Runtimes</em> 与统一内存架构</a> · <a href="README.html">关卡 12 概览</a> · <a href="../../README.html">主文档</a> · <a href="../../syllabus.html">教学大纲</a> · <a href="03-scientific-benchmarking-methodology.html">下一篇：科学 <em>Benchmarking</em> 方法论 →</a></p>
+<hr />
+<p>生产级 AI 应用常常将大型云端模型与直接运行在用户笔记本、手机或浏览器上的小型模型结合起来，以便即使在远程服务器变慢或离线时依然保持快速、私密且可用。本指南涵盖使云边协同系统高度可靠的故障检测、隐私保护、状态交接与协同执行模式。</p>
+<h2>核心概念与基础术语</h2>
+<p>下文按依赖顺序定义了本文中使用的每一个技术术语、网络机制与推理概念：</p>
+<ul><li><strong>前沿模型（<em>Frontier Model</em>）vs. 边缘模型（<em>Edge Model</em>）：</strong> <strong>前沿模型</strong>是托管在云端数据中心的大型 LLM（$70\text{B–}405\text{B+}$ 参数）。<strong>边缘模型</strong>是紧凑、量化的 LLM（$1\text{B–}4\text{B}$ 参数），通过 <strong><em>NPU</em>（神经网络处理单元</strong>，专用低功耗 AI 芯片）、Apple Silicon <em><strong>MLX</strong></em>、<strong><code>llama.cpp</code></strong> 或 <em><strong>WebGPU</strong></em>（浏览器 GPU 计算 API）直接在用户设备上本地运行。</li><li><strong><em>WAN</em>、<em>RTT</em> 与 <em>TCP</em>/<em>TLS</em> 握手：</strong> **<em>WAN</em>（广域网）**指连接客户端设备与远程云服务器的公共互联网。<strong><em>RTT</em>（往返时间，$T_{\text{RTT}}$）<strong>是一个网络数据包从客户端到服务器再返回所需的时间。<em><strong>TCP</strong></em>（传输协议）与 <em><strong>TLS</strong></em>（加密协议）在数据流动前执行多数据包</strong>握手</strong>以建立安全的 HTTPS 连接。</li><li><strong>HTTP 错误码（<code>408</code>、<code>429</code>、<code>500</code>、<code>502</code>、<code>503</code>、<code>504</code>）与令牌桶限流：</strong> 指示故障的标准 Web 状态码：<code>408</code>（请求超时）、<code>429</code>（请求过多）以及 <code>500/502/503/504</code>（服务器崩溃、网关错误、服务不可用或网关超时）。云 API 使用<strong>令牌桶限流</strong>强制执行配额，当租户预算耗尽时返回 <code>Retry-After</code> 与 <code>x-ratelimit-reset-tokens</code> 等响应头。</li><li><strong><em>SSE</em>（<em>Server-Sent Events</em>）与 <code>AsyncIterable&lt;StreamChunk&gt;</code>：</strong> <em><strong>SSE</strong></em> 是一种轻量级 HTTP 流式协议，服务器通过保持打开的连接逐个推送生成的文本分块（“deltas”）。在 TypeScript/JavaScript 中，<strong><code>AsyncIterable</code> / <code>AsyncGenerator</code></strong> 提供了统一的编程接口，无论分块来自云端还是本地运行时，都能以异步方式消费流式数据。</li><li><strong><em>TTFT</em> 与 <em>ITL</em>：</strong> **<em>Time to First Token</em>（<em>TTFT</em>）**是从发送 <em>prompt</em> 到第一个输出 <em>token</em> 到达的耗时。**<em>Inter-Token Latency</em>（<em>ITL</em>）**是连续流式 <em>tokens</em> 之间的时间间隔。</li><li><strong>灰故障（<em>Gray Failure</em>）、看门狗（<em>Watchdog</em>）与 <code>AbortController</code>：</strong> <strong>灰故障</strong>指静默停滞——HTTP 连接保持打开且无任何错误码，却停止发送 <em>tokens</em>。<strong>看门狗</strong>是一个客户端定时器（<code>TTFT Watchdog</code>、<code>ITL Stall Watchdog</code>），负责检测此类停滞并调用 <strong><code>AbortController.abort()</code></strong>——一种立即取消在途 <code>fetch()</code> 请求的标准浏览器/Node.js 信号。</li><li><strong><em>Circuit Breaker</em>（<code>CLOSED</code>、<code>OPEN</code>、<code>HALF-OPEN</code>）、环形缓冲区、指数退避 + 抖动与惊群效应：</strong> <em><strong>Circuit Breaker</strong></em> 是一种容错状态机，防止客户端在已损坏的云端端点上反复空等：<ul><li><strong><code>CLOSED</code>：</strong> 正常运行；近期请求结果记录在固定大小的<strong>环形缓冲区</strong>（循环数组）中。</li><li><strong><code>OPEN</code>：</strong> 当失败率超过阈值时触发；所有请求立即跳过云端（$0\text{ ms}$ 等待），在冷却期内全部在本地执行。</li><li><strong><code>HALF-OPEN</code>：</strong> 冷却期结束后，放行一个测试（“金丝雀”）请求或 <code>/health</code> 探针检查云端是否已恢复。</li><li><strong>指数退避 + 抖动：</strong> 每次探测失败后将冷却时间翻倍，并叠加小幅随机时间扰动（<strong>抖动 <em>jitter</em></strong>），防止数千个客户端同时重连造成**惊群（<em>thundering herd</em>）**过载。</li></ul></li><li><strong>分词器（<em>Tokenizer</em>）、词表（<em>Vocabulary</em>）、<em>BPE</em>、<em>UTF-8</em>、<code>\uFFFD</code> 与 <code>&lt;|eot_id|&gt;</code>：</strong> <strong>分词器</strong>使用模型专属<strong>词表</strong>与 <strong><em>BPE</em>（字节对编码）<strong>合并规则将文本切分为数字 <em>token IDs</em>。由于云端与边缘模型使用不兼容的词表，交接时必须传递纯 <em><strong>UTF-8</strong></em> 文本（剔除尾部任何残缺的多字节替换字符 <strong><code>\uFFFD</code></strong>），而非 <em>token IDs</em>。</strong><code>&lt;|eot_id|&gt;</code></strong> 是轮次结束标记；在**助手预填充续写（<em>assistant prefill continuation</em>）**期间省略它，可指示本地模型无缝接续部分响应。</li><li><strong>上下文窗口（$N_{\text{ctx}}$）、<em>RAG</em>、<em>KV Cache</em>、<em>GQA</em>、<em>FLOPs</em> 与 <em>TFLOPS</em>：</strong> <strong>上下文窗口</strong>是模型一次能处理的最大 <em>token</em> 数。**<em>RAG</em>（检索增强生成）**在查询时向 <em>prompt</em> 注入检索到的外部文档。<em><strong>KV Cache</strong></em> 存储所有上下文 <em>tokens</em> 的注意力 Key/Value 张量；**<em>GQA</em>（分组查询注意力）**在多个 Query 头间共享 Key/Value 头以缩减 <em>KV</em> 内存。<em><strong>FLOPs</strong></em> 衡量总数学运算次数，<em><strong>TFLOPS</strong></em> 衡量每秒万亿次 <em>FLOPs</em>。</li><li><strong>上下文压缩（<em>Context Compaction</em>）、<em>IndexedDB</em> 与 <em>SQLite</em>：</strong> <strong>上下文压缩</strong>通过裁剪工具 schemas 并摘要早期轮次，将冗长的云端历史压缩以适配较小的本地 <em>token</em> 预算，并将摘要本地存储在 <em><strong>IndexedDB</strong></em>（浏览器数据库）或 <em><strong>SQLite</strong></em>（本地文件数据库）中。</li><li><strong><em>PII</em>、数据主权（<em>Data Sovereignty</em>）、零出域（<em>Zero-Egress</em>）与合规（<code>HIPAA</code>、<code>GDPR</code>、<code>SOC2</code>）：</strong> <strong><em>PII</em>（个人身份信息）<strong>包括姓名、社保号、病历与凭证。<strong>数据主权</strong>与</strong>零出域</strong>策略确保受限数据绝不离开本地设备，满足医疗（<em><strong>HIPAA</strong></em>）、欧盟隐私（<em><strong>GDPR</strong></em>）与企业安全（<em><strong>SOC2</strong></em>）规范。</li><li><strong>预检 <em>PII</em> 卫士、正则、Luhn 校验和、香农熵、<em>NER</em>、<em>ONNX</em>/<em>WASM</em> 与假名化（<em>Pseudonymization</em>）：</strong> 一种快速本地扫描器，结合<strong>正则表达式</strong>（模式匹配）、<strong>Luhn 校验和</strong>（信用卡号校验）、<strong>香农熵</strong>（衡量字符随机性以发现 API 密钥）以及通过 <em><strong>ONNX</strong></em> 与 **<em>WASM</em>（<em>WebAssembly</em>）**运行的微型 **<em>NER</em>（命名实体识别）**分类器（如 BERT/DeBERTa）。**假名化（脱敏-突发云调用-还原 <em>Redact-Burst-Rehydrate</em>）**在云端推理前临时将 <em>PII</em> 替换为占位符（<code>[PERSON_1]</code>），并在响应返回时在本地恢复真实文本。</li><li><strong>投机解码（端侧草稿 / 云端验证）、拒绝采样、<em>PoP</em> 与 <em>gRPC</em>：</strong> <strong>投机解码</strong>将提出 $\gamma$ 个候选 <em>tokens</em> 的快速本地<strong>草稿模型</strong>与在单次并行前向传播中校验全部 $\gamma + 1$ 个位置的大型云端<strong>目标验证器</strong>配对。标准<strong>拒绝采样</strong>从数学上严格保证输出分布与单独运行云端模型完全一致。**<em>PoP</em>（接入点）**是靠近用户的区域性边缘服务器，可降低 $T_{\text{RTT}}$，而 <em><strong>gRPC</strong></em> 是一种高性能二进制远程过程调用协议。</li></ul>
+<hr />
+<h2>1. 动机：韧性、隐私与延迟经济学</h2>
+<p>完全依赖远程前沿 API 会造成三种生产级脆弱性：</p>
+<ol><li><strong>可用性与尾部延迟故障：</strong> 云端推理集群会遭遇 GPU 抢占、区域性中断（<code>HTTP 502/503/504</code>）、租户令牌桶耗尽（<code>HTTP 429</code>）以及 <em>TTFT</em> 从 $200\text{ ms}$ 飙升至 $&gt;10\text{ s}$ 的排队停顿。在离线或弱网/间歇性连接环境（飞机、野外工程、断网移动端）中，云 API 会以 $100\%$ 错误率失败。</li><li><strong>数据主权与 <em>PII</em> 泄露：</strong> 将未脱敏的病历、凭证、源代码或财务标识符发送过外部 <em>WAN</em> 链路会违反严格的合规边界（<em>HIPAA</em>、<em>GDPR</em>、<em>SOC2</em>）或企业零出域策略。</li><li><strong>成本与带宽不对称性：</strong> 当用户自己的 <em>NPU</em>、Apple Silicon GPU 或 <em>WebGPU</em> 设备上已经闲置着一个本地 $1\text{B–}4\text{B}$ 量化模型时，将琐碎的分类、格式化和短上下文任务送往云端会白白支付网络 <em>RTT</em> 与按 <em>token</em> 计费的溢价。</li></ol>
+<p><strong>云边协同架构</strong>将云端前沿模型（$70\text{B–}405\text{B+}$）与端侧紧凑模型（$1\text{B–}4\text{B}$，如 Llama-3.2-3B-Instruct、Qwen2.5-3B、Phi-3.5-mini）统一在单一客户端侧<strong>推理策略引擎</strong>之下，把边缘运行时从玩具转变为自动化的生存与隐私防线。</p>
+<hr />
+<h2>2. 故障检测、看门狗与 <em>Circuit Breakers</em></h2>
+<p>朴素的 <em>failover</em> 只能在数秒的 <em>TCP</em>/<em>TLS</em> 超时后捕获显式的 <code>HTTP 500/503</code> 响应。生产级混合客户端必须使用分层定时器与状态机来检测<strong>软退化（<em>soft degradation</em>）</strong>（静默流停顿与 <em>SLA</em> 违约）——就像在 Python 的 <code>async for chunk in stream</code> 循环周围套上一层逐 <em>token</em> 超时看门狗一样：</p>
+<h3>2.1 四类具体故障信号</h3>
+<table><thead><tr><th>故障模式</th><th>检测机制</th><th>典型阈值</th><th>动作</th></tr></thead><tbody><tr><td><strong>硬离线 / 断网</strong></td><td><code>navigator.onLine === false</code>、<code>ENETUNREACH</code>、DNS/TLS 握手失败</td><td>立即（$&lt; 200\text{ ms}$）</td><td>立即绕过云端；直接路由至本地运行时。</td></tr><tr><td><strong>限流额度耗尽</strong></td><td><code>HTTP 429 Too Many Requests</code> + <code>Retry-After</code> / <code>x-ratelimit-reset-tokens</code></td><td>收到响应头时立即</td><td>触发短周期限流冷却；切往本地模型而非阻塞用户体验。</td></tr><tr><td><strong>上游过载 / 宕机</strong></td><td><code>HTTP 500, 502, 503, 504</code> 或 <code>HTTP 408</code></td><td>收到状态码时立即</td><td>递增 <em>circuit-breaker</em> 失败计数器；将当前请求本地 <em>failover</em>。</td></tr><tr><td><strong>流式 <em>SLA</em> 停顿（灰故障）</strong></td><td><strong><em>TTFT</em> 看门狗</strong>（$T_{\text{first\_delta}} &gt; T_{\text{TTFT\_max}}$）与 <strong><em>ITL</em> 停滞看门狗</strong>（<em>SSE</em> 分块间隔 $&gt; T_{\text{stall\_max}}$）</td><td><code>TTFT_max = 1500–2500 ms</code>，<code>ITL_stall = 3000 ms</code></td><td>调用 <code>AbortController.abort()</code> 挂起中的云端 <code>fetch()</code> 流；将状态交接至本地运行时。</td></tr></tbody></table>
+<h3>2.2 客户端侧 <em>Circuit Breaker</em> 状态机</h3>
+<p>在长达 10 分钟的云端部分降级期间，若让<em>每一个</em>用户请求都先等 2 秒 <em>TTFT</em> 超时再失败，会给每轮对话强加 $2\text{ s}$ 的无效等待。<strong>滑动窗口 <em>Circuit Breaker</em></strong> 可以消除重复的超时惩罚：</p>
+<ul><li><strong><code>CLOSED</code>（正常）：</strong> 请求尝试云端执行。环形缓冲区追踪最近 $W = 20$ 个请求（或 $60\text{ s}$ 窗口）。若失败率（5xx + 429 + <em>TTFT</em> 看门狗中止）超过阈值 $p_{\text{fail}} \ge 0.30$（或连续 $3$ 次失败），转换至 <code>OPEN</code>。</li><li><strong><code>OPEN</code>（边缘生存模式）：</strong> 所有非关键请求立即绕过云端（$0\text{ ms}$ 网络等待），直接在本地 <em>WebGPU</em>/<em>MLX</em> 运行时上执行，持续一个冷却期 $T_{\text{cooldown}}$（例如 $30\text{ s}$，带指数退避 + $\pm 20\%$ 抖动）。</li><li><strong><code>HALF-OPEN</code>（探测）：</strong> $T_{\text{cooldown}}$ 到期后，允许<strong>一个</strong>金丝雀请求（或轻量级非阻塞后台 <code>/health</code> 探针）访问云端。若在 <em>TTFT SLA</em> 内成功，则转回 <code>CLOSED</code>；若失败，则重置为 <code>OPEN</code> 并将冷却时间翻倍（封顶 $5\text{ min}$）。抖动可防止同步化的客户端集群在云端恢复瞬间制造惊群过载。</li></ul>
+<hr />
+<h2>3. 透明 <em>Failover</em> 与状态保留</h2>
+<p>对于 UI 和下游智能体逻辑而言，云端与边缘后端必须实现完全一致的异步流式契约（发射标准化 OpenAI 风格增量的 <code>AsyncIterable&lt;StreamChunk&gt;</code>）。</p>
+<h3>3.1 首 <em>Token</em> 前 <em>Failover</em> vs. 流中途 <em>Failover</em></h3>
+<p><em>Failover</em> 分为两种截然不同的状态交接情形：</p>
+<ol><li><strong>首 <em>Token</em> 前 <em>Failover</em>（零 <em>Tokens</em> 已输出）：</strong><ul><li>云端在向用户输出任何内容 <em>token</em> 之前返回 <code>503</code>/<code>429</code> 或触发 <em>TTFT</em> 看门狗。</li><li><strong>交接方式：</strong> 客户端取消 <code>AbortController</code>，按本地上下文预算压缩对话历史，并将完整 <em>prompt</em> 干净地派发给本地 <em>WebGPU</em>/<em>MLX</em> 模型。用户仅感知到略高的 <em>TTFT</em>（$\sim 1.8\text{ s}$ 而非 $0.4\text{ s}$），且 UI 零报错。</li></ul></li><li><strong>流中途 <em>Failover</em>（部分前缀已渲染）：</strong><ul><li>假设云端已经流式输出了 $k = 42$ 个 <em>tokens</em>（<code>&quot;To configure the TLS listener in NGINX, first...&quot;</code>），随后卡死超过 $3\text{ s}$（GPU 节点被抢占或上游代理重置）。此时你<strong>不能</strong>清空用户屏幕或从头重来，否则会造成极其割裂的 UI 破坏。</li><li><strong>续写前缀交接：</strong> 客户端捕获已展示给用户的累积部分助手字符串 $Y_{\text{partial}}$，将其作为<strong>助手预填充续写</strong>（或在对话模板中作为不带结束符 <code>&lt;|eot_id|&gt;</code> 的原始补全后缀）追加上去，并在 <code>[Compacted_Messages + Y_partial]</code> 上运行本地 <em>prefill</em>。</li><li><strong>分词器边界陷阱：</strong> 由于云端模型（如 GPT-4o <code>o200k_base</code> 或 DeepSeek-V3）与本地 3B 模型（如 Llama-3 <code>tiktoken</code> 128K 或 Qwen2.5 151K）使用<strong>不同的词表与 <em>BPE</em> 合并规则</strong>，交接时必须传递 <strong><em>UTF-8</em> 文本</strong>，绝不能传原始 <em>token IDs</em>！此外，如果云端连接恰好在 <em>UTF-8</em> 多字节字符或空白符中间断开，在送入本地 <em>WASM</em>/<em>MLX</em> 分词器重新分词前，必须剔除尾部残缺的 Unicode 替换字节（<code>\uFFFD</code>）。如果 $Y_{\text{partial}}$ 恰好停在半个单词处（例如 <code>&quot;configur&quot;</code>），将 <code>&quot;configur&quot;</code> 作为前缀文本喂给本地模型，会促使本地分词器对 <code>&quot;configur&quot;</code> 分词并无缝接续（<code>&quot;ation&quot;</code>），保持语法连贯性。</li></ul></li></ol>
+<pre><code class="language-typescript">// 概念示例：带 TTFT/ITL 看门狗与续写交接的统一流包装器
+async function* streamWithEdgeFailover(
+  messages: ChatMessage[],
+  localRuntime: EdgeRuntime,
+  policy: HybridPolicy
+): AsyncGenerator&lt;string&gt; {
+  let emittedText = "";
+  const abortCtrl = new AbortController();
+
+  if (circuitBreaker.allowCloud() &amp;&amp; navigator.onLine) {
+    try {
+      const cloudStream = fetchCloudSSE(messages, abortCtrl.signal, {
+        ttftTimeoutMs: policy.ttftBudgetMs,   // 例如 1500 ms
+        itlStallTimeoutMs: policy.itlMaxMs,   // 例如 3000 ms
+      });
+      for await (const delta of cloudStream) {
+        emittedText += delta;
+        yield delta;
+      }
+      circuitBreaker.recordSuccess();
+      return;
+    } catch (err) {
+      abortCtrl.abort();
+      circuitBreaker.recordFailure(err);
+      // 干净地回落到本地边缘生存引擎
+    }
+  }
+
+  // 针对更小的本地 VRAM/上下文窗口进行上下文适配
+  const adapted = await compactContextForEdge(messages, emittedText, localRuntime);
+  for await (const delta of localRuntime.generateStream(adapted)) {
+    yield delta;
+  }
+}</code></pre>
+<h3>3.2 上下文窗口截断与滚动摘要</h3>
+<p>前沿云端 API 动辄容纳 $64\text{K–}200\text{K}$ <em>tokens</em> 的对话历史、检索到的 <em>RAG</em> 片段与工具 schemas。在运行 3B Q4 模型的消费级笔记本或浏览器标签页上，试图 <em>prefill</em> $64\text{K}$ <em>tokens</em> 会引发两次灾难性故障：</p>
+<ul><li><strong><em>KV Cache OOM</em>：</strong> 即便使用 <em>GQA</em>（$n_{\text{kv\_heads}} = 8$，$d_{\text{head}} = 128$，$L = 28$ 层，<em>FP16</em>），<em>KV</em> 占用也高达：</li></ul>
+<div class="math-block">$$M_{\text{KV}} = 2 \times 28 \times 8 \times 128 \times 2\text{ B} \times N_{\text{ctx}} = 114{,}688\text{ B/token} \approx 112\text{ KB/token}$$</div>
+<p>在 $N_{\text{ctx}} = 64{,}000$ 时，仅 <em>KV</em> 一项就消耗 <strong>$7.17\text{ GB}$</strong>，直接击穿浏览器 <code>maxBufferSize</code>（$1\text{–}4\text{ GB}$）与 8 GB 笔记本 RAM！而在 $N_{\text{ctx}} = 4{,}096$ 时，<em>KV</em> 仅消耗 <strong>$448\text{ MB}$</strong>。</p>
+<ul><li><strong><em>Prefill</em> 延迟墙：</strong> 在没有硬件 <em>Tensor Cores</em> 的 <em>WebGPU</em> 上（有效 <em>FP16</em> 约 $\sim 3\text{–}8\text{ TFLOPS}$），在 3B 模型上 <em>prefill</em> $64\text{K}$ <em>tokens</em> 需要约 $\sim 3.84 \times 10^{14}\text{ FLOPs} \implies 48\text{–}128\text{ 秒}$ 的 <em>TTFT</em>！</li></ul>
+<p>因此，在交接给边缘模型之前，<strong>上下文压缩器（<em>Context Compactor</em>）<strong>必须使用</strong>本地模型的精确分词器</strong>（因为不同分词器的 <em>token</em> 计数会相差 $5\text{–}15\%$）强制执行严格的本地 <em>token</em> 预算 $B_{\text{local}}$（例如 $4{,}096$ 或 $8{,}192$ <em>tokens</em> 减去 <code>max_new_tokens</code>）：</p>
+<ol><li><strong>系统与工具 <em>Schema</em> 裁剪：</strong> 将冗长的云端工具调用 JSON schemas 与数页长的系统 <em>prompts</em> 替换为紧凑的端侧调优系统指令（$&lt;300$ <em>tokens</em>）以及仅当前活跃的工具子集。</li><li><strong>固定头部 + 滚动尾部窗口：</strong> 始终保留 <code>System_Prompt</code>（第 0 轮）+ <code>Most_Recent_Turns</code>（$T_{n-2}, T_{n-1}, T_n$）+ <code>Y_partial</code>。</li><li><strong>后台滚动摘要：</strong> 在云端健康时，或在轮次间隙通过本地 1B/3B 模型异步地将较早被淘汰的轮次 $[T_1 \dots T_{n-3}]$ 压缩为一个致密的 $250$-<em>token</em> <code>&lt;conversation_summary&gt;</code> 块，保存在客户端 <em>IndexedDB</em>/<em>SQLite</em> 中。发生 <em>failover</em> 时，边缘模型看到的是 <code>[Compact_System, Summary, Recent_Turns, Y_partial]</code> —— 在 $2\text{K–}4\text{K}$ 预算内保留了完整的语义连贯性。</li></ol>
+<hr />
+<h2>4. 隐私保护本地路由</h2>
+<p><em>Failover</em> 是被动响应；<strong>隐私路由</strong>则是主动预防。在任何 <em>prompt</em> 跨越网络接口之前，设备端的<strong>预检 <em>PII</em> 与敏感度卫士</strong>会在 $&lt;10\text{ ms}$ 内检查载荷：</p>
+<ol><li><strong>第一层 —— 确定性模式与熵扫描（$&lt;1\text{ ms}$）：</strong> 正则 + Luhn/校验和验证器（检测信用卡号、SSN、JWT、AWS/OpenAI/GitHub 密钥前缀 <code>sk-</code>、<code>AKIA</code>、<code>ghp_</code>）、针对 base64 密钥的香农熵检查（$H &gt; 4.5\text{ bits/char}$），以及显式的用户/工作区策略标签（<code>sensitivity: &quot;restricted&quot;</code>）。</li><li><strong>第二层 —— 紧凑设备端 <em>NER</em> 分类器（$5\text{–}15\text{ ms}$）：</strong> 一个量化的 $20\text{–}60\text{ MB}$ BERT/DeBERTa-v3-xsmall <em>ONNX</em>/<em>WASM</em> <em>token</em> 分类器，用于识别 <code>PERSON</code>、<code>ORG</code>、<code>LOC</code>、<code>MEDICAL_CONDITION</code> 与 <code>ACCOUNT_ID</code>。</li></ol>
+<p>依据企业策略，检测到敏感内容后触发以下两条路径之一：</p>
+<ul><li><strong>严格本地钉死（零出域）：</strong> 任何包含 <em>PII</em>/凭证的轮次（或一旦被污染的整个会话）被排他性地固定在本地 <em>MLX</em> / <code>llama.cpp</code> / <em>WebGPU</em> 运行时执行，同时抑制云端遥测，使原始 <em>prompts</em> 绝不触及远程日志。</li><li><strong>本地脱敏-突发云调用-还原（假名化）：</strong> 当包含孤立 <em>PII</em> 实体的文档确实需要前沿模型推理能力时，客户端在本地将实体替换为可逆占位符（<code>&quot;Draft a termination notice for [PERSON_1] at [EMAIL_1]&quot;</code>），将脱敏后的 <em>prompt</em> 发往云端前沿模型，并在 <em>SSE</em> 分块到达时于本地确定性地将 <code>[PERSON_1]</code> $\rightarrow$ <code>&quot;Alice Vance&quot;</code> 还原。<em>（边界警示：间接准标识符——如唯一职称 + 日期——无法被简单实体替换捕获；高安全等级工作负载必须使用严格本地钉死。）</em></li></ul>
+<hr />
+<h2>5. 端侧草稿 / 云端验证的投机协同</h2>
+<p>除了 <em>fallback</em> 与隐私保护之外，端侧与云端模型还可以在<strong>单次生成内部</strong>通过**分布式投机解码（<em>Distributed Speculative Decoding</em>）**协同工作：</p>
+<ul><li><strong>机制：</strong> 客户端在本地运行一个快速的 $0.5\text{B–}1.5\text{B}$ 草稿模型（例如在 Apple Silicon <em>MLX</em> 上以 $&gt;120\text{ tok/s}$ 运行的 Qwen2.5-0.5B），生成 $\gamma$ 个候选 <em>tokens</em> $(x_1, \dots, x_\gamma)$ 及其草稿概率 $q(x_i \mid x_{&lt;i})$。客户端将 <code>[prompt_delta, x_1 ... x_gamma, q_1 ... q_gamma]</code> 发送给运行 $70\text{B–}405\text{B}$ 目标验证器的云服务器。</li><li><strong>云端验证：</strong> 云服务器在<strong>单次并行前向传播</strong>（验证 <em>prefill</em>）中评估全部 $\gamma + 1$ 个位置，计算目标概率 $p(x_i \mid x_{&lt;i})$，执行标准的无损投机拒绝采样（以概率 $\min(1, p_i / q_i)$ 接受 $x_i$，并在首次拒绝处从 $\text{norm}(\max(0, p_i - q_i))$ 采样），然后在一次 HTTP/<em>gRPC</em> 响应中返回被接受的前缀长度 $\alpha \in [0, \gamma]$ 及奖励/修正 <em>token</em> $x_{\alpha+1}$。</li></ul>
+<h3>5.1 广域网延迟不等式（协同何时胜出 vs. 败北）</h3>
+<p>与节点内投机解码（草稿与验证间通过 <em>NVLink</em>/<em>HBM</em> 通信耗时 $&lt;10\ \mu\text{s}$）不同，端云投机在每个验证周期都要支付一次<strong>网络往返时间（$T_{\text{RTT}}$）</strong>：</p>
+<div class="math-block">$$T_{\text{spec\_cycle}} = \gamma \cdot T_{\text{edge\_tok}} + T_{\text{RTT}} + T_{\text{cloud\_verify}}(\gamma + 1)$$</div>
+<p>将其与以云端 <em>decode</em> 单步时间 $T_{\text{cloud\_tok}}$ 生成 $(\alpha + 1)$ 个 <em>tokens</em> 的标准自回归云端流式输出对比：</p>
+<div class="math-block">$$\text{加速成立} \iff \gamma \cdot T_{\text{edge\_tok}} + T_{\text{RTT}} + T_{\text{cloud\_verify}}(\gamma + 1) &lt; (\alpha + 1) \cdot T_{\text{cloud\_tok}}$$</div>
+<p><strong>具体数值演算：</strong></p>
+<ul><li><strong>劣势区间（高 <em>RTT</em>，快云端）：</strong> 若 $T_{\text{RTT}} = 80\text{ ms}$，$\gamma = 4$，$\alpha = 3$（净产出 $4$ <em>tokens</em>），$T_{\text{edge\_tok}} = 8\text{ ms}$，$T_{\text{cloud\_verify}} = 35\text{ ms}$，且 $T_{\text{cloud\_tok}} = 20\text{ ms}$（$50\text{ tok/s}$）：</li></ul>
+<div class="math-block">$$T_{\text{spec\_cycle}} = 32 + 80 + 35 = 147\text{ ms}\ \text{vs.}\ 4 \times 20 = 80\text{ ms}\quad (\mathbf{慢了\ 1.84\times!})$$</div>
+<ul><li><strong>获胜区间（低 <em>RTT</em> 区域边缘 <em>PoP</em> + 重型 405B 云端 + 更大 $\gamma$ / 树状草稿）：</strong> 若 $T_{\text{RTT}} = 12\text{ ms}$，$\gamma = 10$（或树状草稿产出 $\alpha = 7$，净产出 $8$ <em>tokens</em>），$T_{\text{edge\_tok}} = 5\text{ ms}$，$T_{\text{cloud\_verify}} = 55\text{ ms}$，且 $T_{\text{cloud\_tok}} = 45\text{ ms}$（405B 上约 $22\text{ tok/s}$）：</li></ul>
+<div class="math-block">$$T_{\text{spec\_cycle}} = 50 + 12 + 55 = 117\text{ ms}\ \text{vs.}\ 8 \times 45 = 360\text{ ms}\quad (\mathbf{快了\ 3.08\times!})$$</div>
+<p>即便原始挂钟加速比有限，<strong>云端 GPU <em>decode</em> 占用时间仍会下降 $(\alpha + 1)\times$</strong>（将 8 次串行 <em>memory-bound decode</em> 步合并为 1 次计算高效的验证步），大幅削减云服务器算力成本，同时允许端侧 UI 乐观地先投机渲染草稿 <em>tokens</em>，仅在罕见拒绝时视觉回滚。</p>
+<hr />
+<h2>6. 混合决策引擎流程图</h2>
+<div class="mermaid">
+flowchart TD
+    Req["入站用户轮次 + 对话历史"] --&gt; PII{"本地预检 PII / 策略扫描"}
+    PII --&gt;|"检测到受限 PII (零出域)"| Compact["上下文压缩器 (本地分词器预算)"]
+    PII --&gt;|"PII 可脱敏"| Redact["本地掩码实体 (Token 映射表)"]
+    PII --&gt;|"公开 / 非敏感"| NetCheck{"在线且 Circuit Breaker 为 Closed 或 Half-Open?"}
+    Redact --&gt; NetCheck
+
+    NetCheck --&gt;|"否 (离线 / Circuit OPEN)"| Compact
+    NetCheck --&gt;|"是"| Mode{"启用端侧草稿投机且低 RTT?"}
+
+    Mode --&gt;|"是"| Draft["端侧 0.5B-1.5B 生成 Gamma 个草稿 Tokens"]
+    Draft --&gt; CloudVerify["云端目标并行验证 RPC"]
+    CloudVerify --&gt;|"接受前缀 + 奖励 Token"| StreamOut["还原 PII (如需要) + 输出流"]
+    CloudVerify --&gt;|"503 / 429 / 超时"| Trip["更新 Circuit Breaker + 取消请求"]
+
+    Mode --&gt;|"否"| CloudStream["云端 SSE 流 (挂载 TTFT 与 ITL 看门狗)"]
+    CloudStream --&gt;|"健康分块"| StreamOut
+    CloudStream --&gt;|"429 / 503 / TTFT &gt; 1.5s / ITL 停滞 &gt; 3s"| Trip
+
+    Trip --&gt; Compact
+    Compact --&gt;|"保留系统指令 + 摘要 + 最近轮次 + 部分输出"| LocalRun["Edge 运行时 (WebGPU / MLX / llama.cpp)"]
+    LocalRun --&gt; StreamOut
+</div>
+<hr />
+<h2>7. <em>Failover</em> 执行时序：云端停滞切换至本地边缘生存</h2>
+<div class="mermaid">
+sequenceDiagram
+    participant UI as "客户端 UI"
+    participant Engine as "混合策略引擎"
+    participant Cloud as "云端 API (前沿 70B+)"
+    participant Edge as "本地运行时 (WebGPU / MLX 3B)"
+
+    Note over UI,Edge: 第一阶段 - 正常云端流式输出
+    UI-&gt;&gt;Engine: "提交第 1 轮 (公开 Prompt)"
+    Engine-&gt;&gt;Cloud: "POST /v1/chat/completions (TTFT 定时器 = 1500ms)"
+    Cloud--&gt;&gt;Engine: "HTTP 200 SSE 增量 (TTFT = 320ms)"
+    Engine--&gt;&gt;UI: "流畅输出 tokens"
+
+    Note over UI,Edge: 第二阶段 - 流中途停滞与透明 Failover
+    UI-&gt;&gt;Engine: "提交第 8 轮 (18K 云端上下文)"
+    Engine-&gt;&gt;Cloud: "POST /v1/chat/completions (TTFT 定时器 = 1500ms)"
+    Cloud--&gt;&gt;Engine: "HTTP 200 + 已输出 14 个 tokens (Y_partial)"
+    Note over Cloud: "云端 GPU 挂起或上游返回 503 / 连接重置"
+    Engine-&gt;&gt;Engine: "ITL 看门狗触发 (&gt;3000ms) -&gt; abort() + 熔断 Circuit Breaker"
+    Engine-&gt;&gt;Engine: "压缩 18K 历史 -&gt; 3.5K 摘要 + 最近轮次 + Y_partial"
+    Engine-&gt;&gt;Edge: "Prefill 压缩上下文 + Y_partial 续写"
+    Edge--&gt;&gt;Engine: "生成剩余 tokens (端侧 25-70 tok/s)"
+    Engine--&gt;&gt;UI: "从第 15 个 token 起无缝续接 (UI 零报错)"
+</div>
+<hr />
+<h2>导航</h2>
+<ul><li><strong>上一篇：</strong> <a href="01-edge-runtimes-and-unified-architecture.html">← 01 — <em>Edge Runtimes</em> 与统一内存架构</a></li><li><strong>上级：</strong> <a href="README.html">关卡 12 概览</a> · <a href="../../README.html">主文档</a> · <a href="../../syllabus.html">教学大纲</a></li><li><strong>下一篇：</strong> <a href="03-scientific-benchmarking-methodology.html">03 — 科学 <em>Benchmarking</em> 方法论 →</a></li></ul>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>

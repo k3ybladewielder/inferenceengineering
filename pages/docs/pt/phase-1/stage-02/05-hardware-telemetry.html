@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>05 — Telemetria de Hardware (nvidia-smi e DCGM) — Engenharia de Inferência de LLMs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body, { delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}], throwOnError: false });"></script>
+  <style>
+  :root {
+    --bg: #fcfcfa;
+    --surface: #f6f6f3;
+    --text: #18181b;
+    --text-secondary: #64646b;
+    --border: #e6e6e1;
+    --accent: #0f766e;
+    --accent-soft: rgba(15, 118, 110, 0.08);
+    --font-serif: "Newsreader", "Source Serif 4", Georgia, "Noto Serif SC", serif;
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --max-width: 1200px;
+  }
+  * { box-sizing: border-box; }
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body { margin: 0; padding: 0; text-align: justify; hyphens: auto; }
+  .top-bar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(252, 252, 250, 0.92);
+    backdrop-filter: blur(8px);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+  .top-bar-inner {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .top-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 0.875rem;
+    flex-wrap: wrap;
+  }
+  .top-links > a {
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+  .top-links > a:hover { color: var(--accent); }
+  
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .lang-btn, .lang-link {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .lang-btn:hover, .lang-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .lang-btn.active, .lang-link.active {
+    background: var(--bg);
+    color: var(--accent);
+    font-weight: 500;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+
+  .scroll-progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+    pointer-events: none;
+  }
+  .scroll-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.05s linear;
+  }
+  main {
+    max-width: var(--max-width);
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    text-align: left;
+  }
+  h1 {
+    font-size: clamp(1.85rem, 3.8vw, 2.35rem);
+    line-height: 1.2;
+    margin: 0 0 18px;
+  }
+  h2 {
+    font-size: 1.5rem;
+    margin: 36px 0 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  h3 {
+    font-size: 1.2rem;
+    margin: 24px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul, ol {
+    margin: 0 0 16px;
+    padding-left: 22px;
+  }
+  li { margin-bottom: 6px; }
+  blockquote {
+    margin: 16px 0;
+    padding: 10px 16px;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 0 6px 6px 0;
+  }
+  blockquote p:last-child { margin-bottom: 0; }
+  blockquote.alert-warning, blockquote.alert-caution {
+    border-left-color: #b45309;
+  }
+  ul li.task-item {
+    list-style: none;
+    margin-left: -18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .task-box {
+    margin-top: 5px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    background: var(--surface);
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    text-align: left;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .math-block {
+    margin: 16px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  .mermaid {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 20px 0;
+    overflow-x: auto;
+    text-align: center;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 0.925rem;
+    text-align: left;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    background: var(--surface);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 28px 0;
+  }
+  @media (max-width: 640px) {
+    main { padding: 32px 20px 72px; }
+  }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="../../../../../index.html?lang=pt" class="brand">Engenharia de Inferência de LLMs</a>
+      <nav class="top-links">
+        <a href="../../../../../index.html?lang=pt">Roadmap</a>
+        <a href="../../../../../pages/docs/pt/syllabus.html">Syllabus</a>
+        <a href="../../../../../pages/docs/pt/schedule.html">Cronograma 24 Sem</a>
+        <a href="../../../../../docs/pt/phase-1/stage-02/05-hardware-telemetry.md">Markdown</a>
+        <span class="lang-switch" aria-label="Language selector"><a href="../../../../../pages/docs/pt/phase-1/stage-02/05-hardware-telemetry.html" class="lang-link active" onclick="try{localStorage.setItem('ie_lang_v1','pt')}catch(e){}">PT</a><a href="../../../../../pages/docs/en/phase-1/stage-02/05-hardware-telemetry.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','en')}catch(e){}">EN</a><a href="../../../../../pages/docs/zh-cn/phase-1/stage-02/05-hardware-telemetry.html" class="lang-link" onclick="try{localStorage.setItem('ie_lang_v1','zh-cn')}catch(e){}">简体中文</a></span>
+      </nav>
+    </div>
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
+  </header>
+  <main>
+<h1>05 — Telemetria de Hardware (<code>nvidia-smi</code> e DCGM)</h1>
+<p><a href="README.html">Índice do Estágio 2</a> | <a href="../../syllabus.html">Syllabus Completo</a> | Anterior: <a href="04-occupancy-and-modern-architectures.html">04 — Ocupação e Arquiteturas Modernas</a></p>
+<hr />
+<p>Este documento explica como medir o que uma GPU está realmente fazendo em produção, por que métricas superficiais comuns podem ser profundamente enganosas e como diagnosticar gargalos de serviço de <em>LLMs</em> a partir de contadores de hardware. Dominar essas camadas de telemetria evita desperdício de capacidade de GPU e <em>autoscaling</em> mal configurado.</p>
+<h2>Conceitos e Terminologia Central</h2>
+<p>Cada termo técnico, sigla, contador de hardware e conceito de inferência usado neste guia é definido abaixo em ordem de dependência:</p>
+<ul><li><strong>Camadas de Telemetria e Monitoramento (<code>nvidia-smi</code>, NVML, DCGM, <code>ncu</code>):</strong><ul><li><strong>NVML (<em>NVIDIA Management Library</em>) e <code>nvidia-smi</code>:</strong> Uma API leve do <em>driver</em> e CLI (<code>nvidia-smi dmon</code>) que consulta o estado grosso de SO/<em>driver</em>, como temperatura, energia, <em>clocks</em> e se há um <em>kernel</em> presente.</li><li><strong>DCGM (<em>Data Center GPU Manager</em>) e <code>nv-hostengine</code>:</strong> O <em>daemon</em> de telemetria em produção da NVIDIA (<code>nv-hostengine</code>) e CLI (<code>dcgmi dmon</code>) que amostra contadores reais de atividade do silício com baixo <em>overhead</em> (~0,2%–1%), frequentemente exportados para o <strong>Prometheus</strong> (um sistema de monitoramento de séries temporais <em>open-source</em>).</li><li><strong>Nsight Compute (<code>ncu</code>):</strong> Um <em>profiler</em> <em>offline</em> de <em>kernels</em> que reexecuta <em>kernels</em> para inspecionar <em>stalls</em> de <em>warp</em>, taxas de acerto de cache e comportamento de <em><strong>Roofline</strong></em> (teto de computação vs. largura de banda de memória) — lento demais ($10\times$–$50\times$ de desaceleração) para tráfego ao vivo.</li></ul></li><li><strong>PMC (<em>Performance Monitoring Counter</em>) / PMU e IOCTL de <em>Driver</em>:</strong> Contadores de hardware dedicados dentro de SMs, L2, HBM e NVLink — coletivamente a <strong>PMU (<em>Performance Monitoring Unit</em>)</strong> — que o DCGM lê e zera via uma chamada de sistema <strong>IOCTL</strong> (<em>Input/Output Control</em>) do SO para o <em>driver</em> da GPU.</li><li><strong><code>GPU-Util</code> (<code>sm</code>) vs. Campos de <em>Profiling</em> do DCGM (<code>DCP</code> / <code>DCGM_FI_PROF_*</code>):</strong> <code>GPU-Util</code> mede apenas a porcentagem de tempo em que <em>pelo menos um</em> <em>kernel</em> está ativo na GPU (mesmo uma única <em>thread</em>!). A utilização real do silício exige contadores de <em>Profiling</em> do DCGM (<code>DCP</code>):<ul><li><strong><code>sm_active</code>:</strong> Fração de ciclos em que $\ge 1$ <em>warp</em> está residente em um SM, na média entre todos os SMs.</li><li><strong><code>sm_occupancy</code>:</strong> Fração do total de <em>slots</em> de <em>warp</em> (ex.: 64/SM) ocupados entre todos os SMs e ciclos.</li><li><strong><code>tensor_active</code>:</strong> Fração de ciclos em que os <em>pipes</em> matriciais dos <em>Tensor Cores</em> estão ativos.</li><li><strong><code>dram_active</code>:</strong> Fração dos ciclos teóricos de pico do barramento de leitura/escrita da HBM ativamente transferindo dados.</li><li><strong><code>fp16/fp32/fp64_active</code>:</strong> Fração de ciclos em que <em>pipes</em> ALU escalares dos <em>CUDA Cores</em> (não-Tensor) estão ativos.</li></ul></li><li><strong><em>PCIe Root Complex</em>, H2D e P2P NVLink:</strong> <strong>PCIe</strong> (<em>Peripheral Component Interconnect Express</em>) é o barramento da placa-mãe conectando CPU e GPUs; <strong>H2D</strong> significa cópia de memória <em>Host-to-Device</em>; <strong>P2P (<em>Peer-to-Peer</em>) NVLink</strong> é a interconexão direta GPU-para-GPU de alta velocidade contornando o PCIe.</li><li><strong>TDP, <em>Clocks</em> (<code>pclk</code>, <code>mclk</code>), Temperaturas (<code>gtemp</code>, <code>mtemp</code>) e <em>Throttling</em> (<code>nvmlClocksThrottleReasons</code>):</strong> <strong>TDP</strong> (<em>Thermal Design Power</em>) é o orçamento máximo de potência (700 W na H100 SXM5). <code>pclk</code> é o <em>clock</em> do processador SM; <code>mclk</code> é o <em>clock</em> da memória HBM; <code>gtemp</code>/<code>mtemp</code> são as temperaturas da GPU e da HBM. <em><strong>Clock Throttling</strong></em> reduz automaticamente os <em>clocks</em> no limite de potência (<code>SwPowerCap</code>), superaquecimento (<code>HwThermalSlowdown</code>) ou sinais de emergência de <strong>PSU</strong> (<em>Power Supply Unit</em>) externa (<code>HwPowerBrakeSlowdown</code>), enquanto <code>SyncBoost</code> / <code>ApplicationsClocksSetting</code> (<code>nvidia-smi -ac</code>) trava os <em>clocks</em> manualmente.</li><li><strong>ECC, SECDED, SBE/DBE, <code>Xid</code>, <em>Row Remapping</em> e RMA:</strong> <strong>ECC (<em>Error-Correcting Code</em>)</strong> protege a HBM3/HBM3e contra inversões de bits usando <strong>SECDED (<em>Single Error Correction, Double Error Detection</em>)</strong>. Um <strong>SBE</strong> (<em>Single-Bit Error</em>) é corrigido automaticamente; um <strong>DBE</strong> (<em>Double-Bit Error</em>) é incorrigível e dispara erros fatais de <em>driver</em> <strong><code>Xid</code></strong>. <em><strong>Row Remapping</strong></em> aposenta permanentemente linhas HBM defeituosas no <em>reset</em> da GPU; se as reservas de hardware acabarem, a GPU exige <strong>RMA</strong> (substituição de hardware).</li><li><strong>Termos de Inferência de LLMs e Sistemas:</strong><ul><li><strong><em>Prefill</em> vs. <em>Decode</em>, <em>Chunked Prefill</em> e Desagregação P/D:</strong> <em>Prefill</em> processa <em>tokens</em> de <em>prompt</em> em paralelo (<strong>GEMM</strong>: multiplicação densa matriz-matriz, <em>compute-bound</em>); <em>Decode</em> gera um <em>token</em> por passo (<strong>GEMV</strong>: multiplicação matriz-vetor em baixo <em>batch size</em>, <em>memory-bandwidth-bound</em>). <em>Chunked Prefill</em> mistura pedaços de <em>prefill</em> com <em>decode</em>; <strong>Desagregação P/D</strong> separa <em>prefill</em> e <em>decode</em> em GPUs diferentes.</li><li><strong>TTFT e ITL:</strong> <strong>TTFT</strong> (<em>Time To First Token</em>) é a latência de <em>prefill</em>; <strong>ITL</strong> (<em>Inter-Token Latency</em>) é o tempo entre <em>tokens</em> consecutivos de <em>decode</em>.</li><li><strong><em>Continuous Batching</em>, <em>Speculative Decoding</em> e W4A16:</strong> <em>Continuous Batching</em> empacota requisições ativas dinamicamente; <em>Speculative Decoding</em> verifica múltiplos <em>tokens</em> rascunho em um passo; <strong>W4A16</strong> usa pesos de 4 bits com ativações de 16 bits.</li><li><strong><em>CUDA Graphs</em>, Python GIL, <em>Operator Fusion</em> e Coletivas NCCL:</strong> <em>CUDA Graphs</em> reexecutam sequências gravadas de <em>kernels</em> com <em>overhead</em> mínimo de CPU; o <strong>Python GIL</strong> (<em>Global Interpreter Lock</em>) pode engargalar o despacho no lado da CPU; <em>Operator Fusion</em> funde pequenos <em>kernels</em>; <strong>NCCL</strong> executa <strong><code>AllReduce</code></strong> (para <em>Tensor Parallelism</em> / <strong>TP</strong>) e <strong><code>AllToAll</code></strong> (para <em>MoE Expert Parallelism</em> / <strong>EP</strong>).</li><li><strong>Motores de Serviço e <em>Kernels</em>:</strong> <strong>vLLM / SGLang</strong> (<em>frameworks</em> de serviço de <em>LLM</em>), <strong>FlashAttention</strong>, <strong>RoPE</strong>, <strong>Softmax</strong> e <strong>desperdício de <em>Local Memory</em> / setor de 32B</strong> (cobertos no Doc 02).</li></ul></li></ul>
+<hr />
+<h2>1. Camadas de Telemetria: NVML (<code>nvidia-smi</code>) vs. Contadores de <em>Profiling</em> do DCGM</h2>
+<p>Quando um serviço PyTorch ou vLLM roda devagar, o primeiro instinto costuma ser rodar <code>nvidia-smi</code>. No entanto, <code>nvidia-smi</code> consulta apenas o estado de alto nível do <em>driver</em> no SO — ele não enxerga dentro dos SMs, <em>Tensor Cores</em> ou barramentos HBM. Diagnosticar gargalos de serviço de <em>LLMs</em> em produção exige distinguir <strong>métricas grossas de presença no SO/<em>driver</em></strong> de <strong>Contadores de Monitoramento de Desempenho (PMCs) no silício com precisão de ciclo</strong>:</p>
+<table><thead><tr><th>Ferramenta / Camada</th><th>Mecanismo Subjacente</th><th><em>Overhead</em></th><th>Sinais-Chave</th><th>Pontos Cegos</th></tr></thead><tbody><tr><td><strong><code>nvidia-smi dmon</code></strong></td><td>NVML (<em>NVIDIA Management Library</em>) consultando estado do <em>driver</em></td><td>Desprezível ($\ll 0{,}1\%$)</td><td><code>sm</code> (<code>GPU-Util</code>), <code>mem</code>, <code>pwr</code>, <code>gtemp</code>, <code>mtemp</code>, <code>pclk</code>, <code>mclk</code>, <code>fb</code>, <code>rxpci</code>, <code>txpci</code>, <code>sbecc</code>, <code>dbecc</code></td><td><code>GPU-Util</code> mede <em>presença de kernel</em>, NÃO saturação de SM ou Tensor; não distingue saturação de <em>Prefill</em> vs. <em>Decode</em>.</td></tr><tr><td><strong>DCGM (<code>dcgmi dmon</code>)</strong></td><td>PMCs em hardware (<em>Performance Monitoring Unit</em> dentro de SMs, L2, HBM, NVLink)</td><td>Muito baixo ($\sim 0{,}2$–$1\%$ em amostragem de 100ms–1s)</td><td><code>sm_active</code>, <code>sm_occupancy</code>, <code>tensor_active</code>, <code>dram_active</code>, <code>fp16/fp32</code>, <code>nvlink_tx/rx</code>, <code>throttle_reasons</code></td><td>Agrega ao longo da janela de amostragem (ex.: 100ms–1s); mistura <em>kernels</em> se <em>prefill</em> e <em>decode</em> rodarem seguidos dentro de uma amostra.</td></tr><tr><td><strong>Nsight Compute (<code>ncu</code>)</strong></td><td>Replay completo de PMCs de hardware por lançamento de <em>kernel</em></td><td>Alto ($10\times$–$50\times$ de desaceleração durante captura)</td><td>Razões de <em>stall</em> de <em>warp</em> por <em>kernel</em>, taxas de acerto L1/L2, <em>bank conflicts</em>, <em>Roofline</em> FLOPs/Byte</td><td>Apenas depuração <em>offline</em> de <em>kernels</em>; nunca rodar em tráfego vivo de produção.</td></tr></tbody></table>
+<hr />
+<h2>2. A Armadilha do <code>GPU-Util</code> no <code>nvidia-smi</code></h2>
+<p>Rodar <code>nvidia-smi dmon -s pucvmet -d 1</code> produz uma tabela ao vivo:</p>
+<pre><code class="language-text"># gpu    pwr  gtemp  mtemp     sm    mem    enc    dec   mclk   pclk     fb   rxpci  txpci  sbecc  dbecc
+# Idx      W      C      C      %      %      %      %    MHz    MHz     MB    MB/s   MB/s    err    err
+    0    310     54     60    100     42      0      0   2619   1830  74210     120     45      0      0</code></pre>
+<p><strong>Por que <code>sm = 100%</code> (<code>GPU-Util</code>) é Perigoso para Engenheiros de <em>LLM</em>:</strong> Na NVML, <code>GPU-Util</code> (coluna <code>sm</code> no <code>dmon</code>) <strong>não</strong> mede quantos dos 132 SMs ou 528 <em>Tensor Cores</em> da GPU estão realizando trabalho útil. Ele é definido estritamente como uma verificação binária de presença temporal:</p>
+<div class="math-block">$$\text{GPU-Util} = \frac{\text{Tempo durante janela de amostra com } \ge 1 \text{ kernel ativo na GPU}}{\text{Duração total da janela de amostra}} \times 100\%$$</div>
+<ul><li><strong>Exemplo Patológico:</strong> Suponha que você lance um <em>loop</em> de <em>decode</em> Python não otimizado executando um <em>kernel</em> com <code>gridDim = 1, blockDim = 1</code> ($1$ única <em>thread</em> em $1$ de $132$ SMs — <strong>$0{,}0004\%$ da capacidade da GPU!</strong>) continuamente em um laço <code>while</code>. <code>nvidia-smi</code> relatará orgulhosamente <strong><code>GPU-Util = 100%</code></strong>!</li><li>Por outro lado, em <em>Decode</em> real de <em>LLM</em> com <code>batch_size = 1</code>, <em>kernels memory-bound</em> mantêm pelo menos um <em>kernel</em> ativo na GPU $98\%$ do tempo (<code>GPU-Util = 98%</code>) enquanto <em>Tensor Cores</em> ficam $97\%$ ociosos e o consumo de energia paira em $280\text{ W}$ de um TDP de $700\text{ W}$!</li><li>Da mesma forma, <code>mem</code> (<code>DCGM_FI_DEV_MEM_COPY_UTIL</code>) relata a porcentagem de tempo em que ocorreu uma transação de leitura/escrita de memória — <strong>não</strong> a porcentagem da largura de banda de pico em TB/s!</li></ul>
+<p><strong>Nunca faça <em>autoscaling</em> nem reivindique eficiência de computação usando <code>GPU-Util</code> do <code>nvidia-smi</code>.</strong> Use contadores de <em>profiling</em> em hardware do DCGM (campos <code>DCP</code>) em seu lugar.</p>
+<hr />
+<h2>3. Definições Exatas das Métricas de <em>Profiling</em> do DCGM (<code>dcgmi dmon</code>)</h2>
+<p>Para enxergar o que o silício está realmente fazendo, o <em>Data Center GPU Manager</em> (DCGM) lê <strong>Contadores de Monitoramento de Desempenho (PMCs)</strong> em hardware — circuitos dedicados de contagem de ciclos ligados diretamente nos SMs, <em>Tensor Cores</em>, controladores de memória HBM e portas NVLink — via chamadas IOCTL de baixo <em>overhead</em> ao <em>driver</em> do SO. O DCGM expõe a atividade real do silício através de <strong>IDs de Campo de <em>Profiling</em></strong> (<code>1001+</code>), amostrados via <code>dcgmi dmon -e 1001,1002,1003,1004,1005,1009,1010,1011,1012 -d 500</code>:</p>
+<table><thead><tr><th>Nome da Métrica</th><th>ID de Campo DCGM e Símbolo</th><th>Fórmula Exata em Hardware</th><th>Significado Físico e Faixa Diagnóstica</th></tr></thead><tbody><tr><td><strong><code>sm_active</code></strong></td><td><code>1002</code> (<code>DCGM_FI_PROF_SM_ACTIVE</code>)</td><td>$\frac{\sum_{i=1}^{N_{\text{SM}}} \text{Ciclos}(\ge 1 \text{ warp residente no SM}_i)}{N_{\text{SM}} \times \text{Total de Ciclos Decorridos}}$</td><td><strong>Cobertura Espacial e Temporal dos SMs.</strong> $&lt; 0{,}5$ indica tamanhos de <em>grid</em> minúsculos (<em>batch size</em> baixo, <em>wave quantization</em>) ou lacunas de lançamento de <em>kernel</em> na CPU/Python entre <em>kernels</em>.</td></tr><tr><td><strong><code>sm_occupancy</code></strong></td><td><code>1003</code> (<code>DCGM_FI_PROF_SM_OCCUPANCY</code>)</td><td>$\frac{\sum_{i=1}^{N_{\text{SM}}} \text{Soma de Warps Residentes no SM}_i}{N_{\text{SM}} \times \text{Máx Warps/SM} \times \text{Total de Ciclos Decorridos}}$</td><td><strong>Utilização de <em>Slots</em> de <em>Warp</em></strong> (normalizada para ex. $64$ <em>warps</em>/SM). Baixa <em>occupancy</em> ($0{,}20$–$0{,}40$) é <strong>saudável</strong> para FlashAttention/GEMM pesados em registradores, mas ruim se pareada com <code>stall_long_scoreboard</code> em <em>kernels elementwise</em> simples.</td></tr><tr><td><strong><code>tensor_active</code></strong></td><td><code>1004</code> (<code>DCGM_FI_PROF_PIPE_TENSOR_ACTIVE</code>)</td><td>$\frac{\sum_{i=1}^{N_{\text{SM}}} \text{Ciclos com Pipe Tensor Core Ativo no SM}_i}{N_{\text{SM}} \times \text{Total de Ciclos Decorridos}}$</td><td><strong>Saturação de Computação dos <em>Tensor Cores</em>.</strong> $&gt; 0{,}60$–$0{,}85$ = <em>Prefill Compute-Bound</em> / GEMM grande. $&lt; 0{,}15$ durante <em>Decode</em> = <em>Memory-Bandwidth-Bound</em> ou <em>overhead</em> não-MMA.</td></tr><tr><td><strong><code>dram_active</code></strong></td><td><code>1005</code> (<code>DCGM_FI_PROF_DRAM_ACTIVE</code>)</td><td>$\frac{\text{Ciclos Ativos de Barramento Leitura+Escrita HBM}}{\text{Ciclos Teóricos de Pico dos Pinos de Dados HBM}}$</td><td><strong>Utilização Real de Largura de Banda HBM.</strong> <code>0,80</code> na H100 $= 0{,}80 \times 3{,}35\text{ TB/s} \approx 2{,}68\text{ TB/s}$ sustentados! $&gt; 0{,}65$ com baixo <code>tensor_active</code> = <em>Decode Memory-Bandwidth-Bound</em>.</td></tr><tr><td><strong><code>fp16/fp32/fp64_active</code></strong></td><td><code>1006</code>–<code>1008</code></td><td>Razão de ciclos em que <em>pipes</em> ALU escalares dos <em>CUDA Cores</em> não-Tensor (<code>FP32</code>/<code>FP16</code>/<code>FP64</code>) executam instruções</td><td><code>fp32_active</code> alto ($&gt;0{,}30$) junto a <code>tensor_active</code> baixo sinaliza <em>Softmax</em> não fusionado pesado, RoPE, desquantização ou <em>fallback</em> escalar!</td></tr><tr><td><strong><code>pcie_tx</code> / <code>pcie_rx</code></strong></td><td><code>1009</code> / <code>1010</code> (<code>DCGM_FI_PROF_PCIE_*_BYTES</code>)</td><td>Bytes/seg transmitidos/recebidos através do <em>PCIe Root Complex</em></td><td>Picos durante carregamento de pesos H2D, <em>offloading</em> de <em>KV-cache</em> na CPU ou ausência de P2P NVLink (caindo para PCIe).</td></tr><tr><td><strong><code>nvlink_tx</code> / <code>nvlink_rx</code></strong></td><td><code>1011</code> / <code>1012</code> (<code>DCGM_FI_PROF_NVLINK_*_BYTES</code>)</td><td>Bytes/seg transmitidos/recebidos através de todas as <em>lanes</em> NVLink ativas</td><td>Mede a saturação da malha de <em>Tensor Parallelism</em> (<code>AllReduce</code>) e <em>MoE Expert Parallelism</em> (<code>AllToAll</code>) (teto H100: $450\text{ GB/s}$ uni / $900\text{ GB/s}$ bi).</td></tr></tbody></table>
+<blockquote><p><strong>Detalhe Importante de Normalização:</strong> Note que <code>sm_active</code> é $1{,}0$ se <em>mesmo 1 warp</em> estiver ativo em todo SM, enquanto <code>sm_occupancy</code> só é $1{,}0$ se todos os $64$ <em>slots</em> de <em>warp</em> estiverem ocupados em todo SM por 100% dos ciclos decorridos. Portanto, <strong><code>sm_occupancy</code> $\le$ <code>sm_active</code></strong> sempre vale!</p></blockquote>
+<hr />
+<h2>4. <em>Throttling</em>, <em>Clocks</em> e Contadores de Confiabilidade ECC</h2>
+<p>Contadores de silício não significam nada se os <em>clocks</em> estiverem secretamente limitados ou a HBM estiver repetindo silenciosamente erros de bits:</p>
+<h3>1. <em>Throttling</em> Térmico e de Potência (<code>DCGM_FI_DEV_CLOCK_THROTTLE_REASONS</code>)</h3>
+<p>Uma H100 SXM5 opera em até <strong>$700\text{ W}$ TDP</strong> ($1830$–$1980\text{ MHz}$ de <em>boost clock</em> de SM) e sofre <em>throttling</em> por volta de <strong>$83$–$85^\circ\text{C}$</strong> de temperatura de GPU (<code>gtemp</code>) ou <strong>$95^\circ\text{C}$</strong> de temperatura de junção HBM (<code>mtemp</code>). <em>Flags</em> principais de <em>bitmask</em> (<code>nvmlClocksThrottleReasons</code>):</p>
+<ul><li><strong><code>SwPowerCap</code> (<code>0x0004</code>):</strong> Escalonamento dinâmico normal de frequência ao atingir o limite de potência de $700\text{ W}$ durante <em>Prefill</em> denso FP8/BF16. Se <code>pclk</code> cair bruscamente abaixo do <em>boost</em> nominal, compare o limite de potência (<code>nvidia-smi -q -d POWER</code>) contra o TDP máximo.</li><li><strong><code>HwThermalSlowdown</code> (<code>0x0040</code>):</strong> <strong>Alerta Crítico de Data Center.</strong> Falha de ventilador/resfriamento líquido ou fluxo de ar bloqueado fez o silício exceder o limite térmico, cortando os <em>clocks</em> em $30\%$–$50\%$ e disparando picos de TTFT/ITL em todo o grupo TP!</li><li><strong><code>HwPowerBrakeSlowdown</code> (<code>0x0080</code>):</strong> Prateleira de energia/PSU externa acionou um sinal de freio de potência de emergência; <em>clocks</em> travam na frequência mínima segura.</li><li><strong><code>SyncBoost</code> (<code>0x0010</code>) / <code>ApplicationsClocksSetting</code>:</strong> <em>Clocks</em> travados manualmente via <code>nvidia-smi -ac</code> (frequentemente usado em <em>benchmarking</em> para evitar variância por deriva térmica).</li></ul>
+<h3>2. Contadores de Erro ECC (Saúde da HBM3/HBM3e)</h3>
+<p>HBM3/HBM3e implementa <strong>SECDED (<em>Single Error Correction, Double Error Detection</em>)</strong> mais ECC <em>on-die</em>:</p>
+<ul><li><strong>SBE (<code>DCGM_FI_DEV_ECC_SBE_VOL_TOTAL</code> / <code>AGG_TOTAL</code>):</strong> O hardware corrige automaticamente inversões de bit único com latência desprezível. Um aumento súbito na taxa de SBE (ex.: $&gt;100$/hora em um <em>stack</em> HBM específico) é um indicador precoce de falha iminente de hardware da HBM.</li><li><strong>DBE (<code>DCGM_FI_DEV_ECC_DBE_VOL_TOTAL</code>):</strong> <strong>Erro de Bit Duplo Incorrigível.</strong> Corrompe imediatamente a memória de tensores ou dispara uma exceção fatal CUDA (<code>Xid 48</code> / <code>Xid 63</code> / <code>Xid 95</code>). GPUs modernas Ampere/Hopper/Blackwell acionam <em><strong>Row Remapping</strong></em> (<code>DCGM_FI_DEV_ROW_REMAP_PENDING</code>) no próximo <em>reset</em> da GPU para aposentar permanentemente a linha HBM defeituosa; se as linhas remapeadas esgotarem as reservas de hardware, a GPU precisa ser drenada e enviada para RMA.</li></ul>
+<hr />
+<h2>5. Diagnosticando Cargas de Trabalho de Inferência de LLMs a Partir de Assinaturas de Telemetria</h2>
+<p>Ao correlacionar <code>sm_active</code>, <code>sm_occupancy</code>, <code>tensor_active</code>, <code>dram_active</code>, <code>nvlink_tx/rx</code> e <code>power</code>, todo gargalo de <em>LLM</em> produz uma assinatura de hardware inconfundível:</p>
+<table><thead><tr><th>Regime da Carga de Trabalho</th><th><code>sm_active</code></th><th><code>sm_occupancy</code></th><th><code>tensor_active</code></th><th><code>dram_active</code></th><th><code>nvlink_tx/rx</code></th><th>Causa Raiz e Remediação Acionável</th></tr></thead><tbody><tr><td><strong>1. <em>Compute-Bound</em> (<em>Prefill</em> Saudável)</strong></td><td>$0{,}95$–$1{,}00$</td><td>$0{,}25$–$0{,}60$</td><td><strong>$0{,}65$–$0{,}90$</strong></td><td>$0{,}20$–$0{,}50$</td><td>Baixo–Médio</td><td><strong><em>Prefill</em> Ótimo.</strong> <em>Tensor Cores</em> saturados; potência próxima ao TDP ($650$–$700\text{ W}$). Para ir mais rápido: quantize para FP8/FP4 ($2\times$ FLOPs) ou adicione GPUs.</td></tr><tr><td><strong>2. <em>Memory-BW-Bound</em> (<em>Decode</em> Saudável)</strong></td><td>$0{,}85$–$0{,}99$</td><td>$0{,}30$–$0{,}70$</td><td><strong>$0{,}02$–$0{,}15$</strong></td><td><strong>$0{,}70$–$0{,}92$</strong></td><td>Baixo–Médio</td><td><strong>Física Clássica de <em>Decode</em> GEMV.</strong> Barramento HBM3/e saturado transmitindo pesos e <em>KV cache</em>. Correção: aumentar <em>batch size</em> (<em>Continuous Batching</em>), quantizar pesos/KV (W4A16/FP8) ou <em>Speculative Decoding</em>.</td></tr><tr><td><strong>3. <em>Launch</em> / CPU / <em>GIL-Bound</em></strong></td><td><strong>$0{,}10$–$0{,}45$</strong></td><td>$0{,}05$–$0{,}25$</td><td>$&lt; 0{,}05$</td><td>$&lt; 0{,}20$</td><td>Baixo</td><td><strong>GPU Faminta!</strong> <em>Kernels</em> minúsculos sem <em>batch</em>, <em>overhead</em> de Python ou pontos de sincronização <code>.cpu()</code> no <em>host</em> causando lacunas vazias entre <em>kernels</em>. Correção: <em><strong>CUDA Graphs</strong></em>, fusão de operadores, <em>tokenizer</em> em C++/Rust.</td></tr><tr><td><strong>4. <em>Interconnect-Bound</em> (TP / MoE EP)</strong></td><td>$0{,}40$–$0{,}75$</td><td>$0{,}20$–$0{,}50$</td><td>$0{,}15$–$0{,}40$</td><td>$0{,}20$–$0{,}45$</td><td><strong>Perto do Teto</strong></td><td>SMs ociosos dentro de barreiras NCCL <code>AllReduce</code> / <code>AllToAll</code>. Correção: reduzir grau de TP para NVLink intra-nó, sobrepor comunicação/computação ou usar coletivas FP8/INT8.</td></tr><tr><td><strong>5. <em>Stall</em> de <em>Uncoalesced</em> / <em>Register-Spill</em></strong></td><td>$0{,}90$–$0{,}99$</td><td><strong>$0{,}08$–$0{,}18$</strong></td><td>$&lt; 0{,}10$</td><td>$0{,}50$–$0{,}80$</td><td>Baixo</td><td>Alto <code>dram_active</code> alcançado com <em>baixo throughput útil</em> devido a desperdício <em>strided</em> de setores 32B ou <em>spills</em> de registradores na <em>Local Memory</em>. Correção: auditar <em>kernel</em> no <code>ncu</code>, transpor <em>layouts</em> de tensores, cortar pressão de registradores.</td></tr><tr><td><strong>6. <em>Throttling</em> Térmico / de Potência</strong></td><td>Alto</td><td>Normal</td><td>Cai $20$–$40\%$</td><td>Cai $20$–$40\%$</td><td>Normal</td><td><code>pclk</code> travado abaixo do <em>boost</em>; <code>throttle_reasons</code> relata <code>HwThermalSlowdown</code>. Correção: inspecionar resfriamento do <em>rack</em> / circuito líquido / curva de ventoinhas imediatamente.</td></tr></tbody></table>
+<div class="mermaid">
+flowchart TD
+    START["Coletar Telemetria DCGM (janela 100ms-1s): sm_active, tensor_active, dram_active, nvlink, throttle"] --&gt; THR{"Checar Clocks e Flags de Throttle?"}
+    THR --&gt;|"HwThermalSlowdown ou HwPowerBrake"| ACT_THR["Hardware Throttling: Corrigir Resfriamento do Rack / PSU / Power Cap"]
+    THR --&gt;|"Clocks Nominais"| SMA{"sm_active &gt; 0,70?"}
+
+    SMA --&gt;|"Não (&lt; 0,70)"| NVL{"nvlink_tx/rx Perto do Teto da Malha?"}
+    NVL --&gt;|"Sim"| ACT_NVL["Interconnect-Bound (TP AllReduce / MoE AllToAll): Reduzir Grau de TP ou Sobrepor Comm"]
+    NVL --&gt;|"Não"| ACT_CPU["Launch / CPU / Tail-Bound: Habilitar CUDA Graphs, Fusionar Kernels, Split-K, Corrigir Python GIL"]
+
+    SMA --&gt;|"Sim (&gt;= 0,70)"| TENS{"tensor_active &gt; 0,55?"}
+    TENS --&gt;|"Sim"| ACT_COMP["Compute-Bound (Prefill Saudável): Quantizar FP8/FP4 ou Escalar Horizontalmente"]
+    TENS --&gt;|"Não (&lt; 0,55)"| DRAM{"dram_active &gt; 0,65?"}
+    DRAM --&gt;|"Sim"| ACT_MEM["Memory-BW-Bound (Decode): Aumentar Batch Size, Pesos+KV W4A16/FP8, Speculative Decoding"]
+    DRAM --&gt;|"Não"| ACT_LAT["Stall de Latência / Dependência / Bank-Conflict: Inspecionar Warp Stalls no Nsight Compute (ncu)"]
+</div>
+<hr />
+<h2>6. Sequência de Amostragem DCGM Entre <em>Prefill</em> e <em>Decode</em></h2>
+<p>Em motores de serviço de <em>LLMs</em> em produção (vLLM / SGLang), uma única GPU alterna rapidamente entre <em>batches</em> de <strong><em>Prefill</em> <em>compute-bound</em></strong> e passos de <strong><em>Decode</em> <em>memory-bandwidth-bound</em></strong> (ou os mistura via <em>Chunked Prefill</em>). Entender como o DCGM amostra os PMCs de hardware explica por que intervalos de amostragem sub-segundo (ex.: <code>100 ms</code>) ou métricas desagregadas por fase são críticos:</p>
+<div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant Engine as "Motor de Serviço (vLLM / SGLang)"
+    participant GPU as "Silício H100 (132 SMs + Contadores PMU)"
+    participant HostD as "nv-hostengine (Daemon DCGM)"
+    participant Prom as "Prometheus / dcgmi dmon"
+
+    Note over Engine,GPU: t = 0ms a 80ms: Fase de Prefill (prompt de 4096 tokens, GEMM Denso)
+    Engine-&gt;&gt;GPU: Lançar FlashAttention + Kernels FP8 GEMM
+    GPU-&gt;&gt;GPU: PMU em hardware incrementa contadores Tensor Pipe e SM Active (tensor_active=0,82, dram_active=0,35)
+
+    Note over Engine,GPU: t = 80ms a 200ms: Fase de Decode (Batch=16, 12x Passos GEMV de 10ms)
+    Engine-&gt;&gt;GPU: Reexecutar CUDA Graph para Passos de Decode
+    GPU-&gt;&gt;GPU: PMU em hardware incrementa contadores de pinos HBM DRAM (dram_active=0,84, tensor_active=0,07)
+
+    Note over HostD,Prom: t = 200ms: Pulso de Amostra de Profiling DCGM
+    Prom-&gt;&gt;HostD: Consultar campos DCGM_FI_PROF_* (janela de 200ms)
+    HostD-&gt;&gt;GPU: Ler e Zerar Acumuladores PMU de Hardware via Driver IOCTL
+    GPU--&gt;&gt;HostD: Retornar contagens delta (40 pct Prefill + 60 pct Decode misturados)
+    HostD--&gt;&gt;Prom: Emitir sm_active=0,94, tensor_active=0,37, dram_active=0,64
+    Note over Prom: Nota: Janelas grossas de 1s misturam Prefill e Decode - use ticks de 50-100ms ou desagregação P/D para sinais puros
+</div>
+<h3>Referência Prática de CLI para Inspeção ao Vivo</h3>
+<pre><code class="language-bash"># 1. Inspecionar métricas de profiling DCGM disponíveis na GPU 0
+dcgmi dmon -l
+
+# 2. Transmitir contadores reais de hardware em resolução de 500ms (SM Active, Occupancy, Tensor, DRAM, PCIe, NVLink)
+dcgmi dmon -i 0 -e 1002,1003,1004,1005,1009,1010,1011,1012 -d 500
+
+# 3. Checar velocidades de clock, consumo de energia, razões de throttling térmico e erros ECC
+dcgmi dmon -i 0 -e 100,101,112,140,150,155,310,311 -d 1000
+# (100=SM Clock, 101=Mem Clock, 112=Throttle Reasons, 140=Temp, 150=Power, 155=Total Energy, 310/311=SBE/DBE)</code></pre>
+<hr />
+<p><a href="README.html">Índice do Estágio 2</a> | <a href="../../syllabus.html">Syllabus Completo</a> | Anterior: <a href="04-occupancy-and-modern-architectures.html">04 — Ocupação e Arquiteturas Modernas</a></p>
+  </main>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });
+  </script>
+  <script>
+
+    (function () {
+      const bar = document.getElementById("scroll-progress-bar");
+      if (!bar) return;
+      function updateScrollProgress() {
+        const doc = document.documentElement;
+        const scrollTop = window.scrollY || doc.scrollTop || 0;
+        const maxScroll = doc.scrollHeight - doc.clientHeight;
+        const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100)) : 0;
+        bar.style.width = pct.toFixed(2) + "%";
+      }
+      window.addEventListener("scroll", updateScrollProgress, { passive: true });
+      window.addEventListener("resize", updateScrollProgress, { passive: true });
+      updateScrollProgress();
+    })();
+
+  </script>
+</body>
+</html>
